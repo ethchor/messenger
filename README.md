@@ -260,7 +260,9 @@ JSON over HTTPS, with binary fields as base64url. Calls that act for an account 
 
 | Call | What it does |
 |---|---|
-| `POST /v1/accounts` | Register a username, device key, recovery key and intro inbox |
+| `GET /v1/server` | Whether signing up needs an invite code |
+| `POST /v1/accounts` | Register a username, device key, recovery key and intro inbox, with an invite code if the server asks for one |
+| `POST /v1/invites` | A new invite code, which works once, for a week |
 | `POST /v1/accounts/recover` | Move the account to a new device key, signed with the recovery key |
 | `POST /v1/accounts/me/recovery-key` | Replace the recovery key |
 | `DELETE /v1/accounts/me` | Delete the account, its key packages, its intro inbox and its files |
@@ -297,7 +299,10 @@ It builds everything, starts a fresh server, and fills chats from three more peo
 
 ```sh
 cargo run -p messenger-server -- --listen 0.0.0.0:8080
+cargo run -p messenger-server -- invite      # a code for the first person to sign up with
 ```
+
+People sign up with an invite code. Whoever runs the server makes the first ones with `messenger-server invite` (`--count` for more); after that, anyone signed up can make more in the app, or with `messenger-cli invite`. A code works once, for a week, and each account can have ten waiting. `--sign-up open` lets anyone who finds the server in, which is handy on your own network.
 
 | Flag | Default | |
 |---|---|---|
@@ -312,6 +317,7 @@ cargo run -p messenger-server -- --listen 0.0.0.0:8080
 | `--allow-private-push` | off | Allow Web Push endpoints on private networks, for a push service on your LAN |
 | `--apns-key`, `--apns-key-id`, `--apns-team-id` | none | Apple push key, for notifications on iPhone and Mac |
 | `--apns-topic` | `com.qwantarc.messenger` | The app's bundle id |
+| `--sign-up` | `invite` | `invite`: signing up needs a code; `open`: anyone can sign up |
 | `--no-rate-limits` | off | Don't limit how fast anyone can sign up, look people up or claim key packages; only for load tests |
 
 Each flag can also be set in the environment, as `MESSENGER_LISTEN`, `MESSENGER_DB` and so on.
@@ -326,6 +332,8 @@ scripts/kill-test.sh       # crash a client mid-commit, check it recovers
 Before pushing, also run `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings`.
 
 ### Two people on the CLI
+
+Against a local server started with `--sign-up open` (or add `--invite <code>` to `register`):
 
 ```sh
 cargo run -q -p messenger-cli -- --data /tmp/alice register alice
@@ -347,7 +355,7 @@ Every command explains itself with `--help`.
 
 | | |
 |---|---|
-| Account | `register`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `sign-out`, `delete-account`, `wipe` |
+| Account | `register`, `invite`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `sign-out`, `delete-account`, `wipe` |
 | Chats | `chat`, `group`, `add`, `remove`, `leave`, `members`, `safety`, `list`, `show`, `thread` |
 | Messages | `send` (with `--reply-to` or `--thread`), `send-file`, `download`, `react`, `edit`, `delete`, `typing` |
 | Location | `share-location`, `stop-location`, `locate`, `locations` |

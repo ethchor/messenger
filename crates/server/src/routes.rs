@@ -21,7 +21,7 @@ use messenger_protocol::{
 use tower_http::trace::TraceLayer;
 
 use crate::{
-    auth, blobs, db, key_packages,
+    auth, blobs, db, invites, key_packages,
     limits::{self, Kind},
     push, ApiError, AppState,
 };
@@ -42,6 +42,8 @@ pub fn router(state: Arc<AppState>) -> Router {
     };
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
+        .route("/v1/server", get(invites::server_info))
+        .route("/v1/invites", post(invites::new_invite))
         .route("/v1/accounts", post(register).route_layer(limited(Kind::SignUp)))
         .route("/v1/accounts/recover", post(recover).route_layer(limited(Kind::SignUp)))
         .route("/v1/accounts/me", delete(delete_account))
@@ -122,10 +124,14 @@ async fn register(
         intro_inbox: req.intro_inbox,
         device_id: Vec::new(),
     };
+    let invite = invites::needed_for_sign_up(&state, req.invite.as_deref())?;
     let account_id = account.account_id.clone();
-    let inserted = state.with_db(move |conn, _| Ok(db::insert_account(conn, &account)?)).await?;
-    if !inserted {
-        return Err(ApiError::new(StatusCode::CONFLICT, error_code::USERNAME_TAKEN, "username is taken"));
+    match state.with_db(move |conn, _| Ok(db::sign_up(conn, &account, invite.as_deref())?)).await? {
+        db::SignUp::Done => {}
+        db::SignUp::UsernameTaken => {
+            return Err(ApiError::new(StatusCode::CONFLICT, error_code::USERNAME_TAKEN, "username is taken"));
+        }
+        db::SignUp::BadInvite => return Err(invites::invalid()),
     }
     tracing::info!("account registered");
     Ok(Json(RegisterResponse { account_id }))

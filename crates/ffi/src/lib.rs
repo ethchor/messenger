@@ -53,7 +53,9 @@ impl From<core::Error> for MessengerError {
             core::Error::UsernameTaken => Self::UsernameTaken(message),
             core::Error::UserNotFound(_) => Self::UserNotFound(message),
             core::Error::NoKeyPackages(_) => Self::NoKeyPackages(message),
-            core::Error::InvalidInput(_) => Self::InvalidInput(message),
+            core::Error::InvalidInput(_) | core::Error::InviteRequired | core::Error::InviteInvalid => {
+                Self::InvalidInput(message)
+            }
             core::Error::ConversationNotFound => Self::ConversationNotFound(message),
             core::Error::NotAMember => Self::NotAMember(message),
             core::Error::BadRecoveryKey => Self::BadRecoveryKey(message),
@@ -80,6 +82,21 @@ pub struct AccountInfo {
 pub struct Registration {
     pub account: AccountInfo,
     pub recovery_key: String,
+}
+
+/// What a server asks of people signing up.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ServerInfo {
+    /// Signing up needs an invite code: show a field for it.
+    pub invite_only: bool,
+}
+
+/// A code someone can sign up with: it works once, until `expires_at_ms`.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Invite {
+    /// As people type it: "XXXX-XXXX-XXXX-XXXX".
+    pub code: String,
+    pub expires_at_ms: u64,
 }
 
 /// One of the account's devices, for Settings → Linked devices.
@@ -554,9 +571,25 @@ impl MessengerClient {
         Ok(self.inner.account()?.map(Into::into))
     }
 
-    pub fn register(&self, username: String) -> Result<Registration> {
-        let r = self.inner.register(&username)?;
+    /// Signs up. `invite` is the code a server that lets people in by
+    /// invitation needs (see `server_info`); it's ignored by one that doesn't.
+    #[uniffi::method(default(invite))]
+    pub fn register(&self, username: String, invite: Option<String>) -> Result<Registration> {
+        let r = self.inner.register_with_invite(&username, invite.as_deref())?;
         Ok(Registration { account: r.account.into(), recovery_key: r.recovery_key })
+    }
+
+    /// What the server asks of people signing up. Works before signing up.
+    pub fn server_info(&self) -> Result<ServerInfo> {
+        let info = self.inner.server_info()?;
+        Ok(ServerInfo { invite_only: info.invite_only })
+    }
+
+    /// A new invite code for someone to sign up with. It works once, for a
+    /// week; an account can have 10 waiting at a time.
+    pub fn create_invite(&self) -> Result<Invite> {
+        let invite = self.inner.create_invite()?;
+        Ok(Invite { code: invite.code, expires_at_ms: invite.expires_at_ms })
     }
 
     pub fn recover(&self, username: String, recovery_key: String) -> Result<AccountInfo> {

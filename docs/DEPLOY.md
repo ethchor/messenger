@@ -18,8 +18,10 @@ Messages are end-to-end encrypted in every case. Plain `http` is fine on your ow
 
 ```sh
 cargo run --release -p messenger-server -- --listen 0.0.0.0:8080
+cargo run --release -p messenger-server -- invite --count 2    # in another terminal, from the same folder
 ```
 
+- People sign up with an invite code. The second command prints codes for the first people; once someone has signed up, they can make more in the app, under Settings. Each code works once, for a week. To let anyone on your network sign up without one, start the server with `--sign-up open`.
 - The server keeps its data in `messenger-server.db`, in the folder you start it from.
 - Your Mac's address on the Wi‑Fi: `ipconfig getifaddr en0`. If macOS asks whether `messenger-server` may accept incoming connections, allow it.
 - The Android emulator reaches your Mac at `http://10.0.2.2:8080`, and the iPhone simulator at `http://localhost:8080`.
@@ -50,6 +52,13 @@ infra/setup-vps.sh
 
 The script installs Docker, opens only SSH (and HTTP and HTTPS for Caddy), turns on security updates, asks for the hostname and push contact and writes them to `infra/.env` (from `infra/.env.example`), starts the server behind the tunnel or Caddy, and schedules a nightly backup. In the apps, use `https://<your hostname>` as the server.
 
+- **The first invite codes:** people sign up with an invite code, so make one for each of the first people (after that, anyone signed up can make more in the app):
+
+  ```sh
+  docker compose -f infra/docker-compose.yml exec server messenger-server --db /data/server.db invite --count 3
+  ```
+
+  `MESSENGER_SIGN_UP=open` in `infra/.env` lets anyone who finds the server sign up instead.
 - **Settings:** in `infra/.env`: retention, file size and daily upload limits, the bucket for files (`MESSENGER_S3_*`), backups (`BACKUP_*`), and the APNs key (copy the `.p8` into `infra/secrets/` and uncomment the four `MESSENGER_APNS_*` lines). After a change: `docker compose -f infra/docker-compose.yml up -d`.
 - **Updates:** CI publishes `ghcr.io/ethchor/messenger-server:latest` from `main`, and a tagged image for each `v*` tag. To update: `cd /opt/messenger && git pull && docker compose -f infra/docker-compose.yml pull && docker compose -f infra/docker-compose.yml up -d`. To pin a version, set `SERVER_IMAGE=ghcr.io/ethchor/messenger-server:v0.1.1` in `infra/.env`.
 - **Backups:** `infra/backup.sh` runs nightly: a consistent copy of the database (SQLite's online backup, so the server keeps running), plus the files if they're kept on the VPS, encrypted to your age key and uploaded to the backup bucket when those are set in `infra/.env`. The last 14 stay in `infra/backups/`. [HOSTING.md](HOSTING.md#backups) has what to keep safe and how to restore.
@@ -158,7 +167,7 @@ You need a Mac with Xcode and your Apple ID, and the iPhone on the same Wi‑Fi 
 
 5. **Trust your certificate on the phone.** The first launch stops with "Untrusted Developer". On the iPhone: Settings → General → VPN & Device Management → your Apple ID → **Trust**. Press ▶ again.
 
-6. **Sign up against your server.** Enter your server address (from section 1) on the sign-up screen, and allow local network access when asked.
+6. **Sign up against your server.** Enter your server address (from section 1) and an invite code on the sign-up screen, and allow local network access when asked.
 
 Your partner's or a friend's iPhone works the same way: pair it with your Mac and press ▶. It's signed with your Apple ID.
 
@@ -172,7 +181,7 @@ A paid Apple developer account removes all three, and adds TestFlight for sendin
 
 ## 5. A first test
 
-1. Start the server, and sign up on two devices with different usernames. Write each recovery key down.
+1. Start the server, make two invite codes (`messenger-server invite --count 2`), and sign up on two devices with them, with different usernames. Write each recovery key down.
 2. Start a chat by username and send a few messages both ways.
 3. Open the chat's info and compare safety numbers in person.
 4. Put one app in the background, then send it a message from the other one. A notification should appear.

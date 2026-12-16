@@ -38,10 +38,10 @@ pub use devices::LinkedDevice;
 pub use error::{Error, Result};
 pub use location::{LocationFix, LocationShare, SharedLocation};
 pub use media::{AttachmentKind, NewAttachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};
-pub use messenger_protocol::api::{PushInfo, PushTarget};
+pub use messenger_protocol::api::{PushInfo, PushTarget, ServerInfo};
 pub use profile::{PersonProfile, Profile};
 pub use views::{
-    AccountInfo, AttachmentState, AttachmentView, ConversationKind, ConversationSummary, MemberView,
+    AccountInfo, AttachmentState, AttachmentView, ConversationKind, ConversationSummary, Invite, MemberView,
     MessageNotification, MessageStatus, MessageView, PrivacySettings, ReactionSummary, Registration, ReplyPreview,
     SafetyNumber, SyncReport, ThreadSummary,
 };

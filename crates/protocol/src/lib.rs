@@ -4,10 +4,12 @@
 //! - [`auth`]: canonical byte strings that clients sign and the server verifies.
 //! - [`v1`]: protobuf messages that travel inside MLS (generated from `proto/`).
 //! - [`padding`]: length hiding for application messages (Padmé).
+//! - [`invite`]: invite codes, for servers that let people in by invitation.
 
 pub mod api;
 pub mod auth;
 pub mod b64;
+pub mod invite;
 pub mod padding;
 
 /// Protobuf types generated from `proto/messenger/v1/content.proto`.

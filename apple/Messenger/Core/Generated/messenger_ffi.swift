@@ -698,6 +698,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func createGroup(title: String, usernames: [String], colour: String) throws  -> String
     
     /**
+     * A new invite code for someone to sign up with. It works once, for a
+     * week; an account can have 10 waiting at a time.
+     */
+    func createInvite() throws  -> Invite
+    
+    /**
      * Leaves every conversation, deletes the account on the server (the
      * username becomes free) and erases this device. Afterwards the client
      * is empty, as on a fresh install.
@@ -820,7 +826,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func refreshProfilePhoto() throws 
     
-    func register(username: String) throws  -> Registration
+    /**
+     * Signs up. `invite` is the code a server that lets people in by
+     * invitation needs (see `server_info`); it's ignored by one that doesn't.
+     */
+    func register(username: String, invite: String?) throws  -> Registration
     
     /**
      * Signs another device out and takes it out of every chat.
@@ -875,6 +885,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func sendPending() throws 
     
     func sendText(conversationId: String, text: String, replyTo: String?) throws  -> String
+    
+    /**
+     * What the server asks of people signing up. Works before signing up.
+     */
+    func serverInfo() throws  -> ServerInfo
     
     func setArchived(conversationId: String, archived: Bool) throws 
     
@@ -1164,6 +1179,19 @@ open func createGroup(title: String, usernames: [String], colour: String)throws 
         FfiConverterString.lower(title),
         FfiConverterSequenceString.lower(usernames),
         FfiConverterString.lower(colour),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A new invite code for someone to sign up with. It works once, for a
+     * week; an account can have 10 waiting at a time.
+     */
+open func createInvite()throws  -> Invite  {
+    return try  FfiConverterTypeInvite_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_create_invite(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -1512,12 +1540,17 @@ open func refreshProfilePhoto()throws   {try rustCallWithError(FfiConverterTypeM
 }
 }
     
-open func register(username: String)throws  -> Registration  {
+    /**
+     * Signs up. `invite` is the code a server that lets people in by
+     * invitation needs (see `server_info`); it's ignored by one that doesn't.
+     */
+open func register(username: String, invite: String? = nil)throws  -> Registration  {
     return try  FfiConverterTypeRegistration_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_register(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(username),uniffiCallStatus
+        FfiConverterString.lower(username),
+        FfiConverterOptionString.lower(invite),uniffiCallStatus
     )
 })
 }
@@ -1662,6 +1695,18 @@ open func sendText(conversationId: String, text: String, replyTo: String?)throws
         FfiConverterString.lower(conversationId),
         FfiConverterString.lower(text),
         FfiConverterOptionString.lower(replyTo),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What the server asks of people signing up. Works before signing up.
+     */
+open func serverInfo()throws  -> ServerInfo  {
+    return try  FfiConverterTypeServerInfo_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_server_info(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -2357,6 +2402,69 @@ public func FfiConverterTypeConversationSummary_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeConversationSummary_lower(_ value: ConversationSummary) -> RustBuffer {
     return FfiConverterTypeConversationSummary.lower(value)
+}
+
+
+/**
+ * A code someone can sign up with: it works once, until `expires_at_ms`.
+ */
+public struct Invite: Equatable, Hashable {
+    /**
+     * As people type it: "XXXX-XXXX-XXXX-XXXX".
+     */
+    public var code: String
+    public var expiresAtMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * As people type it: "XXXX-XXXX-XXXX-XXXX".
+         */code: String, expiresAtMs: UInt64) {
+        self.code = code
+        self.expiresAtMs = expiresAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Invite: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeInvite: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Invite {
+        return
+            try Invite(
+                code: FfiConverterString.read(from: &buf), 
+                expiresAtMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Invite, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterUInt64.write(value.expiresAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInvite_lift(_ buf: RustBuffer) throws -> Invite {
+    return try FfiConverterTypeInvite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInvite_lower(_ value: Invite) -> RustBuffer {
+    return FfiConverterTypeInvite.lower(value)
 }
 
 
@@ -3486,6 +3594,65 @@ public func FfiConverterTypeSafetyNumber_lift(_ buf: RustBuffer) throws -> Safet
 #endif
 public func FfiConverterTypeSafetyNumber_lower(_ value: SafetyNumber) -> RustBuffer {
     return FfiConverterTypeSafetyNumber.lower(value)
+}
+
+
+/**
+ * What a server asks of people signing up.
+ */
+public struct ServerInfo: Equatable, Hashable {
+    /**
+     * Signing up needs an invite code: show a field for it.
+     */
+    public var inviteOnly: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Signing up needs an invite code: show a field for it.
+         */inviteOnly: Bool) {
+        self.inviteOnly = inviteOnly
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ServerInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ServerInfo {
+        return
+            try ServerInfo(
+                inviteOnly: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ServerInfo, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.inviteOnly, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerInfo_lift(_ buf: RustBuffer) throws -> ServerInfo {
+    return try FfiConverterTypeServerInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerInfo_lower(_ value: ServerInfo) -> RustBuffer {
+    return FfiConverterTypeServerInfo.lower(value)
 }
 
 
@@ -4996,6 +5163,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_create_group() != 57379) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_create_invite() != 32424) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_delete_account() != 36753) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5083,7 +5253,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo() != 30875) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_register() != 31889) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_register() != 49125) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_device() != 3252) {
@@ -5117,6 +5287,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_text() != 43784) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_server_info() != 38423) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_archived() != 16237) {

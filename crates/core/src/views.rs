@@ -47,6 +47,14 @@ pub struct AccountInfo {
     pub server_url: String,
 }
 
+/// A code someone can sign up with: it works once, until `expires_at_ms`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invite {
+    /// As people type it: "XXXX-XXXX-XXXX-XXXX".
+    pub code: String,
+    pub expires_at_ms: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct Registration {
     pub account: AccountInfo,

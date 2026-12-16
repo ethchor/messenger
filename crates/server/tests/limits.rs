@@ -13,6 +13,7 @@ async fn start(rate_limits: bool) -> (String, tempfile::TempDir) {
         push: Default::default(),
         blobs: Default::default(),
         rate_limits,
+        invite_only: false,
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

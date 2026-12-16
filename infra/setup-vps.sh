@@ -76,3 +76,7 @@ line="15 3 * * * $(pwd)/backup.sh >> /var/log/messenger-backup.log 2>&1"
 
 docker compose -f docker-compose.yml ps
 echo "Done. In the apps, use https://$(grep '^DOMAIN=' .env | cut -d= -f2) as the server."
+if ! grep -q '^MESSENGER_SIGN_UP=open' .env; then
+  echo "People sign up with an invite code. To make one for each of the first people:"
+  echo "  docker compose -f infra/docker-compose.yml exec server messenger-server --db /data/server.db invite --count 3"
+fi

@@ -15,6 +15,7 @@ pub mod blobs;
 mod db;
 mod devices;
 mod error;
+mod invites;
 mod key_packages;
 mod limits;
 pub mod push;
@@ -33,6 +34,7 @@ use axum::Router;
 use tokio::sync::Notify;
 
 pub use error::ApiError;
+pub use invites::make_invites;
 
 /// Server settings.
 #[derive(Debug, Clone)]
@@ -45,6 +47,8 @@ pub struct Config {
     /// Limit how fast anyone can sign up, look people up and claim their key
     /// packages (see `limits`). Off only for testing the server under load.
     pub rate_limits: bool,
+    /// Signing up needs an invite code (see `invites`).
+    pub invite_only: bool,
 }
 
 pub(crate) struct AppState {
@@ -56,6 +60,7 @@ pub(crate) struct AppState {
     pub push: push::Pusher,
     pub blobs: blobs::BlobStore,
     pub limits: limits::Limits,
+    pub invite_only: bool,
 }
 
 impl AppState {
@@ -78,6 +83,7 @@ impl AppState {
             push: push::Pusher::new(config.push.clone(), vapid)?,
             blobs: blobs::BlobStore::open(&config.blobs, &config.db_path)?,
             limits: limits::Limits::new(config.rate_limits)?,
+            invite_only: config.invite_only,
         }))
     }
 
@@ -128,6 +134,9 @@ async fn sweep_forever(state: Arc<AppState>, retention: Duration) {
     loop {
         interval.tick().await;
         let cutoff = db::now_ms() - retention.as_millis() as i64;
+        if let Err(e) = state.with_db(|conn, _| Ok(db::delete_expired_invites(conn, db::now_ms())?)).await {
+            tracing::warn!(error = %e, "invite sweep failed");
+        }
         match state.with_db(move |conn, _| Ok(db::delete_messages_before(conn, cutoff)?)).await {
             Ok(n) if n > 0 => tracing::info!(deleted = n, "retention sweep"),
             Ok(_) => {}

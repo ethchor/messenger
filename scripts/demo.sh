@@ -104,7 +104,7 @@ mkdir -p "$MAC_DATA"
 echo "Kept in $BACKUP"
 
 step "Starting the server on $SERVER"
-"$ROOT/target/debug/messenger-server" --listen 0.0.0.0:8080 --db "$DEMO/server/messenger-server.db" \
+"$ROOT/target/debug/messenger-server" --listen 0.0.0.0:8080 --db "$DEMO/server/messenger-server.db" --sign-up open \
   > "$DEMO/server.log" 2>&1 &
 echo $! > "$DEMO/server.pid"
 for _ in $(seq 50); do

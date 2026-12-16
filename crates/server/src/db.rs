@@ -131,6 +131,18 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
     ) WITHOUT ROWID;
     "#,
+    // 2: signing up by invitation. A code is kept only as its SHA-256, and
+    // goes once it's used or has expired, so who invited whom isn't kept.
+    // created_by is NULL for codes the server's operator made.
+    r#"
+    CREATE TABLE IF NOT EXISTS invites (
+        code_hash  BLOB PRIMARY KEY,
+        created_by BLOB,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS invites_by_creator ON invites(created_by);
+    "#,
 ];
 
 /// How long a link bundle waits for the new device.
@@ -218,6 +230,77 @@ pub fn insert_account(conn: &Connection, account: &Account) -> rusqlite::Result<
     }
 }
 
+/// How a sign-up went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignUp {
+    Done,
+    UsernameTaken,
+    /// No such invite, or it's been used or has expired.
+    BadInvite,
+}
+
+/// Makes the account, using up the invite with `invite` as its hash if one
+/// is needed, together: a sign-up that fails leaves the invite as it was.
+/// A taken username is reported first, so an app retrying a sign-up whose
+/// answer it lost learns its account exists (and recovers it) rather than
+/// that its invite was used.
+pub fn sign_up(conn: &mut Connection, account: &Account, invite: Option<&[u8]>) -> rusqlite::Result<SignUp> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let taken: bool =
+        tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE username = ?1)", params![account.username], |row| {
+            row.get(0)
+        })?;
+    if taken {
+        return Ok(SignUp::UsernameTaken);
+    }
+    if let Some(hash) = invite {
+        let used =
+            tx.execute("DELETE FROM invites WHERE code_hash = ?1 AND expires_at > ?2", params![hash, now_ms()])?;
+        if used == 0 {
+            return Ok(SignUp::BadInvite);
+        }
+    }
+    if !insert_account(&tx, account)? {
+        return Ok(SignUp::UsernameTaken);
+    }
+    tx.commit()?;
+    Ok(SignUp::Done)
+}
+
+/// Keeps a new invite (by its hash). For an account's own, false when it
+/// already has `max_open` waiting to be used.
+pub fn insert_invite(
+    conn: &mut Connection,
+    code_hash: &[u8],
+    created_by: Option<&[u8]>,
+    expires_at: i64,
+    max_open: usize,
+) -> rusqlite::Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let now = now_ms();
+    if let Some(account_id) = created_by {
+        let open: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM invites WHERE created_by = ?1 AND expires_at > ?2",
+            params![account_id, now],
+            |row| row.get(0),
+        )?;
+        if open as usize >= max_open {
+            return Ok(false);
+        }
+    }
+    tx.execute(
+        "INSERT INTO invites (code_hash, created_by, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
+        params![code_hash, created_by, now, expires_at],
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
+/// Forgets invites that have expired.
+pub fn delete_expired_invites(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
+    conn.execute("DELETE FROM invites WHERE expires_at <= ?1", params![now])
+}
+
 /// The device an account starts with: its key is the account key.
 fn insert_first_device(conn: &Connection, account_id: &[u8], key: &[u8], intro_inbox: &[u8]) -> rusqlite::Result<()> {
     let now = now_ms();
@@ -284,6 +367,7 @@ pub fn delete_account(conn: &mut Connection, account: &Account) -> rusqlite::Res
     tx.execute("DELETE FROM key_packages WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM push_targets WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM wake_tokens WHERE account_id = ?1", params![account.account_id])?;
+    tx.execute("DELETE FROM invites WHERE created_by = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM accounts WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM messages WHERE mailbox = ?1", params![account.intro_inbox])?;
     tx.execute("DELETE FROM mailboxes WHERE mailbox = ?1", params![account.intro_inbox])?;
@@ -1108,5 +1192,57 @@ mod tests {
             let seqs: Vec<u64> = batches.iter().flat_map(|b| b.messages.iter().map(|m| m.seq)).collect();
             prop_assert_eq!(seqs, (1..=accepted.len() as u64).collect::<Vec<_>>());
         }
+    }
+
+    fn person(name: &str, id: u8) -> Account {
+        Account {
+            account_id: vec![id; 16],
+            username: name.into(),
+            identity_key: vec![id; 32],
+            recovery_key: vec![id; 32],
+            intro_inbox: vec![id; 32],
+            device_id: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_invite_works_once_while_it_lasts() {
+        let mut conn = memory();
+        let later = now_ms() + 3_600_000;
+        assert!(insert_invite(&mut conn, b"code", None, later, 10).unwrap());
+        assert_eq!(sign_up(&mut conn, &person("alice", 1), None).unwrap(), SignUp::Done);
+        // A taken username leaves the invite as it was.
+        assert_eq!(sign_up(&mut conn, &person("alice", 2), Some(b"code")).unwrap(), SignUp::UsernameTaken);
+        assert_eq!(sign_up(&mut conn, &person("bob", 3), Some(b"nope")).unwrap(), SignUp::BadInvite);
+        assert_eq!(sign_up(&mut conn, &person("bob", 3), Some(b"code")).unwrap(), SignUp::Done);
+        assert_eq!(sign_up(&mut conn, &person("carol", 4), Some(b"code")).unwrap(), SignUp::BadInvite);
+        // Nothing of a failed sign-up stays behind.
+        assert!(account_by_username(&conn, "carol").unwrap().is_none());
+
+        assert!(insert_invite(&mut conn, b"old", None, now_ms() - 1, 10).unwrap());
+        assert_eq!(sign_up(&mut conn, &person("carol", 4), Some(b"old")).unwrap(), SignUp::BadInvite);
+        assert_eq!(delete_expired_invites(&conn, now_ms()).unwrap(), 1);
+    }
+
+    #[test]
+    fn an_account_has_only_so_many_invites_waiting() {
+        let mut conn = memory();
+        let alice = person("alice", 1);
+        assert_eq!(sign_up(&mut conn, &alice, None).unwrap(), SignUp::Done);
+        let later = now_ms() + 3_600_000;
+        for i in 0..3u8 {
+            assert!(insert_invite(&mut conn, &[i], Some(&alice.account_id), later, 3).unwrap());
+        }
+        assert!(!insert_invite(&mut conn, &[9], Some(&alice.account_id), later, 3).unwrap());
+        // Using one frees a place.
+        assert_eq!(sign_up(&mut conn, &person("bob", 2), Some(&[0])).unwrap(), SignUp::Done);
+        assert!(insert_invite(&mut conn, &[9], Some(&alice.account_id), later, 3).unwrap());
+        // The operator's own don't count against anyone.
+        assert!(insert_invite(&mut conn, &[10], None, later, 3).unwrap());
+
+        // Her waiting invites go with her account.
+        delete_account(&mut conn, &alice).unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM invites", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 1);
     }
 }

@@ -27,6 +27,10 @@ pub enum Error {
     /// add them; it passes in a minute or so.
     #[error("too many tries for now; wait a minute, then try again")]
     RateLimited,
+    #[error("this server lets people in by invitation: ask someone on it for an invite code")]
+    InviteRequired,
+    #[error("that invite code doesn't work: it may have been used, or have expired")]
+    InviteInvalid,
     #[error("storage error: {0}")]
     Storage(String),
     #[error("encryption error: {0}")]

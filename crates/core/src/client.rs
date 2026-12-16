@@ -13,8 +13,9 @@ use std::{
 };
 
 use messenger_protocol::{
-    api::{MessageKind, NewRecoveryKeyRequest, RecoverRequest, RegisterRequest, UploadKeyPackagesRequest},
+    api::{MessageKind, NewRecoveryKeyRequest, RecoverRequest, RegisterRequest, ServerInfo, UploadKeyPackagesRequest},
     auth::{new_recovery_key_payload, recover_payload, register_payload},
+    invite::normalize_invite,
     normalize_username, padding,
     v1::{content::Body, group_meta::Kind, receipt, Content, Delete, Edit, Reaction, Receipt, Text, Typing},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
@@ -32,7 +33,7 @@ use crate::{
     mls::{self as group_ops},
     provider::Provider,
     store::{self, conversation_kind, message_status, outbox_state, ConversationRow, NewMessage, OutboxRow},
-    views::{AccountInfo, PrivacySettings, Registration},
+    views::{AccountInfo, Invite, PrivacySettings, Registration},
     Error, Result,
 };
 
@@ -326,7 +327,18 @@ impl Client {
     /// once; it stays available from [`Client::pending_recovery_key`] until
     /// [`Client::confirm_recovery_key_saved`] is called.
     pub fn register(&self, username: &str) -> Result<Registration> {
+        self.register_with_invite(username, None)
+    }
+
+    /// Signs up as `username`, with an invite code when the server lets
+    /// people in by invitation (see [`Self::server_info`]).
+    pub fn register_with_invite(&self, username: &str, invite: Option<&str>) -> Result<Registration> {
         let username = normalize_username(username).map_err(|e| Error::InvalidInput(e.to_string()))?;
+        // A typo is caught here, before any keys are made.
+        let invite = match invite.map(str::trim).filter(|code| !code.is_empty()) {
+            Some(code) => Some(normalize_invite(code).ok_or(Error::InviteInvalid)?),
+            None => None,
+        };
 
         // Reuse the keys of an earlier attempt for the same name, so a lost
         // response can be recovered from instead of burning the username.
@@ -381,6 +393,7 @@ impl Client {
             timestamp_ms,
             identity_signature: keys::sign(&signer, &payload)?,
             recovery_signature: recovery.sign(&payload),
+            invite,
         };
         let account_id = match self.api.register(&request) {
             Ok(response) => response.account_id,
@@ -406,6 +419,22 @@ impl Client {
             log::warn!("key package upload failed, will retry on sync: {e}");
         }
         Ok(Registration { account: self.account()?.expect("just registered"), recovery_key: recovery.display() })
+    }
+
+    /// What the server asks of people signing up. Works before signing up.
+    pub fn server_info(&self) -> Result<ServerInfo> {
+        self.api.server_info()
+    }
+
+    /// A new invite code for someone to sign up with. It works once, for a
+    /// week; an account can have 10 waiting at a time.
+    pub fn create_invite(&self) -> Result<Invite> {
+        let (account, signer) = self.identity()?;
+        let sign = |payload: &[u8]| keys::sign(&signer, payload);
+        let request_signer =
+            RequestSigner { account_id: &account.account_id, device_id: account.device_id(), sign: &sign };
+        let invite = self.api.new_invite(&request_signer)?;
+        Ok(Invite { code: invite.code, expires_at_ms: invite.expires_at_ms })
     }
 
     pub(crate) fn recover_request(

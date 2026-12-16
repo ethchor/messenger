@@ -17,7 +17,7 @@ The most secure messenger we can build, for Vimu, his partner and their friends,
   No `Co-Authored-By`, "Generated with …" or other tool lines in commit messages or pull request descriptions, ever.
 - **Branches.** Real feature names that fit the work, such as `feature/wallpapers`. Never branches named after a tool.
 - **Pull requests.** New work branches from `main`. A branch that needs work not merged yet starts from that branch instead, and its PR targets it; merge such a stack from the bottom up, retargeting each next PR to `main` (`main` keeps no branch protection, and merged branches aren't deleted, so GitHub doesn't retarget by itself).
-- **Testing.** Vimu tries the apps himself: the iPhone app runs from his Xcode on the iPhone 17 Pro simulator (not from a separate simulator panel), the Mac app from Xcode or a local build. Both talk to a local server, `cargo run -q -p messenger-server` in the repo root, whose database and `blobs/` git ignores. This Mac has no Android SDK, so CI is the compile check for Kotlin.
+- **Testing.** Vimu tries the apps himself: the iPhone app runs from his Xcode on the iPhone 17 Pro simulator (not from a separate simulator panel), the Mac app from Xcode or a local build. Both talk to a local server, `cargo run -q -p messenger-server -- --sign-up open` in the repo root (without `--sign-up open`, signing up needs a code from `cargo run -q -p messenger-server -- invite`), whose database and `blobs/` git ignores. This Mac has no Android SDK, so CI is the compile check for Kotlin.
 - **Before pushing:**
 
   ```sh

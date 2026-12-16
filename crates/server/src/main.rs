@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, path::PathBuf};
 
-use clap::Parser;
+use clap::{Parser, Subcommand, ValueEnum};
 use tracing_subscriber::EnvFilter;
 
 /// Mailbox server for the messenger. Stores only ciphertext, public keys and
@@ -8,11 +8,13 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(version)]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Command>,
     /// Address to listen on.
     #[arg(long, env = "MESSENGER_LISTEN", default_value = "127.0.0.1:8080")]
     listen: SocketAddr,
     /// SQLite database file. Created if missing.
-    #[arg(long, env = "MESSENGER_DB", default_value = "messenger-server.db")]
+    #[arg(long, global = true, env = "MESSENGER_DB", default_value = "messenger-server.db")]
     db: PathBuf,
     /// Days to keep undelivered messages and uploaded files.
     #[arg(long, env = "MESSENGER_RETENTION_DAYS", default_value_t = 30)]
@@ -69,6 +71,31 @@ struct Args {
     /// packages. Only for testing the server under load.
     #[arg(long, env = "MESSENGER_NO_RATE_LIMITS")]
     no_rate_limits: bool,
+    /// Who may sign up: "invite", with a code from someone already here or
+    /// from `messenger-server invite`; or "open", anyone who finds the server.
+    #[arg(long, env = "MESSENGER_SIGN_UP", value_enum, default_value_t = SignUp::Invite)]
+    sign_up: SignUp,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum SignUp {
+    Invite,
+    Open,
+}
+
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// Prints new invite codes for people to sign up with, then exits. Safe
+    /// while the server runs; give it the server's --db. With Docker:
+    /// docker compose -f infra/docker-compose.yml exec server messenger-server --db /data/server.db invite
+    Invite {
+        /// How many codes to make.
+        #[arg(long, default_value_t = 1)]
+        count: u32,
+        /// Days each code works for.
+        #[arg(long, default_value_t = 7)]
+        days: u32,
+    },
 }
 
 #[tokio::main]
@@ -77,6 +104,12 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
     let args = Args::parse();
+    if let Some(Command::Invite { count, days }) = args.command {
+        for code in messenger_server::make_invites(&args.db, count, days)? {
+            println!("{code}");
+        }
+        return Ok(());
+    }
     let apns = match (args.apns_key, args.apns_key_id, args.apns_team_id) {
         (Some(path), Some(key_id), Some(team_id)) => Some(messenger_server::push::ApnsConfig {
             key_pem: std::fs::read_to_string(&path)
@@ -114,9 +147,13 @@ async fn main() -> anyhow::Result<()> {
             },
         },
         rate_limits: !args.no_rate_limits,
+        invite_only: args.sign_up == SignUp::Invite,
     };
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);
+    if config.invite_only {
+        tracing::info!("signing up needs an invite code; `messenger-server invite` makes one");
+    }
     messenger_server::serve(listener, config, shutdown_signal()).await
 }
 

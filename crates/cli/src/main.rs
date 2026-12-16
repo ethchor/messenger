@@ -36,7 +36,14 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Create an account. Prints the recovery key once.
-    Register { username: String },
+    Register {
+        username: String,
+        /// Invite code, for a server that lets people in by invitation.
+        #[arg(long)]
+        invite: Option<String>,
+    },
+    /// Make an invite code for someone to sign up with (works once, for a week).
+    Invite,
     /// Move an account onto this (empty) data directory.
     Recover { username: String, recovery_key: String },
     /// Show the account on this device.
@@ -224,8 +231,8 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let client = Client::open(&cli.data, &cli.server).context("opening the data directory")?;
     match cli.command {
-        Command::Register { username } => {
-            let registration = client.register(&username)?;
+        Command::Register { username, invite } => {
+            let registration = client.register_with_invite(&username, invite.as_deref())?;
             client.confirm_recovery_key_saved()?;
             println!("Registered as {} (account {})", registration.account.username, registration.account.account_id);
             println!("Recovery key (write it down; it is shown only once):");
@@ -239,6 +246,13 @@ fn main() -> Result<()> {
             Some(a) => println!("{} (account {}) on {}", a.username, a.account_id, a.server_url),
             None => println!("Not registered. Run: messenger register <username>"),
         },
+        Command::Invite => {
+            let invite = client.create_invite()?;
+            let day = 24 * 3600 * 1000;
+            let days = (invite.expires_at_ms.saturating_sub(now_ms() as u64) + day / 2) / day;
+            println!("{}", invite.code);
+            println!("It works once, for the next {days} days.");
+        }
         Command::NewRecoveryKey => {
             let key = client.new_recovery_key()?;
             client.confirm_recovery_key_saved()?;

@@ -703,6 +703,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_create_group(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_create_invite(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_delete_account(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_delete_conversation(
@@ -784,6 +786,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_pending(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_text(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_server_info(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_archived(
     ): Int
@@ -875,6 +879,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_create_group(`ptr`: Long,`title`: RustBuffer.ByValue,`usernames`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_create_invite(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_delete_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_delete_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -933,7 +939,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_refresh_profile_photo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_messenger_ffi_fn_method_messengerclient_register(`ptr`: Long,`username`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_register(`ptr`: Long,`username`: RustBuffer.ByValue,`invite`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_device(`ptr`: Long,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -956,6 +962,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_pending(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_text(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_server_info(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_archived(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`archived`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1164,6 +1172,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_create_group() and 0xFFFF) != 57379) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_create_invite() and 0xFFFF) != 32424) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_delete_account() and 0xFFFF) != 36753) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1251,7 +1262,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo() and 0xFFFF) != 30875) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_register() and 0xFFFF) != 31889) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_register() and 0xFFFF) != 49125) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_device() and 0xFFFF) != 3252) {
@@ -1285,6 +1296,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_text() and 0xFFFF) != 43784) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_server_info() and 0xFFFF) != 38423) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_archived() and 0xFFFF) != 16237) {
@@ -1893,6 +1907,12 @@ public interface MessengerClientInterface {
     fun `createGroup`(`title`: kotlin.String, `usernames`: List<kotlin.String>, `colour`: kotlin.String): kotlin.String
     
     /**
+     * A new invite code for someone to sign up with. It works once, for a
+     * week; an account can have 10 waiting at a time.
+     */
+    fun `createInvite`(): Invite
+    
+    /**
      * Leaves every conversation, deletes the account on the server (the
      * username becomes free) and erases this device. Afterwards the client
      * is empty, as on a fresh install.
@@ -2015,7 +2035,11 @@ public interface MessengerClientInterface {
      */
     fun `refreshProfilePhoto`()
     
-    fun `register`(`username`: kotlin.String): Registration
+    /**
+     * Signs up. `invite` is the code a server that lets people in by
+     * invitation needs (see `server_info`); it's ignored by one that doesn't.
+     */
+    fun `register`(`username`: kotlin.String, `invite`: kotlin.String? = null): Registration
     
     /**
      * Signs another device out and takes it out of every chat.
@@ -2070,6 +2094,11 @@ public interface MessengerClientInterface {
     fun `sendPending`()
     
     fun `sendText`(`conversationId`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String?): kotlin.String
+    
+    /**
+     * What the server asks of people signing up. Works before signing up.
+     */
+    fun `serverInfo`(): ServerInfo
     
     fun `setArchived`(`conversationId`: kotlin.String, `archived`: kotlin.Boolean)
     
@@ -2462,6 +2491,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterString.lower(`title`),
         FfiConverterSequenceString.lower(`usernames`),
         FfiConverterString.lower(`colour`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * A new invite code for someone to sign up with. It works once, for a
+     * week; an account can have 10 waiting at a time.
+     */
+    @Throws(MessengerException::class)override fun `createInvite`(): Invite {
+            return FfiConverterTypeInvite.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_create_invite(
+        it,
+        _status)
 }
     }
     )
@@ -2958,14 +3005,19 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
-    @Throws(MessengerException::class)override fun `register`(`username`: kotlin.String): Registration {
+    /**
+     * Signs up. `invite` is the code a server that lets people in by
+     * invitation needs (see `server_info`); it's ignored by one that doesn't.
+     */
+    @Throws(MessengerException::class)override fun `register`(`username`: kotlin.String, `invite`: kotlin.String?): Registration {
             return FfiConverterTypeRegistration.lift(
     callWithHandle {
     uniffiRustCallWithError(MessengerException) { _status ->
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_register(
         it,
         
-        FfiConverterString.lower(`username`),_status)
+        FfiConverterString.lower(`username`),
+        FfiConverterOptionalString.lower(`invite`),_status)
 }
     }
     )
@@ -3165,6 +3217,23 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterString.lower(`conversationId`),
         FfiConverterString.lower(`text`),
         FfiConverterOptionalString.lower(`replyTo`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * What the server asks of people signing up. Works before signing up.
+     */
+    @Throws(MessengerException::class)override fun `serverInfo`(): ServerInfo {
+            return FfiConverterTypeServerInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_server_info(
+        it,
+        _status)
 }
     }
     )
@@ -3880,6 +3949,50 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.write(value.`vanishMode`, buf)
             FfiConverterString.write(value.`colour`, buf)
             FfiConverterOptionalLong.write(value.`safetyChangedMs`, buf)
+    }
+}
+
+
+
+/**
+ * A code someone can sign up with: it works once, until `expires_at_ms`.
+ */
+data class Invite (
+    /**
+     * As people type it: "XXXX-XXXX-XXXX-XXXX".
+     */
+    var `code`: kotlin.String
+    , 
+    var `expiresAtMs`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeInvite: FfiConverterRustBuffer<Invite> {
+    override fun read(buf: ByteBuffer): Invite {
+        return Invite(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Invite) = (
+            FfiConverterString.allocationSize(value.`code`) +
+            FfiConverterULong.allocationSize(value.`expiresAtMs`)
+    )
+
+    override fun write(value: Invite, buf: ByteBuffer) {
+            FfiConverterString.write(value.`code`, buf)
+            FfiConverterULong.write(value.`expiresAtMs`, buf)
     }
 }
 
@@ -4755,6 +4868,45 @@ public object FfiConverterTypeSafetyNumber: FfiConverterRustBuffer<SafetyNumber>
     override fun write(value: SafetyNumber, buf: ByteBuffer) {
             FfiConverterString.write(value.`digits`, buf)
             FfiConverterString.write(value.`qrPayload`, buf)
+    }
+}
+
+
+
+/**
+ * What a server asks of people signing up.
+ */
+data class ServerInfo (
+    /**
+     * Signing up needs an invite code: show a field for it.
+     */
+    var `inviteOnly`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
+    override fun read(buf: ByteBuffer): ServerInfo {
+        return ServerInfo(
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerInfo) = (
+            FfiConverterBoolean.allocationSize(value.`inviteOnly`)
+    )
+
+    override fun write(value: ServerInfo, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`inviteOnly`, buf)
     }
 }
 

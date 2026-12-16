@@ -14,6 +14,8 @@ use tempfile::TempDir;
 
 struct TestServer {
     url: String,
+    /// The server's database, for what only its operator can do.
+    db: std::path::PathBuf,
     /// Where the server keeps uploaded files.
     blobs: std::path::PathBuf,
     _runtime: tokio::runtime::Runtime,
@@ -31,10 +33,19 @@ fn start_server_with(push: PushConfig) -> TestServer {
 fn start_server_full(push: PushConfig, blobs: messenger_server::blobs::BlobConfig) -> TestServer {
     // Every test client connects from one address, and some tests sign up
     // more people than a network may at once; the limits have tests of their own.
-    start_server_limited(push, blobs, false)
+    start_server_as(ServerSettings { push, blobs, ..ServerSettings::default() })
 }
 
-fn start_server_limited(push: PushConfig, blobs: messenger_server::blobs::BlobConfig, rate_limits: bool) -> TestServer {
+#[derive(Default)]
+struct ServerSettings {
+    push: PushConfig,
+    blobs: messenger_server::blobs::BlobConfig,
+    rate_limits: bool,
+    invite_only: bool,
+}
+
+fn start_server_as(settings: ServerSettings) -> TestServer {
+    let ServerSettings { push, blobs, rate_limits, invite_only } = settings;
     let dir = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let config = messenger_server::Config {
@@ -43,11 +54,12 @@ fn start_server_limited(push: PushConfig, blobs: messenger_server::blobs::BlobCo
         push,
         blobs,
         rate_limits,
+        invite_only,
     };
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     runtime.spawn(messenger_server::serve(listener, config, std::future::pending()));
-    TestServer { url, blobs: dir.path().join("blobs"), _runtime: runtime, _dir: dir }
+    TestServer { url, db: dir.path().join("server.db"), blobs: dir.path().join("blobs"), _runtime: runtime, _dir: dir }
 }
 
 struct Devices {
@@ -313,6 +325,60 @@ fn registration_rules() {
 }
 
 #[test]
+fn signing_up_by_invitation() {
+    let net = Devices {
+        server: start_server_as(ServerSettings { invite_only: true, ..ServerSettings::default() }),
+        dir: tempfile::tempdir().unwrap(),
+    };
+    // Before signing up, the app can tell it needs a code.
+    let alice = net.open("alice");
+    assert!(alice.server_info().unwrap().invite_only);
+    assert!(matches!(alice.register("alice"), Err(Error::InviteRequired)));
+    // A typo is caught before anything is sent.
+    assert!(matches!(alice.register_with_invite("alice", Some("not a code")), Err(Error::InviteInvalid)));
+    assert!(matches!(alice.register_with_invite("alice", Some("0000-0000-0000-0000")), Err(Error::InviteInvalid)));
+
+    // The first person comes in with a code from whoever runs the server,
+    // typed however they like.
+    let codes = messenger_server::make_invites(&net.server.db, 1, 7).unwrap();
+    alice.register_with_invite("alice", Some(&codes[0].to_lowercase().replace('-', " "))).unwrap();
+    let mallory = net.open("mallory");
+    assert!(matches!(mallory.register_with_invite("mallory", Some(&codes[0])), Err(Error::InviteInvalid)));
+
+    // Then she invites bob. A taken username doesn't use the code up.
+    let invite = alice.create_invite().unwrap();
+    let week = 7 * 24 * 3600 * 1000;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    assert!(invite.expires_at_ms.abs_diff(now + week) < 60_000);
+    let bob = net.open("bob");
+    assert!(matches!(bob.register_with_invite("alice", Some(&invite.code)), Err(Error::UsernameTaken)));
+    bob.register_with_invite("bob", Some(&invite.code)).unwrap();
+    assert!(matches!(mallory.register_with_invite("mallory", Some(&invite.code)), Err(Error::InviteInvalid)));
+
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "welcome", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&bob, &only_conversation(&bob)), vec!["welcome"]);
+
+    // An account has at most ten codes waiting; bob's, used, doesn't count.
+    for _ in 0..10 {
+        alice.create_invite().unwrap();
+    }
+    assert!(matches!(alice.create_invite(), Err(Error::InvalidInput(_))));
+    bob.create_invite().unwrap();
+}
+
+#[test]
+fn an_open_server_needs_no_invite() {
+    let net = Devices::new();
+    let alice = net.open("alice");
+    assert!(!alice.server_info().unwrap().invite_only);
+    // A code given anyway is ignored.
+    alice.register_with_invite("alice", Some("0000-0000-0000-0000")).unwrap();
+    net.register("bob");
+}
+
+#[test]
 fn key_packages_are_replenished() {
     let net = Devices::new();
     let alice = net.register("alice");
@@ -331,7 +397,7 @@ fn key_packages_are_replenished() {
 #[test]
 fn key_packages_cant_be_drained() {
     let net = Devices {
-        server: start_server_limited(PushConfig::default(), Default::default(), true),
+        server: start_server_as(ServerSettings { rate_limits: true, ..ServerSettings::default() }),
         dir: tempfile::tempdir().unwrap(),
     };
     let alice = net.register("alice");
