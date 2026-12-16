@@ -404,8 +404,16 @@ private struct NameStep: View {
     @State private var showServer = false
     @State private var shake = 0
     @State private var availability = NameAvailability.idle
+    @State private var invite = ""
+    /// Whether the server asks for an invite code; nil if it couldn't be told.
+    @State private var inviteOnly: Bool?
+    @State private var rulesKnown = false
 
     private var cleaned: String { name.trimmingCharacters(in: .whitespaces).lowercased() }
+    private var inviteCode: String? { normalizeInvite(text: invite) }
+    /// A server that asks for a code gets a whole one; one that can't be
+    /// asked gets whatever was typed, and says if it was needed.
+    private var inviteOk: Bool { inviteOnly != true || inviteCode != nil }
     private var valid: Bool { cleaned.range(of: "^[a-z][a-z0-9_.]{2,31}$", options: .regularExpression) != nil }
 
     private var status: (String, Color) {
@@ -530,6 +538,10 @@ private struct NameStep: View {
                     .font(.system(size: 14))
                     .foregroundStyle(status.1)
                     .fixedSize(horizontal: false, vertical: true)
+                if inviteOnly == true || (rulesKnown && inviteOnly == nil) {
+                    inviteField
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
                 Text("Friends find you by your username, so make it one they'll recognise. It's yours for good: it can't be changed, only freed if you delete your account.")
                     .font(.system(size: 14))
                     .lineSpacing(3)
@@ -541,13 +553,24 @@ private struct NameStep: View {
 
                 ServerLine(t: t, expanded: $showServer)
 
-                BigButton(t: t, title: "Continue", enabled: nameOk, busy: model.busy) { submit() }
+                BigButton(t: t, title: "Continue", enabled: nameOk && inviteOk, busy: model.busy) { submit() }
             }
             .padding(.horizontal, 24)
             .padding(.top, 68)
             .padding(.bottom, 24)
         }
         .scrollDismissesKeyboard(.interactively)
+        // Whether this server lets people in by invitation, again whenever
+        // the server changes.
+        .task(id: model.serverURL) {
+            rulesKnown = false
+            let rules = await SignUpRules.inviteOnly(server: model.serverURL)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                inviteOnly = rules
+                rulesKnown = true
+            }
+        }
         // Live: ask the server's directory a moment after typing stops.
         .task(id: cleaned + "|" + model.serverURL) {
             let name = cleaned
@@ -566,8 +589,40 @@ private struct NameStep: View {
         return false
     }
 
+    private var inviteField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Invite code").font(.system(size: 14, weight: .semibold)).foregroundStyle(t.text)
+            HStack(spacing: 8) {
+                TextField("", text: $invite, prompt: Text("XXXX-XXXX-XXXX-XXXX").foregroundStyle(t.sub.opacity(0.7)))
+                    .font(.system(size: 18, design: .monospaced))
+                    .foregroundStyle(t.text)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.characters)
+                    #endif
+                    .onSubmit { submit() }
+                if inviteCode != nil {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(t.ok)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 58)
+            .background(t.field, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(inviteCode != nil ? t.ok : t.text, lineWidth: 2))
+            .animation(.default, value: inviteCode != nil)
+            Text(inviteOnly == true
+                 ? "This server lets people in by invitation. Ask someone on it for a code: they'll find one under You, Invite someone."
+                 : "If you were given an invite code, put it here.")
+                .font(.system(size: 14))
+                .foregroundStyle(t.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     private func submit() {
-        guard nameOk else {
+        guard nameOk, inviteOk else {
             withAnimation(.linear(duration: 0.4)) { shake += 1 }
             return
         }
@@ -575,7 +630,8 @@ private struct NameStep: View {
         PendingFace.drawing = drawing
         PendingFace.photo = kind == 1 ? photo : nil
         PendingFace.set = true
-        Task { await model.register(username: cleaned) }
+        let code = inviteCode
+        Task { await model.register(username: cleaned, invite: code) }
     }
 }
 
@@ -1093,6 +1149,26 @@ private struct RiseIn: ViewModifier {
     }
 }
 
+
+/// Whether a server asks for an invite code to sign up, from GET /v1/server.
+/// A server from before invitations answers 404: no. Nil when it can't be told.
+enum SignUpRules {
+    static func inviteOnly(server: String) async -> Bool? {
+        var base = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        guard let url = URL(string: base + "/v1/server") else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 6
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
+        if status == 404 { return false }
+        guard status == 200,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let inviteOnly = object["invite_only"] as? Bool else { return nil }
+        return inviteOnly
+    }
+}
 
 /// Whether a username is free, from the server's public directory:
 /// 404 is free, 200 is taken; anything else, we can't tell yet.

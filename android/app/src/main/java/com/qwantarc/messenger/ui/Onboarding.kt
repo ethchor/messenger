@@ -1,6 +1,7 @@
 package com.qwantarc.messenger.ui
 
 import androidx.compose.ui.draw.drawBehind
+import com.qwantarc.messenger.core.normalizeInvite
 import com.qwantarc.messenger.userMessage
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -400,6 +401,20 @@ private fun NameStep(t: OnboardTones, state: UiState, model: AppViewModel) {
     }
     val avail = availability?.takeIf { it.first == cleaned }?.second
     val nameOk = valid && avail != Availability.Taken
+    // Whether this server lets people in by invitation, again whenever the
+    // server changes; null if it couldn't be told.
+    var invite by rememberSaveable { mutableStateOf("") }
+    var inviteOnly by remember { mutableStateOf<Boolean?>(null) }
+    var rulesKnown by remember { mutableStateOf(false) }
+    LaunchedEffect(state.serverUrl) {
+        rulesKnown = false
+        inviteOnly = checkInviteOnly(state.serverUrl)
+        rulesKnown = true
+    }
+    val inviteCode = normalizeInvite(invite)
+    // A server that asks for a code gets a whole one; one that can't be asked
+    // gets whatever was typed, and says if it was needed.
+    val inviteOk = inviteOnly != true || inviteCode != null
     val (status, statusColor) = when {
         cleaned.isEmpty() -> "3 to 32 characters, starting with a letter. Then letters, numbers, dots or underscores." to t.sub
         !cleaned.first().isLetter() -> "Start with a letter" to t.bad
@@ -412,11 +427,11 @@ private fun NameStep(t: OnboardTones, state: UiState, model: AppViewModel) {
         else -> "Checking @$cleaned…" to t.sub
     }
     fun submit() {
-        if (!nameOk) { scope.launch { shake.snapTo(0f); shake.animateTo(1f, tween(400)) }; return }
+        if (!nameOk || !inviteOk) { scope.launch { shake.snapTo(0f); shake.animateTo(1f, tween(400)) }; return }
         PendingFace.drawing = if (kind == 0) onboardStickers[sticker].first else null
         PendingFace.photo = if (kind == 1) photo else null
         PendingFace.set = true
-        model.register(cleaned)
+        model.register(cleaned, inviteCode)
     }
 
     Column(
@@ -500,13 +515,45 @@ private fun NameStep(t: OnboardTones, state: UiState, model: AppViewModel) {
             }
         }
         Text(status, fontSize = 14.sp, color = statusColor)
+        AnimatedVisibility(inviteOnly == true || (rulesKnown && inviteOnly == null)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Invite code", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = t.text)
+                val shape = RoundedCornerShape(20.dp)
+                Row(
+                    Modifier.fillMaxWidth().height(58.dp).clip(shape).background(t.field)
+                        .border(2.dp, if (inviteCode != null) t.ok else t.text, shape)
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        if (invite.isEmpty()) Text("XXXX-XXXX-XXXX-XXXX", fontSize = 18.sp, fontFamily = FontFamily.Monospace, color = t.sub.copy(alpha = 0.7f))
+                        BasicTextField(
+                            value = invite,
+                            onValueChange = { invite = it.uppercase() },
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 18.sp, fontFamily = FontFamily.Monospace, color = t.text),
+                            cursorBrush = SolidColor(t.text),
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Invite code" },
+                        )
+                    }
+                    AnimatedVisibility(inviteCode != null) { Icon(Glyphs.Checked, contentDescription = null, tint = t.ok, modifier = Modifier.size(20.dp)) }
+                }
+                Text(
+                    if (inviteOnly == true) "This server lets people in by invitation. Ask someone on it for a code: they'll find one under You, Invite someone."
+                    else "If you were given an invite code, put it here.",
+                    fontSize = 14.sp, lineHeight = 20.sp, color = t.sub,
+                )
+            }
+        }
         Text(
             "Friends find you by your username, so make it one they'll recognise. It's yours for good: it can't be changed, only freed if you delete your account.",
             fontSize = 14.sp, lineHeight = 20.sp, color = Dark,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.VanishAccent).padding(horizontal = 16.dp, vertical = 14.dp),
         )
         ServerLine(t, state, model, showServer) { showServer = it }
-        BigButton(t, "Continue", enabled = nameOk, busy = state.busy) { submit() }
+        BigButton(t, "Continue", enabled = nameOk && inviteOk, busy = state.busy) { submit() }
     }
 }
 
@@ -912,6 +959,33 @@ private fun DoneStep(
 
 
 internal enum class Availability { Checking, Free, Taken, Unknown }
+
+/**
+ * Whether a server asks for an invite code to sign up, from GET /v1/server.
+ * A server from before invitations answers 404: no. Null when it can't be told.
+ */
+internal suspend fun checkInviteOnly(server: String): Boolean? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    runCatching {
+        val url = java.net.URL(server.trim().trimEnd('/') + "/v1/server")
+        val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 6000
+            useCaches = false
+        }
+        try {
+            when (connection.responseCode) {
+                404 -> false
+                200 -> {
+                    val body = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    if (body.has("invite_only")) body.getBoolean("invite_only") else null
+                }
+                else -> null
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrNull()
+}
 
 /** Whether a username is free, from the server's public directory: 404 free, 200 taken. */
 internal suspend fun checkUsername(name: String, server: String): Availability = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

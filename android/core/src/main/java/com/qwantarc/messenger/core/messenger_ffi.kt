@@ -681,6 +681,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_muted_forever(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_normalize_invite(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_account(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_members(
@@ -1011,6 +1013,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_fn_func_muted_forever(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_messenger_ffi_fn_func_normalize_invite(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun ffi_messenger_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_messenger_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1137,6 +1141,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_muted_forever() and 0xFFFF) != 32854) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_normalize_invite() and 0xFFFF) != 9532) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_account() and 0xFFFF) != 22644) {
@@ -6229,6 +6236,22 @@ public object FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer<Lis
     UniffiLib.uniffi_messenger_ffi_fn_func_muted_forever(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * An invite code as someone typed it, written the way the server expects
+         * ("XXXX-XXXX-XXXX-XXXX"), or nil if it can't be one. Forgives case, spaces,
+         * dashes, and O, I or L typed for 0 or 1.
+         */ fun `normalizeInvite`(`text`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_normalize_invite(
+    
+        
+        FfiConverterString.lower(`text`),_status)
 }
     )
     }

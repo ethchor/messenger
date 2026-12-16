@@ -13,6 +13,7 @@ import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
 import com.qwantarc.messenger.core.AttachmentView
 import com.qwantarc.messenger.core.ConversationSummary
+import com.qwantarc.messenger.core.Invite
 import com.qwantarc.messenger.core.LinkedDevice
 import com.qwantarc.messenger.core.LocationShare
 import com.qwantarc.messenger.core.MemberView
@@ -293,9 +294,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return url
     }
 
-    fun register(username: String) = whileBusy {
+    /** Signs up; [invite] is the code a server that lets people in by invitation asks for. */
+    fun register(username: String, invite: String? = null) = whileBusy {
         open(normalizedServerUrl())
-        val registration = core { it.register(username) }
+        val registration = core { it.register(username, invite) }
         _state.update { it.copy(account = registration.account, phase = Phase.RecoveryKey(registration.recoveryKey)) }
     }
 
@@ -374,6 +376,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- account settings (these throw so the settings screen can show errors inline) ----
 
     /** Replaces the recovery key. The old one stops working at once. */
+    /** A new invite code for someone to sign up with: it works once, for a week. */
+    suspend fun createInvite(): Invite = detached { core { it.createInvite() } }
+
+    /** Whether this account's server asks new people for an invite code. */
+    suspend fun serverInviteOnly(): Boolean = core { it.serverInfo() }.inviteOnly
+
     suspend fun newRecoveryKey(): String = detached {
         val key = core { it.newRecoveryKey() }
         _state.update { it.copy(unconfirmedRecoveryKey = key) }

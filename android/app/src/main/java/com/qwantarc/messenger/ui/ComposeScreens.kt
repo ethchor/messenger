@@ -283,6 +283,9 @@ private fun NewChatContent(state: UiState, model: AppViewModel, onDismiss: () ->
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val me = state.account?.username ?: ""
+    // On a server that lets people in by invitation, a friend needs a code, not just a username.
+    var inviteOnly by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) { inviteOnly = runCatching { model.serverInviteOnly() }.getOrNull() }
     val name = cleanName(query)
     val people = state.conversations.filter { it.kind == ConversationKind.DIRECT && !it.blocked }
     val matching = if (name.isEmpty()) people else people.filter { it.title.lowercase().contains(name) }
@@ -331,12 +334,23 @@ private fun NewChatContent(state: UiState, model: AppViewModel, onDismiss: () ->
         ) {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 ShapeCard("New group", "Friends, family, the hike crew", Palette.Green, ShapeKind.Clover, Modifier.weight(1f), onClick = onGroup)
-                ShapeCard("Invite a friend", "Share @$me so they find you", Palette.Marigold, ShapeKind.Heart, Modifier.weight(1f), delayMs = 120) {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "Find me on Messenger: @$me")
+                val needsCode = inviteOnly == true
+                ShapeCard("Invite a friend", if (needsCode) "A code to sign up with, and @$me" else "Share @$me so they find you", Palette.Marigold, ShapeKind.Heart, Modifier.weight(1f), delayMs = 120) {
+                    if (needsCode) {
+                        scope.launch {
+                            try {
+                                shareInvite(context, state.account?.serverUrl ?: state.serverUrl, model.createInvite(), me)
+                            } catch (e: Exception) {
+                                model.showToast(e.userMessage)
+                            }
+                        }
+                    } else {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, "Find me on Messenger: @$me")
+                        }
+                        context.startActivity(Intent.createChooser(send, null))
                     }
-                    context.startActivity(Intent.createChooser(send, null))
                 }
             }
             AnimatedContent(lookup, transitionSpec = { (scaleIn(initialScale = 0.6f, animationSpec = spring(dampingRatio = 0.6f)) + fadeIn()) togetherWith fadeOut() }, label = "lookup") { found ->

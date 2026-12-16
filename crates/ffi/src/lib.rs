@@ -1087,6 +1087,14 @@ pub fn muted_forever() -> i64 {
     core::MUTED_FOREVER
 }
 
+/// An invite code as someone typed it, written the way the server expects
+/// ("XXXX-XXXX-XXXX-XXXX"), or nil if it can't be one. Forgives case, spaces,
+/// dashes, and O, I or L typed for 0 or 1.
+#[uniffi::export]
+pub fn normalize_invite(text: String) -> Option<String> {
+    core::normalize_invite(&text)
+}
+
 #[uniffi::export]
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()

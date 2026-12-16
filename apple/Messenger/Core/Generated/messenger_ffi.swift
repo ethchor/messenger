@@ -5105,6 +5105,19 @@ public func mutedForever() -> Int64  {
     )
 })
 }
+/**
+ * An invite code as someone typed it, written the way the server expects
+ * ("XXXX-XXXX-XXXX-XXXX"), or nil if it can't be one. Forgives case, spaces,
+ * dashes, and O, I or L typed for 0 or 1.
+ */
+public func normalizeInvite(text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_normalize_invite(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -5128,6 +5141,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_muted_forever() != 32854) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_normalize_invite() != 9532) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_account() != 22644) {

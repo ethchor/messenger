@@ -646,6 +646,11 @@ int64_t uniffi_messenger_ffi_fn_func_muted_forever(RustCallStatus *_Nonnull out_
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_NORMALIZE_INVITE
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_NORMALIZE_INVITE
+RustBuffer uniffi_messenger_ffi_fn_func_normalize_invite(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_FFI_MESSENGER_FFI_RUSTBUFFER_ALLOC
 #define UNIFFI_FFIDEF_FFI_MESSENGER_FFI_RUSTBUFFER_ALLOC
 RustBuffer ffi_messenger_ffi_rustbuffer_alloc(uint64_t size, RustCallStatus *_Nonnull out_status
@@ -921,6 +926,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_max_pinned(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MUTED_FOREVER
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MUTED_FOREVER
 uint16_t uniffi_messenger_ffi_checksum_func_muted_forever(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_NORMALIZE_INVITE
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_NORMALIZE_INVITE
+uint16_t uniffi_messenger_ffi_checksum_func_normalize_invite(void
     
 );
 #endif

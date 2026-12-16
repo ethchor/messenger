@@ -193,11 +193,13 @@ final class AppModel {
         return url
     }
 
-    func register(username: String) async {
+    /// Signs up. `invite` is the code a server that lets people in by
+    /// invitation asks for.
+    func register(username: String, invite: String? = nil) async {
         await whileBusy {
             try await self.open(serverURL: self.normalizedServerURL())
             let client = try self.requireClient()
-            let registration = try await self.core.run { try client.register(username: username) }
+            let registration = try await self.core.run { try client.register(username: username, invite: invite) }
             self.account = registration.account
             self.phase = .recoveryKey(registration.recoveryKey)
         }
@@ -224,6 +226,18 @@ final class AppModel {
     }
 
     // MARK: - Account settings (these throw so the settings screen can show errors inline)
+
+    /// A new invite code for someone to sign up with: it works once, for a week.
+    func createInvite() async throws -> Invite {
+        let client = try requireClient()
+        return try await core.run { try client.createInvite() }
+    }
+
+    /// Whether this account's server asks new people for an invite code.
+    func serverInviteOnly() async throws -> Bool {
+        let client = try requireClient()
+        return try await core.run { try client.serverInfo() }.inviteOnly
+    }
 
     /// Replaces the recovery key. The old one stops working at once.
     func newRecoveryKey() async throws -> String {
