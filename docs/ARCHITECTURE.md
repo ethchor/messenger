@@ -60,6 +60,16 @@ Every member reads the same mailbox in the same order, so messages are shown in 
 - Both then erase the local database. The server side goes first, so if the server can't be reached nothing changes; if the app stops halfway, the wipe finishes on the next start.
 - **Panic wipe** only erases the local database, at once: nothing is sent, so it works with no connection, and neither the server nor contacts notice. The recovery key brings the account back, without the old messages. Until the database is encrypted with a key held by the Keychain or Keystore, erasing relies on the platform's file encryption to make the deleted files unreadable.
 
+## One chat per person
+
+A 1:1 chat that ended and is started again carries on: the old chat's messages fold into the new one, below what it has. Starting a chat first fetches any invitation already waiting, so a chat someone has just started with us is joined rather than doubled.
+
+Two people can still start chats with each other at the same moment, before either has seen the other's (or two devices of one person can). Every device then keeps the one with the smaller group id, so all agree without asking anyone, and merges the other into it:
+
+- What's in the dropped chat moves into the kept one, below what it has, and so does whatever arrives in it later, so a message sent just before someone's phone went quiet still shows. Its own notes ("bob started this chat") don't.
+- Our messages still waiting to go out there are moved to the kept chat and encrypted for its group instead; ones the server has already taken are folded in once they're back.
+- Each device leaves the dropped chat, which ends like any 1:1 chat someone leaves, and then goes. Until then it's out of the list, and anything the apps do with its id goes to the kept chat, so a chat open on screen while it's merged carries on.
+
 ## Receipts and typing
 
 Read receipts and typing indicators are application messages, encrypted like any other. Receivers keep typing state in memory only, and it expires after 6 seconds. A typing message that loses a race with a commit is dropped rather than re-sent. Each setting works both ways: with read receipts off, we neither send them nor show other people's.
@@ -143,4 +153,3 @@ The calls anyone can make without signing in are rate-limited per client address
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
 - The server could show different members different orders (a fork). Members would detect it by comparing MLS epoch authenticators, which is planned for the safety-number screen.
 - Messages wait 30 days on the server. A device offline longer than that misses commits and has to be re-added.
-- Two people starting a 1:1 chat with each other at the same moment get two chats.

@@ -28,8 +28,8 @@ use tls_codec::{DeserializeBytes, Serialize as _};
 use crate::{
     api::PostResult,
     client::{
-        is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, Client, Ctx, Op, COMMIT_PROPOSALS_OP, LEAVE_OP,
-        TYPING_TTL_MS,
+        is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Op,
+        COMMIT_PROPOSALS_OP, LEAVE_OP, TYPING_TTL_MS,
     },
     error::mls,
     keys,
@@ -143,6 +143,14 @@ impl Client {
         }
         if let Err(e) = self.purge_deleted() {
             log::warn!("finishing deleted chats: {e}");
+        }
+        // What arrived in chats merged into another moves over.
+        match self.with_tx(|ctx| store::fold_merged(ctx.conn)) {
+            Ok((changed, files)) => {
+                media::remove_files(&files);
+                report.updated_conversations.extend(changed.iter().map(hex::encode));
+            }
+            Err(e) => log::warn!("folding merged chats: {e}"),
         }
         report.pending_outbox = store::outbox_len(&self.lock()?.conn)?;
         report.unsent_media = store::unsent_media(&self.lock()?.conn)?.len() as u32;
@@ -683,6 +691,34 @@ fn lose_commit(ctx: &Ctx<'_>, row: &OutboxRow) -> Result<()> {
     Ok(())
 }
 
+/// Two 1:1 chats going with one person: both started one at the same moment,
+/// before either saw the other's (or two of one person's devices did). Every
+/// device keeps the one with the smaller id, so they all agree without
+/// asking anyone. The others are merged into it, what's in them moving over
+/// now and as it arrives, and left; they go once they've ended.
+fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str) -> Result<()> {
+    let mut chats = store::unmerged_directs_with(ctx.conn, peer)?;
+    // One already being left (deleted) is going anyway.
+    let mut going = Vec::new();
+    for chat in &chats {
+        if leaving(ctx.conn, &chat.id)? {
+            going.push(chat.id.clone());
+        }
+    }
+    chats.retain(|chat| !going.contains(&chat.id));
+    if chats.len() < 2 {
+        return Ok(());
+    }
+    let keep = chats.remove(0);
+    for other in &chats {
+        store::set_merged_into(ctx.conn, &other.id, &keep.id)?;
+        store::move_unsent(ctx.conn, &other.id, &keep.id)?;
+        queue_leave(ctx, other)?;
+    }
+    store::fold_merged(ctx.conn)?;
+    Ok(())
+}
+
 fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result<Vec<u8>> {
     let message = MlsMessageIn::tls_deserialize_exact_bytes(payload).map_err(mls)?;
     let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
@@ -752,6 +788,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     // from the old one.
     if let (true, Some(peer)) = (direct, conv.peer_username.as_deref()) {
         store::absorb_ended_direct(conn, peer, &id)?;
+        merge_duplicate_directs(ctx, peer)?;
     }
     // So the others can wake us for their messages, and see our avatar.
     share_wake_token(ctx, &conv)?;

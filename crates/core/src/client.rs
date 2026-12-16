@@ -617,7 +617,7 @@ impl Client {
     /// processed it; until then the conversation shows as leaving and takes
     /// no new messages from us.
     pub fn leave_conversation(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         self.with_tx(|ctx| {
             let conv = store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
             if !conv.active {
@@ -657,7 +657,7 @@ impl Client {
     /// Tells the others whether we're typing. Call it as the draft changes;
     /// repeated calls are throttled, and a sent message clears it for them.
     pub fn set_typing(&self, conversation_id: &str, typing: bool) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         if !self.privacy_settings()?.typing_indicators {
             return Ok(());
         }
@@ -696,7 +696,7 @@ impl Client {
 
     /// Usernames of the people typing in a conversation right now.
     pub fn typing_users(&self, conversation_id: &str) -> Result<Vec<String>> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let now = store::now_ms();
         let mut state = self.typing.lock().map_err(|_| Error::Internal("typing lock".into()))?;
         state.incoming.retain(|_, (_, expires)| *expires > now);
@@ -859,13 +859,19 @@ impl Client {
         if let Some(existing) = store::active_direct_with(&self.lock()?.conn, &username)? {
             return Ok(hex::encode(existing.id));
         }
+        // They may have started one with us that's waiting to be fetched.
+        self.settle();
+        if let Some(existing) = store::active_direct_with(&self.lock()?.conn, &username)? {
+            return Ok(hex::encode(existing.id));
+        }
         let mut invitees = self.invitees(&username)?;
         invitees.extend(self.own_other_devices()?);
         let id = self.create_conversation(Kind::Direct, "", "", Some(&username), invitees)?;
         // A chat that ended before carries on in this one.
         store::absorb_ended_direct(&self.lock()?.conn, &username, &id)?;
         self.settle();
-        Ok(hex::encode(id))
+        // If theirs crossed ours, the two were merged: this is the one kept.
+        Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &id)?))
     }
 
     /// Creates a group with the given members, in one of [`GROUP_COLOURS`]
@@ -889,7 +895,7 @@ impl Client {
     /// Renames a group. Everyone in it sees the new name once the change
     /// is committed; there are no admins, so anyone in it can.
     pub fn rename_group(&self, conversation_id: &str, title: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let title = check_group_title(title)?.to_string();
         self.with_tx(|ctx| {
             let conv = store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
@@ -960,7 +966,7 @@ impl Client {
     }
 
     pub fn add_members(&self, conversation_id: &str, usernames: &[String]) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let conv = self.conversation_row(&id)?;
         if conv.kind == conversation_kind::DIRECT {
             return Err(Error::InvalidInput("start a group to chat with more people".into()));
@@ -981,7 +987,7 @@ impl Client {
     }
 
     pub fn remove_member(&self, conversation_id: &str, username: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let username = normalize_username(username).map_err(|e| Error::InvalidInput(e.to_string()))?;
         self.with_tx(|ctx| {
             let conv = store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
@@ -1048,7 +1054,7 @@ impl Client {
             return Err(Error::InvalidInput("message is too long".into()));
         }
         let reply_to = reply_to.map(parse_id).transpose()?;
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec();
         let sent_at_ms = store::now_ms() as u64;
         self.with_tx(|ctx| {
@@ -1160,7 +1166,7 @@ impl Client {
         body: Body,
         apply_locally: impl FnOnce(&Ctx<'_>, &ConversationRow) -> Result<()>,
     ) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let content = Content {
             id: keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec(),
             sent_at_ms: store::now_ms() as u64,
@@ -1179,7 +1185,7 @@ impl Client {
     /// in it if read receipts are on. Replies in threads are read in their
     /// thread (see `mark_thread_read`).
     pub fn mark_read(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let queued = self.with_tx(|ctx| {
             store::mark_read(ctx.conn, &id)?;
             // Read here is read on our other devices too.
@@ -1199,7 +1205,7 @@ impl Client {
     /// Marks the replies in a thread read, with a read receipt for them if
     /// read receipts are on. `message_id` is the thread's first message.
     pub fn mark_thread_read(&self, conversation_id: &str, message_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let root = parse_id(message_id)?;
         let queued = self.with_tx(|ctx| {
             store::mark_thread_read(ctx.conn, &id, &root)?;
@@ -1214,6 +1220,14 @@ impl Client {
 
     /// Runs the outbox and a non-waiting sync, ignoring network errors: the
     /// work is saved and the next sync picks it up.
+    /// The chat an app means by `conversation_id`: that chat, or, if it was
+    /// merged into another with the same person, that one. So a chat that's
+    /// open on screen while it's merged carries on.
+    pub(crate) fn chat_id(&self, conversation_id: &str) -> Result<Vec<u8>> {
+        let id = parse_id(conversation_id)?;
+        store::resolve_merged(&self.lock()?.conn, &id)
+    }
+
     pub(crate) fn settle(&self) {
         if let Err(e) = self.sync(0) {
             log::info!("sync after change failed, will retry: {e}");

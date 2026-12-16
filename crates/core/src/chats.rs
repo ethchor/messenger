@@ -3,7 +3,7 @@
 //! server or to the people in the chat.
 
 use crate::{
-    client::{parse_id, Client},
+    client::Client,
     store::{self, conversation_kind},
     Error, Result,
 };
@@ -16,7 +16,7 @@ pub const MUTED_FOREVER: i64 = i64::MAX;
 
 impl Client {
     fn update_prefs(&self, conversation_id: &str, change: impl FnOnce(&mut store::ConversationPrefs)) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
         let mut prefs = store::conversation_prefs(&state.conn, &id)?;
@@ -36,7 +36,7 @@ impl Client {
     /// Pins a chat to the top of the list, or unpins it. At most
     /// [`MAX_PINNED`] chats are pinned.
     pub fn set_pinned(&self, conversation_id: &str, pinned: bool) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         if pinned {
             let state = self.lock()?;
             let already = store::conversation_prefs(&state.conn, &id)?.pinned_at.is_some();
@@ -108,7 +108,7 @@ impl Client {
 
     /// Deletes a chat's messages and files on this device. The chat stays.
     pub fn clear_conversation(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let paths = self.with_tx(|ctx| {
             store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
             store::clear_conversation(ctx.conn, &id)
@@ -121,7 +121,7 @@ impl Client {
     /// (a 1:1 chat ends; we leave a group), and disappears from the list at
     /// once; it's gone for good when the leaving is done.
     pub fn delete_conversation(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let active = {
             let state = self.lock()?;
             store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?.active

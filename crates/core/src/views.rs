@@ -294,11 +294,13 @@ impl Client {
         let mut out = Vec::new();
         let now = store::now_ms();
         let mut pinned_at = std::collections::HashMap::new();
+        let merged = store::merged_ids(conn)?;
         for c in store::conversations(conn)? {
             let prefs = store::conversation_prefs(conn, &c.id)?;
-            // Deleted, and still leaving: gone from the list already. Our
-            // devices' own group is never a chat.
-            if prefs.hidden || c.kind == conversation_kind::DEVICES {
+            // Deleted, and still leaving: gone from the list already. So is a
+            // chat merged into another with the same person. Our devices' own
+            // group is never a chat.
+            if prefs.hidden || merged.contains(&c.id) || c.kind == conversation_kind::DEVICES {
                 continue;
             }
             let mut preview: Option<(String, String, bool, bool, bool)> = None;
@@ -370,17 +372,15 @@ impl Client {
     }
 
     pub fn conversation(&self, conversation_id: &str) -> Result<ConversationSummary> {
-        self.conversations()?
-            .into_iter()
-            .find(|c| c.id == conversation_id.trim().to_ascii_lowercase())
-            .ok_or(Error::ConversationNotFound)
+        let id = hex::encode(self.chat_id(conversation_id)?);
+        self.conversations()?.into_iter().find(|c| c.id == id).ok_or(Error::ConversationNotFound)
     }
 
     /// The latest `limit` messages in the chat, oldest first. Replies in
     /// threads are left out: they're counted in the `thread` of the message
     /// they hang off (see `thread_messages`).
     pub fn messages(&self, conversation_id: &str, limit: u32) -> Result<Vec<MessageView>> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
         let mut views = MessageViews::new(&state.conn, &me, &id)?;
@@ -394,7 +394,7 @@ impl Client {
     /// A thread: the message it hangs off, then the latest `limit` replies,
     /// oldest first. `message_id` is the first message or any reply in it.
     pub fn thread_messages(&self, conversation_id: &str, message_id: &str, limit: u32) -> Result<Vec<MessageView>> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let target = parse_id(message_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
@@ -415,7 +415,7 @@ impl Client {
         Ok(first)
     }
     pub fn members(&self, conversation_id: &str) -> Result<Vec<MemberView>> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().ok_or(Error::NotRegistered)?.account_id.clone();
         let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
@@ -441,13 +441,13 @@ impl Client {
     /// (compare in person, or scan the QR code), no one is in the middle.
     /// The safety number was compared in person: it stops showing as changed.
     pub fn mark_safety_checked(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         store::clear_safety_changed(&state.conn, &id)
     }
 
     pub fn safety_number(&self, conversation_id: &str) -> Result<SafetyNumber> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().ok_or(Error::NotRegistered)?.account_id.clone();
         let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;

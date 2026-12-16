@@ -1547,6 +1547,80 @@ fn files_go_through_a_bucket() {
 
 /// Ending a 1:1 chat and starting one again with the same person carries on
 /// in one chat, on both sides, with the old messages first.
+/// Alice starts a chat with bob that doesn't reach the server before bob
+/// starts his with her: neither has seen the other's.
+fn crossed_chats(net: &Devices) -> (Client, Client, String, String) {
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    alice.inject_fault(Some("commit-created"));
+    let a = alice.start_direct_chat("bob").unwrap();
+    drop(alice);
+    let b = bob.start_direct_chat("alice").unwrap();
+    assert_ne!(a, b);
+    (net.open("alice"), bob, a, b)
+}
+
+#[test]
+fn two_people_starting_a_chat_at_once_end_up_with_one() {
+    let net = Devices::new();
+    let (alice, bob, a, b) = crossed_chats(&net);
+    alice.send_text(&a, "hi bob", None).unwrap();
+    bob.send_text(&b, "hi alice", None).unwrap();
+    settle(&[&alice, &bob]);
+    settle(&[&alice, &bob]);
+
+    // Both keep the same one, with everything said in either.
+    let kept = a.clone().min(b.clone());
+    for client in [&alice, &bob] {
+        assert_eq!(only_conversation(client), kept);
+        let mut said = texts(client, &kept);
+        said.sort();
+        assert_eq!(said, vec!["hi alice", "hi bob"]);
+        // The dropped chat's own notes don't come along: at most the kept
+        // chat's own "alice started this chat" (its creator has none).
+        let started = notices(client, &kept).iter().filter(|n| n.contains("started this chat")).count();
+        assert!(started <= 1, "{:?}", notices(client, &kept));
+        assert!(!notices(client, &kept).iter().any(|n| n.contains("left")), "{:?}", notices(client, &kept));
+        assert!(client.conversation(&kept).unwrap().active);
+    }
+    // A chat left open on the dropped one carries on in the kept one.
+    let dropped = if kept == a { &a } else { &b };
+    let (on_dropped, other) = if dropped == &a { (&alice, &bob) } else { (&bob, &alice) };
+    on_dropped.send_text(dropped, "one chat now", None).unwrap();
+    assert_eq!(on_dropped.conversation(dropped).unwrap().id, kept);
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(other, &kept).last().map(String::as_str), Some("one chat now"));
+    // Starting a chat again finds it.
+    assert_eq!(alice.start_direct_chat("bob").unwrap(), kept);
+    assert_eq!(bob.start_direct_chat("alice").unwrap(), kept);
+}
+
+#[test]
+fn a_merged_chat_shows_what_someone_said_before_going_quiet() {
+    let net = Devices::new();
+    let (alice, bob, a, b) = crossed_chats(&net);
+    bob.send_text(&b, "are you there?", None).unwrap();
+    // Bob's phone goes in a drawer: he never sees alice's chat, and nobody
+    // finishes taking him out of whichever is dropped.
+    drop(bob);
+    settle(&[&alice]);
+    settle(&[&alice]);
+    let kept = a.min(b);
+    assert_eq!(only_conversation(&alice), kept);
+    assert_eq!(texts(&alice, &kept), vec!["are you there?"]);
+}
+
+#[test]
+fn a_chat_already_waiting_is_joined_rather_than_doubled() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let a = alice.start_direct_chat("bob").unwrap();
+    // Bob hasn't synced since: starting his own finds hers.
+    assert_eq!(bob.start_direct_chat("alice").unwrap(), a);
+    assert_eq!(only_conversation(&bob), a);
+}
+
 #[test]
 fn a_restarted_chat_carries_on_in_one_chat() {
     let net = Devices::new();

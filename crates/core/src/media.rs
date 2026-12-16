@@ -435,7 +435,7 @@ impl Client {
         if caption.len() > MAX_TEXT_BYTES {
             return Err(Error::InvalidInput("the caption is too long".into()));
         }
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let reply_to = reply_to.map(parse_id).transpose()?;
         let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec();
         let media = self.media_dir()?;
@@ -641,7 +641,7 @@ impl Client {
         if to.is_empty() || to.len() > MAX_FORWARD_CHATS {
             return Err(Error::InvalidInput(format!("forward to 1 to {MAX_FORWARD_CHATS} chats at a time")));
         }
-        let from = parse_id(conversation_id)?;
+        let from = self.chat_id(conversation_id)?;
         let content_id = parse_id(message_id)?;
         let (text, rows) = {
             let state = self.lock()?;
@@ -694,7 +694,7 @@ impl Client {
     }
 
     pub fn download_attachment(&self, conversation_id: &str, message_id: &str, position: u32) -> Result<String> {
-        let conversation = parse_id(conversation_id)?;
+        let conversation = self.chat_id(conversation_id)?;
         let content_id = parse_id(message_id)?;
         let position = i64::from(position);
         let key = (conversation.clone(), content_id.clone(), position);

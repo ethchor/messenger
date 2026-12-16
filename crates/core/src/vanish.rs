@@ -6,7 +6,7 @@
 use messenger_protocol::v1::{content::Body, Screenshot, VanishMode};
 
 use crate::{
-    client::{parse_id, Client},
+    client::Client,
     engine::system_message,
     store::{self, conversation_kind},
     Error, Result,
@@ -15,7 +15,7 @@ use crate::{
 impl Client {
     /// Turns vanish mode on or off in a 1:1 chat, for both people.
     pub fn set_vanish_mode(&self, conversation_id: &str, on: bool) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         {
             let state = self.lock()?;
             let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
@@ -44,7 +44,7 @@ impl Client {
     /// seen go (everything that came in, and ours once the other person has
     /// read them).
     pub fn close_conversation(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let files = self.with_tx(|ctx| store::delete_vanished(ctx.conn, &id, true))?;
         crate::media::remove_files(&files);
         Ok(())
@@ -53,7 +53,7 @@ impl Client {
     /// Tells the other person we took a screenshot, if the chat is in vanish
     /// mode. Does nothing otherwise.
     pub fn report_screenshot(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         if !store::is_vanish(&self.lock()?.conn, &id)? {
             return Ok(());
         }
