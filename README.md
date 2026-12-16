@@ -312,6 +312,7 @@ cargo run -p messenger-server -- --listen 0.0.0.0:8080
 | `--allow-private-push` | off | Allow Web Push endpoints on private networks, for a push service on your LAN |
 | `--apns-key`, `--apns-key-id`, `--apns-team-id` | none | Apple push key, for notifications on iPhone and Mac |
 | `--apns-topic` | `com.qwantarc.messenger` | The app's bundle id |
+| `--no-rate-limits` | off | Don't limit how fast anyone can sign up, look people up or claim key packages; only for load tests |
 
 Each flag can also be set in the environment, as `MESSENGER_LISTEN`, `MESSENGER_DB` and so on.
 

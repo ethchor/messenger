@@ -29,6 +29,12 @@ fn start_server_with(push: PushConfig) -> TestServer {
 }
 
 fn start_server_full(push: PushConfig, blobs: messenger_server::blobs::BlobConfig) -> TestServer {
+    // Every test client connects from one address, and some tests sign up
+    // more people than a network may at once; the limits have tests of their own.
+    start_server_limited(push, blobs, false)
+}
+
+fn start_server_limited(push: PushConfig, blobs: messenger_server::blobs::BlobConfig, rate_limits: bool) -> TestServer {
     let dir = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let config = messenger_server::Config {
@@ -36,6 +42,7 @@ fn start_server_full(push: PushConfig, blobs: messenger_server::blobs::BlobConfi
         retention: Duration::from_secs(3600),
         push,
         blobs,
+        rate_limits,
     };
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -319,6 +326,37 @@ fn key_packages_are_replenished() {
     }
     settle(&[&alice]);
     assert_eq!(alice.conversations().unwrap().len(), 22);
+}
+
+#[test]
+fn key_packages_cant_be_drained() {
+    let net = Devices {
+        server: start_server_limited(PushConfig::default(), Default::default(), true),
+        dir: tempfile::tempdir().unwrap(),
+    };
+    let alice = net.register("alice");
+    // Anyone can claim alice's key packages, without signing in. Only a few of
+    // her one-time ones go out; after that every claim gets her last-resort
+    // package, which isn't used up, so she stays reachable.
+    let claim = || -> Vec<u8> {
+        let mut response =
+            ureq::post(&format!("{}/v1/directory/alice/key-package", net.server.url)).send_empty().unwrap();
+        response.body_mut().read_to_vec().unwrap()
+    };
+    let claimed: Vec<Vec<u8>> = (0..12).map(|_| claim()).collect();
+    let mut one_time = claimed[..6].to_vec();
+    one_time.sort();
+    one_time.dedup();
+    assert_eq!(one_time.len(), 6, "the first claims each get a key package of their own");
+    assert!(claimed[6..].iter().all(|kp| kp == &claimed[6]), "then the same last-resort one");
+    assert!(!one_time.contains(&claimed[6]));
+
+    // Adding her still works, with the package she has to spare.
+    let bob = net.register("bob");
+    let chat = bob.start_direct_chat("alice").unwrap();
+    bob.send_text(&chat, "hi", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&alice, &only_conversation(&alice)), vec!["hi"]);
 }
 
 fn notices(client: &Client, conversation: &str) -> Vec<String> {

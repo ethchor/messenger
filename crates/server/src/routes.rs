@@ -4,6 +4,7 @@ use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, OriginalUri, Path, State},
     http::{HeaderMap, Method, StatusCode},
+    middleware,
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
     Json, Router,
@@ -19,7 +20,11 @@ use messenger_protocol::{
 };
 use tower_http::trace::TraceLayer;
 
-use crate::{auth, blobs, db, key_packages, push, ApiError, AppState};
+use crate::{
+    auth, blobs, db, key_packages,
+    limits::{self, Kind},
+    push, ApiError, AppState,
+};
 
 /// Longest a fetch may wait for new messages.
 const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -29,14 +34,20 @@ const MAX_CURSORS: usize = 1000;
 const MAX_UPLOAD: usize = 100;
 
 pub fn router(state: Arc<AppState>) -> Router {
+    // Only the calls anyone can make without signing in are rate-limited;
+    // signed ones answer to an account, and file uploads have their quota.
+    let limited = {
+        let state = state.clone();
+        move |kind: Kind| middleware::from_fn_with_state((state.clone(), kind), limits::limit)
+    };
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
-        .route("/v1/accounts", post(register))
-        .route("/v1/accounts/recover", post(recover))
+        .route("/v1/accounts", post(register).route_layer(limited(Kind::SignUp)))
+        .route("/v1/accounts/recover", post(recover).route_layer(limited(Kind::SignUp)))
         .route("/v1/accounts/me", delete(delete_account))
         .route("/v1/accounts/me/recovery-key", post(new_recovery_key))
-        .route("/v1/directory/{username}", get(directory))
-        .route("/v1/directory/{username}/key-package", post(claim_key_package))
+        .route("/v1/directory/{username}", get(directory).route_layer(limited(Kind::Directory)))
+        .route("/v1/directory/{username}/key-package", post(claim_key_package).route_layer(limited(Kind::Claim)))
         .route("/v1/key-packages", post(upload_key_packages).delete(delete_key_packages))
         .route("/v1/key-packages/count", get(key_package_count))
         .route("/v1/mailboxes/{mailbox}/messages", post(post_message))
@@ -47,15 +58,24 @@ pub fn router(state: Arc<AppState>) -> Router {
         // Uploads stream to disk, so the body limit below doesn't apply.
         .route("/v1/blobs/{id}", put(blobs::upload_blob).get(blobs::download_blob))
         .route("/v1/blobs/{id}/done", post(blobs::finish_blob))
-        .route("/v1/directory/{username}/devices", get(crate::devices::directory_devices))
-        .route("/v1/directory/{username}/device-key-packages", post(crate::devices::claim_device_key_packages))
+        .route(
+            "/v1/directory/{username}/devices",
+            get(crate::devices::directory_devices).route_layer(limited(Kind::Directory)),
+        )
+        .route(
+            "/v1/directory/{username}/device-key-packages",
+            post(crate::devices::claim_device_key_packages).route_layer(limited(Kind::Claim)),
+        )
         .route(
             "/v1/directory/{username}/devices/{device_id}/key-package",
-            post(crate::devices::claim_device_key_package),
+            post(crate::devices::claim_device_key_package).route_layer(limited(Kind::Claim)),
         )
         .route("/v1/devices", get(crate::devices::list_devices).post(crate::devices::register_device))
         .route("/v1/devices/{device_id}", delete(crate::devices::remove_device))
-        .route("/v1/links/{link_id}", put(crate::devices::put_link).get(crate::devices::take_link))
+        .route(
+            "/v1/links/{link_id}",
+            put(crate::devices::put_link).merge(get(crate::devices::take_link).route_layer(limited(Kind::Link))),
+        )
         // Base64 inflates payloads by a third; leave room for JSON framing.
         .layer(DefaultBodyLimit::max(MAX_PAYLOAD_BYTES * 2))
         .layer(TraceLayer::new_for_http())
@@ -227,12 +247,13 @@ async fn claim_key_package(
 ) -> Result<Json<KeyPackageResponse>, ApiError> {
     let username = normalize_username(&username).map_err(|e| ApiError::bad_request(e.to_string()))?;
     state
-        .with_db(move |conn, _| {
+        .with_db(move |conn, state| {
             let account =
                 db::account_by_username(conn, &username)?.ok_or_else(|| ApiError::not_found("no such user"))?;
             // Apps from before linked devices invite the first device only.
             let first = db::first_device(conn, &account)?.ok_or_else(|| ApiError::not_found("no such user"))?;
-            let key_package = db::claim_key_package(conn, &first.device_id)?.ok_or_else(|| {
+            let one_time = state.limits.one_time_key_package(&first.device_id);
+            let key_package = db::claim_key_package(conn, &first.device_id, one_time)?.ok_or_else(|| {
                 ApiError::new(StatusCode::NOT_FOUND, error_code::NO_KEY_PACKAGES, "user has no key packages left")
             })?;
             Ok(Json(KeyPackageResponse { key_package }))

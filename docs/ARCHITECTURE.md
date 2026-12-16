@@ -128,6 +128,14 @@ Files are fetched by id alone, but whoever fetches one does so from an IP addres
 
 With notifications on, the server also learns which accounts each message wakes, and so who is in a chat with whom, much as Signal's server knows the recipients of every message. The push service (a UnifiedPush distributor's server, or Apple's) sees when a device gets a push, but not who it's from. Turning notifications off takes both away.
 
+### Rate limits
+
+The calls anyone can make without signing in are rate-limited per client address: signing up and recovering (10 at once, then one every 6 minutes), looking people up (60 at once, then one every 2 s), claiming key packages (60 at once, then one a minute) and collecting a link bundle (60 at once, then one a second). Over the limit, the server answers 429 with `Retry-After`, and the apps say to wait a minute. Signed calls answer to an account instead, and file uploads have their own quota.
+
+- The limits are kept in memory only. Each client is counted by its address (an IPv6 address by its /64), hashed under a key made when the server starts, so no address is stored, logged or kept across restarts.
+- Behind the Cloudflare Tunnel or Caddy every connection comes from the proxy, so the server takes the client's address from `CF-Connecting-IP`, or else the last `X-Forwarded-For` entry. It believes those only on a connection from a loopback or private address, so nobody connecting directly can pose as someone else.
+- Each device's one-time key packages go out at most 6 at once and then 2 an hour, whoever asks. Past that, a claim gets the device's last-resort package, which isn't used up. So nobody can run someone's key packages out faster than their device tops them up (to 20, when it finds fewer than 8, checking every six hours), and they stay reachable throughout.
+
 ## Known gaps
 
 - Local database: plain SQLite for now. SQLCipher with a raw key from the Keychain/Keystore is next.

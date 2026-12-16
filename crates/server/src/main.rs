@@ -65,6 +65,10 @@ struct Args {
     /// The iPhone app's bundle id.
     #[arg(long, env = "MESSENGER_APNS_TOPIC", default_value = "com.qwantarc.messenger")]
     apns_topic: String,
+    /// Don't limit how fast anyone can sign up, look people up or claim key
+    /// packages. Only for testing the server under load.
+    #[arg(long, env = "MESSENGER_NO_RATE_LIMITS")]
+    no_rate_limits: bool,
 }
 
 #[tokio::main]
@@ -109,6 +113,7 @@ async fn main() -> anyhow::Result<()> {
                 _ => None,
             },
         },
+        rate_limits: !args.no_rate_limits,
     };
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);

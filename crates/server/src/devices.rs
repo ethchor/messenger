@@ -72,12 +72,13 @@ pub(crate) async fn claim_device_key_packages(
 ) -> Result<Json<DeviceKeyPackages>, ApiError> {
     let username = normalize_username(&username).map_err(|e| ApiError::bad_request(e.to_string()))?;
     state
-        .with_db(move |conn, _| {
+        .with_db(move |conn, state| {
             let account =
                 db::account_by_username(conn, &username)?.ok_or_else(|| ApiError::not_found("no such user"))?;
             let mut devices = Vec::new();
             for device in db::devices(conn, &account.account_id)? {
-                if let Some(key_package) = db::claim_key_package(conn, &device.device_id)? {
+                let one_time = state.limits.one_time_key_package(&device.device_id);
+                if let Some(key_package) = db::claim_key_package(conn, &device.device_id, one_time)? {
                     devices.push(DeviceKeyPackage { device: info(device, false), key_package });
                 }
             }
@@ -103,11 +104,12 @@ pub(crate) async fn claim_device_key_package(
     let username = normalize_username(&username).map_err(|e| ApiError::bad_request(e.to_string()))?;
     let device_id = b64::decode(&device_id).map_err(|_| ApiError::not_found("no such device"))?;
     state
-        .with_db(move |conn, _| {
+        .with_db(move |conn, state| {
             let account =
                 db::account_by_username(conn, &username)?.ok_or_else(|| ApiError::not_found("no such user"))?;
             db::device(conn, &account.account_id, &device_id)?.ok_or_else(|| ApiError::not_found("no such device"))?;
-            let key_package = db::claim_key_package(conn, &device_id)?.ok_or_else(|| {
+            let one_time = state.limits.one_time_key_package(&device_id);
+            let key_package = db::claim_key_package(conn, &device_id, one_time)?.ok_or_else(|| {
                 ApiError::new(StatusCode::NOT_FOUND, error_code::NO_KEY_PACKAGES, "device has no key packages left")
             })?;
             Ok(Json(KeyPackageResponse { key_package }))

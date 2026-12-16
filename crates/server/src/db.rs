@@ -345,16 +345,20 @@ pub fn key_package_count(conn: &Connection, device_id: &[u8]) -> rusqlite::Resul
 }
 
 /// Hands out the oldest regular key package and deletes it, or the last-resort
-/// one (kept) when none are left.
-pub fn claim_key_package(conn: &mut Connection, device_id: &[u8]) -> rusqlite::Result<Option<Vec<u8>>> {
+/// one (kept) when none are left, or when `one_time` is false because this
+/// device's regular ones are going out too fast.
+pub fn claim_key_package(conn: &mut Connection, device_id: &[u8], one_time: bool) -> rusqlite::Result<Option<Vec<u8>>> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let regular: Option<(i64, Vec<u8>)> = tx
-        .query_row(
+    let regular: Option<(i64, Vec<u8>)> = if one_time {
+        tx.query_row(
             "SELECT id, data FROM key_packages WHERE device_id = ?1 AND last_resort = 0 ORDER BY id LIMIT 1",
             params![device_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()?;
+        .optional()?
+    } else {
+        None
+    };
     let data = match regular {
         Some((id, data)) => {
             tx.execute("DELETE FROM key_packages WHERE id = ?1", params![id])?;
@@ -867,10 +871,13 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(key_package_count(&conn, &device).unwrap(), (2, true));
-        assert_eq!(claim_key_package(&mut conn, &device).unwrap().unwrap(), b"kp1");
-        assert_eq!(claim_key_package(&mut conn, &device).unwrap().unwrap(), b"kp2");
-        assert_eq!(claim_key_package(&mut conn, &device).unwrap().unwrap(), b"lr");
-        assert_eq!(claim_key_package(&mut conn, &device).unwrap().unwrap(), b"lr");
+        // Held back: the last resort goes out, and the regular ones stay.
+        assert_eq!(claim_key_package(&mut conn, &device, false).unwrap().unwrap(), b"lr");
+        assert_eq!(key_package_count(&conn, &device).unwrap(), (2, true));
+        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"kp1");
+        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"kp2");
+        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"lr");
+        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"lr");
         assert_eq!(key_package_count(&conn, &device).unwrap(), (0, true));
     }
 
@@ -982,7 +989,7 @@ mod tests {
             .unwrap()
             .unwrap();
         store_key_packages(&mut conn, &account.account_id, &second, &[b"second".to_vec()], None).unwrap().unwrap();
-        assert_eq!(claim_key_package(&mut conn, &second).unwrap().unwrap(), b"second");
+        assert_eq!(claim_key_package(&mut conn, &second, true).unwrap().unwrap(), b"second");
         assert_eq!(key_package_count(&conn, &first.device_id).unwrap(), (1, false));
 
         // Invitations to any device's inbox wake the account; each device has its own push.

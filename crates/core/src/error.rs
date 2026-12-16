@@ -23,6 +23,10 @@ pub enum Error {
     Network(String),
     #[error("server error {status} ({code}): {message}")]
     Server { status: u16, code: String, message: String },
+    /// The server's limit on how fast anyone can sign up, look people up or
+    /// add them; it passes in a minute or so.
+    #[error("too many tries for now; wait a minute, then try again")]
+    RateLimited,
     #[error("storage error: {0}")]
     Storage(String),
     #[error("encryption error: {0}")]

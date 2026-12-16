@@ -16,11 +16,18 @@ mod db;
 mod devices;
 mod error;
 mod key_packages;
+mod limits;
 pub mod push;
 mod routes;
 pub mod s3;
 
-use std::{future::Future, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    future::Future,
+    net::SocketAddr,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use axum::Router;
 use tokio::sync::Notify;
@@ -35,6 +42,9 @@ pub struct Config {
     pub retention: Duration,
     pub push: push::PushConfig,
     pub blobs: blobs::BlobConfig,
+    /// Limit how fast anyone can sign up, look people up and claim their key
+    /// packages (see `limits`). Off only for testing the server under load.
+    pub rate_limits: bool,
 }
 
 pub(crate) struct AppState {
@@ -45,6 +55,7 @@ pub(crate) struct AppState {
     pub crypto: openmls_libcrux_crypto::CryptoProvider,
     pub push: push::Pusher,
     pub blobs: blobs::BlobStore,
+    pub limits: limits::Limits,
 }
 
 impl AppState {
@@ -66,6 +77,7 @@ impl AppState {
                 .map_err(|e| anyhow::anyhow!("crypto provider: {e:?}"))?,
             push: push::Pusher::new(config.push.clone(), vapid)?,
             blobs: blobs::BlobStore::open(&config.blobs, &config.db_path)?,
+            limits: limits::Limits::new(config.rate_limits)?,
         }))
     }
 
@@ -103,7 +115,8 @@ pub async fn serve(
     }
     let sweeper = tokio::spawn(sweep_forever(state.clone(), config.retention));
     let pusher = tokio::spawn(push::run(state.clone()));
-    let app = routes::router(state);
+    // The connection's address is what rate limits count by.
+    let app = routes::router(state).into_make_service_with_connect_info::<SocketAddr>();
     let result = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
     sweeper.abort();
     pusher.abort();
@@ -126,5 +139,6 @@ async fn sweep_forever(state: Arc<AppState>, retention: Duration) {
             Err(e) => tracing::warn!(error = %e, "blob sweep failed"),
         }
         state.replay.prune(db::now_ms() as u64);
+        state.limits.prune(Instant::now());
     }
 }

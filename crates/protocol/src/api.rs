@@ -410,6 +410,8 @@ pub mod error_code {
     pub const TOO_LARGE: &str = "too_large";
     /// The account has uploaded as much as it may for now.
     pub const QUOTA: &str = "quota";
+    /// Too many requests from one network; `Retry-After` says when to try again.
+    pub const RATE_LIMITED: &str = "rate_limited";
     pub const INTERNAL: &str = "internal";
 }
 

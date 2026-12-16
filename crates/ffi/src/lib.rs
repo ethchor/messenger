@@ -58,7 +58,8 @@ impl From<core::Error> for MessengerError {
             core::Error::NotAMember => Self::NotAMember(message),
             core::Error::BadRecoveryKey => Self::BadRecoveryKey(message),
             core::Error::Network(_) => Self::Network(message),
-            core::Error::Server { .. } => Self::Server(message),
+            // The apps show it as it reads; it needs no case of its own.
+            core::Error::Server { .. } | core::Error::RateLimited => Self::Server(message),
             core::Error::Storage(_) => Self::Storage(message),
             core::Error::Mls(_) => Self::Encryption(message),
             core::Error::InjectedFault(_) | core::Error::Internal(_) => Self::Internal(message),

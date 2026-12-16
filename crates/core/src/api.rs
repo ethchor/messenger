@@ -408,5 +408,8 @@ fn decode<T: DeserializeOwned>(status: u16, bytes: &[u8]) -> Result<T> {
         error: "http".into(),
         message: String::from_utf8_lossy(bytes).chars().take(200).collect(),
     });
+    if body.error == error_code::RATE_LIMITED {
+        return Err(Error::RateLimited);
+    }
     Err(Error::Server { status, code: body.error, message: body.message })
 }
