@@ -356,8 +356,10 @@ Every command explains itself with `--help`.
 | | |
 |---|---|
 | Account | `register`, `invite`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `sign-out`, `delete-account`, `wipe` |
-| Chats | `chat`, `group`, `add`, `remove`, `leave`, `members`, `safety`, `list`, `show`, `thread` |
-| Messages | `send` (with `--reply-to` or `--thread`), `send-file`, `download`, `react`, `edit`, `delete`, `typing` |
+| Devices | `link-code`, `link-wait` (on the new device), `approve`, `devices`, `remove-device`, `reset-identity` |
+| Chats | `chat`, `group`, `add`, `remove`, `leave`, `members`, `safety`, `check`, `list`, `show`, `thread`, `start-over` |
+| Chat actions | `pin`, `archive`, `mute`, `lock`, `unread`, `block`, `blocked`, `clear`, `delete-chat`, `vanish` |
+| Messages | `send` (with `--reply-to` or `--thread`), `send-file`, `download`, `react`, `edit`, `delete`, `forward`, `typing` |
 | Location | `share-location`, `stop-location`, `locate`, `locations` |
 | Notifications | `push-info`, `push`, `push-off`, `notifications` |
 | Syncing | `sync`, `watch` |
