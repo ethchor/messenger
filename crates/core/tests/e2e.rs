@@ -2401,3 +2401,34 @@ fn history_a_stopped_link_left_behind_is_swept() {
     assert!(!transit.join("history-00aa.json").exists());
     assert!(transit.join("out-0011-0").exists(), "other transfers are left alone");
 }
+
+#[test]
+fn an_encrypted_database_works_the_same_and_stays_encrypted() {
+    let net = Devices::new();
+    let key = [9u8; 32];
+    let dir = net.dir.path().join("alice");
+    let open = |key: Option<&[u8]>| Client::open_with_key(&dir, &net.server.url, key);
+    let alice = open(Some(&key)).unwrap();
+    alice.register("alice").unwrap();
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "sealed at rest", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&bob, &chat), vec!["sealed at rest"]);
+    drop(alice);
+
+    // On disk it can't be read without the key, and can with it.
+    assert!(open(None).is_err());
+    assert!(open(Some(&[1u8; 32])).is_err());
+    let alice = open(Some(&key)).unwrap();
+    assert_eq!(texts(&alice, &chat), vec!["sealed at rest"]);
+    bob.send_text(&chat, "still works", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&alice, &chat), vec!["sealed at rest", "still works"]);
+
+    // Wiping the device leaves an empty database, still encrypted.
+    alice.wipe_this_device().unwrap();
+    drop(alice);
+    assert!(open(None).is_err());
+    assert!(open(Some(&key)).unwrap().account().unwrap().is_none());
+}

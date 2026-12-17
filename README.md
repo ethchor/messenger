@@ -33,12 +33,12 @@ This is Phase 0 plus the v0.1 apps. Working today:
 - app lock with Face ID, Touch ID, fingerprint or the device passcode; hiding the app in the app switcher; blocking screenshots on Android and screen capture on the Mac;
 - safety numbers with QR codes, and a code for everyone in a chat to compare that would show if the server gave them different histories;
 - rate limits on everything that needs no sign-in, so nobody can sign up in bulk, run through usernames or use up someone's key packages;
+- the database on each device encrypted with SQLCipher, under a key that stays in the Keychain or is sealed by the Android Keystore; one from an earlier version is encrypted in place;
 - crash recovery at every step of a commit.
 
 Not done yet, in roughly this order:
 
-- SQLCipher and keys wrapped by the Secure Enclave / Android Keystore. **Today the local database is plain SQLite with keys inside**, excluded from backups.
-- Message text in notifications on an iPhone where Messenger isn't running: the notification extension has to open the database through an App Group. Until then such a push shows "New message".
+- Message text in notifications on an iPhone where Messenger isn't running: the notification extension has to open the database through an App Group, with the key shared through the Keychain. Until then such a push shows "New message".
 - Calls.
 - Key transparency, Privacy Pass rate limiting, an OHTTP relay, and an external audit.
 

@@ -255,7 +255,7 @@ void uniffi_messenger_ffi_fn_free_messengerclient(uint64_t handle, RustCallStatu
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_CONSTRUCTOR_MESSENGERCLIENT_NEW
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_CONSTRUCTOR_MESSENGERCLIENT_NEW
-uint64_t uniffi_messenger_ffi_fn_constructor_messengerclient_new(RustBuffer data_dir, RustBuffer server_url, RustCallStatus *_Nonnull out_status
+uint64_t uniffi_messenger_ffi_fn_constructor_messengerclient_new(RustBuffer data_dir, RustBuffer server_url, RustBuffer db_key, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_ACCOUNT

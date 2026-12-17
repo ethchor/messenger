@@ -54,8 +54,9 @@ extension Error {
 }
 
 enum AppFiles {
-    /// Where the core keeps its database. Excluded from device backups: until
-    /// keys are wrapped by the Secure Enclave, the database holds them.
+    /// Where the core keeps its database, encrypted with a key kept in the
+    /// Keychain on this device only. Excluded from device backups too: the
+    /// key couldn't come along to open it anyway.
     static func dataDirectory() throws -> URL {
         var url = try FileManager.default
             .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

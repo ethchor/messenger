@@ -863,7 +863,7 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_messenger_ffi_fn_free_messengerclient(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_messenger_ffi_fn_constructor_messengerclient_new(`dataDir`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_messenger_ffi_fn_constructor_messengerclient_new(`dataDir`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`dbKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_messenger_ffi_fn_method_messengerclient_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1389,7 +1389,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device() and 0xFFFF) != 21496) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_constructor_messengerclient_new() and 0xFFFF) != 20546) {
+    if ((lib.uniffi_messenger_ffi_checksum_constructor_messengerclient_new() and 0xFFFF) != 5093) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -2276,16 +2276,20 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         this.cleanable = null
     }
     /**
-     * Opens the client stored in `data_dir` (created if missing).
+     * Opens the client stored in `data_dir` (created if missing). With
+     * `db_key`, 32 random bytes the app keeps in the Keychain or the Android
+     * Keystore, the database is encrypted (SQLCipher); one from before is
+     * encrypted on the way.
      */
-    constructor(`dataDir`: kotlin.String, `serverUrl`: kotlin.String) :
+    constructor(`dataDir`: kotlin.String, `serverUrl`: kotlin.String, `dbKey`: kotlin.ByteArray? = null) :
         this(UniffiWithHandle, 
     uniffiRustCallWithError(MessengerException) { _status ->
     UniffiLib.uniffi_messenger_ffi_fn_constructor_messengerclient_new(
     
         
         FfiConverterString.lower(`dataDir`),
-        FfiConverterString.lower(`serverUrl`),_status)
+        FfiConverterString.lower(`serverUrl`),
+        FfiConverterOptionalByteArray.lower(`dbKey`),_status)
 }
     )
 

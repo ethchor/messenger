@@ -2,7 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use crate::Result;
+use crate::{Error, Result};
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (
@@ -91,6 +91,53 @@ CREATE TABLE IF NOT EXISTS ops (
     created_at      INTEGER NOT NULL
 );
 "#;
+
+fn apply_key(conn: &Connection, key: &[u8]) -> Result<()> {
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", hex::encode(key)))?;
+    Ok(())
+}
+
+/// A database written before encryption, read whole into an encrypted copy
+/// that then takes its place in one rename. If the app stops halfway, the
+/// old file is still whole and this runs again next time.
+fn encrypt_plaintext_database(path: &std::path::Path, key: &[u8]) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let side = |suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        std::path::PathBuf::from(name)
+    };
+    // A plain database starts with SQLite's header; an encrypted one, with
+    // random salt. Anything else (empty, encrypted already) is left alone.
+    let mut header = [0u8; 16];
+    let plain_header =
+        std::fs::File::open(path).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut header)).is_ok()
+            && &header == b"SQLite format 3\0";
+    if !plain_header {
+        return Ok(());
+    }
+    let encrypting = side(".encrypting");
+    let _ = std::fs::remove_file(&encrypting);
+    {
+        let plain = Connection::open(path)?;
+        let version: i64 = plain.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        plain.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        plain.execute(
+            "ATTACH DATABASE ?1 AS encrypted KEY ?2",
+            params![encrypting.to_string_lossy(), format!("x'{}'", hex::encode(key))],
+        )?;
+        plain.query_row("SELECT sqlcipher_export('encrypted')", [], |_| Ok(()))?;
+        plain.execute_batch(&format!("PRAGMA encrypted.user_version = {version}; DETACH DATABASE encrypted;"))?;
+    }
+    // The old journal belongs to the plain file; it mustn't meet the new one.
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(side(suffix));
+    }
+    std::fs::rename(&encrypting, path).map_err(|e| Error::Storage(format!("encrypting the database: {e}")))?;
+    Ok(())
+}
 
 /// Schema changes after the first release, applied in order on open. `PRAGMA
 /// user_version` records how many have run. Append only.
@@ -365,8 +412,28 @@ pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-pub fn open(path: &std::path::Path) -> Result<Connection> {
+/// SQLCipher's raw keys are this long: no password stretching, so opening
+/// is quick; the apps keep the key in the Keychain or the Android Keystore.
+pub const DB_KEY_LEN: usize = 32;
+
+/// Opens (or creates) the database at `path`, encrypted with `key` if one is
+/// given. A database written before it was encrypted is encrypted in place
+/// first. Without a key it's plain SQLite, as for the CLI and tests.
+pub fn open_with_key(path: &std::path::Path, key: Option<&[u8]>) -> Result<Connection> {
+    if let Some(key) = key {
+        if key.len() != DB_KEY_LEN {
+            return Err(Error::InvalidInput(format!("the database key must be {DB_KEY_LEN} bytes")));
+        }
+        encrypt_plaintext_database(path, key)?;
+    }
     let mut conn = Connection::open(path)?;
+    if let Some(key) = key {
+        apply_key(&conn, key)?;
+    }
+    // A wrong key, or none for an encrypted database, shows here: the first
+    // page can't be read.
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
+        .map_err(|_| Error::Storage("the database can't be opened with this key".into()))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // FULL: a commit acknowledged to the server must survive power loss.
     conn.pragma_update(None, "synchronous", "FULL")?;
@@ -2220,6 +2287,52 @@ pub fn is_forwarded_message(conn: &Connection, conversation_id: &[u8], content_i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PLAIN_HEADER: &[u8] = b"SQLite format 3\0";
+
+    fn header(path: &std::path::Path) -> Vec<u8> {
+        std::fs::read(path).unwrap()[..16].to_vec()
+    }
+
+    #[test]
+    fn an_encrypted_database_opens_only_with_its_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let key = [7u8; DB_KEY_LEN];
+        {
+            let conn = open_with_key(&path, Some(&key)).unwrap();
+            meta_set(&conn, "hello", b"world").unwrap();
+        }
+        assert_ne!(header(&path), PLAIN_HEADER);
+        let conn = open_with_key(&path, Some(&key)).unwrap();
+        assert_eq!(meta_get(&conn, "hello").unwrap().as_deref(), Some(&b"world"[..]));
+        drop(conn);
+        assert!(open_with_key(&path, None).is_err());
+        assert!(open_with_key(&path, Some(&[8u8; DB_KEY_LEN])).is_err());
+        assert!(open_with_key(&path, Some(&[7u8; 16])).is_err());
+    }
+
+    #[test]
+    fn a_plain_database_is_encrypted_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let version = {
+            let conn = open_with_key(&path, None).unwrap();
+            meta_set(&conn, "kept", b"through it").unwrap();
+            conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap()
+        };
+        assert_eq!(header(&path), PLAIN_HEADER);
+        let key = [3u8; DB_KEY_LEN];
+        let conn = open_with_key(&path, Some(&key)).unwrap();
+        assert_eq!(meta_get(&conn, "kept").unwrap().as_deref(), Some(&b"through it"[..]));
+        assert_eq!(conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), version);
+        drop(conn);
+        assert_ne!(header(&path), PLAIN_HEADER);
+        assert!(!dir.path().join("db.encrypting").exists());
+        // Opening again finds it encrypted already.
+        let conn = open_with_key(&path, Some(&key)).unwrap();
+        assert_eq!(meta_get(&conn, "kept").unwrap().as_deref(), Some(&b"through it"[..]));
+    }
 
     #[test]
     fn migrations_upgrade_a_first_release_database() {

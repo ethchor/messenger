@@ -127,8 +127,10 @@ final class AppModel {
     private func open(serverURL: String) async throws {
         if client != nil, openedURL == serverURL { return }
         let directory = try AppFiles.dataDirectory().path
+        // The database is encrypted with a key that never leaves the Keychain.
+        let key = try DatabaseKey.load()
         client = nil
-        client = try await core.run { try MessengerClient(dataDir: directory, serverUrl: serverURL) }
+        client = try await core.run { try MessengerClient(dataDir: directory, serverUrl: serverURL, dbKey: key) }
         openedURL = serverURL
     }
 

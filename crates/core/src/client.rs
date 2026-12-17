@@ -216,6 +216,8 @@ pub struct Client {
     /// Files being uploaded or fetched right now.
     pub(crate) transfers: Mutex<crate::media::Transfers>,
     pub(crate) data_dir: PathBuf,
+    /// The database's key, if it's encrypted; a wipe makes the new one with it.
+    db_key: Option<Vec<u8>>,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -224,13 +226,20 @@ impl Client {
     /// Opens (or creates) the client stored in `data_dir`. `server_url` is
     /// used until an account is registered; after that the stored one wins.
     pub fn open(data_dir: impl AsRef<Path>, server_url: &str) -> Result<Self> {
+        Self::open_with_key(data_dir, server_url, None)
+    }
+
+    /// Like [`Self::open`], with the database encrypted (SQLCipher) with
+    /// `db_key`, 32 bytes the app keeps in the Keychain or the Android
+    /// Keystore. A database from before it was encrypted is encrypted first.
+    pub fn open_with_key(data_dir: impl AsRef<Path>, server_url: &str, db_key: Option<&[u8]>) -> Result<Self> {
         let dir = data_dir.as_ref();
         std::fs::create_dir_all(dir).map_err(|e| Error::Storage(format!("create {}: {e}", dir.display())))?;
-        let mut conn = store::open(&dir.join(DB_FILE))?;
+        let mut conn = store::open_with_key(&dir.join(DB_FILE), db_key)?;
         if store::meta_get(&conn, meta_key::PENDING_REMOVAL)?.is_some() {
             // The server side of a deletion or sign-out went through, then the
             // app stopped before the local wipe.
-            conn = wipe_database(conn, dir)?;
+            conn = wipe_database(conn, dir, db_key)?;
         }
         sweep_history_leftovers(dir);
         let crypto = CryptoProvider::new().map_err(mls)?;
@@ -245,6 +254,7 @@ impl Client {
             typing: Mutex::new(TypingState::default()),
             transfers: Mutex::new(Default::default()),
             data_dir: dir.to_path_buf(),
+            db_key: db_key.map(<[u8]>::to_vec),
         })
     }
 
@@ -604,7 +614,7 @@ impl Client {
     fn erase_local_data(&self) -> Result<()> {
         let mut state = self.lock()?;
         let conn = std::mem::replace(&mut state.conn, Connection::open_in_memory()?);
-        state.conn = wipe_database(conn, &self.data_dir)?;
+        state.conn = wipe_database(conn, &self.data_dir, self.db_key.as_deref())?;
         state.account = None;
         state.signer = None;
         drop(state);
@@ -1379,7 +1389,7 @@ fn sweep_history_leftovers(dir: &Path) {
 }
 
 /// Closes and deletes the database files, then opens a fresh empty database.
-fn wipe_database(conn: Connection, dir: &Path) -> Result<Connection> {
+fn wipe_database(conn: Connection, dir: &Path, db_key: Option<&[u8]>) -> Result<Connection> {
     conn.close().map_err(|(_, e)| Error::Storage(format!("closing the database: {e}")))?;
     for name in [DB_FILE.to_string(), format!("{DB_FILE}-wal"), format!("{DB_FILE}-shm")] {
         match std::fs::remove_file(dir.join(&name)) {
@@ -1396,7 +1406,7 @@ fn wipe_database(conn: Connection, dir: &Path) -> Result<Connection> {
             Err(e) => return Err(Error::Storage(format!("deleting {folder}: {e}"))),
         }
     }
-    store::open(&dir.join(DB_FILE))
+    store::open_with_key(&dir.join(DB_FILE), db_key)
 }
 
 /// A message's `(reply_to, thread_root)`.

@@ -1052,15 +1052,19 @@ open class MessengerClient: MessengerClientProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_messenger_ffi_fn_clone_messengerclient(self.handle, $0) }
     }
     /**
-     * Opens the client stored in `data_dir` (created if missing).
+     * Opens the client stored in `data_dir` (created if missing). With
+     * `db_key`, 32 random bytes the app keeps in the Keychain or the Android
+     * Keystore, the database is encrypted (SQLCipher); one from before is
+     * encrypted on the way.
      */
-public convenience init(dataDir: String, serverUrl: String)throws  {
+public convenience init(dataDir: String, serverUrl: String, dbKey: Data? = nil)throws  {
     let handle =
         try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_constructor_messengerclient_new(
         FfiConverterString.lower(dataDir),
-        FfiConverterString.lower(serverUrl),uniffiCallStatus
+        FfiConverterString.lower(serverUrl),
+        FfiConverterOptionData.lower(dbKey),uniffiCallStatus
     )
 }
     self.init(unsafeFromHandle: handle)
@@ -5525,7 +5529,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device() != 21496) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_constructor_messengerclient_new() != 20546) {
+    if (uniffi_messenger_ffi_checksum_constructor_messengerclient_new() != 5093) {
         return InitializationResult.apiChecksumMismatch
     }
 

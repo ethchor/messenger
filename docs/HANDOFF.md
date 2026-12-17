@@ -87,6 +87,7 @@ On `claude/epic-carson-25oshh`, not yet in a pull request. Rust is tested end to
 - **"This chat right now"** in chat info, to catch a forked history.
 - **The history archive** for a new device never touches the disk in the clear.
 - **The CLI** gained devices, chat actions, vanish mode, forwarding, start-over and check.
+- **The database is encrypted** (SQLCipher), with a key in the Keychain or sealed by the Android Keystore; an existing one is encrypted in place on the first open. The Android library was cross-compiled with it here (arm64, OpenSSL built in, nothing but libc and friends needed).
 
 ## Done
 
@@ -114,7 +115,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 ## Next, in order
 
 1. **This round into `main`:** a pull request, so CI compiles the iPhone and Mac app, then Vimu tries the apps. Then deploy the server and the apps together (see above), and make the first invite codes on the VPS.
-2. **The encrypted local database:** SQLCipher, with the key held by the Keychain (Secure Enclave) and the Android Keystore; downloaded files too.
+2. **Fetched files at rest:** photos and files sit decrypted in the app's folder, under the platform's file encryption only; sealing them with a key from the database would cover them too.
 3. **The first manual run of "Release builds":** set the four `ANDROID_*` secrets first (DEPLOY.md).
 4. **Calls**, 1:1 and group, audio and video. Start with a design note, `docs/CALLS.md`, for approval, as with linked devices. The plan so far:
    - not Signal's RingRTC or calling service (both AGPL, tied to Signal's identity system and its own WebRTC fork, and with no post-quantum key exchange), though their design is worth borrowing: DTLS turned off for keys from the encrypted chat, per-sender media keys, and a purpose-built SFU;
@@ -138,6 +139,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - OpenMLS refuses a Welcome for a group id it already has (`GroupAlreadyExists`), even one we were removed from. `StagedWelcome::build_from_welcome(..).replace_old_group()` stages it anyway; `join_from_welcome` decides whether that's allowed, and deletes the old group state first.
 - UniFFI 0.32 takes default arguments as `#[uniffi::method(default(name))]`: the generated Swift and Kotlin get `= nil` / `= null`, so adding an optional argument doesn't break the apps' existing calls.
 - CI runs only on pull requests and pushes to `main`. Kotlin can be compiled on Linux without the NDK: install the Android SDK (platform 35, build-tools 34), then `ANDROID_HOME=… ./gradlew :app:compileDebugKotlin -x cargoBuild`. Swift needs Xcode or CI.
+- SQLCipher's crypto: `bundled-sqlcipher` on Apple targets uses CommonCrypto (and links Security and CoreFoundation); everywhere else `bundled-sqlcipher-vendored-openssl` builds OpenSSL from source, since Android's NDK has none. Set per target in `crates/core/Cargo.toml`. The first build of OpenSSL takes a few minutes; the server's Docker image builds only `messenger-server`, so it stays plain SQLite.
 - In the end-to-end tests every client connects from 127.0.0.1, so they run with rate limits off (`start_server_as` turns them on); `messenger_server::forget_messages_before` stands in for the retention sweep.
 - From a sandbox where GitHub's GraphQL API and log downloads are blocked, `gh api` (REST) still works for creating and editing pull requests, and check-run annotations stand in for logs.
 - Unoptimised ML-KEM key generation overflows the 512 KiB stacks of the threads the apps call the core from (an iPhone debug build crashed signing up). Debug builds optimise dependencies (`[profile.dev.package."*"]` in Cargo.toml); keep it.

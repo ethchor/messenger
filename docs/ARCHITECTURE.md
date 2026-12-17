@@ -66,7 +66,7 @@ Every member reads the same mailbox in the same order, so messages are shown in 
 - Leaving posts an MLS Remove proposal for ourselves; a member can't commit their own removal. The next member to see it commits it, and everyone shows "alice left". Until then the chat shows as leaving and takes no new messages from us. A 1:1 chat ends when either person leaves.
 - **Delete account** leaves every chat, then deletes the account on the server: its key packages, its intro inbox, the files it sent, and the username, which becomes free. **Remove from this device** leaves every chat and withdraws the device's key packages, but keeps the account for the recovery key.
 - Both then erase the local database. The server side goes first, so if the server can't be reached nothing changes; if the app stops halfway, the wipe finishes on the next start.
-- **Panic wipe** only erases the local database, at once: nothing is sent, so it works with no connection, and neither the server nor contacts notice. The recovery key brings the account back, without the old messages. Until the database is encrypted with a key held by the Keychain or Keystore, erasing relies on the platform's file encryption to make the deleted files unreadable.
+- **Panic wipe** only erases the local database, at once: nothing is sent, so it works with no connection, and neither the server nor contacts notice. The recovery key brings the account back, without the old messages. The deleted database was encrypted (see On the device), and the platform's file encryption covers what the flash storage keeps of deleted files.
 
 ## One chat per person
 
@@ -109,6 +109,15 @@ Photos, videos, voice notes and other files travel outside MLS, as encrypted blo
 - **What the apps strip.** Photos are re-encoded before they go, at most 2048 px on the long side, as JPEG with no EXIF, so neither where nor when they were taken nor the camera leaves the phone; GIFs go as they are. Videos are re-encoded at 720p (H.264 with AAC) without their metadata: on iPhone and Mac by AVFoundation's export, on Android by Media3, after which the app blanks the MP4's `udta`, `meta` and `uuid` boxes and zeroes its creation times. Documents and voice messages go as they are.
 - **Fetching in the apps.** Photos and voice messages are fetched as soon as they arrive, a few at a time; videos and other files wait for a tap. A file that's still on its way while its message is deleted, or the device erased, is thrown away rather than kept.
 - **Sharing out.** A file opened in another app, shared or saved is linked under the name it was sent with, in a temporary folder. The apps clear those links when they start and when the account leaves the device, since a link would keep a file readable after the core erased it.
+
+## On the device
+
+The core's database (messages, keys, MLS group state, everything) is SQLCipher, opened with a raw 256-bit key, so there's no password to stretch and opening is quick. The apps make the key once, from the platform's random source:
+
+- On iPhone and Mac it's a Keychain item, on this device only (never in a backup or on another device) and readable once the device has been unlocked after starting, so background syncs can open the database. If the Keychain can't be read, the app says so; it never makes a new key, which would lock the database.
+- On Android it's sealed (AES-GCM) by a key in the Android Keystore that never leaves it, in the phone's secure hardware where it has some, and the sealed key sits next to the database, out of backups.
+
+A database from an earlier version is encrypted in place the first time the app opens it with a key: copied whole into an encrypted one (`sqlcipher_export`, keeping the schema version) that then replaces it in one rename, so stopping halfway leaves the old file whole for next time. The CLI and the tests open without a key, as plain SQLite. SQLCipher uses Apple's CommonCrypto on Apple platforms and OpenSSL, built in, everywhere else.
 
 ## Crash safety
 
@@ -168,6 +177,6 @@ The calls anyone can make without signing in are rate-limited per client address
 
 ## Known gaps
 
-- Local database: plain SQLite for now. SQLCipher with a raw key from the Keychain/Keystore is next.
+- Photos, videos and files that have been fetched sit decrypted in the app's own folder, protected by the platform's file encryption (iOS Data Protection, Android's file-based encryption) but not by the database key.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
 - The server could show different members different orders (a fork): they'd end up in different epochs with different keys and stop hearing each other. Chat info shows "This chat right now": the epoch and a 10-digit code from its MLS epoch authenticator (SHA-256 under a label), the same for everyone who saw the same history. Comparing it, at the same epoch, catches a fork; nothing compares it automatically yet.

@@ -577,10 +577,13 @@ pub struct MessengerClient {
 
 #[uniffi::export]
 impl MessengerClient {
-    /// Opens the client stored in `data_dir` (created if missing).
-    #[uniffi::constructor]
-    pub fn new(data_dir: String, server_url: String) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self { inner: core::Client::open(data_dir, &server_url)? }))
+    /// Opens the client stored in `data_dir` (created if missing). With
+    /// `db_key`, 32 random bytes the app keeps in the Keychain or the Android
+    /// Keystore, the database is encrypted (SQLCipher); one from before is
+    /// encrypted on the way.
+    #[uniffi::constructor(default(db_key))]
+    pub fn new(data_dir: String, server_url: String, db_key: Option<Vec<u8>>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self { inner: core::Client::open_with_key(data_dir, &server_url, db_key.as_deref())? }))
     }
 
     pub fn account(&self) -> Result<Option<AccountInfo>> {
