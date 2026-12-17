@@ -2358,3 +2358,32 @@ fn a_one_to_one_chat_fallen_behind_in_starts_again() {
     settle(&[&alice, &laptop, &bob]);
     assert_eq!(texts(&bob, &fresh).last().map(String::as_str), Some("welcome back"));
 }
+
+#[test]
+fn everyone_in_a_chat_sees_the_same_check() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let carol = net.register("carol");
+    let group = alice.create_group("Trip", &["bob".into()], "").unwrap();
+    settle(&[&alice, &bob]);
+    let before = alice.chat_check(&group).unwrap();
+    assert_eq!(bob.chat_check(&group).unwrap(), before);
+    assert_eq!(before.code.len(), 11, "{}", before.code);
+
+    // A change to the chat moves everyone on, together.
+    alice.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    let after = alice.chat_check(&group).unwrap();
+    assert!(after.epoch > before.epoch);
+    assert_ne!(after.code, before.code);
+    for client in [&bob, &carol] {
+        assert_eq!(client.chat_check(&group).unwrap(), after);
+    }
+
+    // 1:1 chats too, each its own.
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(alice.chat_check(&chat).unwrap(), bob.chat_check(&chat).unwrap());
+    assert_ne!(alice.chat_check(&chat).unwrap().code, after.code);
+}

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use rusqlite::{params, OptionalExtension};
-use sha2::{Digest, Sha512};
+use sha2::{Digest, Sha256, Sha512};
 
 use crate::{
     client::{leaving, parse_id, Client},
@@ -276,6 +276,20 @@ pub struct SafetyNumber {
     pub qr_payload: String,
 }
 
+/// A chat's state right now, for everyone in it to compare. The server
+/// orders everything, so it could show some members a different history than
+/// others; they'd end up in different MLS epochs with different keys, and
+/// stop hearing each other without knowing why. The same code at the same
+/// epoch means they saw the same history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatCheck {
+    /// How many changes the chat has been through (its MLS epoch). Codes
+    /// compare only at the same one: a device behind just hasn't synced.
+    pub epoch: u64,
+    /// 10 digits in two groups of five, from the epoch's authenticator.
+    pub code: String,
+}
+
 fn status_of(code: i64) -> MessageStatus {
     match code {
         message_status::SENDING => MessageStatus::Sending,
@@ -375,6 +389,27 @@ impl Client {
         // which is the order they came in.
         out.sort_by_key(|c| std::cmp::Reverse(pinned_at.get(&c.id).copied().unwrap_or(i64::MIN)));
         Ok(out)
+    }
+
+    /// The chat's state right now, to compare with everyone in it (see
+    /// [`ChatCheck`]).
+    pub fn chat_check(&self, conversation_id: &str) -> Result<ChatCheck> {
+        let id = self.chat_id(conversation_id)?;
+        let state = self.lock()?;
+        let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
+        if !conv.active || conv.kind == conversation_kind::DEVICES || store::fell_behind(&state.conn, &id)? {
+            return Err(Error::InvalidInput("only a chat that's still going can be checked".into()));
+        }
+        let provider = Provider::new(&self.crypto, &state.conn);
+        let group = group_ops::load_group(&provider, &id)?;
+        let epoch = group.epoch().as_u64();
+        let digest = Sha256::new()
+            .chain_update(b"messenger chat check v1")
+            .chain_update(epoch.to_be_bytes())
+            .chain_update(group.epoch_authenticator().as_slice())
+            .finalize();
+        let n = u64::from_be_bytes(digest[..8].try_into().expect("8 bytes")) % 10_000_000_000;
+        Ok(ChatCheck { epoch, code: format!("{:05} {:05}", n / 100_000, n % 100_000) })
     }
 
     /// The chat `conversation_id` refers to now: itself, or the one it was

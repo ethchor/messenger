@@ -693,6 +693,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_chat_check(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_clear_push_target(
@@ -872,6 +874,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_link(`ptr`: Long,`deviceName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_chat_check(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_clear_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1167,6 +1171,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users() and 0xFFFF) != 40144) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() and 0xFFFF) != 616) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() and 0xFFFF) != 55970) {
@@ -1904,6 +1911,11 @@ public interface MessengerClientInterface {
     fun `blockedUsers`(): List<kotlin.String>
     
     /**
+     * The chat's state right now, to compare with everyone in it.
+     */
+    fun `chatCheck`(`conversationId`: kotlin.String): ChatCheck
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
     fun `clearConversation`(`conversationId`: kotlin.String)
@@ -2429,6 +2441,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The chat's state right now, to compare with everyone in it.
+     */
+    @Throws(MessengerException::class)override fun `chatCheck`(`conversationId`: kotlin.String): ChatCheck {
+            return FfiConverterTypeChatCheck.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_chat_check(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
 }
     }
     )
@@ -3857,6 +3887,55 @@ public object FfiConverterTypeAttachmentView: FfiConverterRustBuffer<AttachmentV
             FfiConverterTypeAttachmentState.write(value.`state`, buf)
             FfiConverterOptionalString.write(value.`path`, buf)
             FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
+
+/**
+ * A chat's state right now, to compare with everyone in it: the same code
+ * at the same epoch means the server showed them all the same history.
+ */
+data class ChatCheck (
+    /**
+     * How many changes the chat has been through. Codes compare only at the
+     * same one.
+     */
+    var `epoch`: kotlin.ULong
+    , 
+    /**
+     * 10 digits in two groups of five.
+     */
+    var `code`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChatCheck: FfiConverterRustBuffer<ChatCheck> {
+    override fun read(buf: ByteBuffer): ChatCheck {
+        return ChatCheck(
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ChatCheck) = (
+            FfiConverterULong.allocationSize(value.`epoch`) +
+            FfiConverterString.allocationSize(value.`code`)
+    )
+
+    override fun write(value: ChatCheck, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`epoch`, buf)
+            FfiConverterString.write(value.`code`, buf)
     }
 }
 

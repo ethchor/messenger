@@ -160,4 +160,4 @@ The calls anyone can make without signing in are rate-limited per client address
 
 - Local database: plain SQLite for now. SQLCipher with a raw key from the Keychain/Keystore is next.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
-- The server could show different members different orders (a fork). Members would detect it by comparing MLS epoch authenticators, which is planned for the safety-number screen.
+- The server could show different members different orders (a fork): they'd end up in different epochs with different keys and stop hearing each other. Chat info shows "This chat right now": the epoch and a 10-digit code from its MLS epoch authenticator (SHA-256 under a label), the same for everyone who saw the same history. Comparing it, at the same epoch, catches a fork; nothing compares it automatically yet.

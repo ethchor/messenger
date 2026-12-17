@@ -12,6 +12,7 @@ import com.qwantarc.messenger.core.AccountInfo
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
 import com.qwantarc.messenger.core.AttachmentView
+import com.qwantarc.messenger.core.ChatCheck
 import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.Invite
 import com.qwantarc.messenger.core.LinkedDevice
@@ -1201,6 +1202,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun members(conversationId: String): List<MemberView> = core { it.members(conversationId) }
 
     suspend fun safetyNumber(conversationId: String): SafetyNumber = core { it.safetyNumber(conversationId) }
+
+    /** The chat's state right now, to compare with everyone in it. */
+    suspend fun chatCheck(conversationId: String): ChatCheck = core { it.chatCheck(conversationId) }
 
     private fun whileBusy(work: suspend () -> Unit) {
         viewModelScope.launch {

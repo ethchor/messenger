@@ -985,6 +985,12 @@ final class AppModel {
         return try await core.run { try client.safetyNumber(conversationId: conversationId) }
     }
 
+    /// The chat's state right now, to compare with everyone in it.
+    func chatCheck(of conversationId: String) async throws -> ChatCheck {
+        let client = try requireClient()
+        return try await core.run { try client.chatCheck(conversationId: conversationId) }
+    }
+
     /// Leaves a chat. The others see it once one of them is online; until
     /// then it shows as leaving.
     func leave(_ conversationId: String) async throws {

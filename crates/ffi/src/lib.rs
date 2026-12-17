@@ -84,6 +84,17 @@ pub struct Registration {
     pub recovery_key: String,
 }
 
+/// A chat's state right now, to compare with everyone in it: the same code
+/// at the same epoch means the server showed them all the same history.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ChatCheck {
+    /// How many changes the chat has been through. Codes compare only at the
+    /// same one.
+    pub epoch: u64,
+    /// 10 digits in two groups of five.
+    pub code: String,
+}
+
 /// What a server asks of people signing up.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ServerInfo {
@@ -688,6 +699,12 @@ impl MessengerClient {
     /// and no goodbyes. The account remains for the recovery key.
     pub fn wipe_this_device(&self) -> Result<()> {
         Ok(self.inner.wipe_this_device()?)
+    }
+
+    /// The chat's state right now, to compare with everyone in it.
+    pub fn chat_check(&self, conversation_id: String) -> Result<ChatCheck> {
+        let check = self.inner.chat_check(&conversation_id)?;
+        Ok(ChatCheck { epoch: check.epoch, code: check.code })
     }
 
     /// The chat `conversation_id` refers to now: itself, or the one it was

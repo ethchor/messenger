@@ -42,7 +42,7 @@ pub use messenger_protocol::api::{PushInfo, PushTarget, ServerInfo};
 pub use messenger_protocol::invite::normalize_invite;
 pub use profile::{PersonProfile, Profile};
 pub use views::{
-    AccountInfo, AttachmentState, AttachmentView, ConversationKind, ConversationSummary, Invite, MemberView,
+    AccountInfo, AttachmentState, AttachmentView, ChatCheck, ConversationKind, ConversationSummary, Invite, MemberView,
     MessageNotification, MessageStatus, MessageView, PrivacySettings, ReactionSummary, Registration, ReplyPreview,
     SafetyNumber, SyncReport, ThreadSummary,
 };

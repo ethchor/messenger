@@ -674,6 +674,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func blockedUsers() throws  -> [String]
     
     /**
+     * The chat's state right now, to compare with everyone in it.
+     */
+    func chatCheck(conversationId: String) throws  -> ChatCheck
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
     func clearConversation(conversationId: String) throws 
@@ -1126,6 +1131,19 @@ open func blockedUsers()throws  -> [String]  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The chat's state right now, to compare with everyone in it.
+     */
+open func chatCheck(conversationId: String)throws  -> ChatCheck  {
+    return try  FfiConverterTypeChatCheck_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_chat_check(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
 }
@@ -2242,6 +2260,78 @@ public func FfiConverterTypeAttachmentView_lift(_ buf: RustBuffer) throws -> Att
 #endif
 public func FfiConverterTypeAttachmentView_lower(_ value: AttachmentView) -> RustBuffer {
     return FfiConverterTypeAttachmentView.lower(value)
+}
+
+
+/**
+ * A chat's state right now, to compare with everyone in it: the same code
+ * at the same epoch means the server showed them all the same history.
+ */
+public struct ChatCheck: Equatable, Hashable {
+    /**
+     * How many changes the chat has been through. Codes compare only at the
+     * same one.
+     */
+    public var epoch: UInt64
+    /**
+     * 10 digits in two groups of five.
+     */
+    public var code: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * How many changes the chat has been through. Codes compare only at the
+         * same one.
+         */epoch: UInt64, 
+        /**
+         * 10 digits in two groups of five.
+         */code: String) {
+        self.epoch = epoch
+        self.code = code
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ChatCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeChatCheck: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ChatCheck {
+        return
+            try ChatCheck(
+                epoch: FfiConverterUInt64.read(from: &buf), 
+                code: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ChatCheck, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.epoch, into: &buf)
+        FfiConverterString.write(value.code, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatCheck_lift(_ buf: RustBuffer) throws -> ChatCheck {
+    return try FfiConverterTypeChatCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatCheck_lower(_ value: ChatCheck) -> RustBuffer {
+    return FfiConverterTypeChatCheck.lower(value)
 }
 
 
@@ -5217,6 +5307,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users() != 40144) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() != 616) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() != 55970) {

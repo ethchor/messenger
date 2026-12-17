@@ -930,6 +930,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     val canLeave = conversation?.active == true && !conversation.leaving
     var members by remember { mutableStateOf<List<MemberView>>(emptyList()) }
     var safety by remember { mutableStateOf<SafetyNumber?>(null) }
+    var check by remember { mutableStateOf<com.qwantarc.messenger.core.ChatCheck?>(null) }
     var newMembers by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -945,6 +946,9 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
             members = model.members(conversationId)
             if (conversation?.kind == ConversationKind.DIRECT && conversation.active) {
                 safety = runCatching { model.safetyNumber(conversationId) }.getOrNull()
+            }
+            if (conversation?.active == true && !conversation.fellBehind) {
+                check = runCatching { model.chatCheck(conversationId) }.getOrNull()
             }
         } catch (e: Exception) {
             error = e.userMessage
@@ -1100,6 +1104,18 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                     safety?.let { number ->
                         InfoCard(title = "Safety number", detail = "60 digits") {
                             Box(Modifier.padding(vertical = 8.dp)) { SafetyNumberCard(number, conversation?.title ?: "them") }
+                        }
+                    }
+                    check?.let { now ->
+                        InfoCard(title = "This chat right now", detail = "version ${now.epoch}") {
+                            Text(
+                                now.code, fontFamily = FontFamily.Monospace, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                                color = tones().text, modifier = Modifier.padding(vertical = 6.dp),
+                            )
+                            Text(
+                                "Compare this with everyone in the chat, at the same version. The same code means the server has shown you all the same chat; a different one means it hasn't, so tell the others before you share anything sensitive.",
+                                fontSize = 13.sp, lineHeight = 18.sp, color = tones().secondary, modifier = Modifier.padding(bottom = 10.dp),
+                            )
                         }
                     }
                     InfoCard {
