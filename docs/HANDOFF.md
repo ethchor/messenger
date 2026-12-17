@@ -1,6 +1,6 @@
 # Handoff
 
-Where the work stands (26 October 2026), the rules for working on it, and what comes next. Read this first when picking the project up; [ARCHITECTURE.md](ARCHITECTURE.md) explains how things work, and [DEPLOY.md](DEPLOY.md) how to run them.
+Where the work stands (17 December 2026), the rules for working on it, and what comes next. Read this first when picking the project up; [ARCHITECTURE.md](ARCHITECTURE.md) explains how things work, and [DEPLOY.md](DEPLOY.md) how to run them.
 
 ## What this is
 
@@ -51,9 +51,46 @@ All on `github.com/ethchor/messenger` (private), and all merged into `main` on 2
 
 CI (`.github/workflows/ci.yml`) runs on every pull request: Rust (fmt, clippy, tests, the kill test, bindings and artwork checks) and, when the change touches them, an iOS Simulator and macOS build and an Android debug APK. Compiler errors become annotations on the PR (`scripts/ci-annotate.sh`); `gh api repos/ethchor/messenger/check-runs/<id>/annotations` reads them without the log.
 
+## Later pull requests
+
+All merged into `main` on 7 to 10 November 2026, each straight onto `main`. #28 (linked devices, step 2) was closed and its commits went in with #29.
+
+| PR | Branch | What |
+|---|---|---|
+| #13 | `feature/illustrations` | Colourful illustrations |
+| #14 | `feature/demo-ready` | Thread actions, inks, profile and tabs, compact tips, camera, and the demo script |
+| #15 | `feature/wallpapers` | Nature doodle wallpapers (since removed) |
+| #16 | `feature/settings-sections` | Settings in pages |
+| #17 | `feature/wallpaper-scenes` | Whole-screen scenes (since removed) |
+| #18 | `feature/server-infra` | The server on a VPS behind a Cloudflare Tunnel |
+| #19 | `feature/android-ios-look` | Android with the iPhone app's look |
+| #20 | `feature/r2-media` | Files in Cloudflare R2, and encrypted off-server backups |
+| #21 | `feature/live-wallpapers` | Chat papers that move: Arcs and Contours |
+| #22 | `feature/live-server` | Sign up on qchat.qwantarc.com by default |
+| #23 | `feature/one-chat-per-person` | A restarted 1:1 chat carries on |
+| #24 | `feature/chat-actions` | Read, pin, archive, mute, lock, block, clear, delete |
+| #25 | `feature/vanish-mode` | Vanish mode in 1:1 chats |
+| #26 | `docs/linked-devices` | The linked devices design |
+| #27 | `feature/devices-server` | Linked devices, step 1: the server |
+| #29 | `feature/devices-apps` | Linked devices in the core and the apps: history, sync, Reset identity |
+| #30 | `feature/balanced-design` | The balanced design on iPhone, Mac, iPad and Android |
+| #31, #32 | `fix/map-and-mac` | Map, Mac layout, lock screen, message menu, emoji, photo crop and viewer |
+
+## This round (December 2026)
+
+On `claude/epic-carson-25oshh`, not yet in a pull request. Rust is tested end to end, and Kotlin was compiled with the Android SDK; the Swift hasn't been compiled, so CI on a pull request (or Xcode) has to check it first.
+
+- **Rate limits** on everything that needs no sign-in, and a per-device cap on one-time key packages (server only).
+- **Invite-only sign-up**, the default: `messenger-server invite` for the first codes, You → Invite someone after that. **Update the server and the apps together**: a server with this and apps without it can't take new sign-ups (or start it with `MESSENGER_SIGN_UP=open` until the apps are out).
+- **Two crossed 1:1 chats** become one, on every device.
+- **Away longer than the server keeps messages**: noted, or the chat falls behind and starts again (1:1) or someone adds the person again (group). Also fixed: someone removed from a group couldn't be added back.
+- **"This chat right now"** in chat info, to catch a forked history.
+- **The history archive** for a new device never touches the disk in the clear.
+- **The CLI** gained devices, chat actions, vanish mode, forwarding, start-over and check.
+
 ## Done
 
-Features, per the README's status list: registration with a recovery key and recovery onto a new device; 1:1 and group chats with replies, threads, reactions with any emoji, edits and delete-for-everyone; photos, videos, voice messages and files; adding, removing and leaving; read receipts and typing, each switchable; live location with a map; notifications that carry nothing readable; deleting the account or removing it from a device; panic wipe; app lock, app-switcher hiding and screenshot blocking; safety numbers with QR codes; crash recovery at every step of a commit.
+Features, per the README's status list: sign-up by invitation with a recovery key, recovery onto a new device and replacing the key; up to five linked devices with history; 1:1 and group chats with replies, threads, reactions with any emoji, edits, delete-for-everyone and forwarding; one chat per person; vanish mode; chat actions; group names and colours; profile photos; photos, videos, voice messages and files (in R2 on the live server); adding, removing and leaving; read receipts and typing, each switchable; live location with a map; notifications that carry nothing readable; deleting the account or removing it from a device; panic wipe; app lock, app-switcher hiding and screenshot blocking; safety numbers with QR codes and the chat check; handling a device away longer than the server keeps messages; rate limits; crash recovery at every step of a commit. The live server is qchat.qwantarc.com, on a VPS behind a Cloudflare Tunnel.
 
 Design assets, all generated from sources in `design/`:
 
@@ -76,14 +113,20 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 
 ## Next, in order
 
-1. **Offline chats over Bluetooth mesh**, like bitchat: messages relayed phone to phone with no internet, still MLS end to end. Not designed yet; start with a design note in ARCHITECTURE.md.
-2. **The first manual run of the release workflow:** Actions → "Release builds" → Run workflow. It builds an APK and a Mac disk image. The APK is signed with Vimu's own key once the four `ANDROID_*` secrets are set, and with a throwaway key until then; see DEPLOY.md.
-3. **The rest of the README's "Not done" list:**
-   - SQLCipher, with keys held by the Secure Enclave and the Android Keystore;
-   - the iPhone notification extension reading the database through an App Group;
-   - calls;
-   - key transparency, Privacy Pass, an OHTTP relay, and an external audit.
-4. **A full check of the work**, and testing on phones, when Vimu asks.
+1. **This round into `main`:** a pull request, so CI compiles the iPhone and Mac app, then Vimu tries the apps. Then deploy the server and the apps together (see above), and make the first invite codes on the VPS.
+2. **The encrypted local database:** SQLCipher, with the key held by the Keychain (Secure Enclave) and the Android Keystore; downloaded files too.
+3. **The first manual run of "Release builds":** set the four `ANDROID_*` secrets first (DEPLOY.md).
+4. **Calls**, 1:1 and group, audio and video. Start with a design note, `docs/CALLS.md`, for approval, as with linked devices. The plan so far:
+   - not Signal's RingRTC or calling service (both AGPL, tied to Signal's identity system and its own WebRTC fork, and with no post-quantum key exchange), though their design is worth borrowing: DTLS turned off for keys from the encrypted chat, per-sender media keys, and a purpose-built SFU;
+   - each call its own short-lived MLS group of just the devices in it, with per-sender media keys derived from it the way RFC 9605 (SFrame) does for MLS, AES-256-GCM, and new keys on every join and leave: post-quantum like the chats, and only the devices in the call can decrypt;
+   - self-hosted LiveKit (Apache-2.0) as the SFU and the apps' media SDKs, with our keys plugged into its E2EE key provider (check its frame format against its SDK source first); str0m (Rust) for an SFU of our own later, if wanted;
+   - the call state, ringing every linked device, answered elsewhere and missed calls in the core, over MLS; CallKit on iPhone and Android's Telecom framework;
+   - decisions for Vimu: opening UDP ports on the VPS (media can't go through the Cloudflare Tunnel) or Cloudflare's managed TURN/SFU; and the paid Apple developer account, without which an iPhone can't ring while Messenger is closed.
+5. **Offline chats over Bluetooth mesh**, like bitchat: not designed yet; start with a design note in ARCHITECTURE.md. The server's ordering rule is what keeps MLS consistent, so a mesh can carry messages within an epoch but changes to a chat must wait for the server.
+6. **Message text in iPhone notifications** while Messenger isn't running: the notification extension reading the database through an App Group, once it's encrypted; needs the paid Apple account to be tried.
+7. **Key transparency, Privacy Pass, an OHTTP relay** (only worth it with someone independent running the relay), then an external audit.
+8. **Smaller ideas:** message search, drafts that survive leaving a chat, @mentions, disappearing-message timers for groups, adding someone back without removing them first.
+9. **A full check of the work**, and testing on phones, when Vimu asks.
 
 ## Things learned the hard way
 
@@ -91,7 +134,11 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - `svgelements` drops an element's transform unless its path is taken as `abs(Path(shape))`. `scripts/artwork.py` does this.
 - Kotlin: `ExperimentalLayoutApi` is in `androidx.compose.foundation.layout`.
 - Nothing compiles Kotlin on Vimu's Mac, so check that an Android library call exists in the version `libs.versions.toml` pins before using it. Media3 is at 1.5.1, and `Presentation.createForShortSide` only arrived in 1.8.
-- The client database migrates with `PRAGMA user_version` (6: threads, 7: attachments). The server's schema is `CREATE TABLE IF NOT EXISTS` with no migrations yet, so a changed server table needs a migration added first.
+- Both databases migrate with `PRAGMA user_version`, append-only: the client's `MIGRATIONS` in `store.rs` (15 so far: 14 merged chats, 15 fallen behind), the server's in `db.rs` (2: linked devices, invites). Never edit one that's been released; add another.
+- OpenMLS refuses a Welcome for a group id it already has (`GroupAlreadyExists`), even one we were removed from. `StagedWelcome::build_from_welcome(..).replace_old_group()` stages it anyway; `join_from_welcome` decides whether that's allowed, and deletes the old group state first.
+- UniFFI 0.32 takes default arguments as `#[uniffi::method(default(name))]`: the generated Swift and Kotlin get `= nil` / `= null`, so adding an optional argument doesn't break the apps' existing calls.
+- CI runs only on pull requests and pushes to `main`. Kotlin can be compiled on Linux without the NDK: install the Android SDK (platform 35, build-tools 34), then `ANDROID_HOME=… ./gradlew :app:compileDebugKotlin -x cargoBuild`. Swift needs Xcode or CI.
+- In the end-to-end tests every client connects from 127.0.0.1, so they run with rate limits off (`start_server_as` turns them on); `messenger_server::forget_messages_before` stands in for the retention sweep.
 - From a sandbox where GitHub's GraphQL API and log downloads are blocked, `gh api` (REST) still works for creating and editing pull requests, and check-run annotations stand in for logs.
 - Unoptimised ML-KEM key generation overflows the 512 KiB stacks of the threads the apps call the core from (an iPhone debug build crashed signing up). Debug builds optimise dependencies (`[profile.dev.package."*"]` in Cargo.toml); keep it.
 - macOS 27: a scroll view's `defaultScrollAnchor(.bottom)` aligns short content by adding a top inset, which the toolbar's scroll edge effect then covers, hiding messages. `MessageScroll` makes the list at least as tall as the scroll view instead.

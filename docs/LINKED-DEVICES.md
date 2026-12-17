@@ -1,6 +1,6 @@
 # Linked devices: design
 
-Status: **approved** (8 November 2026), as proposed: history on by default, five devices, no chat message about a new device, and Reset identity in the first version.
+Status: **built** (8 November 2026, pull requests #27 and #29), as approved: history on by default, five devices, no chat message about a new device, and Reset identity in the first version. Since then the history archive is sealed and opened in memory, never on disk.
 
 ## What you get
 

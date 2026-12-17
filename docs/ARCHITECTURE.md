@@ -23,11 +23,19 @@ The core owns all client state, including what the screens show (chat list, time
 
 ## Identity
 
-- An account is a random 128-bit id, a username, and an Ed25519 device key that is also the device's MLS signature key. There are no passwords: authenticated calls are signed by the device key, with a timestamp window and a replay cache.
-- At sign-up the app generates a 64-character recovery key and registers an Ed25519 key derived from it. The recovery key can later move the account to a new device. Contacts then see a new safety number, and old history is not restored.
+- An account is a random 128-bit id, a username, and an Ed25519 account key. Each device has its own device key, signed by the account key (a certificate), and is the account's MLS member in every chat; the account's first device signs with the account key itself. There are no passwords: authenticated calls are signed by a device key, with a timestamp window and a replay cache.
 - Signing up takes an invite code unless the server is started with `--sign-up open`. Whoever runs the server makes the first codes (`messenger-server invite`); anyone signed up can make more, ten waiting at a time. A code works once, for a week. The server keeps only its SHA-256 and deletes it once it's used, so it doesn't keep who invited whom. A sign-up checks the username before the code, so an app retrying a sign-up whose answer it lost learns its account exists, and recovers it, rather than that its code was used.
+- At sign-up the app generates a 64-character recovery key and registers an Ed25519 key derived from it. The recovery key can later move the account to a new device. Contacts then see a new safety number, and old history is not restored.
 - A lost recovery key can be replaced from Settings. The request is signed by the device key, and by the new recovery key to prove the device holds it. The old key stops working at once.
-- Each MLS credential carries `{account_id, username}`. Key packages are checked on upload: the leaf key must be the registered device key, and the credential must name the account. They are checked again by whoever adds the person.
+- Each MLS credential carries `{account_id, username}`, and a linked device's carries its device id and certificate. Key packages are checked on upload: the leaf key must be the registered device key, and the credential must name the account. They are checked again by whoever adds the person, and every member's certificate is checked on joining.
+
+## Linked devices
+
+[LINKED-DEVICES.md](LINKED-DEVICES.md) has the design. In short: an account has up to five devices, each a member of every chat, so a message reaches all of them. A new device shows a QR code with a one-time X-Wing key; a device the person already has approves it with Face ID or a fingerprint and leaves it a sealed bundle (account key, the device's certificate, settings, the list of chats, and with history the key to an encrypted archive of them), which the server keeps at most 10 minutes. The archive is sealed and opened in memory, never written out in the clear. An account's devices also share a private MLS group of their own, never shown as a chat, that carries pins, archive, mute, locks, blocks and read marks between them. Reset identity replaces the account key and signs out every other device.
+
+## Vanish mode
+
+In a 1:1 chat either person can turn on vanish mode, as on Instagram: messages sent in it are deleted on both sides once they've been seen and the chat is closed, and everything sent in it goes when it's turned off. A screenshot of the chat is announced to the other person, and on Android screenshots are blocked while it's on. It's an MLS message like any other, so the server doesn't know it's on.
 
 ## Conversations are MLS groups
 
@@ -139,6 +147,8 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 | ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | which mailboxes belong to the same group across epochs |
 | how many messages each mailbox holds | which account reads or posts to a mailbox, unless linked by IP and timing |
 | which account uploaded a file, when, and its padded size | what the file is, which chat it went to, and which account fetched it |
+| how many devices each account has, when each was added and was last active | what's in the sealed bundle and history archive that link a device |
+| the hash of each invite code waiting to be used, and whose it is | who invited whom, once a code is used: it's deleted |
 
 Fetches are batched over one connection, so the server can link the mailboxes a device polls together. An OHTTP relay and per-mailbox fetching are planned, and so is Privacy Pass, so the server can rate-limit without identifying anyone.
 
