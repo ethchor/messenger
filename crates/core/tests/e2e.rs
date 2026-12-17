@@ -2387,3 +2387,17 @@ fn everyone_in_a_chat_sees_the_same_check() {
     assert_eq!(alice.chat_check(&chat).unwrap(), bob.chat_check(&chat).unwrap());
     assert_ne!(alice.chat_check(&chat).unwrap().code, after.code);
 }
+
+#[test]
+fn history_a_stopped_link_left_behind_is_swept() {
+    let net = Devices::new();
+    drop(net.register("alice"));
+    // What an older version could leave if it stopped while linking.
+    let transit = net.dir.path().join("alice").join("transit");
+    std::fs::create_dir_all(&transit).unwrap();
+    std::fs::write(transit.join("history-00aa.json"), br#"{"every":"chat"}"#).unwrap();
+    std::fs::write(transit.join("out-0011-0"), b"an upload still going").unwrap();
+    let _alice = net.open("alice");
+    assert!(!transit.join("history-00aa.json").exists());
+    assert!(transit.join("out-0011-0").exists(), "other transfers are left alone");
+}

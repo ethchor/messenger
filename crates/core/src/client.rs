@@ -232,6 +232,7 @@ impl Client {
             // app stopped before the local wipe.
             conn = wipe_database(conn, dir)?;
         }
+        sweep_history_leftovers(dir);
         let crypto = CryptoProvider::new().map_err(mls)?;
         let url = store::meta_get_string(&conn, meta_key::SERVER_URL)?.unwrap_or_else(|| server_url.to_string());
         let (account, signer) = load_account(&conn, &crypto)?;
@@ -1363,6 +1364,18 @@ pub(crate) fn privacy_settings(conn: &Connection) -> Result<PrivacySettings> {
         read_receipts: store::meta_get_bool(conn, meta_key::READ_RECEIPTS, true)?,
         typing_indicators: store::meta_get_bool(conn, meta_key::TYPING_INDICATORS, true)?,
     })
+}
+
+/// History archives a link left behind when the app stopped halfway: sealed
+/// ones are useless without the key, which was only in memory, and versions
+/// before 0.1.1 also wrote the whole history out in the clear.
+fn sweep_history_leftovers(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir.join(crate::media::TRANSIT_DIR)) else { return };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with("history-") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// Closes and deletes the database files, then opens a fresh empty database.

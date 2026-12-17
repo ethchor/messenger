@@ -157,6 +157,35 @@ pub(crate) fn encrypt_file(
 ) -> Result<[u8; 32]> {
     let mut reader = BufReader::new(File::open(input).map_err(|e| io("opening the file to send", e))?);
     let mut writer = BufWriter::new(File::create(output).map_err(|e| io("writing the encrypted file", e))?);
+    let digest = seal(crypto, key, &mut reader, size, &mut writer)?;
+    let mut probe = [0u8; 1];
+    if reader.read(&mut probe).map_err(|e| io("reading the file to send", e))? != 0 {
+        return Err(Error::InvalidInput("the file changed while it was being sent".into()));
+    }
+    let file = writer.into_inner().map_err(|e| io("writing the encrypted file", e.into_error()))?;
+    file.sync_all().map_err(|e| io("writing the encrypted file", e))?;
+    Ok(digest)
+}
+
+/// Like [`encrypt_file`], for bytes held in memory, which so never touch the
+/// disk in the clear (a history archive for a new device).
+pub(crate) fn encrypt_bytes(crypto: &impl OpenMlsCrypto, key: &[u8], plain: &[u8], output: &Path) -> Result<[u8; 32]> {
+    let mut writer = BufWriter::new(File::create(output).map_err(|e| io("writing the encrypted file", e))?);
+    let digest = seal(crypto, key, &mut &plain[..], plain.len() as u64, &mut writer)?;
+    let file = writer.into_inner().map_err(|e| io("writing the encrypted file", e.into_error()))?;
+    file.sync_all().map_err(|e| io("writing the encrypted file", e))?;
+    Ok(digest)
+}
+
+/// Pads `size` bytes from `reader` and seals them chunk by chunk into
+/// `writer`. Returns the SHA-256 of what was written.
+fn seal(
+    crypto: &impl OpenMlsCrypto,
+    key: &[u8],
+    reader: &mut impl Read,
+    size: u64,
+    writer: &mut impl Write,
+) -> Result<[u8; 32]> {
     let padded = padded_len(size);
     let chunks = chunk_count(padded);
     let mut hasher = Sha256::new();
@@ -177,12 +206,6 @@ pub(crate) fn encrypt_file(
         hasher.update(&sealed);
         writer.write_all(&sealed).map_err(|e| io("writing the encrypted file", e))?;
     }
-    let mut probe = [0u8; 1];
-    if reader.read(&mut probe).map_err(|e| io("reading the file to send", e))? != 0 {
-        return Err(Error::InvalidInput("the file changed while it was being sent".into()));
-    }
-    let file = writer.into_inner().map_err(|e| io("writing the encrypted file", e.into_error()))?;
-    file.sync_all().map_err(|e| io("writing the encrypted file", e))?;
     Ok(hasher.finalize().into())
 }
 
@@ -197,40 +220,11 @@ pub(crate) fn decrypt_file(
     size: u64,
     output: &Path,
 ) -> Result<()> {
-    let damaged = || Error::Mls("the file was damaged on the way".into());
-    let length = std::fs::metadata(input).map_err(|e| io("reading the fetched file", e))?.len();
-    if length != encrypted_len(size) {
-        return Err(damaged());
-    }
-    // The whole file must be the one that was sent before any of it is opened.
-    let mut hasher = Sha256::new();
-    let mut reader = BufReader::new(File::open(input).map_err(|e| io("reading the fetched file", e))?);
-    std::io::copy(&mut reader, &mut hasher).map_err(|e| io("reading the fetched file", e))?;
-    if hasher.finalize().as_slice() != digest {
-        return Err(damaged());
-    }
+    check_sealed(input, digest, size)?;
     let result = (|| {
         let mut reader = BufReader::new(File::open(input).map_err(|e| io("reading the fetched file", e))?);
         let mut writer = BufWriter::new(File::create(output).map_err(|e| io("saving the file", e))?);
-        let padded = padded_len(size);
-        let chunks = chunk_count(padded);
-        let mut left = size;
-        let mut buffer = vec![0u8; (CHUNK_BYTES + TAG_BYTES) as usize];
-        for counter in 0..chunks {
-            let last = counter + 1 == chunks;
-            let len = if last { padded - counter * CHUNK_BYTES } else { CHUNK_BYTES } as usize;
-            let sealed = &mut buffer[..len + TAG_BYTES as usize];
-            reader.read_exact(sealed).map_err(|_| damaged())?;
-            let plain = crypto
-                .aead_decrypt(AeadType::ChaCha20Poly1305, key, sealed, &nonce(counter, last), AAD)
-                .map_err(|_| damaged())?;
-            let real = left.min(plain.len() as u64) as usize;
-            if plain[real..].iter().any(|&b| b != 0) {
-                return Err(damaged());
-            }
-            writer.write_all(&plain[..real]).map_err(|e| io("saving the file", e))?;
-            left -= real as u64;
-        }
+        open_sealed(crypto, key, &mut reader, size, &mut writer)?;
         let file = writer.into_inner().map_err(|e| io("saving the file", e.into_error()))?;
         file.sync_all().map_err(|e| io("saving the file", e))
     })();
@@ -238,6 +232,73 @@ pub(crate) fn decrypt_file(
         let _ = std::fs::remove_file(output);
     }
     result
+}
+
+/// Like [`decrypt_file`], into memory, so what's opened never touches the
+/// disk in the clear (a history archive from another device).
+pub(crate) fn decrypt_to_vec(
+    crypto: &impl OpenMlsCrypto,
+    key: &[u8],
+    input: &Path,
+    digest: &[u8],
+    size: u64,
+) -> Result<Vec<u8>> {
+    check_sealed(input, digest, size)?;
+    let mut reader = BufReader::new(File::open(input).map_err(|e| io("reading the fetched file", e))?);
+    let mut plain = Vec::with_capacity(size.min(64 * 1024 * 1024) as usize);
+    open_sealed(crypto, key, &mut reader, size, &mut plain)?;
+    Ok(plain)
+}
+
+fn damaged() -> Error {
+    Error::Mls("the file was damaged on the way".into())
+}
+
+/// The whole sealed file must be the one that was sent, by length and
+/// digest, before any of it is opened.
+fn check_sealed(input: &Path, digest: &[u8], size: u64) -> Result<()> {
+    let length = std::fs::metadata(input).map_err(|e| io("reading the fetched file", e))?.len();
+    if length != encrypted_len(size) {
+        return Err(damaged());
+    }
+    let mut hasher = Sha256::new();
+    let mut reader = BufReader::new(File::open(input).map_err(|e| io("reading the fetched file", e))?);
+    std::io::copy(&mut reader, &mut hasher).map_err(|e| io("reading the fetched file", e))?;
+    if hasher.finalize().as_slice() != digest {
+        return Err(damaged());
+    }
+    Ok(())
+}
+
+/// Opens `reader`'s sealed chunks into `writer`: the first `size` bytes, with
+/// the padding after them checked to be zeros.
+fn open_sealed(
+    crypto: &impl OpenMlsCrypto,
+    key: &[u8],
+    reader: &mut impl Read,
+    size: u64,
+    writer: &mut impl Write,
+) -> Result<()> {
+    let padded = padded_len(size);
+    let chunks = chunk_count(padded);
+    let mut left = size;
+    let mut buffer = vec![0u8; (CHUNK_BYTES + TAG_BYTES) as usize];
+    for counter in 0..chunks {
+        let last = counter + 1 == chunks;
+        let len = if last { padded - counter * CHUNK_BYTES } else { CHUNK_BYTES } as usize;
+        let sealed = &mut buffer[..len + TAG_BYTES as usize];
+        reader.read_exact(sealed).map_err(|_| damaged())?;
+        let plain = crypto
+            .aead_decrypt(AeadType::ChaCha20Poly1305, key, sealed, &nonce(counter, last), AAD)
+            .map_err(|_| damaged())?;
+        let real = left.min(plain.len() as u64) as usize;
+        if plain[real..].iter().any(|&b| b != 0) {
+            return Err(damaged());
+        }
+        writer.write_all(&plain[..real]).map_err(|e| io("saving the file", e))?;
+        left -= real as u64;
+    }
+    Ok(())
 }
 
 // ---- names ----
@@ -822,6 +883,26 @@ pub(crate) fn new_file_key() -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bytes_seal_and_open_in_memory_as_files_do() {
+        let crypto = openmls_libcrux_crypto::CryptoProvider::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let key = [7u8; 32];
+        let plain: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let sealed = dir.path().join("sealed");
+        let digest = encrypt_bytes(&crypto, &key, &plain, &sealed).unwrap();
+        assert_eq!(decrypt_to_vec(&crypto, &key, &sealed, &digest, plain.len() as u64).unwrap(), plain);
+        // The same as a file sealed and opened through the disk.
+        let opened = dir.path().join("opened");
+        decrypt_file(&crypto, &key, &sealed, &digest, plain.len() as u64, &opened).unwrap();
+        assert_eq!(std::fs::read(&opened).unwrap(), plain);
+        // Damaged: nothing comes out.
+        let mut bytes = std::fs::read(&sealed).unwrap();
+        bytes[100] ^= 1;
+        std::fs::write(&sealed, &bytes).unwrap();
+        assert!(decrypt_to_vec(&crypto, &key, &sealed, &digest, plain.len() as u64).is_err());
+    }
+
     use super::*;
     use openmls_libcrux_crypto::CryptoProvider;
 
