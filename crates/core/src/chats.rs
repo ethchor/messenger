@@ -122,11 +122,13 @@ impl Client {
     /// once; it's gone for good when the leaving is done.
     pub fn delete_conversation(&self, conversation_id: &str) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
-        let active = {
+        let (active, fell_behind) = {
             let state = self.lock()?;
-            store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?.active
+            let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
+            (conv.active, store::fell_behind(&state.conn, &id)?)
         };
-        if active {
+        // A chat this device fell behind in can't be left: it just goes.
+        if active && !fell_behind {
             self.update_prefs(conversation_id, |p| p.hidden = true)?;
             self.leave_conversation(conversation_id)?;
             self.purge_deleted()

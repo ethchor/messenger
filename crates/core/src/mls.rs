@@ -38,15 +38,19 @@ pub fn join_config() -> MlsGroupJoinConfig {
         .build()
 }
 
-pub fn group_meta_bytes(kind: Kind, title: &str, colour: &str) -> Vec<u8> {
-    GroupMeta { kind: kind as i32, title: title.to_string(), colour: colour.to_string() }.encode_to_vec()
+pub fn group_meta_bytes(kind: Kind, title: &str, colour: &str, replaces: &[u8]) -> Vec<u8> {
+    GroupMeta { kind: kind as i32, title: title.to_string(), colour: colour.to_string(), replaces: replaces.to_vec() }
+        .encode_to_vec()
 }
 
-/// The group context's extensions: our meta (kind, title, colour), which
-/// every member must understand.
-pub fn group_extensions(kind: Kind, title: &str, colour: &str) -> Result<Extensions<GroupContext>> {
+/// The group context's extensions: our meta (kind, title, colour, the chat
+/// it replaces), which every member must understand.
+pub fn group_extensions(kind: Kind, title: &str, colour: &str, replaces: &[u8]) -> Result<Extensions<GroupContext>> {
     Extensions::from_vec(vec![
-        Extension::Unknown(GROUP_META_EXTENSION_TYPE, UnknownExtension(group_meta_bytes(kind, title, colour))),
+        Extension::Unknown(
+            GROUP_META_EXTENSION_TYPE,
+            UnknownExtension(group_meta_bytes(kind, title, colour, replaces)),
+        ),
         Extension::RequiredCapabilities(RequiredCapabilitiesExtension::new(
             &[ExtensionType::Unknown(GROUP_META_EXTENSION_TYPE)],
             &[],
@@ -67,8 +71,9 @@ pub fn create_group(
     kind: Kind,
     title: &str,
     colour: &str,
+    replaces: &[u8],
 ) -> Result<MlsGroup> {
-    let extensions = group_extensions(kind, title, colour)?;
+    let extensions = group_extensions(kind, title, colour, replaces)?;
     let group_id = GroupId::from_slice(&keys::random_bytes::<16>()?);
     MlsGroup::builder()
         .with_group_id(group_id)

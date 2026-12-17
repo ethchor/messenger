@@ -704,6 +704,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func createInvite() throws  -> Invite
     
     /**
+     * The chat `conversation_id` refers to now: itself, or the one it was
+     * merged into when two 1:1 chats with the same person crossed. For a
+     * chat that's open while it drops out of the list.
+     */
+    func currentConversationId(conversationId: String) throws  -> String
+    
+    /**
      * Leaves every conversation, deletes the account on the server (the
      * username becomes free) and erases this device. Afterwards the client
      * is empty, as on a fresh install.
@@ -943,6 +950,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func sharedLocations() throws  -> [SharedLocation]
     
     func startDirectChat(username: String) throws  -> String
+    
+    /**
+     * Starts a 1:1 chat again after this device fell behind in it
+     * (`fell_behind`): a new chat with the same person that carries on
+     * from the old one. Returns the new chat's id.
+     */
+    func startOver(conversationId: String) throws  -> String
     
     /**
      * Starts sharing our location in a conversation, or changes until when
@@ -1192,6 +1206,21 @@ open func createInvite()throws  -> Invite  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_create_invite(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The chat `conversation_id` refers to now: itself, or the one it was
+     * merged into when two 1:1 chats with the same person crossed. For a
+     * chat that's open while it drops out of the list.
+     */
+open func currentConversationId(conversationId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_current_conversation_id(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
 }
@@ -1857,6 +1886,21 @@ open func startDirectChat(username: String)throws  -> String  {
 }
     
     /**
+     * Starts a 1:1 chat again after this device fell behind in it
+     * (`fell_behind`): a new chat with the same person that carries on
+     * from the old one. Returns the new chat's id.
+     */
+open func startOver(conversationId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_start_over(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Starts sharing our location in a conversation, or changes until when
      * (`until_ms` None: until stopped). Positions go out with `update_location`.
      */
@@ -2261,6 +2305,12 @@ public struct ConversationSummary: Equatable, Hashable {
      * it's been compared again.
      */
     public var safetyChangedMs: Int64?
+    /**
+     * This device was away too long and missed changes to the chat, so it
+     * can't follow it any more: a 1:1 chat can be started again
+     * (`start_over`); in a group, someone has to remove us and add us again.
+     */
+    public var fellBehind: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2303,7 +2353,12 @@ public struct ConversationSummary: Equatable, Hashable {
         /**
          * 1:1 chats: when the other person's safety number changed, until
          * it's been compared again.
-         */safetyChangedMs: Int64?) {
+         */safetyChangedMs: Int64?, 
+        /**
+         * This device was away too long and missed changes to the chat, so it
+         * can't follow it any more: a 1:1 chat can be started again
+         * (`start_over`); in a group, someone has to remove us and add us again.
+         */fellBehind: Bool) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -2324,6 +2379,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.vanishMode = vanishMode
         self.colour = colour
         self.safetyChangedMs = safetyChangedMs
+        self.fellBehind = fellBehind
     }
 
     
@@ -2361,7 +2417,8 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 blocked: FfiConverterBool.read(from: &buf), 
                 vanishMode: FfiConverterBool.read(from: &buf), 
                 colour: FfiConverterString.read(from: &buf), 
-                safetyChangedMs: FfiConverterOptionInt64.read(from: &buf)
+                safetyChangedMs: FfiConverterOptionInt64.read(from: &buf), 
+                fellBehind: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -2386,6 +2443,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterBool.write(value.vanishMode, into: &buf)
         FfiConverterString.write(value.colour, into: &buf)
         FfiConverterOptionInt64.write(value.safetyChangedMs, into: &buf)
+        FfiConverterBool.write(value.fellBehind, into: &buf)
     }
 }
 
@@ -5182,6 +5240,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_create_invite() != 32424) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_current_conversation_id() != 45088) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_delete_account() != 36753) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5342,6 +5403,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat() != 5035) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_start_over() != 11933) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_start_sharing_location() != 16641) {

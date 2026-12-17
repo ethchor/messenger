@@ -278,6 +278,12 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE conversations ADD COLUMN merged_into BLOB;
     ALTER TABLE conversations ADD COLUMN merge_offset INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 15: chats this device fell behind in: it was away longer than the
+    // server keeps messages and missed a change to the chat, so it can't
+    // follow it any more (see Client::start_over).
+    r#"
+    ALTER TABLE conversations ADD COLUMN fell_behind INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// Where a note made on this device goes: just after the newest message
@@ -851,6 +857,54 @@ pub fn move_unsent(conn: &Connection, from: &[u8], into: &[u8]) -> Result<()> {
         params![from, into],
     )?;
     Ok(())
+}
+
+/// Marks a chat this device fell behind in: it can't read or send there any
+/// more, so what was waiting to go out has failed, and nothing more is
+/// fetched for it.
+pub fn set_fell_behind(conn: &Connection, id: &[u8]) -> Result<()> {
+    conn.execute("UPDATE conversations SET fell_behind = 1 WHERE id = ?1", params![id])?;
+    conn.execute(
+        "UPDATE messages SET status = ?2 WHERE conversation_id = ?1 AND status = ?3",
+        params![id, message_status::FAILED, message_status::SENDING],
+    )?;
+    for table in ["outbox", "ops", "location_shares"] {
+        conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
+    }
+    Ok(())
+}
+
+/// Ends a chat on this device alone: for one that can't go on (this device
+/// fell behind in it, or the other side started it again).
+pub fn end_conversation_locally(conn: &Connection, id: &[u8]) -> Result<()> {
+    conn.execute("UPDATE conversations SET active = 0 WHERE id = ?1", params![id])?;
+    for table in ["outbox", "ops", "location_shares", "locations", "wake_tokens"] {
+        conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
+    }
+    Ok(())
+}
+
+/// What a group's old membership left behind, before joining it again.
+pub fn clear_group_state(conn: &Connection, id: &[u8]) -> Result<()> {
+    for table in ["outbox", "ops", "location_shares", "locations", "wake_tokens"] {
+        conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
+    }
+    conn.execute("UPDATE conversations SET fell_behind = 0 WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn fell_behind(conn: &Connection, id: &[u8]) -> Result<bool> {
+    Ok(conn
+        .query_row("SELECT fell_behind FROM conversations WHERE id = ?1", params![id], |r| r.get::<_, i64>(0))
+        .optional()?
+        .is_some_and(|v| v != 0))
+}
+
+/// Chats this device fell behind in.
+pub fn fell_behind_ids(conn: &Connection) -> Result<std::collections::HashSet<Vec<u8>>> {
+    let mut stmt = conn.prepare("SELECT id FROM conversations WHERE fell_behind = 1")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The chat `id` was merged into, if it was (and so on, if that one was

@@ -472,6 +472,13 @@ final class AppModel {
         if let list = try? await core.run({ try client.conversations() }) {
             conversations = list
             notifications.setBadge(Self.badge(list))
+            // A chat open on screen that was merged into another with the same
+            // person (both started one at once) carries on in that one.
+            if let open = selectedConversationId, !list.contains(where: { $0.id == open }),
+               let current = try? await core.run({ try client.currentConversationId(conversationId: open) }),
+               current != open, list.contains(where: { $0.id == current }) {
+                selectedConversationId = current
+            }
         }
     }
 
@@ -911,6 +918,15 @@ final class AppModel {
     func startDirectChat(with username: String) async throws {
         let client = try requireClient()
         let id = try await core.run { try client.startDirectChat(username: username) }
+        await refreshConversations()
+        selectedConversationId = id
+    }
+
+    /// Starts a 1:1 chat again after this device fell behind in it, and
+    /// opens the new one, which carries on from the old.
+    func startOver(_ conversationId: String) async throws {
+        let client = try requireClient()
+        let id = try await core.run { try client.startOver(conversationId: conversationId) }
         await refreshConversations()
         selectedConversationId = id
     }

@@ -540,6 +540,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refreshConversations() {
         runCatching { core { it.conversations() } }.onSuccess { list -> _state.update { it.copy(conversations = list) } }
+        // A chat open on screen that was merged into another with the same
+        // person (both started one at once) carries on in that one.
+        val open = _state.value.openConversationId ?: return
+        if (_state.value.conversations.none { it.id == open }) {
+            val current = runCatching { core { it.currentConversationId(open) } }.getOrNull()
+            if (current != null && current != open && _state.value.conversations.any { it.id == current }) {
+                openConversation(current)
+            }
+        }
     }
 
     private suspend fun loadMessages(conversationId: String) {
@@ -1013,6 +1022,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun startDirectChat(username: String) {
         val id = core { it.startDirectChat(username) }
+        refreshConversations()
+        openConversation(id)
+    }
+
+    /** Starts a 1:1 chat again after this device fell behind in it, and opens the new one, which carries on from the old. */
+    suspend fun startOver(conversationId: String) {
+        val id = core { it.startOver(conversationId) }
         refreshConversations()
         openConversation(id)
     }

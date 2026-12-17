@@ -125,6 +125,10 @@ pub struct ConversationSummary {
     /// 1:1 chats: when the other person's safety number changed, until it's
     /// been compared again.
     pub safety_changed_ms: Option<i64>,
+    /// This device was away too long and missed changes to the chat, so it
+    /// can't follow it any more: a 1:1 chat can be started again
+    /// (`start_over`); in a group, someone has to remove us and add us again.
+    pub fell_behind: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,6 +299,7 @@ impl Client {
         let now = store::now_ms();
         let mut pinned_at = std::collections::HashMap::new();
         let merged = store::merged_ids(conn)?;
+        let behind = store::fell_behind_ids(conn)?;
         for c in store::conversations(conn)? {
             let prefs = store::conversation_prefs(conn, &c.id)?;
             // Deleted, and still leaving: gone from the list already. So is a
@@ -360,6 +365,7 @@ impl Client {
                 vanish_mode: store::is_vanish(conn, &c.id)?,
                 colour,
                 safety_changed_ms: if direct { safety_changed_ms } else { None },
+                fell_behind: behind.contains(&c.id),
             });
             if let Some(at) = prefs.pinned_at {
                 pinned_at.insert(hex::encode(&c.id), at);
@@ -369,6 +375,12 @@ impl Client {
         // which is the order they came in.
         out.sort_by_key(|c| std::cmp::Reverse(pinned_at.get(&c.id).copied().unwrap_or(i64::MIN)));
         Ok(out)
+    }
+
+    /// The chat `conversation_id` refers to now: itself, or the one it was
+    /// merged into when two 1:1 chats with the same person crossed.
+    pub fn current_conversation_id(&self, conversation_id: &str) -> Result<String> {
+        Ok(hex::encode(self.chat_id(conversation_id)?))
     }
 
     pub fn conversation(&self, conversation_id: &str) -> Result<ConversationSummary> {

@@ -57,7 +57,7 @@ impl From<core::Error> for MessengerError {
                 Self::InvalidInput(message)
             }
             core::Error::ConversationNotFound => Self::ConversationNotFound(message),
-            core::Error::NotAMember => Self::NotAMember(message),
+            core::Error::NotAMember | core::Error::FellBehind => Self::NotAMember(message),
             core::Error::BadRecoveryKey => Self::BadRecoveryKey(message),
             core::Error::Network(_) => Self::Network(message),
             // The apps show it as it reads; it needs no case of its own.
@@ -240,6 +240,10 @@ pub struct ConversationSummary {
     /// 1:1 chats: when the other person's safety number changed, until
     /// it's been compared again.
     pub safety_changed_ms: Option<i64>,
+    /// This device was away too long and missed changes to the chat, so it
+    /// can't follow it any more: a 1:1 chat can be started again
+    /// (`start_over`); in a group, someone has to remove us and add us again.
+    pub fell_behind: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -511,6 +515,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             vanish_mode: c.vanish_mode,
             colour: c.colour,
             safety_changed_ms: c.safety_changed_ms,
+            fell_behind: c.fell_behind,
         }
     }
 }
@@ -683,6 +688,20 @@ impl MessengerClient {
     /// and no goodbyes. The account remains for the recovery key.
     pub fn wipe_this_device(&self) -> Result<()> {
         Ok(self.inner.wipe_this_device()?)
+    }
+
+    /// The chat `conversation_id` refers to now: itself, or the one it was
+    /// merged into when two 1:1 chats with the same person crossed. For a
+    /// chat that's open while it drops out of the list.
+    pub fn current_conversation_id(&self, conversation_id: String) -> Result<String> {
+        Ok(self.inner.current_conversation_id(&conversation_id)?)
+    }
+
+    /// Starts a 1:1 chat again after this device fell behind in it
+    /// (`fell_behind`): a new chat with the same person that carries on
+    /// from the old one. Returns the new chat's id.
+    pub fn start_over(&self, conversation_id: String) -> Result<String> {
+        Ok(self.inner.start_over(&conversation_id)?)
     }
 
     pub fn leave_conversation(&self, conversation_id: String) -> Result<()> {

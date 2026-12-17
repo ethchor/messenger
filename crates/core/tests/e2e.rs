@@ -2230,3 +2230,131 @@ fn only_active(client: &Client) -> String {
     assert_eq!(active.len(), 1, "{active:?}");
     active[0].id.clone()
 }
+
+/// The server lets go of everything it has, as it does with messages kept
+/// past its limit (30 days by default).
+fn forget_everything(net: &Devices) {
+    let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 + 1000;
+    messenger_server::forget_messages_before(&net.server.db, soon).unwrap();
+}
+
+#[test]
+fn someone_taken_out_of_a_group_can_be_added_again() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let carol = net.register("carol");
+    let group = alice.create_group("Trip", &["bob".into(), "carol".into()], "").unwrap();
+    alice.send_text(&group, "before", None).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    alice.remove_member(&group, "carol").unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert!(!carol.conversation(&group).unwrap().active);
+
+    alice.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert!(carol.conversation(&group).unwrap().active);
+    assert!(notices(&carol, &group).contains(&"alice added you again".to_string()), "{:?}", notices(&carol, &group));
+    alice.send_text(&group, "welcome back", None).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    carol.send_text(&group, "glad to be back", None).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    // What she had stays, and the chat carries on both ways.
+    assert_eq!(texts(&carol, &group), vec!["before", "welcome back", "glad to be back"]);
+    assert_eq!(texts(&bob, &group).last().map(String::as_str), Some("glad to be back"));
+}
+
+#[test]
+fn messages_gone_before_a_device_came_back_are_noted() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "first", None).unwrap();
+    settle(&[&alice, &bob]);
+    // Bob is away; what alice says is gone before he's back.
+    alice.send_text(&chat, "while you were out", None).unwrap();
+    settle(&[&alice]);
+    forget_everything(&net);
+    settle(&[&bob]);
+    let summary = bob.conversation(&chat).unwrap();
+    assert!(summary.active && !summary.fell_behind);
+    assert!(notices(&bob, &chat).iter().any(|n| n.contains("were lost")), "{:?}", notices(&bob, &chat));
+    assert_eq!(texts(&bob, &chat), vec!["first"]);
+    // The chat carries on, and the news comes once.
+    alice.send_text(&chat, "still here", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&bob, &chat), vec!["first", "still here"]);
+    assert_eq!(notices(&bob, &chat).iter().filter(|n| n.contains("were lost")).count(), 1);
+}
+
+#[test]
+fn a_device_away_too_long_falls_behind_in_a_group_until_added_again() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let carol = net.register("carol");
+    let dave = net.register("dave");
+    let group = alice.create_group("Trip", &["bob".into(), "carol".into()], "").unwrap();
+    settle(&[&alice, &bob, &carol]);
+    // While bob is away the group changes, and that's gone before he's back.
+    alice.add_members(&group, &["dave".into()]).unwrap();
+    alice.send_text(&group, "dave's here", None).unwrap();
+    settle(&[&alice, &carol, &dave]);
+    forget_everything(&net);
+    settle(&[&bob]);
+    let summary = bob.conversation(&group).unwrap();
+    assert!(summary.fell_behind, "{summary:?}");
+    assert!(
+        notices(&bob, &group).iter().any(|n| n.contains("remove you and add you again")),
+        "{:?}",
+        notices(&bob, &group)
+    );
+    assert!(matches!(bob.send_text(&group, "hello?", None), Err(Error::FellBehind)));
+
+    // Carol takes him out and adds him again: he's back.
+    carol.remove_member(&group, "bob").unwrap();
+    settle(&[&alice, &carol, &dave]);
+    carol.add_members(&group, &["bob".into()]).unwrap();
+    settle(&[&alice, &bob, &carol, &dave]);
+    let summary = bob.conversation(&group).unwrap();
+    assert!(summary.active && !summary.fell_behind, "{summary:?}");
+    bob.send_text(&group, "back", None).unwrap();
+    settle(&[&alice, &bob, &carol, &dave]);
+    assert_eq!(texts(&dave, &group).last().map(String::as_str), Some("back"));
+}
+
+#[test]
+fn a_one_to_one_chat_fallen_behind_in_starts_again() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "hi", None).unwrap();
+    settle(&[&alice, &bob]);
+    // While bob is away, alice links a laptop, which changes every chat of
+    // hers, and that's gone before he's back.
+    let laptop = link(&net, &alice, "alice-laptop", "Laptop");
+    settle(&[&alice, &laptop]);
+    forget_everything(&net);
+    settle(&[&bob]);
+    assert!(bob.conversation(&chat).unwrap().fell_behind);
+    assert!(matches!(bob.send_text(&chat, "?", None), Err(Error::FellBehind)));
+
+    let fresh = bob.start_over(&chat).unwrap();
+    assert_ne!(fresh, chat);
+    bob.send_text(&fresh, "sorry, I was away", None).unwrap();
+    settle(&[&alice, &laptop, &bob]);
+    settle(&[&alice, &laptop, &bob]);
+    // Everyone is in the new chat, with the old one folded into it.
+    for client in [&alice, &laptop, &bob] {
+        assert_eq!(only_conversation(client), fresh);
+        let said = texts(client, &fresh);
+        assert!(said.contains(&"sorry, I was away".to_string()), "{said:?}");
+    }
+    assert!(texts(&alice, &fresh).contains(&"hi".to_string()));
+    assert!(texts(&bob, &fresh).contains(&"hi".to_string()));
+    alice.send_text(&fresh, "welcome back", None).unwrap();
+    settle(&[&alice, &laptop, &bob]);
+    assert_eq!(texts(&bob, &fresh).last().map(String::as_str), Some("welcome back"));
+}

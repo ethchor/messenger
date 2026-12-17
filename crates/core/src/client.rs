@@ -874,6 +874,33 @@ impl Client {
         Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &id)?))
     }
 
+    /// Starts a 1:1 chat again after this device fell behind in it (see
+    /// `fell_behind` on the chat): a new chat with the same person, carrying
+    /// on from the old one, which their devices fold into the new one when
+    /// they see it. Returns the new chat's id.
+    pub fn start_over(&self, conversation_id: &str) -> Result<String> {
+        let id = self.chat_id(conversation_id)?;
+        let peer = {
+            let state = self.lock()?;
+            let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
+            if conv.kind != conversation_kind::DIRECT || !store::fell_behind(&state.conn, &id)? {
+                return Err(Error::InvalidInput(
+                    "only a 1:1 chat this device fell behind in can be started again".into(),
+                ));
+            }
+            let peer = conv.peer_username.clone().ok_or(Error::ConversationNotFound)?;
+            // It's over here; what's in it carries on in the new one.
+            store::end_conversation_locally(&state.conn, &id)?;
+            peer
+        };
+        let mut invitees = self.invitees(&peer)?;
+        invitees.extend(self.own_other_devices()?);
+        let new = self.create_conversation_replacing(Kind::Direct, "", "", Some(&peer), invitees, &id)?;
+        store::absorb_ended_direct(&self.lock()?.conn, &peer, &new)?;
+        self.settle();
+        Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &new)?))
+    }
+
     /// Creates a group with the given members, in one of [`GROUP_COLOURS`]
     /// (or none). Returns the conversation id.
     pub fn create_group(&self, title: &str, usernames: &[String], colour: &str) -> Result<String> {
@@ -920,6 +947,19 @@ impl Client {
         peer: Option<&str>,
         invitees: Vec<Invitee>,
     ) -> Result<Vec<u8>> {
+        self.create_conversation_replacing(kind, title, colour, peer, invitees, &[])
+    }
+
+    /// Like `create_conversation`, for a 1:1 chat that replaces `replaces`.
+    pub(crate) fn create_conversation_replacing(
+        &self,
+        kind: Kind,
+        title: &str,
+        colour: &str,
+        peer: Option<&str>,
+        invitees: Vec<Invitee>,
+        replaces: &[u8],
+    ) -> Result<Vec<u8>> {
         self.with_tx(|ctx| {
             let group = group_ops::create_group(
                 ctx.provider,
@@ -930,6 +970,7 @@ impl Client {
                 kind,
                 title,
                 colour,
+                replaces,
             )?;
             let now = store::now_ms();
             let id = group.group_id().as_slice().to_vec();
@@ -1283,6 +1324,9 @@ fn dedupe_usernames(usernames: &[String]) -> Result<Vec<String>> {
 
 pub(crate) fn active_conversation(conn: &Connection, id: &[u8]) -> Result<ConversationRow> {
     let conv = store::conversation(conn, id)?.ok_or(Error::ConversationNotFound)?;
+    if store::fell_behind(conn, &conv.id)? {
+        return Err(Error::FellBehind);
+    }
     if !conv.active || leaving(conn, &conv.id)? {
         return Err(Error::NotAMember);
     }

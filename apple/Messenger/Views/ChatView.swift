@@ -34,6 +34,8 @@ struct ChatView: View {
     @State private var pullTracking: Bool?
     @State private var pull = VanishPullFeel()
 
+    @State private var startOverProblem: String?
+
     private var inVanish: Bool { conversation?.vanishMode == true }
 
     /// Vanish mode is for 1:1 chats still going.
@@ -51,11 +53,12 @@ struct ChatView: View {
 
     private var canSend: Bool {
         guard let conversation else { return false }
-        return conversation.active && !conversation.leaving
+        return conversation.active && !conversation.leaving && !conversation.fellBehind
     }
 
     private var composerPlaceholder: String {
         guard let conversation else { return "Message" }
+        if conversation.fellBehind { return "This device fell behind in this chat" }
         if conversation.leaving { return "Leaving this chat…" }
         if !conversation.active {
             return conversation.kind == .direct ? "This chat has ended" : "You're no longer in this group"
@@ -415,6 +418,16 @@ struct ChatView: View {
                 .font(.subheadline)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+            } else if let conversation, conversation.fellBehind {
+                FellBehindCard(direct: conversation.kind == .direct, problem: startOverProblem) {
+                    Task {
+                        do {
+                            try await model.startOver(conversationId)
+                        } catch {
+                            startOverProblem = error.userMessage
+                        }
+                    }
+                }
             } else {
                 composerBody
             }
@@ -1561,5 +1574,42 @@ struct MessageHoldOverlay: View {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// In place of the composer, in a chat this device fell behind in: it was
+/// away longer than the server keeps messages and missed changes to the
+/// chat, so it can't follow it any more.
+struct FellBehindCard: View {
+    let direct: Bool
+    var problem: String?
+    let startAgain: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("This device fell behind")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Palette.text)
+            Text(direct
+                 ? "It was away too long and missed changes to this chat. Start it again to carry on: what's here comes along."
+                 : "It was away too long and missed changes to this group. Ask someone in it to remove you and add you again.")
+                .font(.system(size: 14))
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if direct {
+                Button(action: startAgain) {
+                    Text("Start again").font(.system(size: 15, weight: .semibold))
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if let problem {
+                Text(problem).font(.footnote).foregroundStyle(Palette.danger)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
     }
 }

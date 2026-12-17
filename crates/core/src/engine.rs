@@ -181,8 +181,10 @@ impl Client {
             mailbox: account.intro_inbox.clone(),
             after: store::meta_get_u64(&state.conn, meta_key::INTRO_CURSOR)?,
         }];
+        // A chat this device fell behind in has nothing it could read.
+        let behind = store::fell_behind_ids(&state.conn)?;
         for conv in store::conversations(&state.conn)? {
-            if conv.active {
+            if conv.active && !behind.contains(&conv.id) {
                 cursors.push(Cursor { mailbox: conv.mailbox, after: conv.cursor });
             }
         }
@@ -389,7 +391,7 @@ impl Client {
                             return store::set_op_state(ctx.conn, op.id, op_state::DONE);
                         }
                         let kind = Kind::try_from(meta.kind).unwrap_or(Kind::Group);
-                        let extensions = group_ops::group_extensions(kind, &title, &meta.colour)?;
+                        let extensions = group_ops::group_extensions(kind, &title, &meta.colour, &meta.replaces)?;
                         let (commit, _, _) =
                             group.update_group_context_extensions(ctx.provider, extensions, ctx.signer).map_err(mls)?;
                         (commit, None, Vec::new())
@@ -464,6 +466,12 @@ impl Client {
     /// Joins groups from invitations. Returns true if it joined any.
     fn process_intro(&self, batch: MailboxBatch, report: &mut SyncReport) -> Result<bool> {
         let mut joined_any = false;
+        // Invitations kept past the server's limit are gone: move past them,
+        // or the same news would come back on every fetch.
+        if let (true, Some(last)) = (batch.missed && batch.messages.is_empty(), batch.last_seq) {
+            self.with_tx(|ctx| store::meta_set_u64(ctx.conn, meta_key::INTRO_CURSOR, last))?;
+            log::warn!("invitations sent while this device was away were gone before it read them");
+        }
         for envelope in batch.messages {
             let joined = self.with_tx(|ctx| {
                 if envelope.seq <= store::meta_get_u64(ctx.conn, meta_key::INTRO_CURSOR)? {
@@ -489,6 +497,23 @@ impl Client {
     /// Processes one mailbox's messages in order. Returns true if the group
     /// moved to a new epoch (so its next mailbox should be fetched).
     fn process_mailbox(&self, batch: MailboxBatch, report: &mut SyncReport) -> Result<bool> {
+        if batch.missed {
+            let outcome = self.with_tx(|ctx| {
+                let Some(mut conv) = store::conversation_by_mailbox(ctx.conn, &batch.mailbox)? else {
+                    return Ok(None);
+                };
+                Ok(Some((conv.id.clone(), note_missed(ctx, &mut conv, &batch)?)))
+            })?;
+            match outcome {
+                None => return Ok(false),
+                Some((id, fell_behind)) => {
+                    report.updated_conversations.push(hex::encode(&id));
+                    if fell_behind {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
         for envelope in batch.messages {
             let outcome = self.with_tx(|ctx| {
                 let Some(mut conv) = store::conversation_by_mailbox(ctx.conn, &batch.mailbox)? else {
@@ -528,6 +553,45 @@ impl Client {
         }
         Ok(false)
     }
+}
+
+/// Messages after our cursor were gone before this device read them: the
+/// server keeps them only so long. A mailbox is one epoch, ended by a
+/// commit; if that commit was among them, this device can't follow the chat
+/// any more (it has fallen behind). Otherwise only those messages are lost,
+/// and it carries on. Returns whether it fell behind.
+fn note_missed(ctx: &Ctx<'_>, conv: &mut ConversationRow, batch: &MailboxBatch) -> Result<bool> {
+    let first = batch.messages.first().map(|m| m.seq);
+    let missed_commit = batch.latest_commit_seq.is_some_and(|commit| {
+        commit > conv.cursor
+            && conv.prev_commit_seq.is_none_or(|seen| commit > seen)
+            && first.is_none_or(|first| commit < first)
+    });
+    if missed_commit {
+        store::set_fell_behind(ctx.conn, &conv.id)?;
+        let text = if conv.kind == conversation_kind::DIRECT {
+            "This device was away too long and missed changes to this chat, so it can't follow it any more. \
+             Start the chat again to carry on."
+        } else {
+            "This device was away too long and missed changes to this group, so it can't follow it any more. \
+             Ask someone in it to remove you and add you again."
+        };
+        system_message(ctx, &conv.id, None, text, Some((conv.epoch, conv.cursor)))?;
+        return Ok(true);
+    }
+    let up_to = first.map_or(batch.last_seq.unwrap_or(conv.cursor), |first| first - 1);
+    if up_to > conv.cursor {
+        system_message(
+            ctx,
+            &conv.id,
+            None,
+            "Some messages sent while this device was away were lost: the server keeps messages only so long.",
+            Some((conv.epoch, up_to)),
+        )?;
+        conv.cursor = up_to;
+        store::update_position(ctx.conn, conv)?;
+    }
+    Ok(false)
 }
 
 /// Runs `f` inside a SQLite savepoint, rolling back its writes on error.
@@ -691,6 +755,23 @@ fn lose_commit(ctx: &Ctx<'_>, row: &OutboxRow) -> Result<()> {
     Ok(())
 }
 
+/// A 1:1 chat started again by the other person because their device fell
+/// behind in `replaced`: that one is over, here too, and folds into this one.
+fn merge_replaced(ctx: &Ctx<'_>, peer: &str, replaced: &[u8], into: &[u8]) -> Result<()> {
+    let Some(old) = store::conversation(ctx.conn, replaced)? else { return Ok(()) };
+    let same_person = old.kind == conversation_kind::DIRECT && old.peer_username.as_deref() == Some(peer);
+    if !same_person || old.id == into || store::resolve_merged(ctx.conn, &old.id)? != old.id {
+        return Ok(());
+    }
+    store::set_merged_into(ctx.conn, &old.id, into)?;
+    store::move_unsent(ctx.conn, &old.id, into)?;
+    // Nobody could finish taking us out of it, with their device gone from
+    // it: it ends here, and the sweep folds it in.
+    store::end_conversation_locally(ctx.conn, &old.id)?;
+    store::fold_merged(ctx.conn)?;
+    Ok(())
+}
+
 /// Two 1:1 chats going with one person: both started one at the same moment,
 /// before either saw the other's (or two of one person's devices did). Every
 /// device keeps the one with the smaller id, so they all agree without
@@ -724,21 +805,36 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
         return Err(Error::Mls("not a Welcome".into()));
     };
-    let staged =
-        StagedWelcome::new_from_welcome(ctx.provider, &group_ops::join_config(), welcome, None).map_err(mls)?;
+    // Staged even over a group of the same id we already have: whether that
+    // one may be replaced is decided below, before anything is stored.
+    let staged = StagedWelcome::build_from_welcome(ctx.provider, &group_ops::join_config(), welcome)
+        .map_err(mls)?
+        .replace_old_group()
+        .build()
+        .map_err(mls)?;
     let inviter = staged.welcome_sender().ok().and_then(|leaf| keys::identity_of(leaf.credential()));
+    let id = staged.group_context().group_id().as_slice().to_vec();
+    // A chat that came across with this device's history is listed already,
+    // without its group: this is it. One we were in before, and were taken
+    // out of, left, or fell behind in, starts afresh and carries on.
+    let previous = store::conversation(conn, &id)?;
+    let placeholder = previous.as_ref().is_some_and(|p| !p.active && p.epoch == 0 && p.mailbox.is_empty());
+    let rejoining = match &previous {
+        Some(_) if placeholder => false,
+        Some(p) if !p.active || store::fell_behind(conn, &p.id)? => true,
+        Some(_) => return Err(Error::Mls("already in this group".into())),
+        None => false,
+    };
+    if rejoining {
+        if let Ok(mut old) = group_ops::load_group(ctx.provider, &id) {
+            old.delete(openmls_traits::OpenMlsProvider::storage(ctx.provider)).map_err(mls)?;
+        }
+        store::clear_group_state(conn, &id)?;
+    }
     let group = staged.into_group(ctx.provider).map_err(mls)?;
     if group.ciphersuite() != keys::CIPHERSUITE {
         return Err(Error::Mls("group uses another ciphersuite".into()));
     }
-    let id = group.group_id().as_slice().to_vec();
-    // A chat that came across with this device's history is listed already,
-    // without its group: this is it.
-    let placeholder = match store::conversation(conn, &id)? {
-        Some(existing) if !existing.active && existing.epoch == 0 && existing.mailbox.is_empty() => Some(existing),
-        Some(_) => return Err(Error::Mls("already in this group".into())),
-        None => None,
-    };
     // Every device in it must be vouched for by its account key.
     group_ops::check_members(&group)?;
     let meta = group_ops::group_meta(&group);
@@ -773,10 +869,10 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
         member_count: people.len() as u32,
         active: true,
         unread: 0,
-        created_at: placeholder.as_ref().map_or(now, |p| p.created_at),
+        created_at: previous.as_ref().map_or(now, |p| p.created_at),
         updated_at: now,
     };
-    if placeholder.is_some() {
+    if previous.is_some() {
         store::delete_conversation_row(conn, &id)?;
     }
     store::insert_conversation(conn, &conv)?;
@@ -788,12 +884,15 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     // from the old one.
     if let (true, Some(peer)) = (direct, conv.peer_username.as_deref()) {
         store::absorb_ended_direct(conn, peer, &id)?;
+        if !meta.replaces.is_empty() {
+            merge_replaced(ctx, peer, &meta.replaces, &id)?;
+        }
         merge_duplicate_directs(ctx, peer)?;
     }
     // So the others can wake us for their messages, and see our avatar.
     share_wake_token(ctx, &conv)?;
     share_profile(ctx, &conv)?;
-    if devices || placeholder.is_some() {
+    if devices || placeholder {
         return Ok(id);
     }
     // Brought in by another of our own devices: we started it, unless the
@@ -807,6 +906,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     let text = match (direct, ours) {
         (true, _) => format!("{who} started this chat"),
         (false, true) => "You made this group".to_string(),
+        (false, false) if rejoining => format!("{who} added you again"),
         (false, false) => format!("{who} added you"),
     };
     system_message(ctx, &id, inviter.as_ref(), &text, Some((group.epoch().as_u64(), 0)))?;

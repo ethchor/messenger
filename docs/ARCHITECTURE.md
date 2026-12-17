@@ -70,6 +70,15 @@ Two people can still start chats with each other at the same moment, before eith
 - Our messages still waiting to go out there are moved to the kept chat and encrypted for its group instead; ones the server has already taken are folded in once they're back.
 - Each device leaves the dropped chat, which ends like any 1:1 chat someone leaves, and then goes. Until then it's out of the list, and anything the apps do with its id goes to the kept chat, so a chat open on screen while it's merged carries on.
 
+## Away longer than the server keeps messages
+
+The server keeps messages 30 days (a setting), whether they've been read or not. A device away longer can come back to find some gone. Each fetch says so: a mailbox whose messages after the cursor were deleted is reported as `missed`, even with nothing left in it, with the newest sequence number, so the device moves past the gap rather than asking again.
+
+- A mailbox is one epoch, ended by a commit. If only messages were lost, the chat notes "Some messages sent while this device was away were lost" and carries on.
+- If the epoch's commit was among them, the device can't follow the chat any more: it has fallen behind. The chat says so, takes no new messages, and isn't fetched any more; what was waiting to go out fails.
+- A 1:1 chat starts again: a new chat with the same person whose group metadata names the one it replaces. The other side's devices keep the new chat and fold the old one into it (the smaller-id rule doesn't apply), and the old messages carry on in the new chat on both sides.
+- In a group, someone removes the person and adds them again. Joining a group we were in before, and were taken out of, left or fell behind in, starts afresh: the old group state is dropped, and the chat keeps its messages ("alice added you again").
+
 ## Receipts and typing
 
 Read receipts and typing indicators are application messages, encrypted like any other. Receivers keep typing state in memory only, and it expires after 6 seconds. A typing message that loses a race with a commit is dropped rather than re-sent. Each setting works both ways: with read receipts off, we neither send them nor show other people's.
@@ -152,4 +161,3 @@ The calls anyone can make without signing in are rate-limited per client address
 - Local database: plain SQLite for now. SQLCipher with a raw key from the Keychain/Keystore is next.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
 - The server could show different members different orders (a fork). Members would detect it by comparing MLS epoch authenticators, which is planned for the safety-number screen.
-- Messages wait 30 days on the server. A device offline longer than that misses commits and has to be re-added.

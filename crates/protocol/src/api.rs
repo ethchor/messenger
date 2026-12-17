@@ -362,6 +362,14 @@ pub struct MailboxBatch {
     pub latest_commit_seq: Option<u64>,
     /// True when the batch was cut at the page size and more messages wait.
     pub more: bool,
+    /// Messages after the cursor were deleted before this device read them:
+    /// the server keeps messages only so long (30 days by default). Sent even
+    /// with no messages left, with `last_seq` the newest message's sequence
+    /// number, so the cursor can move past what's gone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seq: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -31,6 +31,9 @@ pub enum Error {
     InviteRequired,
     #[error("that invite code doesn't work: it may have been used, or have expired")]
     InviteInvalid,
+    /// This device was away too long and missed a change to the chat.
+    #[error("this device fell behind in this chat and can't send to it any more")]
+    FellBehind,
     #[error("storage error: {0}")]
     Storage(String),
     #[error("encryption error: {0}")]

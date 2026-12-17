@@ -103,6 +103,15 @@ impl AppState {
     }
 }
 
+/// Deletes every message older than `cutoff_ms` from the database at
+/// `db_path`, as the hourly retention sweep does with what's kept too long.
+/// For tests of devices that were away longer than that.
+#[doc(hidden)]
+pub fn forget_messages_before(db_path: &std::path::Path, cutoff_ms: i64) -> anyhow::Result<usize> {
+    let mut conn = db::open(db_path)?;
+    Ok(db::delete_messages_before(&mut conn, cutoff_ms)?)
+}
+
 /// Builds the HTTP router over a fresh state. Used by `serve` and by tests.
 pub fn router(config: &Config) -> anyhow::Result<Router> {
     let state = AppState::open(config)?;

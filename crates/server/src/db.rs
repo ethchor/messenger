@@ -759,7 +759,7 @@ pub fn fetch(conn: &Connection, cursors: &[(Vec<u8>, u64)]) -> rusqlite::Result<
     let mut select = conn.prepare_cached(
         "SELECT seq, client_msg_id, kind, payload FROM messages WHERE mailbox = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
     )?;
-    let mut latest = conn.prepare_cached("SELECT latest_commit_seq FROM mailboxes WHERE mailbox = ?1")?;
+    let mut latest = conn.prepare_cached("SELECT latest_commit_seq, next_seq FROM mailboxes WHERE mailbox = ?1")?;
     for (mailbox, after) in cursors {
         if total_bytes >= MAX_FETCH_BYTES {
             break;
@@ -779,15 +779,30 @@ pub fn fetch(conn: &Connection, cursors: &[(Vec<u8>, u64)]) -> rusqlite::Result<
             total_bytes += payload.len();
             messages.push(Envelope { seq: seq as u64, client_msg_id, kind, payload });
         }
-        if messages.is_empty() {
+        let Some((latest_commit_seq, next_seq)) = latest
+            .query_row(params![mailbox], |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, i64>(1)?)))
+            .optional()?
+        else {
+            continue;
+        };
+        // Messages go oldest first, so what's left of a mailbox is always
+        // its newest: a first message past the cursor's next, or none left
+        // though some came after the cursor, means some were never read.
+        let last_seq = (next_seq - 1).max(0) as u64;
+        let missed = match messages.first() {
+            Some(first) => first.seq > after + 1,
+            None => last_seq > *after,
+        };
+        if messages.is_empty() && !missed {
             continue;
         }
-        let latest_commit_seq: Option<i64> = latest.query_row(params![mailbox], |row| row.get(0)).optional()?.flatten();
         batches.push(MailboxBatch {
             mailbox: mailbox.clone(),
             messages,
             latest_commit_seq: latest_commit_seq.map(|s| s as u64),
             more,
+            missed,
+            last_seq: missed.then_some(last_seq),
         });
     }
     Ok(batches)
@@ -935,6 +950,37 @@ mod tests {
         assert_eq!(batches.len(), 1);
         assert_eq!(batches[0].messages.iter().map(|m| m.seq).collect::<Vec<_>>(), vec![1, 2]);
         assert_eq!(batches[0].latest_commit_seq, Some(2));
+    }
+
+    #[test]
+    fn a_fetch_says_when_messages_were_gone_before_they_were_read() {
+        let mut conn = memory();
+        let mb = [7u8; 32];
+        for (i, kind) in
+            [MessageKind::Application, MessageKind::Commit, MessageKind::Application].into_iter().enumerate()
+        {
+            let prev = if i == 2 { Some(2) } else { None };
+            post_message(&mut conn, &mb, &[i as u8; 16], kind, prev, b"m").unwrap();
+        }
+        // Kept too long: all three go.
+        assert_eq!(delete_messages_before(&mut conn, now_ms() + 1).unwrap(), 3);
+        let batches = fetch(&conn, &[(mb.to_vec(), 0)]).unwrap();
+        assert_eq!(batches.len(), 1, "an empty mailbox still says so");
+        assert!(batches[0].missed && batches[0].messages.is_empty());
+        assert_eq!(batches[0].last_seq, Some(3));
+        assert_eq!(batches[0].latest_commit_seq, Some(2));
+        // Read up to the end, nothing's missed.
+        assert!(fetch(&conn, &[(mb.to_vec(), 3)]).unwrap().is_empty());
+
+        // A new message after the gap comes with the news.
+        post_message(&mut conn, &mb, &[9; 16], MessageKind::Application, Some(2), b"new").unwrap();
+        let batches = fetch(&conn, &[(mb.to_vec(), 1)]).unwrap();
+        assert!(batches[0].missed);
+        assert_eq!(batches[0].messages.iter().map(|m| m.seq).collect::<Vec<_>>(), vec![4]);
+        let batches = fetch(&conn, &[(mb.to_vec(), 3)]).unwrap();
+        assert!(!batches[0].missed && batches[0].last_seq.is_none());
+        // A mailbox nobody has posted to yet has nothing to say.
+        assert!(fetch(&conn, &[([8u8; 32].to_vec(), 0)]).unwrap().is_empty());
     }
 
     #[test]
