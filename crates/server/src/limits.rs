@@ -14,7 +14,7 @@
 //! fast, by anyone; past that, claims get its last-resort package, which isn't
 //! used up. So nobody can run someone's key packages out faster than their
 //! device tops them up (the core keeps 20, and tops up below 8 when it checks,
-//! every six hours).
+//! every six hours). And each account can open only so many rooms for calls.
 
 use std::{
     collections::HashMap,
@@ -47,6 +47,10 @@ pub(crate) enum Kind {
     /// Collecting a link bundle, which a new device asks for every 2 s while
     /// it waits.
     Link,
+    /// Joining a call, or asking whether it's still going.
+    Call,
+    /// Opening a room for a call, per account.
+    NewCall,
     /// Claims of one device's one-time key packages, from everyone together.
     OneTimeKeyPackage,
 }
@@ -59,6 +63,9 @@ impl Kind {
             Kind::Directory => (60.0, Duration::from_secs(2)),
             Kind::Claim => (60.0, Duration::from_secs(60)),
             Kind::Link => (60.0, Duration::from_secs(1)),
+            Kind::Call => (60.0, Duration::from_secs(2)),
+            // 10 at once and 20 more over an hour: at most 30 in any hour.
+            Kind::NewCall => (10.0, Duration::from_secs(3 * 60)),
             Kind::OneTimeKeyPackage => (6.0, Duration::from_secs(30 * 60)),
         }
     }
@@ -136,6 +143,12 @@ impl Limits {
     /// not, the claim gets its last-resort package.
     pub(crate) fn one_time_key_package(&self, device_id: &[u8]) -> bool {
         self.take(Kind::OneTimeKeyPackage, device_id, Instant::now()).is_ok()
+    }
+
+    /// Whether this account may open a room for a call now, or how long until
+    /// it may.
+    pub(crate) fn new_call(&self, account_id: &[u8]) -> Result<(), Duration> {
+        self.take(Kind::NewCall, account_id, Instant::now())
     }
 
     /// Forgets the clients that have their whole allowance back.
@@ -285,6 +298,16 @@ mod tests {
         let taken = (0..20).filter(|_| limits.one_time_key_package(b"device")).count();
         assert_eq!(taken, 6);
         assert!(limits.one_time_key_package(b"another device"));
+    }
+
+    #[test]
+    fn an_account_opens_at_most_30_rooms_an_hour() {
+        let limits = Limits::new(true).unwrap();
+        let start = Instant::now();
+        // One try a second, for an hour.
+        let opened =
+            (0..3600).filter(|s| limits.take(Kind::NewCall, b"a", start + Duration::from_secs(*s)).is_ok()).count();
+        assert!((29..=30).contains(&opened), "{opened}");
     }
 
     #[test]

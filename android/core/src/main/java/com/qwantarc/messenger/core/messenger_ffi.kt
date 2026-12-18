@@ -5626,6 +5626,20 @@ sealed class PushTarget {
     }
     
     /**
+     * An iPhone's PushKit (VoIP) token, which rings it for calls. Register
+     * it beside the APNs one.
+     */
+    data class ApnsVoip(
+        val `token`: kotlin.ByteArray, 
+        val `sandbox`: kotlin.Boolean) : PushTarget()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
      * A Web Push subscription, as UnifiedPush hands it out: the endpoint,
      * the uncompressed P-256 public key and the 16-byte auth secret.
      */
@@ -5660,7 +5674,11 @@ public object FfiConverterTypePushTarget : FfiConverterRustBuffer<PushTarget>{
                 FfiConverterByteArray.read(buf),
                 FfiConverterBoolean.read(buf),
                 )
-            2 -> PushTarget.Webpush(
+            2 -> PushTarget.ApnsVoip(
+                FfiConverterByteArray.read(buf),
+                FfiConverterBoolean.read(buf),
+                )
+            3 -> PushTarget.Webpush(
                 FfiConverterString.read(buf),
                 FfiConverterByteArray.read(buf),
                 FfiConverterByteArray.read(buf),
@@ -5671,6 +5689,14 @@ public object FfiConverterTypePushTarget : FfiConverterRustBuffer<PushTarget>{
 
     override fun allocationSize(value: PushTarget): ULong = when(value) {
         is PushTarget.Apns -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterByteArray.allocationSize(value.`token`)
+                + FfiConverterBoolean.allocationSize(value.`sandbox`)
+            )
+        }
+        is PushTarget.ApnsVoip -> {
             // Add the size for the Int that specifies the variant plus the size needed for all fields
             (
                 4UL
@@ -5697,8 +5723,14 @@ public object FfiConverterTypePushTarget : FfiConverterRustBuffer<PushTarget>{
                 FfiConverterBoolean.write(value.`sandbox`, buf)
                 Unit
             }
-            is PushTarget.Webpush -> {
+            is PushTarget.ApnsVoip -> {
                 buf.putInt(2)
+                FfiConverterByteArray.write(value.`token`, buf)
+                FfiConverterBoolean.write(value.`sandbox`, buf)
+                Unit
+            }
+            is PushTarget.Webpush -> {
+                buf.putInt(3)
                 FfiConverterString.write(value.`endpoint`, buf)
                 FfiConverterByteArray.write(value.`p256dh`, buf)
                 FfiConverterByteArray.write(value.`auth`, buf)

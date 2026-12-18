@@ -55,6 +55,7 @@ fn start_server_as(settings: ServerSettings) -> TestServer {
         blobs,
         rate_limits,
         invite_only,
+        calls: None,
     };
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

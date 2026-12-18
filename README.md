@@ -266,7 +266,7 @@ JSON over HTTPS, with binary fields as base64url. Calls that act for an account 
 
 | Call | What it does |
 |---|---|
-| `GET /v1/server` | Whether signing up needs an invite code |
+| `GET /v1/server` | Whether signing up needs an invite code, and whether calls are on |
 | `POST /v1/accounts` | Register a username, device key, recovery key and intro inbox, with an invite code if the server asks for one |
 | `POST /v1/invites` | A new invite code, which works once, for a week |
 | `POST /v1/accounts/recover` | Move the account to a new device key, signed with the recovery key |
@@ -287,6 +287,8 @@ JSON over HTTPS, with binary fields as base64url. Calls that act for an account 
 | `POST /v1/directory/{username}/device-key-packages` | Claim a key package for each of someone's devices |
 | `GET`, `POST /v1/devices`, `DELETE /v1/devices/{id}` | List, link (with the account key's certificate) and remove our devices; at most 5 |
 | `PUT`, `GET /v1/links/{id}` | Leave and collect the sealed bundle that links a new device (once, within 10 minutes) |
+| `POST /v1/calls` | Open a room for a call on the media server (no app makes calls yet) |
+| `POST /v1/calls/{room}/join`, `GET /v1/calls/{room}` | With the room's ticket: a token to connect with, and whether the call is still going |
 
 ## Run it
 
@@ -323,6 +325,7 @@ People sign up with an invite code. Whoever runs the server makes the first ones
 | `--allow-private-push` | off | Allow Web Push endpoints on private networks, for a push service on your LAN |
 | `--apns-key`, `--apns-key-id`, `--apns-team-id` | none | Apple push key, for notifications on iPhone and Mac |
 | `--apns-topic` | `com.qwantarc.messenger` | The app's bundle id |
+| `--livekit-url`, `--livekit-api-key`, `--livekit-api-secret` | none | The LiveKit server for calls ([docs/CALLS.md](docs/CALLS.md)); without it, calls are off |
 | `--sign-up` | `invite` | `invite`: signing up needs a code; `open`: anyone can sign up |
 | `--no-rate-limits` | off | Don't limit how fast anyone can sign up, look people up or claim key packages; only for load tests |
 

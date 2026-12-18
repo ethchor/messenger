@@ -225,6 +225,7 @@ impl Client {
                     prev_commit_seq: row.prev_commit_seq,
                     payload: payload.clone(),
                     wake,
+                    ring: false,
                 };
                 match self.api.post(mailbox, &post)? {
                     PostResult::Accepted(seq) => {

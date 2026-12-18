@@ -416,7 +416,7 @@ fn main() -> Result<()> {
             println!("APNs: {}", if info.apns { "on" } else { "off" });
             println!("VAPID public key: {}", URL_SAFE_NO_PAD.encode(&info.vapid_public_key));
             match client.push_target()? {
-                Some(PushTarget::Apns { sandbox, .. }) => {
+                Some(PushTarget::Apns { sandbox, .. } | PushTarget::ApnsVoip { sandbox, .. }) => {
                     println!("This device: APNs{}", if sandbox { " (sandbox)" } else { "" })
                 }
                 Some(PushTarget::Webpush { endpoint, .. }) => println!("This device: Web Push to {endpoint}"),

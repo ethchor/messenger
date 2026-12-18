@@ -4,6 +4,10 @@
 //! The push is an alert ("Messenger: New message") with `mutable-content`,
 //! so the app's notification extension can fetch, decrypt and replace it.
 //! It names nothing: no sender, no conversation.
+//!
+//! A ring goes to an iPhone as a VoIP push, which starts the app to show the
+//! call screen, and to a Mac as an alert. Either is dropped if it can't be
+//! delivered while the call still rings.
 
 use std::{
     sync::Mutex,
@@ -13,13 +17,21 @@ use std::{
 use p256::{ecdsa::SigningKey, pkcs8::DecodePrivateKey};
 use serde_json::json;
 
-use super::{jwt, ApnsConfig, Outcome};
+use super::{jwt, ApnsConfig, Outcome, Push, RING_FOR};
 
 /// Apple wants provider tokens refreshed at most every 20 minutes and at
 /// least every hour.
 const TOKEN_LIFETIME: Duration = Duration::from_secs(40 * 60);
 /// How long Apple keeps trying to deliver to a device that's offline.
 const EXPIRY: Duration = Duration::from_secs(24 * 3600);
+
+/// What sets one push apart from another: its headers and body.
+struct Shape {
+    topic: String,
+    push_type: &'static str,
+    lifetime: Duration,
+    body: serde_json::Value,
+}
 
 pub struct Apns {
     key: SigningKey,
@@ -58,24 +70,48 @@ impl Apns {
         token
     }
 
-    pub async fn send(&self, client: &reqwest::Client, device_token: &[u8], sandbox: bool) -> Outcome {
+    fn shape(&self, push: Push, voip: bool) -> Shape {
+        if voip {
+            return Shape {
+                topic: format!("{}.voip", self.topic),
+                push_type: "voip",
+                lifetime: RING_FOR,
+                body: json!({"aps": {}}),
+            };
+        }
+        let mut aps = json!({
+            "alert": {"title": "Messenger", "body": "New message"},
+            "sound": "default",
+            "mutable-content": 1,
+        });
+        if push == Push::Ring {
+            aps["alert"]["body"] = "Incoming call".into();
+            aps["interruption-level"] = "time-sensitive".into();
+        }
+        let lifetime = if push == Push::Ring { RING_FOR } else { EXPIRY };
+        Shape { topic: self.topic.clone(), push_type: "alert", lifetime, body: json!({ "aps": aps }) }
+    }
+
+    /// Pushes to a device token, or with `voip` to a PushKit one.
+    pub async fn send(
+        &self,
+        client: &reqwest::Client,
+        push: Push,
+        device_token: &[u8],
+        voip: bool,
+        sandbox: bool,
+    ) -> Outcome {
         let host = if sandbox { "api.sandbox.push.apple.com" } else { "api.push.apple.com" };
         let url = format!("https://{host}/3/device/{}", hex(device_token));
-        let body = json!({
-            "aps": {
-                "alert": {"title": "Messenger", "body": "New message"},
-                "sound": "default",
-                "mutable-content": 1,
-            }
-        });
+        let shape = self.shape(push, voip);
         let request = client
             .post(&url)
             .bearer_auth(self.provider_token())
-            .header("apns-topic", &self.topic)
-            .header("apns-push-type", "alert")
+            .header("apns-topic", &shape.topic)
+            .header("apns-push-type", shape.push_type)
             .header("apns-priority", "10")
-            .header("apns-expiration", (super::now_s() + EXPIRY.as_secs()).to_string())
-            .json(&body);
+            .header("apns-expiration", (super::now_s() + shape.lifetime.as_secs()).to_string())
+            .json(&shape.body);
         let response = match request.send().await {
             Ok(response) => response,
             Err(e) => return Outcome::Failed(format!("APNs request failed: {e}")),
@@ -131,5 +167,17 @@ mod tests {
         })
         .is_err());
         assert_eq!(hex(&[0x0a, 0xff]), "0aff");
+
+        let wake = apns.shape(Push::Wake, false);
+        assert_eq!((wake.topic.as_str(), wake.push_type, wake.lifetime), ("com.qwantarc.messenger", "alert", EXPIRY));
+        assert_eq!(wake.body["aps"]["alert"]["body"], "New message");
+        assert!(wake.body["aps"].get("interruption-level").is_none());
+        let mac = apns.shape(Push::Ring, false);
+        assert_eq!((mac.push_type, mac.lifetime), ("alert", RING_FOR));
+        assert_eq!(mac.body["aps"]["interruption-level"], "time-sensitive");
+        let iphone = apns.shape(Push::Ring, true);
+        assert_eq!(iphone.topic, "com.qwantarc.messenger.voip");
+        assert_eq!((iphone.push_type, iphone.lifetime), ("voip", RING_FOR));
+        assert_eq!(iphone.body, json!({"aps": {}}));
     }
 }

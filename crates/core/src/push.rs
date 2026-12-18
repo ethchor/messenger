@@ -52,7 +52,10 @@ impl Client {
             RequestSigner { account_id: &account.account_id, device_id: account.device_id(), sign: &sign };
         let registered = self.api.register_push(&PushRegistration { target: target.clone() }, &request_signer)?;
         let shared = self.with_tx(|ctx| {
-            store::meta_set(ctx.conn, meta_key::PUSH_TARGET, &serde_json::to_vec(&target)?)?;
+            // A VoIP token only adds rings to the pushes the device gets.
+            if !matches!(target, PushTarget::ApnsVoip { .. }) {
+                store::meta_set(ctx.conn, meta_key::PUSH_TARGET, &serde_json::to_vec(&target)?)?;
+            }
             if store::meta_get(ctx.conn, meta_key::WAKE_TOKEN)?.as_deref() == Some(registered.wake_token.as_slice()) {
                 return Ok(false);
             }

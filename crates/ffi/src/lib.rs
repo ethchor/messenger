@@ -448,6 +448,9 @@ pub struct SafetyNumber {
 pub enum PushTarget {
     /// An APNs device token; `sandbox` for development builds.
     Apns { token: Vec<u8>, sandbox: bool },
+    /// An iPhone's PushKit (VoIP) token, which rings it for calls. Register
+    /// it beside the APNs one.
+    ApnsVoip { token: Vec<u8>, sandbox: bool },
     /// A Web Push subscription, as UnifiedPush hands it out: the endpoint,
     /// the uncompressed P-256 public key and the 16-byte auth secret.
     Webpush { endpoint: String, p256dh: Vec<u8>, auth: Vec<u8> },
@@ -457,6 +460,7 @@ impl From<PushTarget> for core::PushTarget {
     fn from(t: PushTarget) -> Self {
         match t {
             PushTarget::Apns { token, sandbox } => Self::Apns { token, sandbox },
+            PushTarget::ApnsVoip { token, sandbox } => Self::ApnsVoip { token, sandbox },
             PushTarget::Webpush { endpoint, p256dh, auth } => Self::Webpush { endpoint, p256dh, auth },
         }
     }
@@ -466,6 +470,7 @@ impl From<core::PushTarget> for PushTarget {
     fn from(t: core::PushTarget) -> Self {
         match t {
             core::PushTarget::Apns { token, sandbox } => Self::Apns { token, sandbox },
+            core::PushTarget::ApnsVoip { token, sandbox } => Self::ApnsVoip { token, sandbox },
             core::PushTarget::Webpush { endpoint, p256dh, auth } => Self::Webpush { endpoint, p256dh, auth },
         }
     }

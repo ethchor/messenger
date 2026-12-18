@@ -2,7 +2,7 @@
 //!
 //! | Method | Path | Auth | Body → Response |
 //! |---|---|---|---|
-//! | GET | `/v1/server` | none | → [`ServerInfo`] (whether signing up needs an invite) |
+//! | GET | `/v1/server` | none | → [`ServerInfo`] (whether signing up needs an invite, and whether calls are on) |
 //! | POST | `/v1/accounts` | proof of key possession | [`RegisterRequest`] → [`RegisterResponse`] |
 //! | POST | `/v1/accounts/recover` | recovery key | [`RecoverRequest`] → [`RegisterResponse`] |
 //! | DELETE | `/v1/accounts/me` | signed | → [`Empty`] (frees the username) |
@@ -30,6 +30,9 @@
 //! | DELETE | `/v1/devices/{device_id}` | signed | → [`DeviceList`] |
 //! | PUT | `/v1/links/{link_id}` | signed | [`LinkBundle`] → [`Empty`] (kept 10 minutes) |
 //! | GET | `/v1/links/{link_id}` | none | → [`LinkBundle`], deleted once fetched; 404 until it's there |
+//! | POST | `/v1/calls` | signed | → [`NewCallResponse`]: opens a room for a call, or 429 |
+//! | POST | `/v1/calls/{room}/join` | ticket | → [`CallJoined`], or 404 once the call has ended |
+//! | GET | `/v1/calls/{room}` | ticket | → [`CallStatus`] |
 //!
 //! Signed requests come from a device: [`header::DEVICE`] names it and its
 //! device key signs them. Without that header the account key signs, as
@@ -46,6 +49,10 @@
 //! under it; whoever is given the id can fetch the file, which is useless
 //! without the key that travels with the id inside MLS. Fetching needs no
 //! account, so the server can't tell who fetched what.
+//!
+//! And so are call tickets: whoever has a room's ticket, which travels inside
+//! MLS too, can join it, by sending it in [`header::CALL_TICKET`]. What's said
+//! there is encrypted with keys the ticket doesn't give.
 
 use serde::{Deserialize, Serialize};
 
@@ -265,6 +272,10 @@ pub struct PostMessage {
     /// about; read receipts, typing and locations carry none.
     #[serde(default, with = "b64::list", skip_serializing_if = "Vec::is_empty")]
     pub wake: Vec<Vec<u8>>,
+    /// The post starts a call: the devices woken should ring. It reaches them
+    /// at once or not at all, so a phone that was off doesn't ring late.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ring: bool,
 }
 
 /// Most wake tokens one post may carry.
@@ -292,6 +303,13 @@ pub enum PushTarget {
         token: Vec<u8>,
         sandbox: bool,
     },
+    /// An iPhone's PushKit (VoIP) token, which rings it for calls. Kept beside
+    /// the device's other target, which gets everything else.
+    ApnsVoip {
+        #[serde(with = "b64")]
+        token: Vec<u8>,
+        sandbox: bool,
+    },
     /// Web Push (RFC 8030), as used by UnifiedPush on Android: an https
     /// endpoint plus the keys to encrypt to (RFC 8291).
     Webpush {
@@ -305,7 +323,8 @@ pub enum PushTarget {
     },
 }
 
-/// Registers (or replaces) where to push this account's device.
+/// Registers (or replaces) where to push this account's device: one target for
+/// rings ([`PushTarget::ApnsVoip`]), and one for everything else.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PushRegistration {
     pub target: PushTarget,
@@ -431,15 +450,51 @@ pub mod error_code {
     pub const INVITE_REQUIRED: &str = "invite_required";
     /// The invite code isn't one, or it's been used or has expired.
     pub const INVITE_INVALID: &str = "invite_invalid";
+    /// Calls aren't set up on this server.
+    pub const CALLS_OFF: &str = "calls_off";
+    /// The call server isn't answering; messages still work.
+    pub const CALLS_UNAVAILABLE: &str = "calls_unavailable";
     pub const INTERNAL: &str = "internal";
 }
 
-/// What a server asks of people signing up.
+/// What a server asks of people signing up, and what it offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerInfo {
     /// Signing up needs an invite code from someone already on the server,
     /// or from whoever runs it.
     pub invite_only: bool,
+    /// People can call each other: the server has a media server for it.
+    #[serde(default)]
+    pub calls: bool,
+}
+
+/// A room for a call. The id and the ticket go to the others inside MLS.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewCallResponse {
+    #[serde(with = "b64")]
+    pub room: Vec<u8>,
+    #[serde(with = "b64")]
+    pub ticket: Vec<u8>,
+    /// The media server's address (`wss://…`).
+    pub url: String,
+}
+
+/// What a device connects to the media server with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallJoined {
+    pub url: String,
+    /// Lets it into this room only, within 10 minutes.
+    pub token: String,
+    /// The random name the media server knows this device by, new each time
+    /// it joins. The device announces it to the others inside MLS.
+    pub identity: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallStatus {
+    pub open: bool,
+    /// How many devices are in the room.
+    pub devices: u32,
 }
 
 /// A new invite code, which works once until `expires_at_ms`.
@@ -458,6 +513,8 @@ pub mod header {
     pub const TIMESTAMP: &str = "x-messenger-timestamp";
     pub const NONCE: &str = "x-messenger-nonce";
     pub const SIGNATURE: &str = "x-messenger-signature";
+    /// A call's ticket (base64url). Not part of a signed request.
+    pub const CALL_TICKET: &str = "x-messenger-call-ticket";
 }
 
 #[cfg(test)]
@@ -472,6 +529,7 @@ mod tests {
             prev_commit_seq: None,
             payload: vec![0xff, 0x00],
             wake: Vec::new(),
+            ring: false,
         };
         let json = serde_json::to_string(&post).unwrap();
         assert_eq!(
@@ -480,11 +538,15 @@ mod tests {
         );
         let back: PostMessage = serde_json::from_str(&json).unwrap();
         assert_eq!(back.payload, vec![0xff, 0x00]);
-        assert!(back.wake.is_empty());
+        assert!(back.wake.is_empty() && !back.ring);
 
         let waking = PostMessage { wake: vec![vec![2; 16]], ..post };
         let json = serde_json::to_string(&waking).unwrap();
         assert!(json.ends_with(r#""wake":["AgICAgICAgICAgICAgICAg"]}"#), "{json}");
+
+        let ringing = PostMessage { ring: true, ..waking };
+        let json = serde_json::to_string(&ringing).unwrap();
+        assert!(json.ends_with(r#","ring":true}"#), "{json}");
     }
 
     #[test]
@@ -497,6 +559,14 @@ mod tests {
         assert_eq!(back.target, target);
         let apns: PushTarget = serde_json::from_str(r#"{"kind":"apns","token":"AQI","sandbox":true}"#).unwrap();
         assert_eq!(apns, PushTarget::Apns { token: vec![1, 2], sandbox: true });
+        let voip: PushTarget = serde_json::from_str(r#"{"kind":"apns_voip","token":"AQI","sandbox":false}"#).unwrap();
+        assert_eq!(voip, PushTarget::ApnsVoip { token: vec![1, 2], sandbox: false });
+    }
+
+    #[test]
+    fn a_server_from_before_calls_has_none() {
+        let info: ServerInfo = serde_json::from_str(r#"{"invite_only":true}"#).unwrap();
+        assert!(info.invite_only && !info.calls);
     }
 
     #[test]

@@ -4618,6 +4618,12 @@ public enum PushTarget: Equatable, Hashable {
     case apns(token: Data, sandbox: Bool
     )
     /**
+     * An iPhone's PushKit (VoIP) token, which rings it for calls. Register
+     * it beside the APNs one.
+     */
+    case apnsVoip(token: Data, sandbox: Bool
+    )
+    /**
      * A Web Push subscription, as UnifiedPush hands it out: the endpoint,
      * the uncompressed P-256 public key and the 16-byte auth secret.
      */
@@ -4647,7 +4653,10 @@ public struct FfiConverterTypePushTarget: FfiConverterRustBuffer {
         case 1: return .apns(token: try FfiConverterData.read(from: &buf), sandbox: try FfiConverterBool.read(from: &buf)
         )
         
-        case 2: return .webpush(endpoint: try FfiConverterString.read(from: &buf), p256dh: try FfiConverterData.read(from: &buf), auth: try FfiConverterData.read(from: &buf)
+        case 2: return .apnsVoip(token: try FfiConverterData.read(from: &buf), sandbox: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 3: return .webpush(endpoint: try FfiConverterString.read(from: &buf), p256dh: try FfiConverterData.read(from: &buf), auth: try FfiConverterData.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -4664,8 +4673,14 @@ public struct FfiConverterTypePushTarget: FfiConverterRustBuffer {
             FfiConverterBool.write(sandbox, into: &buf)
             
         
-        case let .webpush(endpoint,p256dh,auth):
+        case let .apnsVoip(token,sandbox):
             writeInt(&buf, Int32(2))
+            FfiConverterData.write(token, into: &buf)
+            FfiConverterBool.write(sandbox, into: &buf)
+            
+        
+        case let .webpush(endpoint,p256dh,auth):
+            writeInt(&buf, Int32(3))
             FfiConverterString.write(endpoint, into: &buf)
             FfiConverterData.write(p256dh, into: &buf)
             FfiConverterData.write(auth, into: &buf)
