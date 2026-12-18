@@ -18,8 +18,8 @@ TAG="$NAME"
 
 g() { gcloud --project "$PROJECT" --quiet "$@"; }
 
-echo "== Compute Engine"
-g services enable compute.googleapis.com
+echo "== Compute Engine, and Identity-Aware Proxy for SSH"
+g services enable compute.googleapis.com iap.googleapis.com
 
 echo "== A fixed address"
 if ! g compute addresses describe "$NAME" --region "$REGION" >/dev/null 2>&1; then
