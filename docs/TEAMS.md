@@ -12,6 +12,7 @@ Status: **proposed** (18 December 2026). Nothing here is built yet. It takes in 
 - **Groups that can be run:** admins, announcement channels, invite links and QR codes with approval, and messages that disappear after a set time.
 - **Spaces** for a team: a directory of people, open and private channels, groups such as `@design` to mention, Personal and Work kept apart with working hours, and one step to take someone out of everything when they leave.
 - **Bots** that post from CI and monitoring, and answer when someone @mentions them, as @Claude does in Slack. They run on the team's own machine and say where what they're asked goes.
+- **Claude, as in Slack:** @claude in the chats that add it, a 1:1 chat with Claude, and a connector so Claude Code and Claude Desktop can read and send your messages.
 
 All of it is opt-in where that makes sense. What concerns a whole chat is a setting of that chat; what's personal stays on your devices. The server learns very little that's new.
 
@@ -289,6 +290,32 @@ message MemberIdentity {
 
 **What a label can't do.** A bot is a member, and any member, bot or person, can copy what it reads. "Only the message and its thread" is a promise of the CLI's code, not something the encryption enforces, which is why the team runs its bots itself. Anything sent to an AI service leaves end-to-end encryption and is kept on that service's terms, where a disappearing timer can't reach it. And like anyone added later, a bot can't read what came before it joined: add it to a channel early, or quote what it needs.
 
+### Claude, as in Slack
+
+In Slack, Claude works two ways: you @mention it in a channel, a thread or a DM and it answers there, and Claude's own apps can search and read Slack through a connector. Anthropic runs Claude's side and gets the messages from Slack, whose servers can read them all. Here only the people in a chat can read it, so whoever brings Claude in runs that part on their own machine, and each chat decides whether to let it in.
+
+**@claude in your chats** is a bot (see Bots) whose program asks Claude:
+
+```sh
+messenger-cli --data /srv/claude bot --listen 127.0.0.1:8090 \
+  --on-mention ./ask-claude --sends-to "Anthropic's API"
+```
+
+- Mention it in a group or a thread, or write to it in a 1:1 chat, and it answers, as in Slack. It's added to a chat like a person, and a chat's rules can leave that to admins.
+- Questions and summaries ("@claude what did we decide about pricing?") take one call to Anthropic's Messages API, with the message and its thread: Claude Opus 5.5 by default.
+- Tasks that need tools ("@claude fix the failing test") need an agent. Anthropic's Managed Agents runs the agent's loop and a sandbox for its tools. It's in beta, bills the session's running time on top of tokens, and keeps a session's history until it's deleted, so the bot deletes each session once it has answered. For work in a repository on the team's machine, the program can run Claude Code there instead.
+- The bot sees only what it's asked about. To have Claude look through your own chats, use the connector below.
+- Its machine needs an Anthropic API key, and the team pays for what it uses. Whoever runs it holds the keys of every chat it's in: for a circle of friends, perhaps whoever runs the server.
+
+**Claude's apps reading Messenger.** `messenger-cli mcp` is a connector: an MCP server (the protocol Claude's apps use for connectors) that Claude Code or Claude Desktop starts on your computer. It's one of your linked devices, linked like any other, so it counts towards the five.
+
+- Its tools list chats, read a chat or a thread, search (once search exists), send a message, reply in a thread and react. Sending is a tool of its own, so a Claude app can let it read freely and still ask you before anything goes out.
+- It shows only the chats you list (`--chats`), never locked chats or vanish messages. Reading through it marks nothing read and sends no receipts.
+- Its keys and database stay on your computer, encrypted as the apps' are: the CLI's database isn't today, and a connector's has to be. What Claude reads through it goes to Anthropic.
+- A message Claude sends for you says so (`Text.via = 10`, "Claude"), and the apps show it as "with Claude".
+- It syncs when it runs. Like any device, one left off longer than the server keeps messages falls behind.
+- claude.ai on the web and phones reaches connectors over the internet, so using it there would put this connector, and a device's keys, on a server you run, behind a sign-in. That's for later, if at all.
+
 ## The server
 
 | Today | With this |
@@ -306,6 +333,7 @@ Invite link boxes and space groups are ordinary mailboxes; nothing else changes.
 | posts to an invite box from the addresses of the people asking, and fetches from admins' devices | which chat a link is for, or who asked |
 | with notifications on, which accounts each message in a quiet chat wakes: who it mentions or answers | mentions in other chats, notification levels, filing, keywords, working hours, saved messages |
 | which accounts are bots: the flag is in their key packages | what bots are asked or answer, or where they send it |
+| one more linked device on your account, for the connector | what Claude reads or sends through it |
 
 With notifications on, the server already learns who is in a chat with whom. Quiet chats narrow that to whom each message is for, which tells it a little more.
 
@@ -330,12 +358,16 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | What a bot passes on | the message and its thread; in a 1:1 chat, the conversation so far |
 | Adding bots | like adding people, unless the chat's rules leave it to admins |
 | A bot's answer | up to 10 minutes, shown as typing |
+| Claude's model | Claude Opus 5.5; one Messages API call for questions, Managed Agents or Claude Code for tasks |
+| Managed Agents sessions | deleted once the bot has answered |
+| What the connector shows | the chats you list; never locked chats or vanish messages; it marks nothing read |
+| Messages Claude sends for you | marked "with Claude" |
 | Time zone | off until turned on |
 | Link previews | off; made by the sender |
 
 ## Compatibility
 
-- **Alongside older apps:** mentions, formatting, links, profile fields, polls and bots. Older apps show the text ("@maya", `*bold*`, the poll written out, the message in which a bot says it's a bot) and skip what they don't know, as the proto's rules intend. Pins, votes, link previews and the bot label are simply missing there.
+- **Alongside older apps:** mentions, formatting, links, profile fields, polls and bots. Older apps show the text ("@maya", `*bold*`, the poll written out, the message in which a bot says it's a bot) and skip what they don't know, as the proto's rules intend. Pins, votes, link previews, the bot label and the "with Claude" mark are simply missing there.
 - **Everyone updated, chat by chat:** rules and spaces. Required capabilities make that automatic: a chat can't turn rules on while an older app is in it, or add one once it has them.
 - **The server first:** the higher wake cap and the post limit. Apps send no more than `GET /v1/server` allows, so they keep working with an older server.
 
@@ -352,8 +384,11 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | 7 | Spaces: the space group, directory, channels, joining, Personal and Work, working hours, removal | 5–7 days |
 | 8 | Activity, the Mac's shortcuts | 1–2 days |
 | 9 | Bots: posting in, answering mentions, the bot flag and label, the rule on adding them | 2–3 days |
+| 10 | Claude: the connector, and the program that lets a bot ask Claude | 3–4 days |
 
-Each step gets its own pull request with end-to-end tests: people with linked devices, an admin and a member, a commit against the rules being skipped by everyone, joining by link with and without approval, a space with an open and a private channel, removal from a space, and a bot answering a mention in a thread.
+The connector needs nothing else in this note, so it could come first.
+
+Each step gets its own pull request with end-to-end tests: people with linked devices, an admin and a member, a commit against the rules being skipped by everyone, joining by link with and without approval, a space with an open and a private channel, removal from a space, a bot answering a mention in a thread, and the connector reading and sending through a linked device.
 
 ## Not in this note
 
