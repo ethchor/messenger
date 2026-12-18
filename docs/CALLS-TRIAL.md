@@ -54,7 +54,7 @@ The machine is set up: `livekit-media`, an `e2-standard-2` in Delhi (asia-south2
    It ends with "LiveKit answers on port 7880". From your computer, `curl https://livekit.<domain>` should print `OK`.
 5. **Tokens,** one per person and device, made on the machine (it has the API secret):
    ```bash
-   python3 /opt/messenger-media/token.py --identity alice --url wss://livekit.<domain> --passphrase '<a passphrase for this trial>'
+   sudo python3 /opt/messenger-media/token.py --identity alice --url wss://livekit.<domain> --passphrase '<a passphrase for this trial>'
    ```
    It prints the token, a **LiveKit Meet** link for phones (LiveKit's own web app, pointed at our server, encrypting with the passphrase) and a **trial page** link for the laptop. Send each person their own link.
 
