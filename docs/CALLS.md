@@ -111,7 +111,7 @@ What LiveKit's frame encryption does, read in its WebRTC fork (`webrtc-sdk/webrt
 
 ### The media VPS
 
-LiveKit runs alone on a small machine of its own (2 vCPU), from `infra/media/`. On Google Cloud, where messenger-server runs, `infra/media/gcloud.sh` makes it: an `e2-standard-2` VM in Mumbai with a fixed address.
+LiveKit runs alone on a small machine of its own (2 vCPU), from `infra/media/`. On Google Cloud, where messenger-server runs, `infra/media/gcloud.sh` makes it: an `e2-standard-2` VM in Delhi with a fixed address (Mumbai has no quota for E2 machines on that project).
 - **Why a separate machine:** call media can't go through a Cloudflare Tunnel, which carries no UDP, so the call server needs a public address and open ports. On a machine of its own, that's all it gives away. messenger-server's VPS stays behind its Tunnel with no ports open, and a flood or a busy call on the media VPS never touches messaging. If the media VPS is attacked, it can be rebuilt on a new address, and calls move with it (see When things go wrong).
 - **Cloudflare's TURN** is only a fallback, if the trial shows calls failing on Jio, Airtel or college Wi-Fi. It wouldn't hide the media VPS's address anyway: LiveKit gives every device the server's own address while setting up the connection, whatever relay the device uses.
 - **Signalling** (a WebSocket, port 7880) goes out through a Cloudflare Tunnel on the media VPS, at an address such as `livekit.qwantarc.com`. messenger-server reaches LiveKit's API through the same tunnel, with the API key and secret in both machines' `infra/.env`.

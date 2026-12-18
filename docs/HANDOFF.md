@@ -91,7 +91,7 @@ On `claude/epic-carson-25oshh`, not yet in a pull request. Rust is tested end to
 
 ## Done
 
-Features, per the README's status list: sign-up by invitation with a recovery key, recovery onto a new device and replacing the key; up to five linked devices with history; 1:1 and group chats with replies, threads, reactions with any emoji, edits, delete-for-everyone and forwarding; one chat per person; vanish mode; chat actions; group names and colours; profile photos; photos, videos, voice messages and files (in R2 on the live server); adding, removing and leaving; read receipts and typing, each switchable; live location with a map; notifications that carry nothing readable; deleting the account or removing it from a device; panic wipe; app lock, app-switcher hiding and screenshot blocking; safety numbers with QR codes and the chat check; handling a device away longer than the server keeps messages; rate limits; crash recovery at every step of a commit. The live server is qchat.qwantarc.com, on a VPS behind a Cloudflare Tunnel.
+Features, per the README's status list: sign-up by invitation with a recovery key, recovery onto a new device and replacing the key; up to five linked devices with history; 1:1 and group chats with replies, threads, reactions with any emoji, edits, delete-for-everyone and forwarding; one chat per person; vanish mode; chat actions; group names and colours; profile photos; photos, videos, voice messages and files (in R2 on the live server); adding, removing and leaving; read receipts and typing, each switchable; live location with a map; notifications that carry nothing readable; deleting the account or removing it from a device; panic wipe; app lock, app-switcher hiding and screenshot blocking; safety numbers with QR codes and the chat check; handling a device away longer than the server keeps messages; rate limits; crash recovery at every step of a commit. The live server is qchat.qwantarc.com, on a free `e2-micro` VM on Google Cloud ([HOSTING.md](HOSTING.md) has where, and what it costs).
 
 Design assets, all generated from sources in `design/`:
 
@@ -114,19 +114,20 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 
 ## Next, in order
 
-1. **This round is in `main`** (#33, merged 18 December, with the iPhone and Mac app compiled by CI). Next Vimu tries the apps; then deploy the server and the apps together (see above), and make the first invite codes on the VPS.
-2. **Fetched files at rest:** photos and files sit decrypted in the app's folder, under the platform's file encryption only; sealing them with a key from the database would cover them too.
-3. **The first manual run of "Release builds":** set the four `ANDROID_*` secrets first (DEPLOY.md).
-4. **Calls**, 1:1 and group, audio and video: designed in [CALLS.md](CALLS.md), revised after an outside review. Decided: self-hosted LiveKit alone on a separate media VPS; UnifiedPush now, with FCM and the app's own connection before a public release; keys changing every 10 minutes. Open: the paid Apple developer account, without which an iPhone can't ring while Messenger is closed, and the proposals under Limits and choices. First comes a one-week trial on the media machine: [CALLS-TRIAL.md](CALLS-TRIAL.md), with everything it needs in `infra/media/`, including `gcloud.sh` to make the machine on Google Cloud. In short:
+1. **Before 6 February 2027, upgrade Google Cloud's billing account to a paid one.** It's a free trial, and when that ends Google stops everything on it, the live server included ([HOSTING.md](HOSTING.md)). The server's `e2-micro` stays free after upgrading.
+2. **This round is in `main`** (#33, merged 18 December, with the iPhone and Mac app compiled by CI). Next Vimu tries the apps; then deploy the server and the apps together (see above), and make the first invite codes on the VPS.
+3. **Fetched files at rest:** photos and files sit decrypted in the app's folder, under the platform's file encryption only; sealing them with a key from the database would cover them too.
+4. **The first manual run of "Release builds":** set the four `ANDROID_*` secrets first (DEPLOY.md).
+5. **Calls**, 1:1 and group, audio and video: designed in [CALLS.md](CALLS.md), revised after an outside review. Decided: self-hosted LiveKit alone on a separate media VPS; UnifiedPush now, with FCM and the app's own connection before a public release; keys changing every 10 minutes. Open: the paid Apple developer account, without which an iPhone can't ring while Messenger is closed, and the proposals under Limits and choices. First comes a one-week trial on the media machine: [CALLS-TRIAL.md](CALLS-TRIAL.md), with everything it needs in `infra/media/`. The machine is made (`livekit-media` in Delhi, 18 December); next come its DNS name, its tunnel and `setup.sh`, which need Vimu's Cloudflare account. In short:
    - each call is its own short-lived MLS group of the devices in it, with per-sender AES-256-GCM keys derived from it as RFC 9605 does for MLS, and new keys on every join and leave;
    - LiveKit (Apache-2.0) forwards the encrypted frames, and its SDKs handle the media behind a small media-session interface in each app; the core keeps the call state and the keys; CallKit on iPhone, `core-telecom` on Android;
    - not Signal's RingRTC or calling service (AGPL, and tied to Signal's accounts and WebRTC fork), though the design borrows from them;
    - LiveKit's frame encryption was read in its source (December 2026): per-participant keys, AES-256 and HKDF are options, a sender with no key drops frames rather than send them in the clear, and the SFU can inject only blank frames and silence. It has no replay check, hence the 10-minute keys.
-5. **Offline chats over Bluetooth mesh**, like bitchat: not designed yet; start with a design note in ARCHITECTURE.md. The server's ordering rule is what keeps MLS consistent, so a mesh can carry messages within an epoch but changes to a chat must wait for the server.
-6. **Message text in iPhone notifications** while Messenger isn't running: the notification extension reading the database through an App Group, once it's encrypted; needs the paid Apple account to be tried.
-7. **Key transparency, Privacy Pass, an OHTTP relay** (only worth it with someone independent running the relay), then an external audit.
-8. **Smaller ideas:** message search, drafts that survive leaving a chat, @mentions, disappearing-message timers for groups, adding someone back without removing them first.
-9. **A full check of the work**, and testing on phones, when Vimu asks.
+6. **Offline chats over Bluetooth mesh**, like bitchat: not designed yet; start with a design note in ARCHITECTURE.md. The server's ordering rule is what keeps MLS consistent, so a mesh can carry messages within an epoch but changes to a chat must wait for the server.
+7. **Message text in iPhone notifications** while Messenger isn't running: the notification extension reading the database through an App Group, once it's encrypted; needs the paid Apple account to be tried.
+8. **Key transparency, Privacy Pass, an OHTTP relay** (only worth it with someone independent running the relay), then an external audit.
+9. **Smaller ideas:** message search, drafts that survive leaving a chat, @mentions, disappearing-message timers for groups, adding someone back without removing them first.
+10. **A full check of the work**, and testing on phones, when Vimu asks.
 
 ## Things learned the hard way
 

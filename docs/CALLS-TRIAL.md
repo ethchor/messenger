@@ -2,6 +2,8 @@
 
 Status: **ready to run** (18 December 2026). The week on the media machine that comes before building calls ([CALLS.md](CALLS.md), "The trial"). Everything it uses is in `infra/media/`.
 
+The machine exists: `livekit-media`, an `e2-standard-2` in Delhi (asia-south2-a) at **34.131.86.80**, made on 18 December in the server's Google Cloud project. Setting it up continues at step 2.
+
 ## What it settles
 
 - Calls connect from Jio, Airtel and college Wi-Fi, with a delay people don't notice.
@@ -14,7 +16,7 @@ Status: **ready to run** (18 December 2026). The week on the media machine that 
 
 | File | What it does |
 |---|---|
-| `gcloud.sh` | Makes the machine on Google Cloud: a fixed address, firewall rules for LiveKit's ports (and SSH only through Google's Identity-Aware Proxy), and an Ubuntu 24.04 VM, `e2-standard-2` in Mumbai unless told otherwise. |
+| `gcloud.sh` | Makes the machine on Google Cloud: a fixed address, firewall rules for LiveKit's ports (and SSH only through Google's Identity-Aware Proxy), and an Ubuntu 24.04 VM, `e2-standard-2` in Delhi unless told otherwise. The VM gets this folder in its metadata and unpacks it to `/opt/messenger-media` on first boot. |
 | `setup.sh` | Runs on the machine: Docker, the machine's own firewall, security updates, `.env`, TURN's certificate, LiveKit's settings, then starts LiveKit and the tunnel. Safe to run again. |
 | `docker-compose.yml`, `livekit.yaml.in` | LiveKit 1.14.1 with the design's settings, and the Cloudflare Tunnel for its signalling. |
 | `renew-cert.sh` | Gets and renews TURN's certificate by DNS challenge, so port 80 stays closed. Runs daily from cron. |
@@ -31,7 +33,7 @@ Status: **ready to run** (18 December 2026). The week on the media machine that 
 - **Phones:** at least two, one on Jio and one on Airtel, plus a laptop with Chrome.
 - **For the capacity test:** the LiveKit CLI, `lk` 2.20.2, on a machine other than the media machine with a fast connection. A second, temporary VM in the same region works best.
 
-**Cost.** An `e2-standard-2` VM, a fixed address, and traffic out of Google's network, which Google bills by the GB, unlike most VPS plans with a monthly allowance. Google's [network pricing](https://cloud.google.com/vpc/network-pricing) page has the current rate for Mumbai (Premium Tier). A week of test calls costs little; the traffic test below says what calls would cost for real, and so whether they stay on Google Cloud.
+**Cost.** An `e2-standard-2` VM, a fixed address, and traffic out of Google's network, which Google bills by the GB, unlike most VPS plans with a monthly allowance. Google's [network pricing](https://cloud.google.com/vpc/network-pricing) page has the current rate for Delhi (Premium Tier). A week of test calls costs little; the traffic test below says what calls would cost for real, and so whether they stay on Google Cloud. On a free trial the credit pays for all of it, but when the trial ends Google stops everything on the account unless it has been upgraded ([HOSTING.md](HOSTING.md)).
 
 ## Setting it up
 
@@ -41,16 +43,13 @@ Status: **ready to run** (18 December 2026). The week on the media machine that 
    ```
    It prints the machine's address.
 2. **DNS:** in Cloudflare, an A record `turn.<domain>` → that address, **DNS only** (grey cloud). TURN can't work through Cloudflare's proxy.
-3. **Copy the folder onto the machine and log in:**
+3. **Log in to the machine,** from Cloud Shell or wherever `gcloud` is signed in. SSH goes only through Google's Identity-Aware Proxy:
    ```bash
-   gcloud compute scp --recurse infra/media livekit-media:~/media --zone asia-south1-a --project <project id> --tunnel-through-iap
-   ```
-   ```bash
-   gcloud compute ssh livekit-media --zone asia-south1-a --project <project id> --tunnel-through-iap
+   gcloud compute ssh livekit-media --zone asia-south2-a --project <project id> --tunnel-through-iap
    ```
 4. **On the machine, run the setup.** It asks for TURN's name, an email for Let's Encrypt, the tunnel's token and the Cloudflare API token:
    ```bash
-   sudo rm -rf /opt/messenger-media && sudo mv ~/media /opt/messenger-media && sudo /opt/messenger-media/setup.sh
+   sudo /opt/messenger-media/setup.sh
    ```
    It ends with "LiveKit answers on port 7880". From your computer, `curl https://livekit.<domain>` should print `OK`.
 5. **Tokens,** one per person and device, made on the machine (it has the API secret):
@@ -145,10 +144,10 @@ ip -s link show ens4
 - **If TURN over 443 fails,** Cloudflare's TURN is the fallback (CALLS.md, decision 2).
 - **To stop paying for it,** delete the VM and the address, then the firewall rules:
   ```bash
-  gcloud compute instances delete livekit-media --zone asia-south1-a --project <project id>
+  gcloud compute instances delete livekit-media --zone asia-south2-a --project <project id>
   ```
   ```bash
-  gcloud compute addresses delete livekit-media --region asia-south1 --project <project id>
+  gcloud compute addresses delete livekit-media --region asia-south2 --project <project id>
   ```
   ```bash
   gcloud compute firewall-rules delete livekit-media-media livekit-media-turn-relay livekit-media-ssh-iap livekit-media-ssh-deny --project <project id>

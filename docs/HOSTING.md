@@ -2,6 +2,15 @@
 
 The server is one container with one volume (a SQLite database, and the encrypted files unless they're in a bucket), reached through a Cloudflare Tunnel or Caddy. Anywhere that runs Docker can host it, and moving is a backup and a restore. [DEPLOY.md](DEPLOY.md#on-a-vps) has the steps.
 
+## Where it runs now
+
+On Google Cloud, in project `project-957de7c8-07e5-4e25-881`:
+- **messenger-server:** the VM `qchat`, an `e2-micro` in Iowa (us-central1-a) with a 30 GB standard disk, made on 7 November 2026. That's the shape Google's always-free tier covers.
+- **The call media server, for the trial:** the VM `livekit-media`, an `e2-standard-2` in Delhi (asia-south2-a), made on 18 December 2026 by `infra/media/gcloud.sh` ([CALLS-TRIAL.md](CALLS-TRIAL.md)). It isn't free. Mumbai has no quota for E2 machines on this project, and a free-trial account can't ask for more.
+- **The billing account is a free trial** (₹28,569 of credit), and it ends on **6 February 2027**. Before then, upgrade it to a paid account (Billing → Upgrade). Otherwise Google closes it and stops everything on it, `qchat` included. Upgrading keeps the remaining credit until it expires, and the free `e2-micro`.
+
+The plan below was the first choice, before the server moved to Google Cloud.
+
 ## The plan
 
 **A small Indian VPS (VPSWala VPS 4 or Hostinger KVM 1), reached through a Cloudflare Tunnel, with the files in Cloudflare R2 and the domain's DNS on Cloudflare.**
