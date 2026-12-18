@@ -659,6 +659,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func addMembers(conversationId: String, usernames: [String]) throws 
     
     /**
+     * Answers a call that's ringing. Our other devices stop.
+     */
+    func answerCall(callId: String) throws 
+    
+    /**
      * On a signed-in device: approves the device that showed `code`, with
      * the chat history unless `with_history` is false.
      */
@@ -672,6 +677,33 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func beginLink(deviceName: String) throws  -> String
     
     func blockedUsers() throws  -> [String]
+    
+    /**
+     * One call, also for a while after it ended.
+     */
+    func call(callId: String) throws  -> CallView
+    
+    /**
+     * The same code for everyone in a call means everyone is in the same
+     * call with the same keys. It changes with each change of keys.
+     */
+    func callCheck(callId: String) throws  -> ChatCheck
+    
+    /**
+     * LiveKit gave up reconnecting, or closed the room. The call gets a new
+     * token, or a new room: look at its `media` again when it changes.
+     */
+    func callRoomLost(callId: String) throws 
+    
+    /**
+     * Every call that isn't over, oldest first.
+     */
+    func calls() throws  -> [CallView]
+    
+    /**
+     * Whether anyone else in a chat has an app that takes calls.
+     */
+    func canCall(conversationId: String) throws  -> Bool
     
     /**
      * The chat's state right now, to compare with everyone in it.
@@ -716,6 +748,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func currentConversationId(conversationId: String) throws  -> String
     
     /**
+     * Says no to a call that's ringing: on every device for a 1:1 call,
+     * only here for a group's.
+     */
+    func declineCall(callId: String) throws 
+    
+    /**
      * Leaves every conversation, deletes the account on the server (the
      * username becomes free) and erases this device. Afterwards the client
      * is empty, as on a fresh install.
@@ -740,6 +778,17 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func editMessage(conversationId: String, messageId: String, text: String) throws 
     
     /**
+     * Hangs up, leaves a group's call, or gives up on one that's ringing.
+     */
+    func endCall(callId: String) throws 
+    
+    /**
+     * Ends calls the app was in when it last stopped. Call it when the app
+     * starts, before the first sync.
+     */
+    func endInterruptedCalls() throws 
+    
+    /**
      * On the new device: true once the other device approved and this one
      * is signed in (its chats follow with the next syncs); false means not
      * yet.
@@ -751,6 +800,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * copy. Returns the new messages' ids.
      */
     func forwardMessage(conversationId: String, messageId: String, to: [String]) throws  -> [String]
+    
+    /**
+     * Joins a group's call: we're in it once its state is `Active`.
+     */
+    func joinCall(callId: String) throws 
     
     func leaveConversation(conversationId: String) throws 
     
@@ -910,6 +964,19 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func setBlocked(username: String, blocked: Bool) throws 
     
+    /**
+     * LiveKit reported someone's device (by its `identity`) gone from the
+     * room, or back. One gone for 30 seconds is taken out of the call.
+     */
+    func setCallPersonPresent(callId: String, identity: String, present: Bool) throws 
+    
+    /**
+     * Says whether this app takes calls. An app that does calls this with
+     * true each time it starts; until then calls are ignored, and nobody is
+     * offered to call us.
+     */
+    func setCallsEnabled(on: Bool) throws 
+    
     func setLocked(conversationId: String, locked: Bool) throws 
     
     /**
@@ -953,6 +1020,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * The latest position of everyone sharing their location with us.
      */
     func sharedLocations() throws  -> [SharedLocation]
+    
+    /**
+     * Calls the other person in a 1:1 chat, or starts a call in a group;
+     * if one is going there, answers or joins it. Returns the call's id.
+     */
+    func startCall(conversationId: String, video: Bool) throws  -> String
     
     func startDirectChat(username: String) throws  -> String
     
@@ -1102,6 +1175,18 @@ open func addMembers(conversationId: String, usernames: [String])throws   {try r
 }
     
     /**
+     * Answers a call that's ringing. Our other devices stop.
+     */
+open func answerCall(callId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_answer_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * On a signed-in device: approves the device that showed `code`, with
      * the chat history unless `with_history` is false.
      */
@@ -1135,6 +1220,71 @@ open func blockedUsers()throws  -> [String]  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * One call, also for a while after it ended.
+     */
+open func call(callId: String)throws  -> CallView  {
+    return try  FfiConverterTypeCallView_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The same code for everyone in a call means everyone is in the same
+     * call with the same keys. It changes with each change of keys.
+     */
+open func callCheck(callId: String)throws  -> ChatCheck  {
+    return try  FfiConverterTypeChatCheck_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_call_check(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * LiveKit gave up reconnecting, or closed the room. The call gets a new
+     * token, or a new room: look at its `media` again when it changes.
+     */
+open func callRoomLost(callId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_call_room_lost(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Every call that isn't over, oldest first.
+     */
+open func calls()throws  -> [CallView]  {
+    return try  FfiConverterSequenceTypeCallView.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_calls(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Whether anyone else in a chat has an app that takes calls.
+     */
+open func canCall(conversationId: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_can_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
 }
@@ -1248,6 +1398,19 @@ open func currentConversationId(conversationId: String)throws  -> String  {
 }
     
     /**
+     * Says no to a call that's ringing: on every device for a 1:1 call,
+     * only here for a group's.
+     */
+open func declineCall(callId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_decline_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Leaves every conversation, deletes the account on the server (the
      * username becomes free) and erases this device. Afterwards the client
      * is empty, as on a fresh install.
@@ -1319,6 +1482,30 @@ open func editMessage(conversationId: String, messageId: String, text: String)th
 }
     
     /**
+     * Hangs up, leaves a group's call, or gives up on one that's ringing.
+     */
+open func endCall(callId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_end_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Ends calls the app was in when it last stopped. Call it when the app
+     * starts, before the first sync.
+     */
+open func endInterruptedCalls()throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_end_interrupted_calls(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * On the new device: true once the other device approved and this one
      * is signed in (its chats follow with the next syncs); false means not
      * yet.
@@ -1346,6 +1533,18 @@ open func forwardMessage(conversationId: String, messageId: String, to: [String]
         FfiConverterSequenceString.lower(to),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Joins a group's call: we're in it once its state is `Active`.
+     */
+open func joinCall(callId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_join_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
+    )
+}
 }
     
 open func leaveConversation(conversationId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -1785,6 +1984,35 @@ open func setBlocked(username: String, blocked: Bool)throws   {try rustCallWithE
 }
 }
     
+    /**
+     * LiveKit reported someone's device (by its `identity`) gone from the
+     * room, or back. One gone for 30 seconds is taken out of the call.
+     */
+open func setCallPersonPresent(callId: String, identity: String, present: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_call_person_present(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),
+        FfiConverterString.lower(identity),
+        FfiConverterBool.lower(present),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Says whether this app takes calls. An app that does calls this with
+     * true each time it starts; until then calls are ignored, and nobody is
+     * offered to call us.
+     */
+open func setCallsEnabled(on: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
 open func setLocked(conversationId: String, locked: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_set_locked(
@@ -1893,6 +2121,21 @@ open func sharedLocations()throws  -> [SharedLocation]  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_shared_locations(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Calls the other person in a 1:1 chat, or starts a call in a group;
+     * if one is going there, answers or joins it. Returns the call's id.
+     */
+open func startCall(conversationId: String, video: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_start_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterBool.lower(video),uniffiCallStatus
     )
 })
 }
@@ -2264,6 +2507,287 @@ public func FfiConverterTypeAttachmentView_lift(_ buf: RustBuffer) throws -> Att
 #endif
 public func FfiConverterTypeAttachmentView_lower(_ value: AttachmentView) -> RustBuffer {
     return FfiConverterTypeAttachmentView.lower(value)
+}
+
+
+/**
+ * What a call's media session needs. When `room` or `token` changes,
+ * connect again with the new ones. When `key_index` changes, install
+ * everyone's new keys at that index at once, and start sending with ours a
+ * second later. Show nobody the room has that isn't in `others`.
+ */
+public struct CallMedia: Equatable, Hashable {
+    public var room: String
+    public var url: String
+    /**
+     * Lets this device into the room, within 10 minutes.
+     */
+    public var token: String
+    public var keyIndex: UInt32
+    /**
+     * Our own name in the room, and the key we send with.
+     */
+    public var me: CallPerson
+    public var others: [CallPerson]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(room: String, url: String, 
+        /**
+         * Lets this device into the room, within 10 minutes.
+         */token: String, keyIndex: UInt32, 
+        /**
+         * Our own name in the room, and the key we send with.
+         */me: CallPerson, others: [CallPerson]) {
+        self.room = room
+        self.url = url
+        self.token = token
+        self.keyIndex = keyIndex
+        self.me = me
+        self.others = others
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CallMedia: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCallMedia: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallMedia {
+        return
+            try CallMedia(
+                room: FfiConverterString.read(from: &buf), 
+                url: FfiConverterString.read(from: &buf), 
+                token: FfiConverterString.read(from: &buf), 
+                keyIndex: FfiConverterUInt32.read(from: &buf), 
+                me: FfiConverterTypeCallPerson.read(from: &buf), 
+                others: FfiConverterSequenceTypeCallPerson.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CallMedia, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.room, into: &buf)
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterString.write(value.token, into: &buf)
+        FfiConverterUInt32.write(value.keyIndex, into: &buf)
+        FfiConverterTypeCallPerson.write(value.me, into: &buf)
+        FfiConverterSequenceTypeCallPerson.write(value.others, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallMedia_lift(_ buf: RustBuffer) throws -> CallMedia {
+    return try FfiConverterTypeCallMedia.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallMedia_lower(_ value: CallMedia) -> RustBuffer {
+    return FfiConverterTypeCallMedia.lower(value)
+}
+
+
+/**
+ * One device in a call.
+ */
+public struct CallPerson: Equatable, Hashable {
+    /**
+     * Its name on the media server.
+     */
+    public var identity: String
+    public var username: String
+    /**
+     * The 32-byte key its media is encrypted with, for LiveKit's key
+     * provider. Empty for someone we blocked: don't subscribe to them.
+     */
+    public var key: Data
+    public var blocked: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Its name on the media server.
+         */identity: String, username: String, 
+        /**
+         * The 32-byte key its media is encrypted with, for LiveKit's key
+         * provider. Empty for someone we blocked: don't subscribe to them.
+         */key: Data, blocked: Bool) {
+        self.identity = identity
+        self.username = username
+        self.key = key
+        self.blocked = blocked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CallPerson: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCallPerson: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallPerson {
+        return
+            try CallPerson(
+                identity: FfiConverterString.read(from: &buf), 
+                username: FfiConverterString.read(from: &buf), 
+                key: FfiConverterData.read(from: &buf), 
+                blocked: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CallPerson, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.identity, into: &buf)
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterData.write(value.key, into: &buf)
+        FfiConverterBool.write(value.blocked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallPerson_lift(_ buf: RustBuffer) throws -> CallPerson {
+    return try FfiConverterTypeCallPerson.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallPerson_lower(_ value: CallPerson) -> RustBuffer {
+    return FfiConverterTypeCallPerson.lower(value)
+}
+
+
+public struct CallView: Equatable, Hashable {
+    public var id: String
+    public var conversationId: String
+    public var isGroup: Bool
+    public var video: Bool
+    public var state: CallState
+    /**
+     * In a muted chat: show it, but don't ring.
+     */
+    public var silent: Bool
+    public var startedBy: String
+    /**
+     * One of our devices started it.
+     */
+    public var outgoing: Bool
+    public var startedAtMs: Int64
+    public var answeredAtMs: Int64?
+    public var endReason: CallEndReason?
+    /**
+     * What to connect with, once the media server has let us in. While a
+     * call rings, connect but send nothing until it's `Active`.
+     */
+    public var media: CallMedia?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, conversationId: String, isGroup: Bool, video: Bool, state: CallState, 
+        /**
+         * In a muted chat: show it, but don't ring.
+         */silent: Bool, startedBy: String, 
+        /**
+         * One of our devices started it.
+         */outgoing: Bool, startedAtMs: Int64, answeredAtMs: Int64?, endReason: CallEndReason?, 
+        /**
+         * What to connect with, once the media server has let us in. While a
+         * call rings, connect but send nothing until it's `Active`.
+         */media: CallMedia?) {
+        self.id = id
+        self.conversationId = conversationId
+        self.isGroup = isGroup
+        self.video = video
+        self.state = state
+        self.silent = silent
+        self.startedBy = startedBy
+        self.outgoing = outgoing
+        self.startedAtMs = startedAtMs
+        self.answeredAtMs = answeredAtMs
+        self.endReason = endReason
+        self.media = media
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CallView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCallView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallView {
+        return
+            try CallView(
+                id: FfiConverterString.read(from: &buf), 
+                conversationId: FfiConverterString.read(from: &buf), 
+                isGroup: FfiConverterBool.read(from: &buf), 
+                video: FfiConverterBool.read(from: &buf), 
+                state: FfiConverterTypeCallState.read(from: &buf), 
+                silent: FfiConverterBool.read(from: &buf), 
+                startedBy: FfiConverterString.read(from: &buf), 
+                outgoing: FfiConverterBool.read(from: &buf), 
+                startedAtMs: FfiConverterInt64.read(from: &buf), 
+                answeredAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                endReason: FfiConverterOptionTypeCallEndReason.read(from: &buf), 
+                media: FfiConverterOptionTypeCallMedia.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CallView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.conversationId, into: &buf)
+        FfiConverterBool.write(value.isGroup, into: &buf)
+        FfiConverterBool.write(value.video, into: &buf)
+        FfiConverterTypeCallState.write(value.state, into: &buf)
+        FfiConverterBool.write(value.silent, into: &buf)
+        FfiConverterString.write(value.startedBy, into: &buf)
+        FfiConverterBool.write(value.outgoing, into: &buf)
+        FfiConverterInt64.write(value.startedAtMs, into: &buf)
+        FfiConverterOptionInt64.write(value.answeredAtMs, into: &buf)
+        FfiConverterOptionTypeCallEndReason.write(value.endReason, into: &buf)
+        FfiConverterOptionTypeCallMedia.write(value.media, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallView_lift(_ buf: RustBuffer) throws -> CallView {
+    return try FfiConverterTypeCallView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallView_lower(_ value: CallView) -> RustBuffer {
+    return FfiConverterTypeCallView.lower(value)
 }
 
 
@@ -3757,14 +4281,24 @@ public struct ServerInfo: Equatable, Hashable {
      * Signing up needs an invite code: show a field for it.
      */
     public var inviteOnly: Bool
+    /**
+     * The server has a media server for calls: without it, show no call
+     * buttons.
+     */
+    public var calls: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(
         /**
          * Signing up needs an invite code: show a field for it.
-         */inviteOnly: Bool) {
+         */inviteOnly: Bool, 
+        /**
+         * The server has a media server for calls: without it, show no call
+         * buttons.
+         */calls: Bool) {
         self.inviteOnly = inviteOnly
+        self.calls = calls
     }
 
     
@@ -3783,12 +4317,14 @@ public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
     public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ServerInfo {
         return
             try ServerInfo(
-                inviteOnly: FfiConverterBool.read(from: &buf)
+                inviteOnly: FfiConverterBool.read(from: &buf), 
+                calls: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: ServerInfo, into buf: inout [UInt8]) {
         FfiConverterBool.write(value.inviteOnly, into: &buf)
+        FfiConverterBool.write(value.calls, into: &buf)
     }
 }
 
@@ -3934,6 +4470,10 @@ public struct SyncReport: Equatable, Hashable {
      * Our messages whose files haven't gone up yet: call `send_pending`.
      */
     public var unsentMedia: UInt32
+    /**
+     * Calls that changed: read each with `call`.
+     */
+    public var callsChanged: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3949,7 +4489,10 @@ public struct SyncReport: Equatable, Hashable {
          */profilesChanged: Bool, 
         /**
          * Our messages whose files haven't gone up yet: call `send_pending`.
-         */unsentMedia: UInt32) {
+         */unsentMedia: UInt32, 
+        /**
+         * Calls that changed: read each with `call`.
+         */callsChanged: [String]) {
         self.newMessages = newMessages
         self.updatedConversations = updatedConversations
         self.joinedConversations = joinedConversations
@@ -3958,6 +4501,7 @@ public struct SyncReport: Equatable, Hashable {
         self.locationsChanged = locationsChanged
         self.profilesChanged = profilesChanged
         self.unsentMedia = unsentMedia
+        self.callsChanged = callsChanged
     }
 
     
@@ -3983,7 +4527,8 @@ public struct FfiConverterTypeSyncReport: FfiConverterRustBuffer {
                 typingChanged: FfiConverterSequenceString.read(from: &buf), 
                 locationsChanged: FfiConverterSequenceString.read(from: &buf), 
                 profilesChanged: FfiConverterBool.read(from: &buf), 
-                unsentMedia: FfiConverterUInt32.read(from: &buf)
+                unsentMedia: FfiConverterUInt32.read(from: &buf), 
+                callsChanged: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -3996,6 +4541,7 @@ public struct FfiConverterTypeSyncReport: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.locationsChanged, into: &buf)
         FfiConverterBool.write(value.profilesChanged, into: &buf)
         FfiConverterUInt32.write(value.unsentMedia, into: &buf)
+        FfiConverterSequenceString.write(value.callsChanged, into: &buf)
     }
 }
 
@@ -4266,6 +4812,247 @@ public func FfiConverterTypeAttachmentState_lift(_ buf: RustBuffer) throws -> At
 #endif
 public func FfiConverterTypeAttachmentState_lower(_ value: AttachmentState) -> RustBuffer {
     return FfiConverterTypeAttachmentState.lower(value)
+}
+
+
+
+/**
+ * Why a call ended, as we saw it.
+ */
+
+public enum CallEndReason: Equatable, Hashable {
+    
+    case hungUp
+    case declined
+    /**
+     * They were on another call.
+     */
+    case busy
+    /**
+     * Nobody answered our call.
+     */
+    case noAnswer
+    /**
+     * We didn't answer theirs.
+     */
+    case missed
+    /**
+     * Another call in the same chat goes on instead: show nothing.
+     */
+    case replaced
+    /**
+     * It broke off.
+     */
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension CallEndReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCallEndReason: FfiConverterRustBuffer {
+    typealias SwiftType = CallEndReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallEndReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .hungUp
+        
+        case 2: return .declined
+        
+        case 3: return .busy
+        
+        case 4: return .noAnswer
+        
+        case 5: return .missed
+        
+        case 6: return .replaced
+        
+        case 7: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CallEndReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .hungUp:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .declined:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .busy:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .noAnswer:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .missed:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .replaced:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallEndReason_lift(_ buf: RustBuffer) throws -> CallEndReason {
+    return try FfiConverterTypeCallEndReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallEndReason_lower(_ value: CallEndReason) -> RustBuffer {
+    return FfiConverterTypeCallEndReason.lower(value)
+}
+
+
+
+/**
+ * Where a call is, for this device.
+ */
+
+public enum CallState: Equatable, Hashable {
+    
+    /**
+     * We're calling; it's ringing at the other end.
+     */
+    case calling
+    /**
+     * Someone's calling us: ring, unless `silent`.
+     */
+    case ringing
+    /**
+     * We asked to join a group's call.
+     */
+    case joining
+    /**
+     * We're in the call.
+     */
+    case active
+    /**
+     * Another of our devices is in it, or is calling.
+     */
+    case elsewhere
+    /**
+     * A group's call that we could join.
+     */
+    case `open`
+    case ended
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension CallState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCallState: FfiConverterRustBuffer {
+    typealias SwiftType = CallState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .calling
+        
+        case 2: return .ringing
+        
+        case 3: return .joining
+        
+        case 4: return .active
+        
+        case 5: return .elsewhere
+        
+        case 6: return .`open`
+        
+        case 7: return .ended
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CallState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .calling:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .ringing:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .joining:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .active:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .elsewhere:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .`open`:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallState_lift(_ buf: RustBuffer) throws -> CallState {
+    return try FfiConverterTypeCallState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallState_lower(_ value: CallState) -> RustBuffer {
+    return FfiConverterTypeCallState.lower(value)
 }
 
 
@@ -4852,6 +5639,30 @@ fileprivate struct FfiConverterOptionTypeAccountInfo: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeCallMedia: FfiConverterRustBuffer {
+    typealias SwiftType = CallMedia?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeCallMedia.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeCallMedia.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeProfile: FfiConverterRustBuffer {
     typealias SwiftType = Profile?
 
@@ -4916,6 +5727,30 @@ fileprivate struct FfiConverterOptionTypeThreadSummary: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeThreadSummary.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeCallEndReason: FfiConverterRustBuffer {
+    typealias SwiftType = CallEndReason?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeCallEndReason.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeCallEndReason.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -4990,6 +5825,56 @@ fileprivate struct FfiConverterSequenceTypeAttachmentView: FfiConverterRustBuffe
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeAttachmentView.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeCallPerson: FfiConverterRustBuffer {
+    typealias SwiftType = [CallPerson]
+
+    public static func write(_ value: [CallPerson], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCallPerson.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CallPerson] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CallPerson]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCallPerson.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeCallView: FfiConverterRustBuffer {
+    typealias SwiftType = [CallView]
+
+    public static func write(_ value: [CallView], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCallView.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CallView] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CallView]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCallView.read(from: &buf))
         }
         return seq
     }
@@ -5319,6 +6204,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_add_members() != 38170) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_answer_call() != 41852) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_approve_link() != 36267) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5326,6 +6214,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users() != 40144) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_call() != 29568) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_call_check() != 25777) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_call_room_lost() != 52147) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_calls() != 59103) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_can_call() != 2765) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() != 616) {
@@ -5355,6 +6258,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_current_conversation_id() != 45088) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_decline_call() != 48171) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_delete_account() != 36753) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5373,10 +6279,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_edit_message() != 42771) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_end_call() != 51175) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_end_interrupted_calls() != 44959) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_finish_link() != 10364) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_forward_message() != 60799) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_join_call() != 44671) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() != 15632) {
@@ -5487,6 +6402,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_blocked() != 49046) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_call_person_present() != 19353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled() != 51193) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() != 18702) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5512,6 +6433,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations() != 25299) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_start_call() != 64731) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat() != 5035) {

@@ -442,7 +442,8 @@ impl Client {
             let pending: Vec<_> = pending_devices(ctx.conn)?.into_iter().filter(|d| d.device_id != device_id).collect();
             set_pending_devices(ctx.conn, &pending)?;
             let op = serde_json::to_string(&Op::RemoveDevices { device_keys: vec![device.device_key.clone()] })?;
-            for conv in store::conversations(ctx.conn)?.into_iter().filter(|c| c.active) {
+            let groups = store::conversations(ctx.conn)?.into_iter().chain(store::call_groups(ctx.conn)?);
+            for conv in groups.filter(|c| c.active) {
                 store::insert_op(ctx.conn, &conv.id, &op)?;
             }
             Ok(())
@@ -473,6 +474,7 @@ impl Client {
         // no signature, so this works although the server no longer knows
         // the old keys.
         self.with_tx(|ctx| {
+            crate::calls::leave_all(ctx)?;
             for conv in store::conversations(ctx.conn)?.into_iter().filter(|c| c.active) {
                 crate::client::queue_leave(ctx, &conv)?;
             }

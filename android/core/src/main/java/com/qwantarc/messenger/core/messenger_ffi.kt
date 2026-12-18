@@ -687,11 +687,23 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_members(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_answer_call(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_approve_link(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_begin_link(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_call(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_call_check(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_call_room_lost(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_calls(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_can_call(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_chat_check(
     ): Int
@@ -711,6 +723,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_current_conversation_id(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_decline_call(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_delete_account(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_delete_conversation(
@@ -723,9 +737,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_edit_message(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_end_call(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_end_interrupted_calls(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_finish_link(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_forward_message(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_join_call(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation(
     ): Int
@@ -799,6 +819,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_blocked(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_call_person_present(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_locked(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_pinned(
@@ -816,6 +840,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_vanish_mode(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_call(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat(
     ): Int
@@ -869,12 +895,24 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_add_members(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`usernames`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_answer_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_approve_link(`ptr`: Long,`code`: RustBuffer.ByValue,`withHistory`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_link(`ptr`: Long,`deviceName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_call_check(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_call_room_lost(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_calls(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_can_call(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_messenger_ffi_fn_method_messengerclient_chat_check(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_clear_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -893,6 +931,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_current_conversation_id(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_decline_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_delete_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_delete_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -905,10 +945,16 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_edit_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_end_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_end_interrupted_calls(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_finish_link(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_messenger_ffi_fn_method_messengerclient_forward_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_join_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_leave_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_link_request_name(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -981,6 +1027,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_blocked(`ptr`: Long,`username`: RustBuffer.ByValue,`blocked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_call_person_present(`ptr`: Long,`callId`: RustBuffer.ByValue,`identity`: RustBuffer.ByValue,`present`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_locked(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`locked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_pinned(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`pinned`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -998,6 +1048,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_vanish_mode(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_shared_locations(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_start_call(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`video`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_start_direct_chat(`ptr`: Long,`username`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1164,6 +1216,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_add_members() and 0xFFFF) != 38170) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_answer_call() and 0xFFFF) != 41852) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_approve_link() and 0xFFFF) != 36267) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1171,6 +1226,21 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users() and 0xFFFF) != 40144) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_call() and 0xFFFF) != 29568) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_call_check() and 0xFFFF) != 25777) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_call_room_lost() and 0xFFFF) != 52147) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_calls() and 0xFFFF) != 59103) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_can_call() and 0xFFFF) != 2765) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() and 0xFFFF) != 616) {
@@ -1200,6 +1270,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_current_conversation_id() and 0xFFFF) != 45088) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_decline_call() and 0xFFFF) != 48171) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_delete_account() and 0xFFFF) != 36753) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1218,10 +1291,19 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_edit_message() and 0xFFFF) != 42771) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_end_call() and 0xFFFF) != 51175) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_end_interrupted_calls() and 0xFFFF) != 44959) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_finish_link() and 0xFFFF) != 10364) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_forward_message() and 0xFFFF) != 60799) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_join_call() and 0xFFFF) != 44671) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() and 0xFFFF) != 15632) {
@@ -1332,6 +1414,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_blocked() and 0xFFFF) != 49046) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_call_person_present() and 0xFFFF) != 19353) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled() and 0xFFFF) != 51193) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() and 0xFFFF) != 18702) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1357,6 +1445,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations() and 0xFFFF) != 25299) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_start_call() and 0xFFFF) != 64731) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat() and 0xFFFF) != 5035) {
@@ -1896,6 +1987,11 @@ public interface MessengerClientInterface {
     fun `addMembers`(`conversationId`: kotlin.String, `usernames`: List<kotlin.String>)
     
     /**
+     * Answers a call that's ringing. Our other devices stop.
+     */
+    fun `answerCall`(`callId`: kotlin.String)
+    
+    /**
      * On a signed-in device: approves the device that showed `code`, with
      * the chat history unless `with_history` is false.
      */
@@ -1909,6 +2005,33 @@ public interface MessengerClientInterface {
     fun `beginLink`(`deviceName`: kotlin.String): kotlin.String
     
     fun `blockedUsers`(): List<kotlin.String>
+    
+    /**
+     * One call, also for a while after it ended.
+     */
+    fun `call`(`callId`: kotlin.String): CallView
+    
+    /**
+     * The same code for everyone in a call means everyone is in the same
+     * call with the same keys. It changes with each change of keys.
+     */
+    fun `callCheck`(`callId`: kotlin.String): ChatCheck
+    
+    /**
+     * LiveKit gave up reconnecting, or closed the room. The call gets a new
+     * token, or a new room: look at its `media` again when it changes.
+     */
+    fun `callRoomLost`(`callId`: kotlin.String)
+    
+    /**
+     * Every call that isn't over, oldest first.
+     */
+    fun `calls`(): List<CallView>
+    
+    /**
+     * Whether anyone else in a chat has an app that takes calls.
+     */
+    fun `canCall`(`conversationId`: kotlin.String): kotlin.Boolean
     
     /**
      * The chat's state right now, to compare with everyone in it.
@@ -1953,6 +2076,12 @@ public interface MessengerClientInterface {
     fun `currentConversationId`(`conversationId`: kotlin.String): kotlin.String
     
     /**
+     * Says no to a call that's ringing: on every device for a 1:1 call,
+     * only here for a group's.
+     */
+    fun `declineCall`(`callId`: kotlin.String)
+    
+    /**
      * Leaves every conversation, deletes the account on the server (the
      * username becomes free) and erases this device. Afterwards the client
      * is empty, as on a fresh install.
@@ -1977,6 +2106,17 @@ public interface MessengerClientInterface {
     fun `editMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String)
     
     /**
+     * Hangs up, leaves a group's call, or gives up on one that's ringing.
+     */
+    fun `endCall`(`callId`: kotlin.String)
+    
+    /**
+     * Ends calls the app was in when it last stopped. Call it when the app
+     * starts, before the first sync.
+     */
+    fun `endInterruptedCalls`()
+    
+    /**
      * On the new device: true once the other device approved and this one
      * is signed in (its chats follow with the next syncs); false means not
      * yet.
@@ -1988,6 +2128,11 @@ public interface MessengerClientInterface {
      * copy. Returns the new messages' ids.
      */
     fun `forwardMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `to`: List<kotlin.String>): List<kotlin.String>
+    
+    /**
+     * Joins a group's call: we're in it once its state is `Active`.
+     */
+    fun `joinCall`(`callId`: kotlin.String)
     
     fun `leaveConversation`(`conversationId`: kotlin.String)
     
@@ -2147,6 +2292,19 @@ public interface MessengerClientInterface {
      */
     fun `setBlocked`(`username`: kotlin.String, `blocked`: kotlin.Boolean)
     
+    /**
+     * LiveKit reported someone's device (by its `identity`) gone from the
+     * room, or back. One gone for 30 seconds is taken out of the call.
+     */
+    fun `setCallPersonPresent`(`callId`: kotlin.String, `identity`: kotlin.String, `present`: kotlin.Boolean)
+    
+    /**
+     * Says whether this app takes calls. An app that does calls this with
+     * true each time it starts; until then calls are ignored, and nobody is
+     * offered to call us.
+     */
+    fun `setCallsEnabled`(`on`: kotlin.Boolean)
+    
     fun `setLocked`(`conversationId`: kotlin.String, `locked`: kotlin.Boolean)
     
     /**
@@ -2190,6 +2348,12 @@ public interface MessengerClientInterface {
      * The latest position of everyone sharing their location with us.
      */
     fun `sharedLocations`(): List<SharedLocation>
+    
+    /**
+     * Calls the other person in a 1:1 chat, or starts a call in a group;
+     * if one is going there, answers or joins it. Returns the call's id.
+     */
+    fun `startCall`(`conversationId`: kotlin.String, `video`: kotlin.Boolean): kotlin.String
     
     fun `startDirectChat`(`username`: kotlin.String): kotlin.String
     
@@ -2400,6 +2564,23 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Answers a call that's ringing. Our other devices stop.
+     */
+    @Throws(MessengerException::class)override fun `answerCall`(`callId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_answer_call(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * On a signed-in device: approves the device that showed `code`, with
      * the chat history unless `with_history` is false.
      */
@@ -2445,6 +2626,96 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * One call, also for a while after it ended.
+     */
+    @Throws(MessengerException::class)override fun `call`(`callId`: kotlin.String): CallView {
+            return FfiConverterTypeCallView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_call(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The same code for everyone in a call means everyone is in the same
+     * call with the same keys. It changes with each change of keys.
+     */
+    @Throws(MessengerException::class)override fun `callCheck`(`callId`: kotlin.String): ChatCheck {
+            return FfiConverterTypeChatCheck.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_call_check(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * LiveKit gave up reconnecting, or closed the room. The call gets a new
+     * token, or a new room: look at its `media` again when it changes.
+     */
+    @Throws(MessengerException::class)override fun `callRoomLost`(`callId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_call_room_lost(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Every call that isn't over, oldest first.
+     */
+    @Throws(MessengerException::class)override fun `calls`(): List<CallView> {
+            return FfiConverterSequenceTypeCallView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_calls(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Whether anyone else in a chat has an app that takes calls.
+     */
+    @Throws(MessengerException::class)override fun `canCall`(`conversationId`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_can_call(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
 }
     }
     )
@@ -2606,6 +2877,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Says no to a call that's ringing: on every device for a 1:1 call,
+     * only here for a group's.
+     */
+    @Throws(MessengerException::class)override fun `declineCall`(`callId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_decline_call(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Leaves every conversation, deletes the account on the server (the
      * username becomes free) and erases this device. Afterwards the client
      * is empty, as on a fresh install.
@@ -2707,6 +2996,40 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Hangs up, leaves a group's call, or gives up on one that's ringing.
+     */
+    @Throws(MessengerException::class)override fun `endCall`(`callId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_end_call(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Ends calls the app was in when it last stopped. Call it when the app
+     * starts, before the first sync.
+     */
+    @Throws(MessengerException::class)override fun `endInterruptedCalls`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_end_interrupted_calls(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * On the new device: true once the other device approved and this one
      * is signed in (its chats follow with the next syncs); false means not
      * yet.
@@ -2743,6 +3066,23 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Joins a group's call: we're in it once its state is `Active`.
+     */
+    @Throws(MessengerException::class)override fun `joinCall`(`callId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_join_call(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
+}
+    }
+    
     
 
     
@@ -3363,6 +3703,45 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    /**
+     * LiveKit reported someone's device (by its `identity`) gone from the
+     * room, or back. One gone for 30 seconds is taken out of the call.
+     */
+    @Throws(MessengerException::class)override fun `setCallPersonPresent`(`callId`: kotlin.String, `identity`: kotlin.String, `present`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_call_person_present(
+        it,
+        
+        FfiConverterString.lower(`callId`),
+        FfiConverterString.lower(`identity`),
+        FfiConverterBoolean.lower(`present`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Says whether this app takes calls. An app that does calls this with
+     * true each time it starts; until then calls are ignored, and nobody is
+     * offered to call us.
+     */
+    @Throws(MessengerException::class)override fun `setCallsEnabled`(`on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(
+        it,
+        
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
     @Throws(MessengerException::class)override fun `setLocked`(`conversationId`: kotlin.String, `locked`: kotlin.Boolean)
         = 
     callWithHandle {
@@ -3513,6 +3892,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_shared_locations(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Calls the other person in a 1:1 chat, or starts a call in a group;
+     * if one is going there, answers or joins it. Returns the call's id.
+     */
+    @Throws(MessengerException::class)override fun `startCall`(`conversationId`: kotlin.String, `video`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_start_call(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterBoolean.lower(`video`),_status)
 }
     }
     )
@@ -3891,6 +4290,232 @@ public object FfiConverterTypeAttachmentView: FfiConverterRustBuffer<AttachmentV
             FfiConverterTypeAttachmentState.write(value.`state`, buf)
             FfiConverterOptionalString.write(value.`path`, buf)
             FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
+
+/**
+ * What a call's media session needs. When `room` or `token` changes,
+ * connect again with the new ones. When `key_index` changes, install
+ * everyone's new keys at that index at once, and start sending with ours a
+ * second later. Show nobody the room has that isn't in `others`.
+ */
+data class CallMedia (
+    var `room`: kotlin.String
+    , 
+    var `url`: kotlin.String
+    , 
+    /**
+     * Lets this device into the room, within 10 minutes.
+     */
+    var `token`: kotlin.String
+    , 
+    var `keyIndex`: kotlin.UInt
+    , 
+    /**
+     * Our own name in the room, and the key we send with.
+     */
+    var `me`: CallPerson
+    , 
+    var `others`: List<CallPerson>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCallMedia: FfiConverterRustBuffer<CallMedia> {
+    override fun read(buf: ByteBuffer): CallMedia {
+        return CallMedia(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterTypeCallPerson.read(buf),
+            FfiConverterSequenceTypeCallPerson.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CallMedia) = (
+            FfiConverterString.allocationSize(value.`room`) +
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterString.allocationSize(value.`token`) +
+            FfiConverterUInt.allocationSize(value.`keyIndex`) +
+            FfiConverterTypeCallPerson.allocationSize(value.`me`) +
+            FfiConverterSequenceTypeCallPerson.allocationSize(value.`others`)
+    )
+
+    override fun write(value: CallMedia, buf: ByteBuffer) {
+            FfiConverterString.write(value.`room`, buf)
+            FfiConverterString.write(value.`url`, buf)
+            FfiConverterString.write(value.`token`, buf)
+            FfiConverterUInt.write(value.`keyIndex`, buf)
+            FfiConverterTypeCallPerson.write(value.`me`, buf)
+            FfiConverterSequenceTypeCallPerson.write(value.`others`, buf)
+    }
+}
+
+
+
+/**
+ * One device in a call.
+ */
+data class CallPerson (
+    /**
+     * Its name on the media server.
+     */
+    var `identity`: kotlin.String
+    , 
+    var `username`: kotlin.String
+    , 
+    /**
+     * The 32-byte key its media is encrypted with, for LiveKit's key
+     * provider. Empty for someone we blocked: don't subscribe to them.
+     */
+    var `key`: kotlin.ByteArray
+    , 
+    var `blocked`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCallPerson: FfiConverterRustBuffer<CallPerson> {
+    override fun read(buf: ByteBuffer): CallPerson {
+        return CallPerson(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CallPerson) = (
+            FfiConverterString.allocationSize(value.`identity`) +
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterByteArray.allocationSize(value.`key`) +
+            FfiConverterBoolean.allocationSize(value.`blocked`)
+    )
+
+    override fun write(value: CallPerson, buf: ByteBuffer) {
+            FfiConverterString.write(value.`identity`, buf)
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterByteArray.write(value.`key`, buf)
+            FfiConverterBoolean.write(value.`blocked`, buf)
+    }
+}
+
+
+
+data class CallView (
+    var `id`: kotlin.String
+    , 
+    var `conversationId`: kotlin.String
+    , 
+    var `isGroup`: kotlin.Boolean
+    , 
+    var `video`: kotlin.Boolean
+    , 
+    var `state`: CallState
+    , 
+    /**
+     * In a muted chat: show it, but don't ring.
+     */
+    var `silent`: kotlin.Boolean
+    , 
+    var `startedBy`: kotlin.String
+    , 
+    /**
+     * One of our devices started it.
+     */
+    var `outgoing`: kotlin.Boolean
+    , 
+    var `startedAtMs`: kotlin.Long
+    , 
+    var `answeredAtMs`: kotlin.Long?
+    , 
+    var `endReason`: CallEndReason?
+    , 
+    /**
+     * What to connect with, once the media server has let us in. While a
+     * call rings, connect but send nothing until it's `Active`.
+     */
+    var `media`: CallMedia?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCallView: FfiConverterRustBuffer<CallView> {
+    override fun read(buf: ByteBuffer): CallView {
+        return CallView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterTypeCallState.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalTypeCallEndReason.read(buf),
+            FfiConverterOptionalTypeCallMedia.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CallView) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`conversationId`) +
+            FfiConverterBoolean.allocationSize(value.`isGroup`) +
+            FfiConverterBoolean.allocationSize(value.`video`) +
+            FfiConverterTypeCallState.allocationSize(value.`state`) +
+            FfiConverterBoolean.allocationSize(value.`silent`) +
+            FfiConverterString.allocationSize(value.`startedBy`) +
+            FfiConverterBoolean.allocationSize(value.`outgoing`) +
+            FfiConverterLong.allocationSize(value.`startedAtMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`answeredAtMs`) +
+            FfiConverterOptionalTypeCallEndReason.allocationSize(value.`endReason`) +
+            FfiConverterOptionalTypeCallMedia.allocationSize(value.`media`)
+    )
+
+    override fun write(value: CallView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`conversationId`, buf)
+            FfiConverterBoolean.write(value.`isGroup`, buf)
+            FfiConverterBoolean.write(value.`video`, buf)
+            FfiConverterTypeCallState.write(value.`state`, buf)
+            FfiConverterBoolean.write(value.`silent`, buf)
+            FfiConverterString.write(value.`startedBy`, buf)
+            FfiConverterBoolean.write(value.`outgoing`, buf)
+            FfiConverterLong.write(value.`startedAtMs`, buf)
+            FfiConverterOptionalLong.write(value.`answeredAtMs`, buf)
+            FfiConverterOptionalTypeCallEndReason.write(value.`endReason`, buf)
+            FfiConverterOptionalTypeCallMedia.write(value.`media`, buf)
     }
 }
 
@@ -5049,6 +5674,12 @@ data class ServerInfo (
      * Signing up needs an invite code: show a field for it.
      */
     var `inviteOnly`: kotlin.Boolean
+    , 
+    /**
+     * The server has a media server for calls: without it, show no call
+     * buttons.
+     */
+    var `calls`: kotlin.Boolean
     
 ){
     
@@ -5066,15 +5697,18 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
     override fun read(buf: ByteBuffer): ServerInfo {
         return ServerInfo(
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
     override fun allocationSize(value: ServerInfo) = (
-            FfiConverterBoolean.allocationSize(value.`inviteOnly`)
+            FfiConverterBoolean.allocationSize(value.`inviteOnly`) +
+            FfiConverterBoolean.allocationSize(value.`calls`)
     )
 
     override fun write(value: ServerInfo, buf: ByteBuffer) {
             FfiConverterBoolean.write(value.`inviteOnly`, buf)
+            FfiConverterBoolean.write(value.`calls`, buf)
     }
 }
 
@@ -5200,6 +5834,11 @@ data class SyncReport (
      * Our messages whose files haven't gone up yet: call `send_pending`.
      */
     var `unsentMedia`: kotlin.UInt
+    , 
+    /**
+     * Calls that changed: read each with `call`.
+     */
+    var `callsChanged`: List<kotlin.String>
     
 ){
     
@@ -5224,6 +5863,7 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterSequenceString.read(buf),
         )
     }
 
@@ -5235,7 +5875,8 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
             FfiConverterSequenceString.allocationSize(value.`typingChanged`) +
             FfiConverterSequenceString.allocationSize(value.`locationsChanged`) +
             FfiConverterBoolean.allocationSize(value.`profilesChanged`) +
-            FfiConverterUInt.allocationSize(value.`unsentMedia`)
+            FfiConverterUInt.allocationSize(value.`unsentMedia`) +
+            FfiConverterSequenceString.allocationSize(value.`callsChanged`)
     )
 
     override fun write(value: SyncReport, buf: ByteBuffer) {
@@ -5247,6 +5888,7 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
             FfiConverterSequenceString.write(value.`locationsChanged`, buf)
             FfiConverterBoolean.write(value.`profilesChanged`, buf)
             FfiConverterUInt.write(value.`unsentMedia`, buf)
+            FfiConverterSequenceString.write(value.`callsChanged`, buf)
     }
 }
 
@@ -5391,6 +6033,123 @@ public object FfiConverterTypeAttachmentState: FfiConverterRustBuffer<Attachment
     override fun allocationSize(value: AttachmentState) = 4UL
 
     override fun write(value: AttachmentState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Why a call ended, as we saw it.
+ */
+
+enum class CallEndReason {
+    
+    HUNG_UP,
+    DECLINED,
+    /**
+     * They were on another call.
+     */
+    BUSY,
+    /**
+     * Nobody answered our call.
+     */
+    NO_ANSWER,
+    /**
+     * We didn't answer theirs.
+     */
+    MISSED,
+    /**
+     * Another call in the same chat goes on instead: show nothing.
+     */
+    REPLACED,
+    /**
+     * It broke off.
+     */
+    FAILED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCallEndReason: FfiConverterRustBuffer<CallEndReason> {
+    override fun read(buf: ByteBuffer) = try {
+        CallEndReason.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CallEndReason) = 4UL
+
+    override fun write(value: CallEndReason, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Where a call is, for this device.
+ */
+
+enum class CallState {
+    
+    /**
+     * We're calling; it's ringing at the other end.
+     */
+    CALLING,
+    /**
+     * Someone's calling us: ring, unless `silent`.
+     */
+    RINGING,
+    /**
+     * We asked to join a group's call.
+     */
+    JOINING,
+    /**
+     * We're in the call.
+     */
+    ACTIVE,
+    /**
+     * Another of our devices is in it, or is calling.
+     */
+    ELSEWHERE,
+    /**
+     * A group's call that we could join.
+     */
+    OPEN,
+    ENDED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCallState: FfiConverterRustBuffer<CallState> {
+    override fun read(buf: ByteBuffer) = try {
+        CallState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: CallState) = 4UL
+
+    override fun write(value: CallState, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -5940,6 +6699,38 @@ public object FfiConverterOptionalTypeAccountInfo: FfiConverterRustBuffer<Accoun
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeCallMedia: FfiConverterRustBuffer<CallMedia?> {
+    override fun read(buf: ByteBuffer): CallMedia? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCallMedia.read(buf)
+    }
+
+    override fun allocationSize(value: CallMedia?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCallMedia.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CallMedia?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCallMedia.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeProfile: FfiConverterRustBuffer<Profile?> {
     override fun read(buf: ByteBuffer): Profile? {
         if (buf.get().toInt() == 0) {
@@ -6036,6 +6827,38 @@ public object FfiConverterOptionalTypeThreadSummary: FfiConverterRustBuffer<Thre
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeCallEndReason: FfiConverterRustBuffer<CallEndReason?> {
+    override fun read(buf: ByteBuffer): CallEndReason? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeCallEndReason.read(buf)
+    }
+
+    override fun allocationSize(value: CallEndReason?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeCallEndReason.allocationSize(value)
+        }
+    }
+
+    override fun write(value: CallEndReason?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeCallEndReason.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypePushTarget: FfiConverterRustBuffer<PushTarget?> {
     override fun read(buf: ByteBuffer): PushTarget? {
         if (buf.get().toInt() == 0) {
@@ -6114,6 +6937,62 @@ public object FfiConverterSequenceTypeAttachmentView: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeAttachmentView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCallPerson: FfiConverterRustBuffer<List<CallPerson>> {
+    override fun read(buf: ByteBuffer): List<CallPerson> {
+        val len = buf.getInt()
+        return List<CallPerson>(len) {
+            FfiConverterTypeCallPerson.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CallPerson>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCallPerson.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CallPerson>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCallPerson.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeCallView: FfiConverterRustBuffer<List<CallView>> {
+    override fun read(buf: ByteBuffer): List<CallView> {
+        val len = buf.getInt()
+        return List<CallView>(len) {
+            FfiConverterTypeCallView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CallView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCallView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CallView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCallView.write(it, buf)
         }
     }
 }

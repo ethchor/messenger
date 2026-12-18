@@ -31,6 +31,17 @@ message Content {
     VanishMode vanish_mode = 19;
     Screenshot screenshot = 20;
     DeviceSync device_sync = 21;
+    // Calls (docs/CALLS.md). In the chat:
+    CallOffer call_offer = 22;
+    CallAnswer call_answer = 23;
+    CallEnd call_end = 24;
+    CallJoin call_join = 25;
+    CallWelcome call_welcome = 26;
+    // In the chat, and in the call's own group:
+    CallMoved call_moved = 27;
+    // In the call's own group:
+    CallDevice call_device = 28;
+    Abilities abilities = 29;
   }
 }
 
@@ -206,6 +217,78 @@ message Profile {
   Attachment photo = 3;
 }
 
+// What the sender's app can do that not every version can. Sent to every chat
+// when it changes, and again when someone joins.
+message Abilities {
+  // It takes calls.
+  bool calls = 1;
+}
+
+// Starts a call. The call is an MLS group of its own, whose id is `call_id`;
+// this message's content id is the same.
+message CallOffer {
+  bytes call_id = 1;
+  bool video = 2;
+  // The room on the media server, and the ticket that lets a device into it.
+  bytes room = 3;
+  bytes ticket = 4;
+  // In a 1:1 chat: brings the other person's devices into the call's group,
+  // so any of them can answer. Empty in a group chat, where people ask to
+  // join (CallJoin).
+  bytes welcome = 5;
+}
+
+// One of the devices a 1:1 call rings has answered it.
+message CallAnswer {
+  bytes call_id = 1;
+}
+
+message CallEnd {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // It's over: someone hung up, or the last person left a group's call.
+    HUNG_UP = 1;
+    // Nobody answered: the caller gave up, or it rang for too long.
+    NO_ANSWER = 2;
+    // The person called said no…
+    DECLINED = 3;
+    // …or was on another call.
+    BUSY = 4;
+  }
+  bytes call_id = 1;
+  Reason reason = 2;
+}
+
+// Asks to be brought into a group's call. Someone in it adds the device and
+// answers with a CallWelcome.
+message CallJoin {
+  bytes call_id = 1;
+  // An MLS key package of the sending device.
+  bytes key_package = 2;
+}
+
+message CallWelcome {
+  bytes call_id = 1;
+  // The device it's for, by its signature key.
+  bytes device_key = 2;
+  bytes welcome = 3;
+}
+
+// The call goes on in another room: the old one closed.
+message CallMoved {
+  bytes call_id = 1;
+  // The room it leaves. Of two moves from one room, the first counts.
+  bytes from_room = 2;
+  bytes room = 3;
+  bytes ticket = 4;
+}
+
+// The name the media server knows the sending device by, in this room.
+message CallDevice {
+  bytes room = 1;
+  string identity = 2;
+}
+
 // Identity carried in the MLS BasicCredential of every member.
 message MemberIdentity {
   // Random 128-bit account id assigned by the server at registration.
@@ -234,6 +317,8 @@ message GroupMeta {
     GROUP = 2;
     // One person's own devices, never shown as a chat.
     DEVICES = 3;
+    // A call's own group, of the devices in the call; never shown as a chat.
+    CALL = 4;
   }
   Kind kind = 1;
   string title = 2;
@@ -244,4 +329,6 @@ message GroupMeta {
   // one (missed changes the server no longer had): the old chat's group id.
   // The other side keeps this chat and folds the old one into it.
   bytes replaces = 4;
+  // Calls: the chat the call is in, by its group id.
+  bytes chat = 5;
 }

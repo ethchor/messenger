@@ -16,8 +16,8 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
-    AttachmentKind, AttachmentState, Client, ConversationKind, ConversationSummary, LocationFix, MessageStatus,
-    MessageView, NewAttachment, PrivacySettings, PushTarget,
+    AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind, ConversationSummary, LocationFix,
+    MessageStatus, MessageView, NewAttachment, PrivacySettings, PushTarget,
 };
 
 #[derive(Debug, Parser)]
@@ -261,6 +261,21 @@ enum Command {
     StartOver { conversation: String },
     /// The chat's state right now, to compare with everyone in it.
     Check { conversation: String },
+    /// Take calls on this device, or stop. The CLI can place, answer and end
+    /// calls, but has no sound or picture.
+    TakeCalls { on: Toggle },
+    /// Call someone, or start a call in a group.
+    Call {
+        conversation: String,
+        #[arg(long)]
+        video: bool,
+    },
+    /// Calls going on, and who's in the ones this device is in.
+    Calls,
+    /// Answer the call that's ringing, or join the one in a group.
+    Answer,
+    /// Hang up, or decline the call that's ringing.
+    HangUp,
     /// Keep syncing and print new messages as they arrive.
     Watch,
 }
@@ -673,6 +688,36 @@ fn main() -> Result<()> {
             let check = client.chat_check(&resolve(&client, &conversation)?)?;
             println!("{}  (version {})", check.code, check.epoch);
         }
+        Command::TakeCalls { on } => client.set_calls_enabled(matches!(on, Toggle::On))?,
+        Command::Call { conversation, video } => {
+            let id = client.start_call(&resolve(&client, &conversation)?, video)?;
+            print_call(&client, &client.call(&id)?)?;
+        }
+        Command::Calls => {
+            client.sync(0)?;
+            for call in client.calls()? {
+                print_call(&client, &call)?;
+            }
+        }
+        Command::Answer => {
+            client.sync(0)?;
+            let calls = client.calls()?;
+            let Some(call) = calls.iter().find(|c| matches!(c.state, CallState::Ringing | CallState::Open)) else {
+                bail!("no call to answer or join");
+            };
+            match call.state {
+                CallState::Ringing => client.answer_call(&call.id)?,
+                _ => client.join_call(&call.id)?,
+            }
+            print_call(&client, &client.call(&call.id)?)?;
+        }
+        Command::HangUp => {
+            client.sync(0)?;
+            let on = |c: &&CallView| !matches!(c.state, CallState::Open | CallState::Elsewhere | CallState::Ended);
+            let calls = client.calls()?;
+            let Some(call) = calls.iter().find(on) else { bail!("not on a call") };
+            client.end_call(&call.id)?;
+        }
         Command::Watch => watch(&client)?,
     }
     Ok(())
@@ -803,6 +848,21 @@ fn print_message(m: &MessageView) {
     }
 }
 
+fn print_call(client: &Client, call: &CallView) -> Result<()> {
+    let title = client.conversation(&call.conversation_id)?.title;
+    let kind = if call.video { "video call" } else { "call" };
+    print!("{title}: {kind} from {}, {:?}", call.started_by, call.state);
+    if let Some(reason) = call.end_reason {
+        print!(" ({reason:?})");
+    }
+    if call.state == CallState::Active {
+        let people: Vec<_> = call.media.iter().flat_map(|m| &m.others).map(|p| p.username.as_str()).collect();
+        print!(", with {}  check {}", people.join(", "), client.call_check(&call.id)?.code);
+    }
+    println!();
+    Ok(())
+}
+
 fn watch(client: &Client) -> Result<()> {
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for c in client.conversations()? {
@@ -826,6 +886,9 @@ fn watch(client: &Client) -> Result<()> {
                     if let Ok(c) = client.conversation(id) {
                         println!("+ joined {}", c.title);
                     }
+                }
+                for id in &report.calls_changed {
+                    print_call(client, &client.call(id)?)?;
                 }
                 for id in &report.typing_changed {
                     let typing = client.typing_users(id)?;

@@ -6,10 +6,11 @@ use std::path::Path;
 
 use messenger_protocol::{
     api::{
-        error_code, header, ConflictResponse, DeviceKeyPackages, DeviceList, DirectoryEntry, Empty, ErrorBody,
-        FetchRequest, FetchResponse, InviteResponse, KeyPackageCount, KeyPackageResponse, LinkBundle, NewBlobRequest,
-        NewBlobResponse, NewRecoveryKeyRequest, PostMessage, PostResponse, PushInfo, PushRegistered, PushRegistration,
-        RecoverRequest, RegisterDeviceRequest, RegisterRequest, RegisterResponse, ServerInfo, UploadKeyPackagesRequest,
+        error_code, header, CallJoined, CallStatus, ConflictResponse, DeviceKeyPackages, DeviceList, DirectoryEntry,
+        Empty, ErrorBody, FetchRequest, FetchResponse, InviteResponse, KeyPackageCount, KeyPackageResponse, LinkBundle,
+        NewBlobRequest, NewBlobResponse, NewCallResponse, NewRecoveryKeyRequest, PostMessage, PostResponse, PushInfo,
+        PushRegistered, PushRegistration, RecoverRequest, RegisterDeviceRequest, RegisterRequest, RegisterResponse,
+        ServerInfo, UploadKeyPackagesRequest,
     },
     auth::request_payload,
     b64,
@@ -318,6 +319,29 @@ impl Api {
 
     pub fn fetch(&self, req: &FetchRequest) -> Result<FetchResponse> {
         self.json("POST", "/v1/fetch", Some(req))
+    }
+
+    /// Opens a room for a call.
+    pub fn new_call(&self, signer: &RequestSigner<'_>) -> Result<NewCallResponse> {
+        self.signed("POST", "/v1/calls", None::<&()>, signer)
+    }
+
+    /// What to connect to a call's room with; `None` once the room has closed.
+    pub fn join_call(&self, room: &[u8], ticket: &[u8]) -> Result<Option<CallJoined>> {
+        let path = format!("/v1/calls/{}/join", b64::encode(room));
+        let (status, bytes) =
+            self.request("POST", &path, Some(Vec::new()), &[(header::CALL_TICKET, b64::encode(ticket))])?;
+        match decode(status, &bytes) {
+            Ok(joined) => Ok(Some(joined)),
+            Err(Error::Server { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn call_status(&self, room: &[u8], ticket: &[u8]) -> Result<CallStatus> {
+        let path = format!("/v1/calls/{}", b64::encode(room));
+        let (status, bytes) = self.request("GET", &path, None, &[(header::CALL_TICKET, b64::encode(ticket))])?;
+        decode(status, &bytes)
     }
 
     /// Room for one encrypted file of exactly `req.size` bytes.

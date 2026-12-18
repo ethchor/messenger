@@ -230,8 +230,8 @@ struct Archive {
 
 const ARCHIVE_VERSION: u32 = 1;
 
-/// Chats, not our devices' own group.
-const IN_CHATS: &str = "conversation_id IN (SELECT id FROM conversations WHERE kind != 3)";
+/// Chats, not our devices' own group or a call's.
+const IN_CHATS: &str = "conversation_id IN (SELECT id FROM conversations WHERE kind NOT IN (3, 4))";
 
 /// What goes into the archive: (table, columns, which rows). Messages that
 /// vanish once seen stay behind, and so do files that never got uploaded.
@@ -240,7 +240,7 @@ fn archived_tables() -> Vec<(&'static str, &'static str, String)> {
         (
             "conversations",
             "id, kind, title, peer_username, member_count, unread, created_at, updated_at",
-            "kind != 3".into(),
+            "kind NOT IN (3, 4)".into(),
         ),
         (
             "messages",

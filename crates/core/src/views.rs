@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use rusqlite::{params, OptionalExtension};
-use sha2::{Digest, Sha256, Sha512};
+use sha2::{Digest, Sha512};
 
 use crate::{
     client::{leaving, parse_id, Client},
@@ -79,6 +79,8 @@ pub struct SyncReport {
     pub profiles_changed: bool,
     /// Our messages whose files haven't gone up yet: call `send_pending`.
     pub unsent_media: u32,
+    /// Calls that changed (hex ids): read each with `Client::call`.
+    pub calls_changed: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -402,14 +404,7 @@ impl Client {
         }
         let provider = Provider::new(&self.crypto, &state.conn);
         let group = group_ops::load_group(&provider, &id)?;
-        let epoch = group.epoch().as_u64();
-        let digest = Sha256::new()
-            .chain_update(b"messenger chat check v1")
-            .chain_update(epoch.to_be_bytes())
-            .chain_update(group.epoch_authenticator().as_slice())
-            .finalize();
-        let n = u64::from_be_bytes(digest[..8].try_into().expect("8 bytes")) % 10_000_000_000;
-        Ok(ChatCheck { epoch, code: format!("{:05} {:05}", n / 100_000, n % 100_000) })
+        Ok(ChatCheck::of(b"messenger chat check v1", &group))
     }
 
     /// The chat `conversation_id` refers to now: itself, or the one it was

@@ -15,6 +15,7 @@
 //! ```
 
 mod api;
+mod calls;
 mod chats;
 mod client;
 mod devices;
@@ -32,6 +33,7 @@ mod sync;
 mod vanish;
 mod views;
 
+pub use calls::{CallMedia, CallPerson, CallState, CallView, EndReason};
 pub use chats::{MAX_PINNED, MUTED_FOREVER};
 pub use client::Client;
 pub use devices::LinkedDevice;

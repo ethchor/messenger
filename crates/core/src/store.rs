@@ -331,6 +331,49 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE conversations ADD COLUMN fell_behind INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 16: calls (see calls.rs). A call's MLS group is a conversation of kind
+    // 4, there while this device is in the call.
+    r#"
+    CREATE TABLE calls (
+        id              BLOB PRIMARY KEY,      -- the call group's id
+        conversation_id BLOB NOT NULL,         -- the chat it's in
+        is_group        INTEGER NOT NULL,
+        video           INTEGER NOT NULL,
+        started_by      TEXT NOT NULL,         -- username
+        ours            INTEGER NOT NULL,      -- started by one of our devices
+        state           INTEGER NOT NULL,      -- see calls::state
+        silent          INTEGER NOT NULL DEFAULT 0, -- in a muted chat: doesn't ring
+        answered        INTEGER NOT NULL DEFAULT 0, -- in the chat's order, not just here
+        end_reason      INTEGER,               -- see calls::EndReason
+        room            BLOB NOT NULL,
+        ticket          BLOB NOT NULL,
+        url             TEXT,                  -- with token and identity: set once
+        token           TEXT,                  -- the media server has let us in
+        identity        TEXT,
+        created_at      INTEGER NOT NULL,
+        since           INTEGER NOT NULL,      -- when this state began
+        answered_at     INTEGER,
+        epoch_at        INTEGER NOT NULL,      -- when the call's keys last changed
+        asked_at        INTEGER,               -- when we last asked to join
+        room_lost_at    INTEGER,
+        retry_at        INTEGER NOT NULL DEFAULT 0, -- ask the media server again then
+        changed         INTEGER NOT NULL DEFAULT 1  -- not yet in a sync's report
+    );
+    CREATE INDEX calls_by_chat ON calls(conversation_id);
+    -- The name the media server knows each device in a call by.
+    CREATE TABLE call_devices (
+        call_id    BLOB NOT NULL,
+        device_key BLOB NOT NULL,
+        identity   TEXT NOT NULL,
+        gone_at    INTEGER,                    -- since when it's been out of the room
+        PRIMARY KEY (call_id, device_key)
+    );
+    -- People whose app takes calls.
+    CREATE TABLE call_ready (account_id BLOB PRIMARY KEY);
+    ALTER TABLE outbox ADD COLUMN ring INTEGER NOT NULL DEFAULT 0;
+    -- A change someone else should make first: ours waits its turn.
+    ALTER TABLE ops ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// Where a note made on this device goes: just after the newest message
@@ -406,6 +449,8 @@ pub mod conversation_kind {
     pub const GROUP: i64 = 2;
     /// Our own devices' private group, never listed as a chat.
     pub const DEVICES: i64 = 3;
+    /// The group of devices in a call, never listed as a chat.
+    pub const CALL: i64 = 4;
 }
 
 pub fn now_ms() -> i64 {
@@ -573,9 +618,20 @@ pub fn delete_conversation_row(conn: &Connection, id: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Every chat, and our devices' own group; not the groups of calls.
 pub fn conversations(conn: &Connection) -> Result<Vec<ConversationRow>> {
-    let mut stmt =
-        conn.prepare(&format!("SELECT {CONVERSATION_COLUMNS} FROM conversations ORDER BY updated_at DESC"))?;
+    conversations_where(conn, "kind != 4")
+}
+
+/// The groups of the calls this device is in.
+pub fn call_groups(conn: &Connection) -> Result<Vec<ConversationRow>> {
+    conversations_where(conn, "kind = 4")
+}
+
+fn conversations_where(conn: &Connection, filter: &str) -> Result<Vec<ConversationRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE {filter} ORDER BY updated_at DESC"
+    ))?;
     let rows = stmt.query_map([], conversation_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -1549,10 +1605,12 @@ pub struct OutboxRow {
     /// Wakes the other members' devices when posted (messages worth a
     /// notification).
     pub notify: bool,
+    /// Starts a call: the devices it wakes ring.
+    pub ring: bool,
 }
 
 const OUTBOX_COLUMNS: &str = "id, conversation_id, kind, state, mailbox, client_msg_id, prev_commit_seq, payload, \
-     plaintext, content_id, depends_on, op_id, epoch, seq, ephemeral, notify";
+     plaintext, content_id, depends_on, op_id, epoch, seq, ephemeral, notify, ring";
 
 fn outbox_from_row(r: &Row<'_>) -> rusqlite::Result<OutboxRow> {
     Ok(OutboxRow {
@@ -1572,14 +1630,15 @@ fn outbox_from_row(r: &Row<'_>) -> rusqlite::Result<OutboxRow> {
         seq: r.get::<_, Option<i64>>(13)?.map(|v| v as u64),
         ephemeral: r.get::<_, i64>(14)? != 0,
         notify: r.get::<_, i64>(15)? != 0,
+        ring: r.get::<_, i64>(16)? != 0,
     })
 }
 
 pub fn insert_outbox(conn: &Connection, row: &OutboxRow) -> Result<i64> {
     conn.execute(
         "INSERT INTO outbox (conversation_id, kind, state, mailbox, client_msg_id, prev_commit_seq, payload, plaintext, \
-         content_id, depends_on, op_id, epoch, seq, ephemeral, notify, created_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+         content_id, depends_on, op_id, epoch, seq, ephemeral, notify, created_at, ring) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             row.conversation_id,
             row.kind,
@@ -1596,7 +1655,8 @@ pub fn insert_outbox(conn: &Connection, row: &OutboxRow) -> Result<i64> {
             row.seq.map(|v| v as i64),
             row.ephemeral as i64,
             row.notify as i64,
-            now_ms()
+            now_ms(),
+            row.ring as i64
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -1664,6 +1724,12 @@ pub fn set_outbox_notify(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// Makes a queued message ring the devices it wakes: it starts a call.
+pub fn set_outbox_ring(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("UPDATE outbox SET notify = 1, ring = 1 WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
 /// Puts a rejected application message back in the queue to be re-encrypted.
 pub fn requeue_outbox(conn: &Connection, id: i64) -> Result<()> {
     conn.execute(
@@ -1681,10 +1747,13 @@ pub fn release_conflicts(conn: &Connection) -> Result<usize> {
     )?)
 }
 
+/// Lets out what waited for a commit: Welcomes as they are; one sent in a
+/// chat still has to be encrypted there.
 pub fn release_dependents(conn: &Connection, commit_row_id: i64) -> Result<()> {
     conn.execute(
-        "UPDATE outbox SET state = ?2 WHERE depends_on = ?1 AND state = ?3",
-        params![commit_row_id, outbox_state::READY, outbox_state::BLOCKED],
+        "UPDATE outbox SET state = CASE WHEN payload IS NULL THEN ?4 ELSE ?2 END, depends_on = NULL \
+         WHERE depends_on = ?1 AND state = ?3",
+        params![commit_row_id, outbox_state::READY, outbox_state::BLOCKED, outbox_state::QUEUED],
     )?;
     Ok(())
 }
@@ -1739,10 +1808,28 @@ pub fn insert_op(conn: &Connection, conversation_id: &[u8], op: &str) -> Result<
     Ok(conn.last_insert_rowid())
 }
 
-pub fn pending_ops(conn: &Connection) -> Result<Vec<OpRow>> {
-    let mut stmt = conn.prepare("SELECT id, conversation_id, op, attempts FROM ops WHERE state = ?1 ORDER BY id")?;
+/// Has an op wait until `not_before`.
+pub fn delay_op(conn: &Connection, id: i64, not_before: i64) -> Result<()> {
+    conn.execute("UPDATE ops SET not_before = ?2 WHERE id = ?1", params![id, not_before])?;
+    Ok(())
+}
+
+/// When the next op that's waiting its turn may go, after `now`.
+pub fn next_op_at(conn: &Connection, now: i64) -> Result<Option<i64>> {
+    Ok(conn.query_row(
+        "SELECT MIN(not_before) FROM ops WHERE state = ?1 AND not_before > ?2",
+        params![op_state::PENDING, now],
+        |r| r.get(0),
+    )?)
+}
+
+/// Ops to carry out, leaving out those waiting their turn after `now`.
+pub fn pending_ops(conn: &Connection, now: i64) -> Result<Vec<OpRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, conversation_id, op, attempts FROM ops WHERE state = ?1 AND not_before <= ?2 ORDER BY id",
+    )?;
     let rows = stmt
-        .query_map(params![op_state::PENDING], |r| {
+        .query_map(params![op_state::PENDING, now], |r| {
             Ok(OpRow { id: r.get(0)?, conversation_id: r.get(1)?, op: r.get(2)?, attempts: r.get::<_, i64>(3)? as u32 })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -1798,6 +1885,9 @@ pub mod latest_only {
     pub const LOCATION: i64 = 1;
     pub const WAKE: i64 = 2;
     pub const PROFILE: i64 = 3;
+    pub const ABILITIES: i64 = 4;
+    /// Our name in a call's room.
+    pub const CALL_DEVICE: i64 = 5;
 }
 
 /// Marks an outbox row as replaceable by a newer one of the same kind.

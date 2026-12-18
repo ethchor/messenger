@@ -1,6 +1,6 @@
 # Calls: design
 
-Status: **being built.** Step 1, the server, is written (18 December 2026); the core and the apps are next, and no app has calls yet. The design was revised on 18 December after an outside review, cross-checked in a second session. Four decisions are made and two are open; they're at the end.
+Status: **being built.** Steps 1 and 2, the server and the core, are written (18 December 2026); the apps are next, and none has calls yet. The design was revised on 18 December after an outside review, cross-checked in a second session. Four decisions are made and two are open; they're at the end.
 
 ## What you get
 
@@ -44,7 +44,7 @@ The core doesn't depend on LiveKit. Replacing LiveKit, with our own SFU on str0m
 
 ### Every call is its own MLS group
 
-- A call is a short-lived MLS group, the **call group**, with the chats' ciphersuite (X-Wing) and `PURE_CIPHERTEXT`, so the server can't see who joins or leaves it. Its `GroupMeta` kind is a new `CALL`, it names its chat, and it never shows as a chat. Mailboxes and ordering work as for any group.
+- A call is a short-lived MLS group, the **call group**, with the chats' ciphersuite (X-Wing) and `PURE_CIPHERTEXT`, so the server can't see who joins or leaves it. Its `GroupMeta` kind is `CALL`, it names its chat, and it never shows as a chat. Mailboxes and ordering work as for any group.
 - Its members are the devices in the call. A 1:1 call starts with the calling device and every device of the person called, so all of them can ring. The device that answers removes its owner's other devices in its first commit. From then on, only the devices in the call hold its keys.
 - Joining a group call is an MLS add, and leaving is a remove. Each is a commit, a new epoch, and new keys.
 - When the call ends, every device deletes the call group and its keys. All that stays is the note in the chat.
@@ -82,32 +82,37 @@ What LiveKit's frame encryption does, read in its WebRTC fork (`webrtc-sdk/webrt
 
 ### Calling someone
 
-1. Alice taps Call. Her device claims a key package for each of Bob's devices and makes the call group with them. It also asks our server for a room (`POST /v1/calls`), and gets a random room id and a **ticket**, a 32-byte secret.
+1. Alice taps Call. Her device claims a key package for each of Bob's devices and makes the call group with them. It takes only devices that are in their chat, with the account key the chat knows, so the server can't slip one of its own in. It also asks our server for a room (`POST /v1/calls`), and gets a random room id and a **ticket**, a 32-byte secret.
 2. It posts a `CallOffer` in their chat, with the call id, audio or video, the room id, the ticket, and the Welcome for Bob's devices. The post is marked to ring, so the server sends Bob's devices a ring push. Alice's device joins the room.
 3. Each of Bob's devices fetches the offer, joins the call group from the Welcome, and rings. Bob's device also opens its connection to the room (receiving nothing yet), so answering only has to start its microphone. Alice's other devices show "On a call on your iPhone".
 4. Bob answers on his phone. It posts `CallAnswer` in the chat, and his other devices stop ringing. It also commits the removal of his other devices from the call group. Media flows as soon as both have the new keys.
 5. Either of them hangs up: a `CallEnd` in the chat, and both delete the call group.
 
-- **No answer within 45 s:** Alice's device ends the call. Bob's devices show "Missed call", and Alice's "No answer". `CallDecline` ends it sooner ("Declined"). A device already in a call declines on its own with **busy**.
+- **No answer within 45 s:** Alice's device ends the call. Bob's devices show "Missed call", and Alice's "No answer". `CallDecline` ends it sooner ("Declined"). A device already in a call answers with **busy**, which ends the call on all of Bob's devices.
 - **Two of Bob's devices answer at once:** the server lets only one of their removal commits through. The other device finds itself removed, and shows "Answered on your other device".
-- **Both call at once:** each device sees the other's offer while its own rings out. The call with the smaller call id goes ahead, and both drop the other one, as when two people start a chat at once.
+- **Both call at once:** each device sees the other's offer while its own rings out. The call with the smaller call id goes ahead, and both drop the other one, as when two people start a chat at once. The device that was calling answers it by itself.
 - **People you've blocked** can't ring you: their messages are dropped already.
 
 ### Group calls
 
-- **Starting:** someone taps Call in a group. Their device makes the call group with just itself, gets a room, and posts `CallStart` with the call id, audio or video, the room id and the ticket. It rings everyone in the group, and the chat shows **Join** until the call ends.
-- **Joining:** a member taps Join. Their device makes a fresh key package and posts `CallJoin` in the chat. The member of the call with the lowest index adds it with a commit and posts the Welcome in the chat. If that doesn't happen within 3 s, the next member does it; the server lets only one of the two commits through. Meanwhile the joining device connects to the room with the ticket, so media starts as soon as its keys arrive, usually within a second.
+- **Starting:** someone taps Call in a group. Their device makes the call group with just itself, gets a room, and posts a `CallOffer` with the call id, audio or video, the room id and the ticket, but no Welcome. It rings everyone in the group, and the chat shows **Join** until the call ends.
+- **Joining:** a member taps Join. Their device makes a fresh key package and posts `CallJoin` in the chat. The member of the call with the lowest index adds it with a commit and posts the Welcome in the chat. If that doesn't happen within 3 s, the next member does it, and so on; the server lets only one commit through. A joining device that hears nothing asks again after 15 s, and gives up after 45. Meanwhile the joining device connects to the room with the ticket, so media starts as soon as its keys arrive, usually within a second.
 - **Who may join:** only members of the chat. The request comes through the chat's MLS group, and the device that adds someone checks that the key package belongs to the same account and device that asked.
-- **Leaving:** hanging up proposes one's own removal in the call group, and the member with the lowest index commits it straight away. A device that drops out without a word (a crash, or a lost network) is removed the same way once it has been gone from the room for 30 s, and so is anyone removed from the chat.
-- **People you've blocked:** your app doesn't receive or show their audio and video, and says that someone you've blocked is in the call.
-- **Ending:** the last to leave posts `CallEnd`. If that never comes (a crash), devices find the room closed (`GET /v1/calls/{room}`) and the Join goes away.
+- **Leaving:** hanging up proposes one's own removal in the call group, and the member with the lowest index commits it straight away. A device that drops out without a word (a crash, or a lost network) is removed the same way once it has been gone from the room for 30 s, and so is anyone removed from the chat, or whose device never says it's in the room (60 s).
+- **People you've blocked:** a call they start doesn't ring. In a call with them, the core marks them as blocked and gives no key for them: your app doesn't receive or show their audio and video, and says that someone you've blocked is in the call.
+- **Ending:** the last to leave posts `CallEnd`. If that never comes (a crash), devices find the room closed (`GET /v1/calls/{room}`, at most once a minute, when they sync) and the Join goes away.
 - **Two calls started at once in one chat:** the smaller call id goes ahead, and the other call's people move to it.
 
 ### In the core
 
-- The FFI gains `start_call(chat, video)`, `answer_call`, `decline_call`, `end_call`, `join_call` and `call_check`. Apps also tell the core when LiveKit reports someone gone or the room closed, so it can remove a device or move the call.
-- The report from `sync()` gains call events (ringing, answered elsewhere, moved, ended and why). Whenever the keys or the room change, it also gives the room's address and token, this device's identity and key index, and each participant's identity, key and index. The core fetches the token itself, so the server's API stays in Rust.
-- A call's state is kept in the database like everything else, so a crash or restart finds it. The call group's mailboxes are fetched in the same long poll as the chats'.
+Written, in `crates/core/src/calls.rs`, with its tests in `crates/core/tests/calls.rs`.
+
+- **What apps call:** `start_call(chat, video)`, `answer_call`, `decline_call`, `join_call`, `end_call`, `can_call` and `call_check`; `set_calls_enabled(true)` at every start, without which calls are ignored; and `end_interrupted_calls` at start, for a call the app was in when it crashed.
+- **What apps tell it:** `set_call_person_present`, when LiveKit reports someone's device gone or back (30 s away takes it out), and `call_room_lost`, when LiveKit gives up reconnecting. The core then gets a new token for the same room, or if it has closed, the lowest member moves the call to a new one.
+- **What apps read:** the report from `sync()` lists the calls that changed (`calls_changed`), and `call(id)` says everything about one: its state (calling, ringing, joining, active, elsewhere, open, ended and why) and its `media`: the room's address and token, this device's identity, the key index, and each person's identity and key. The core fetches the token itself, so the server's API stays in Rust. The app installs new keys at once and starts sending with its own a second later; the core doesn't time that.
+- **The clock:** a call needs things done at certain times (giving up after 45 s, new keys every 10 minutes), so during a call `sync()` returns early when one is due. The app keeps calling it, as it does anyway.
+- **In the database:** a call's state is kept like everything else, so a restart finds it. Its group is stored as any group is, as a kind that no list of chats includes, and its mailboxes are fetched in the same long poll. Ended calls are remembered for a week, without keys, so a late message can't bring one back.
+- **The order decides:** whether an answer or a decline counts is settled by which came first in the chat, which every device sees the same.
 
 ### The media VPS
 
@@ -232,7 +237,7 @@ Apple's push service sees that a device got a VoIP push (so, a call), and a Unif
 
 ## Compatibility
 
-Apps from before calls ignore call messages, so a call to someone on one would ring nowhere. Apps therefore say in their profile (sent to every chat) that they take calls, and until someone's app does, their Call button says they need to update. With a handful of people this is again "everyone updates the same week". The server offers calls only when it's set up with the media VPS, and says so in `GET /v1/server`.
+Apps from before calls ignore call messages, so a call to someone on one would ring nowhere. Apps therefore say in every chat that they take calls (an `Abilities` message, sent again when someone joins), and until someone's app does, their Call button says they need to update (`can_call`). With a handful of people this is again "everyone updates the same week". The server offers calls only when it's set up with the media VPS, and says so in `GET /v1/server`.
 
 ## Building it, in order
 
@@ -240,7 +245,7 @@ Apps from before calls ignore call messages, so a call to someone on one would r
 |---|---|---|
 | 0 | The trial on the media VPS (below), before building the rest | 1 week |
 | 1 | **Written.** `infra/media/`, and the server: rooms, tickets and tokens; ring pushes, including VoIP on iPhone, with a kind for each push target; limits; `/v1/server` | 2–3 days |
-| 2 | Core: call messages; the call group and its keys; ringing, answered elsewhere, declined, busy, missed, both calling at once; joining and leaving; 10-minute keys; moving to a new room; the FFI | 3–4 days |
+| 2 | **Written.** Core: call messages; the call group and its keys; ringing, answered elsewhere, declined, busy, missed, both calling at once; joining and leaving; 10-minute keys; moving to a new room; the FFI | 3–4 days |
 | 3 | Apps: the media session, and 1:1 audio inside the app, without the system call screens yet, on iPhone, Mac and Android | 3–4 days |
 | 4 | Ringing and the system call screens: PushKit and CallKit, `core-telecom` and full-screen intents, the Mac's notification | 2–3 days |
 | 5 | Video: camera, switching, simulcast, layouts | 2 days |

@@ -1,7 +1,7 @@
 //! MLS group helpers: configuration, creation, delivery ids, member lists.
 
 use messenger_protocol::{
-    v1::{group_meta::Kind, GroupMeta, MemberIdentity},
+    v1::{GroupMeta, MemberIdentity},
     DELIVERY_ID_LABEL, GROUP_META_EXTENSION_TYPE, MAILBOX_ID_LEN,
 };
 use openmls::prelude::{
@@ -38,19 +38,11 @@ pub fn join_config() -> MlsGroupJoinConfig {
         .build()
 }
 
-pub fn group_meta_bytes(kind: Kind, title: &str, colour: &str, replaces: &[u8]) -> Vec<u8> {
-    GroupMeta { kind: kind as i32, title: title.to_string(), colour: colour.to_string(), replaces: replaces.to_vec() }
-        .encode_to_vec()
-}
-
-/// The group context's extensions: our meta (kind, title, colour, the chat
-/// it replaces), which every member must understand.
-pub fn group_extensions(kind: Kind, title: &str, colour: &str, replaces: &[u8]) -> Result<Extensions<GroupContext>> {
+/// The group context's extensions: our meta (what kind of group it is, its
+/// title and so on), which every member must understand.
+pub fn group_extensions(meta: &GroupMeta) -> Result<Extensions<GroupContext>> {
     Extensions::from_vec(vec![
-        Extension::Unknown(
-            GROUP_META_EXTENSION_TYPE,
-            UnknownExtension(group_meta_bytes(kind, title, colour, replaces)),
-        ),
+        Extension::Unknown(GROUP_META_EXTENSION_TYPE, UnknownExtension(meta.encode_to_vec())),
         Extension::RequiredCapabilities(RequiredCapabilitiesExtension::new(
             &[ExtensionType::Unknown(GROUP_META_EXTENSION_TYPE)],
             &[],
@@ -61,19 +53,15 @@ pub fn group_extensions(kind: Kind, title: &str, colour: &str, replaces: &[u8]) 
 }
 
 /// Creates a new group with only us in it.
-#[allow(clippy::too_many_arguments)]
 pub fn create_group(
     provider: &Provider<'_>,
     signer: &SignatureKeyPair,
     account_id: &[u8],
     username: &str,
     device: Option<&keys::DeviceCert>,
-    kind: Kind,
-    title: &str,
-    colour: &str,
-    replaces: &[u8],
+    meta: &GroupMeta,
 ) -> Result<MlsGroup> {
-    let extensions = group_extensions(kind, title, colour, replaces)?;
+    let extensions = group_extensions(meta)?;
     let group_id = GroupId::from_slice(&keys::random_bytes::<16>()?);
     MlsGroup::builder()
         .with_group_id(group_id)

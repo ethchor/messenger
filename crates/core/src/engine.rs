@@ -13,12 +13,12 @@
 use messenger_protocol::{
     api::{Cursor, FetchRequest, MailboxBatch, MessageKind, PostMessage, MAX_WAKE_TOKENS},
     padding,
-    v1::{content::Body, group_meta::Kind, Content, MemberIdentity},
+    v1::{content::Body, group_meta::Kind, Content, GroupMeta, MemberIdentity},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
 };
 use openmls::prelude::{
-    LeafNodeIndex, MlsGroup, MlsMessageBodyIn, MlsMessageIn, ProcessedMessageContent, Proposal, Sender, StagedCommit,
-    StagedWelcome,
+    LeafNodeIndex, LeafNodeParameters, MlsGroup, MlsMessageBodyIn, MlsMessageIn, ProcessedMessageContent, Proposal,
+    Sender, StagedCommit, StagedWelcome,
 };
 use openmls_traits::OpenMlsProvider;
 use prost::Message;
@@ -27,6 +27,7 @@ use tls_codec::{DeserializeBytes, Serialize as _};
 
 use crate::{
     api::PostResult,
+    calls,
     client::{
         is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Op,
         COMMIT_PROPOSALS_OP, LEAVE_OP, TYPING_TTL_MS,
@@ -100,14 +101,26 @@ enum Step {
 impl Client {
     /// Sends what's queued, fetches new messages and processes them. With
     /// `wait_ms > 0` the first fetch long-polls until something arrives.
+    ///
+    /// During a call it returns sooner, when the call needs something done:
+    /// keep calling it.
     pub fn sync(&self, wait_ms: u32) -> Result<SyncReport> {
+        let mut report = self.sync_once(wait_ms)?;
+        report.calls_changed = self.take_changed_calls()?;
+        Ok(report)
+    }
+
+    /// A sync whose report the app won't see: changed calls wait for one
+    /// it will.
+    pub(crate) fn sync_once(&self, wait_ms: u32) -> Result<SyncReport> {
         let mut report = SyncReport::default();
         if let Err(e) = self.add_linked_devices() {
             log::warn!("adding a linked device to our chats failed, will retry: {e}");
         }
+        self.tend_calls()?;
         self.retry_ops()?;
         self.flush()?;
-        let mut wait = wait_ms;
+        let mut wait = self.wait_for_calls(wait_ms)?;
         for _ in 0..MAX_ROUNDS {
             let (intro, cursors) = self.cursors()?;
             let response = self.api.fetch(&FetchRequest { cursors, wait_ms: wait })?;
@@ -126,6 +139,7 @@ impl Client {
                 }
             }
             self.with_tx(|ctx| store::release_conflicts(ctx.conn).map(|_| ()))?;
+            self.tend_calls()?;
             self.retry_ops()?;
             // A commit we just posted (say, for someone leaving) comes back in
             // the next round, where we merge it.
@@ -183,7 +197,7 @@ impl Client {
         }];
         // A chat this device fell behind in has nothing it could read.
         let behind = store::fell_behind_ids(&state.conn)?;
-        for conv in store::conversations(&state.conn)? {
+        for conv in store::conversations(&state.conn)?.into_iter().chain(store::call_groups(&state.conn)?) {
             if conv.active && !behind.contains(&conv.id) {
                 cursors.push(Cursor { mailbox: conv.mailbox, after: conv.cursor });
             }
@@ -225,7 +239,7 @@ impl Client {
                     prev_commit_seq: row.prev_commit_seq,
                     payload: payload.clone(),
                     wake,
-                    ring: false,
+                    ring: row.ring,
                 };
                 match self.api.post(mailbox, &post)? {
                     PostResult::Accepted(seq) => {
@@ -287,11 +301,11 @@ impl Client {
 
     /// Turns pending group changes into commits, one per group at a time.
     pub(crate) fn retry_ops(&self) -> Result<()> {
-        let ops = store::pending_ops(&self.lock()?.conn)?;
+        let ops = store::pending_ops(&self.lock()?.conn, self.now())?;
         for op in ops {
             let result = self.with_tx(|ctx| {
                 // Re-read inside the transaction: another thread may have run it.
-                let still_pending = store::pending_ops(ctx.conn)?.into_iter().any(|o| o.id == op.id);
+                let still_pending = store::pending_ops(ctx.conn, ctx.now)?.into_iter().any(|o| o.id == op.id);
                 if !still_pending {
                     return Ok(());
                 }
@@ -313,6 +327,9 @@ impl Client {
                 // Leaving never gives up: it is proposed again in every epoch.
                 if op.attempts >= MAX_OP_ATTEMPTS && !matches!(parsed, Op::Leave) {
                     store::set_op_state(ctx.conn, op.id, op_state::FAILED)?;
+                    if conv.kind == conversation_kind::CALL {
+                        return Ok(());
+                    }
                     let text = "A group change kept conflicting with others and was dropped";
                     return system_message(ctx, &conv.id, None, text, None);
                 }
@@ -391,11 +408,19 @@ impl Client {
                         if meta.title == title {
                             return store::set_op_state(ctx.conn, op.id, op_state::DONE);
                         }
-                        let kind = Kind::try_from(meta.kind).unwrap_or(Kind::Group);
-                        let extensions = group_ops::group_extensions(kind, &title, &meta.colour, &meta.replaces)?;
+                        let extensions = group_ops::group_extensions(&GroupMeta { title, ..meta })?;
                         let (commit, _, _) =
                             group.update_group_context_extensions(ctx.provider, extensions, ctx.signer).map_err(mls)?;
                         (commit, None, Vec::new())
+                    }
+                    Op::Rekey { epoch } => {
+                        // Someone's commit changed them meanwhile.
+                        if group.epoch().as_u64() != epoch {
+                            return store::set_op_state(ctx.conn, op.id, op_state::DONE);
+                        }
+                        let bundle =
+                            group.self_update(ctx.provider, ctx.signer, LeafNodeParameters::default()).map_err(mls)?;
+                        (bundle.into_commit(), None, Vec::new())
                     }
                     Op::Leave => unreachable!("handled above"),
                 };
@@ -418,10 +443,15 @@ impl Client {
                         seq: None,
                         ephemeral: false,
                         notify: false,
+                        ring: false,
                     },
                 )?;
                 if let Some(welcome) = welcome {
                     let bytes = welcome.tls_serialize_detached().map_err(mls)?;
+                    if conv.kind == conversation_kind::CALL {
+                        calls::queue_welcomes(ctx, &conv, commit_id, &bytes, &invitees)?;
+                        return store::bump_op(ctx.conn, op.id);
+                    }
                     for invitee in invitees {
                         store::insert_outbox(
                             ctx.conn,
@@ -442,6 +472,7 @@ impl Client {
                                 seq: None,
                                 ephemeral: false,
                                 notify: false,
+                                ring: false,
                             },
                         )?;
                     }
@@ -503,6 +534,11 @@ impl Client {
                 let Some(mut conv) = store::conversation_by_mailbox(ctx.conn, &batch.mailbox)? else {
                     return Ok(None);
                 };
+                if conv.kind == conversation_kind::CALL {
+                    // Long over: calls last hours at most.
+                    calls::lost_track(ctx, &conv.id)?;
+                    return Ok(None);
+                }
                 Ok(Some((conv.id.clone(), note_missed(ctx, &mut conv, &batch)?)))
             })?;
             match outcome {
@@ -520,15 +556,22 @@ impl Client {
                 let Some(mut conv) = store::conversation_by_mailbox(ctx.conn, &batch.mailbox)? else {
                     return Ok(None); // moved on already, or not ours
                 };
+                let call = conv.kind == conversation_kind::CALL;
                 if envelope.seq <= conv.cursor {
-                    return Ok(Some((Step::Continue, conv.id, Effects::default())));
+                    return Ok(Some((Step::Continue, conv.id, Effects::default(), call)));
                 }
                 let (step, effects) = process_envelope(ctx, &mut conv, &envelope)?;
-                Ok(Some((step, conv.id, effects)))
+                Ok(Some((step, conv.id, effects, call)))
             })?;
             match outcome {
                 None => return Ok(false),
-                Some((step, id, effects)) => {
+                // A call's group is no chat; what changed is in `calls_changed`.
+                Some((step, _, _, true)) => {
+                    if let Step::Moved = step {
+                        return Ok(true);
+                    }
+                }
+                Some((step, id, effects, false)) => {
                     let hex_id = hex::encode(&id);
                     if effects.new_messages > 0 || effects.changed {
                         report.new_messages += effects.new_messages;
@@ -596,7 +639,7 @@ fn note_missed(ctx: &Ctx<'_>, conv: &mut ConversationRow, batch: &MailboxBatch) 
 }
 
 /// Runs `f` inside a SQLite savepoint, rolling back its writes on error.
-fn savepoint<T>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+pub(crate) fn savepoint<T>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
     conn.execute_batch("SAVEPOINT step")?;
     match f(conn) {
         Ok(value) => {
@@ -665,7 +708,8 @@ fn propose_leaving(ctx: &Ctx<'_>, conv: &ConversationRow, group: &mut MlsGroup, 
     store::delete_proposals(ctx.conn, &conv.id)?;
     // Signing out just this device leaves our other devices in; anything
     // else takes the whole account out.
-    let just_this_device = store::meta_get(ctx.conn, meta_key::PENDING_REMOVAL)?.as_deref() == Some(b"device");
+    let just_this_device = conv.kind == conversation_kind::CALL
+        || store::meta_get(ctx.conn, meta_key::PENDING_REMOVAL)?.as_deref() == Some(b"device");
     let mine = ctx.signer.public().to_vec();
     // Nobody else here to commit it: other people, or (when only this device
     // goes) our other devices.
@@ -676,6 +720,9 @@ fn propose_leaving(ctx: &Ctx<'_>, conv: &ConversationRow, group: &mut MlsGroup, 
     };
     if others == 0 {
         store::set_op_state(ctx.conn, op_id, op_state::DONE)?;
+        if conv.kind == conversation_kind::CALL {
+            return calls::taken_out(ctx, &conv.id);
+        }
         store::set_conversation_active(ctx.conn, &conv.id, false)?;
         return system_message(ctx, &conv.id, None, "You left", None);
     }
@@ -713,6 +760,7 @@ fn propose_leaving(ctx: &Ctx<'_>, conv: &ConversationRow, group: &mut MlsGroup, 
                 seq: None,
                 ephemeral: false,
                 notify: false,
+                ring: false,
             },
         )?;
     }
@@ -844,6 +892,10 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     let direct = meta.kind == Kind::Direct as i32;
     let devices = meta.kind == Kind::Devices as i32;
     let peer = people.iter().find(|m| &m.identity.account_id != me).map(|m| m.identity.username.clone());
+    // A call's group is joined from the chat it's in (see calls.rs).
+    if meta.kind == Kind::Call as i32 {
+        return Err(Error::Mls("an invitation to a call outside its chat".into()));
+    }
     if direct && people.len() != 2 {
         return Err(Error::Mls("a 1:1 chat must have two people".into()));
     }
@@ -893,6 +945,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     // So the others can wake us for their messages, and see our avatar.
     share_wake_token(ctx, &conv)?;
     share_profile(ctx, &conv)?;
+    calls::share_abilities(ctx, &conv)?;
     if devices || placeholder {
         return Ok(id);
     }
@@ -946,6 +999,7 @@ fn process_envelope(
             return Ok((Step::Moved, Effects::default()));
         }
         store::delete_outbox(ctx.conn, own.id)?;
+        calls::own_message_back(ctx, conv, &own)?;
         if let Some(content_id) = &own.content_id {
             store::set_message_status(ctx.conn, &conv.id, content_id, message_status::SENT)?;
             store::set_message_position(ctx.conn, &conv.id, content_id, conv.epoch, envelope.seq)?;
@@ -961,10 +1015,14 @@ fn process_envelope(
         let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
         let processed = group.process_message(ctx.provider, protocol).map_err(mls)?;
         let sender = keys::identity_of(processed.credential());
+        let sender_key = match processed.sender() {
+            Sender::Member(index) => group.member_at(*index).map(|m| m.signature_key).unwrap_or_default(),
+            _ => Vec::new(),
+        };
         match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(app) => {
                 let sender = sender.ok_or_else(|| Error::Mls("sender has no identity".into()))?;
-                let effects = apply_content(ctx, conv, &sender, &app.into_bytes(), envelope.seq)?;
+                let effects = apply_content(ctx, conv, (&sender, &sender_key), &app.into_bytes(), envelope.seq)?;
                 Ok((Step::Continue, effects))
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
@@ -992,6 +1050,10 @@ fn process_envelope(
                     })
                 };
                 group.merge_staged_commit(ctx.provider, *staged).map_err(mls)?;
+                if removed && conv.kind == conversation_kind::CALL {
+                    calls::taken_out(ctx, &conv.id)?;
+                    return Ok((Step::Moved, Effects::default()));
+                }
                 if removed {
                     conv.active = false;
                     conv.cursor = envelope.seq;
@@ -1034,7 +1096,10 @@ fn process_envelope(
                 if self_removal {
                     group.store_pending_proposal(ctx.provider.storage(), *queued).map_err(mls)?;
                     if !store::has_open_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)? {
-                        store::insert_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)?;
+                        let op = store::insert_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)?;
+                        if conv.kind == conversation_kind::CALL {
+                            store::delay_op(ctx.conn, op, calls::our_turn(ctx, &group, &sender_key))?;
+                        }
                     }
                 }
                 Ok((Step::Continue, Effects::default()))
@@ -1095,6 +1160,11 @@ fn enter_new_epoch(
     }
     store::update_position(ctx.conn, conv)?;
     store::delete_accepted_in_mailbox(ctx.conn, &old_mailbox)?;
+    if conv.kind == conversation_kind::CALL {
+        store::delete_proposals(ctx.conn, &conv.id)?;
+        store::move_ops(ctx.conn, &conv.id, LEAVE_OP, &[op_state::COMMITTED], op_state::PENDING)?;
+        return calls::entered_epoch(ctx, conv, group);
+    }
     // A new name for the group.
     let meta = group_ops::group_meta(group);
     if conv.kind == conversation_kind::GROUP && !meta.title.is_empty() && meta.title != conv.title {
@@ -1152,6 +1222,7 @@ fn enter_new_epoch(
     if (!added.is_empty() || leaves_added) && conv.active {
         share_wake_token(ctx, conv)?;
         share_profile(ctx, conv)?;
+        calls::share_abilities(ctx, conv)?;
     }
     Ok(())
 }
@@ -1188,12 +1259,12 @@ pub(crate) fn system_message(
     Ok(())
 }
 
-/// Applies decrypted content from `sender`, read at `seq` in the current
-/// epoch's mailbox.
+/// Applies decrypted content from `sender` (the device with `sender_key`),
+/// read at `seq` in the current epoch's mailbox.
 fn apply_content(
     ctx: &Ctx<'_>,
     conv: &ConversationRow,
-    sender: &MemberIdentity,
+    (sender, sender_key): (&MemberIdentity, &[u8]),
     framed: &[u8],
     seq: u64,
 ) -> Result<Effects> {
@@ -1201,6 +1272,17 @@ fn apply_content(
     let content = Content::decode(bytes).map_err(|e| Error::Mls(format!("bad content: {e}")))?;
     if content.id.len() != CONTENT_ID_LEN {
         return Err(Error::Mls("bad content id".into()));
+    }
+    // Calls look at who's blocked themselves: in a group, someone we blocked
+    // may be the one who brings us into a call.
+    if let Some(message) = calls::CallMessage::from_body(&content.body) {
+        let from = calls::From { sender, device_key: sender_key, sent_at: content.sent_at_ms };
+        let changed = calls::apply(ctx, conv, &from, message)?;
+        return Ok(Effects { changed, ..Effects::default() });
+    }
+    // Nothing else is said in a call's group.
+    if conv.kind == conversation_kind::CALL {
+        return Ok(Effects::default());
     }
     // Someone we blocked: nothing of theirs is kept (no messages, reactions,
     // edits, typing or locations).
@@ -1334,6 +1416,10 @@ fn apply_content(
         Some(Body::DeviceSync(sync)) if sender.account_id == ctx.account.account_id => {
             crate::sync::apply_sync(ctx, conv, &sync)?;
             Ok(Effects::changed())
+        }
+        Some(Body::Abilities(abilities)) => {
+            calls::set_ready(ctx.conn, &sender.account_id, abilities.calls)?;
+            Ok(Effects::default())
         }
         Some(Body::Profile(profile)) => {
             let changed = apply_profile(ctx.conn, sender, &profile, content.sent_at_ms)?;
