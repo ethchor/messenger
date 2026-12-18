@@ -111,7 +111,7 @@ What LiveKit's frame encryption does, read in its WebRTC fork (`webrtc-sdk/webrt
 
 ### The media VPS
 
-LiveKit runs alone on a small VPS of its own (2 vCPU), from `infra/media/`.
+LiveKit runs alone on a small machine of its own (2 vCPU), from `infra/media/`. On Google Cloud, where messenger-server runs, `infra/media/gcloud.sh` makes it: an `e2-standard-2` VM in Mumbai with a fixed address.
 - **Why a separate machine:** call media can't go through a Cloudflare Tunnel, which carries no UDP, so the call server needs a public address and open ports. On a machine of its own, that's all it gives away. messenger-server's VPS stays behind its Tunnel with no ports open, and a flood or a busy call on the media VPS never touches messaging. If the media VPS is attacked, it can be rebuilt on a new address, and calls move with it (see When things go wrong).
 - **Cloudflare's TURN** is only a fallback, if the trial shows calls failing on Jio, Airtel or college Wi-Fi. It wouldn't hide the media VPS's address anyway: LiveKit gives every device the server's own address while setting up the connection, whatever relay the device uses.
 - **Signalling** (a WebSocket, port 7880) goes out through a Cloudflare Tunnel on the media VPS, at an address such as `livekit.qwantarc.com`. messenger-server reaches LiveKit's API through the same tunnel, with the API key and secret in both machines' `infra/.env`.
@@ -146,7 +146,7 @@ LiveKit runs alone on a small VPS of its own (2 vCPU), from `infra/media/`.
   ```
 
 - **Nothing kept:** LiveKit stores no media and records nothing, with no recording service (Egress), webhooks or Redis. The machine keeps nothing, which is what makes rebuilding it cheap.
-- **Traffic:** a 1:1 video call moves roughly 3 to 4 GB an hour through the media VPS counting both ways, about half of it outbound, and an audio call well under 0.1 GB. Check which way the provider meters; the trial measures it.
+- **Traffic:** a 1:1 video call moves roughly 3 to 4 GB an hour through the media machine counting both ways, about half of it outbound, and an audio call well under 0.1 GB. Google Cloud bills outbound traffic by the GB, where most VPS plans include an allowance, so the trial measures it.
 
 **messenger-server gains:**
 
@@ -249,7 +249,7 @@ That's about 17–24 days of building for working calls. Hardening and testing o
 
 ### The trial
 
-A week on the media VPS before building the rest, with LiveKit's example apps or a bare build, encrypted with fixed keys:
+A week on the media machine before building the rest. [CALLS-TRIAL.md](CALLS-TRIAL.md) has the steps and a table for the results; the trial page in `infra/media/trial/` uses the design's encryption settings, and LiveKit Meet stands in on phones:
 
 | Test | Passes when |
 |---|---|

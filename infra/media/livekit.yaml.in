@@ -1,0 +1,45 @@
+# LiveKit's settings on the media machine (docs/CALLS.md, "The media VPS").
+# setup.sh writes livekit.yaml from this file, filling in TURN_DOMAIN.
+# The API key and secret come from .env through LIVEKIT_KEYS, not from here.
+
+# Signalling (a WebSocket) and the API, reached through the Cloudflare Tunnel.
+port: 7880
+
+rtc:
+  # Media over UDP through LiveKit's mux: one port per vCPU. Leave
+  # port_range_start and port_range_end unset, or the mux is off.
+  udp_port: 7882-7883
+  # Media over TCP, for networks that block UDP but not this port.
+  tcp_port: 7881
+  # The machine sits behind a cloud's 1:1 NAT; LiveKit finds its public
+  # address itself.
+  use_external_ip: true
+
+turn:
+  enabled: true
+  # A name that points straight at this machine (DNS only, not proxied by
+  # Cloudflare), with a certificate from Let's Encrypt by DNS challenge.
+  domain: ${TURN_DOMAIN}
+  # TURN over TLS, for networks that block everything but HTTPS. LiveKit's
+  # default is 5349.
+  tls_port: 443
+  udp_port: 3478
+  # TURN hands media on to LiveKit from these ports, sent to the machine's own
+  # public address: the firewalls allow them from that address only.
+  relay_range_start: 30000
+  relay_range_end: 40000
+  # LiveKit terminates TLS itself.
+  external_tls: false
+  cert_file: /etc/letsencrypt/live/${TURN_DOMAIN}/fullchain.pem
+  key_file: /etc/letsencrypt/live/${TURN_DOMAIN}/privkey.pem
+
+room:
+  # messenger-server also sets this on each room it opens.
+  max_participants: 16
+  # Close a room 60 s after the last person leaves, or 5 minutes after it
+  # was opened if nobody joins.
+  departure_timeout: 60
+  empty_timeout: 300
+
+logging:
+  level: info

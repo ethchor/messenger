@@ -37,3 +37,6 @@ __pycache__/
 /infra/.env
 /infra/secrets/
 /infra/backups/
+/infra/media/.env
+/infra/media/livekit.yaml
+/infra/media/secrets/

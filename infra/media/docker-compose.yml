@@ -1,0 +1,42 @@
+# The media server for calls (docs/CALLS.md, "The media VPS"): LiveKit alone
+# on a small machine of its own, with a Cloudflare Tunnel for its signalling.
+# Call media comes straight to this machine's open ports; nothing else runs
+# here, and the messaging server stays behind its own tunnel elsewhere.
+#
+# Settings come from infra/media/.env (copy .env.example). setup.sh writes
+# livekit.yaml from livekit.yaml.in, gets TURN's certificate, and starts both:
+#   docker compose -f infra/media/docker-compose.yml up -d
+services:
+  livekit:
+    # Pinned: each upgrade gets its frame encryption read again (CALLS.md).
+    image: livekit/livekit-server:v1.14.1
+    restart: unless-stopped
+    # WebRTC needs the machine's real ports and addresses, and Docker's port
+    # mapping would touch every packet.
+    network_mode: host
+    command: --config /etc/livekit.yaml
+    environment:
+      # "key: secret". Kept in .env, never in livekit.yaml.
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?run setup.sh, or set LIVEKIT_API_KEY in infra/media/.env}: ${LIVEKIT_API_SECRET:?run setup.sh, or set LIVEKIT_API_SECRET in infra/media/.env}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+      # TURN's certificate, from Let's Encrypt (setup.sh, renew-cert.sh).
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  # Connects out to Cloudflare, which sends livekit.<domain> down the tunnel to
+  # LiveKit's WebSocket. Set the tunnel's public hostname to
+  # http://localhost:7880.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - livekit
+    command: tunnel --no-autoupdate run --url http://localhost:7880
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN in infra/media/.env}

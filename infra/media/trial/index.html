@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call trial</title>
+<style>
+  :root { color-scheme: light dark; font: 15px/1.4 system-ui, sans-serif; }
+  body { margin: 0; padding: 16px; max-width: 1100px; margin-inline: auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.note { margin: 0 0 12px; opacity: .75; }
+  form { display: grid; grid-template-columns: max-content 1fr; gap: 6px 10px; align-items: center; margin-bottom: 12px; }
+  input, select, button { font: inherit; padding: 6px 8px; }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  #tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+  .tile { position: relative; background: #111; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; }
+  .tile video { width: 100%; height: 100%; object-fit: cover; }
+  .tile span { position: absolute; left: 6px; bottom: 6px; background: #000a; color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 13px; }
+  pre { background: #8881; padding: 8px; border-radius: 8px; overflow: auto; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Call trial</h1>
+<p class="note">Joins a LiveKit room with the design's encryption: a key per participant, 256-bit, through HKDF, in a ring of 16 (docs/CALLS.md). Everyone uses the same trial secret; "No keys" joins without any, to show the server and outsiders get nothing they can decode.</p>
+
+<form id="setup">
+  <label for="url">Server</label><input id="url" placeholder="wss://livekit.example.com" required>
+  <label for="token">Token</label><input id="token" placeholder="from infra/media/token.py" required>
+  <label for="secret">Trial secret</label><input id="secret" value="trial">
+  <label for="mode">Keys</label>
+  <select id="mode">
+    <option value="keys">Everyone's keys (sends camera and microphone)</option>
+    <option value="none">No keys (receives only)</option>
+    <option value="first">Only everyone's first key (receives only; stops decoding whoever switches)</option>
+  </select>
+</form>
+<div class="buttons">
+  <button id="join" form="setup">Join</button>
+  <button id="next" disabled>Next key</button>
+  <button id="leave" disabled>Leave</button>
+</div>
+<div id="tiles"></div>
+<pre id="status">Not connected.</pre>
+
+<script type="module">
+// Pinned, like the server: each upgrade gets its frame encryption read again.
+// ?sdk=local loads a copy from ./sdk/ beside this page instead, for testing
+// offline; nothing else can be named, so a link can't load other code.
+const SDK = new URLSearchParams(location.search).get('sdk') === 'local'
+  ? new URL('sdk', location.href).href
+  : 'https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist';
+const { Room, RoomEvent, Track, BaseKeyProvider, isE2EESupported } = await import(`${SDK}/livekit-client.esm.mjs`);
+
+// The design's settings, all set explicitly: the SDKs' defaults differ.
+const KEY_OPTIONS = {
+  sharedKey: false,
+  ratchetSalt: 'messenger call v1',
+  ratchetWindowSize: 0,
+  failureTolerance: -1,
+  keyringSize: 16,
+  keySize: 256,
+};
+const RING = KEY_OPTIONS.keyringSize;
+
+class TrialKeyProvider extends BaseKeyProvider {
+  constructor() { super(KEY_OPTIONS); }
+  // Raw key bytes, imported for HKDF, as the apps will hand them over.
+  async install(identity, index, bytes) {
+    const material = await crypto.subtle.importKey('raw', bytes, 'HKDF', false, ['deriveBits', 'deriveKey']);
+    this.onSetEncryptionKey(material, identity, index);
+  }
+}
+
+// Stands in for the call group: everyone with the trial secret derives the
+// same key for each participant and index.
+async function trialKey(secret, identity, index) {
+  const text = new TextEncoder().encode(`messenger call trial v1|${secret}|${identity}|${index}`);
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', text));
+}
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+for (const id of ['url', 'token', 'secret', 'mode']) if (params.get(id)) $(id).value = params.get(id);
+
+let room, keys, me, mode, secret, sendingIndex = 0;
+const errors = {};
+const installed = new Set();
+
+async function installAll(identity) {
+  if (installed.has(identity)) return;
+  installed.add(identity);
+  // Others' keys at every index, so a sender can switch at any time; or only
+  // their first, to show that a switch really changes the key.
+  const count = mode === 'first' ? 1 : RING;
+  for (let i = 0; i < count; i++) await keys.install(identity, i, await trialKey(secret, identity, i));
+}
+
+async function installMine() {
+  // Every index but the current one first: installing a key for ourselves
+  // also makes it the key we send with.
+  for (let i = 1; i <= RING; i++) {
+    const index = (sendingIndex + i) % RING;
+    await keys.install(me, index, await trialKey(secret, me, index));
+  }
+}
+
+async function nextKey() {
+  sendingIndex = (sendingIndex + 1) % RING;
+  await keys.install(me, sendingIndex, await trialKey(secret, me, sendingIndex));
+}
+
+function tile(id, label) {
+  let el = $(`tile-${id}`);
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'tile';
+    el.id = `tile-${id}`;
+    el.innerHTML = '<span></span>';
+    $('tiles').append(el);
+  }
+  el.querySelector('span').textContent = label;
+  return el;
+}
+
+async function join() {
+  if (!isE2EESupported()) { $('status').textContent = 'This browser can\'t do end-to-end encryption.'; return; }
+  const token = $('token').value.trim();
+  me = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).sub;
+  mode = $('mode').value;
+  secret = $('secret').value;
+  keys = new TrialKeyProvider();
+  const worker = new Worker(
+    URL.createObjectURL(new Blob([`import '${SDK}/livekit-client.e2ee.worker.mjs';`], { type: 'text/javascript' })),
+    { type: 'module' },
+  );
+  room = new Room({ adaptiveStream: true, dynacast: true, encryption: { keyProvider: keys, worker } });
+  room
+    .on(RoomEvent.ParticipantConnected, (p) => { if (mode !== 'none') installAll(p.identity); })
+    .on(RoomEvent.TrackSubscribed, (track, _pub, p) => {
+      if (track.kind === Track.Kind.Video) tile(p.identity, p.identity).prepend(track.attach());
+      else document.body.append(track.attach());
+    })
+    .on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((el) => el.remove()))
+    .on(RoomEvent.ParticipantDisconnected, (p) => $(`tile-${p.identity}`)?.remove())
+    .on(RoomEvent.EncryptionError, (error, p) => {
+      const who = p?.identity ?? 'unknown';
+      errors[who] = (errors[who] ?? 0) + 1;
+    })
+    .on(RoomEvent.Disconnected, () => { $('status').textContent = 'Disconnected.'; });
+
+  if (mode === 'keys') await installMine();
+  await room.setE2EEEnabled(true);
+  await room.connect($('url').value.trim(), token);
+  if (mode !== 'none') for (const p of room.remoteParticipants.values()) await installAll(p.identity);
+  if (mode === 'keys') {
+    await room.localParticipant.enableCameraAndMicrophone();
+    const cam = room.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack;
+    if (cam) tile('me', `${me} (you)`).prepend(cam.attach());
+  }
+  $('join').disabled = true;
+  $('next').disabled = mode !== 'keys';
+  $('leave').disabled = false;
+}
+
+// What the trial records, and what tests read: frames decoded from each
+// participant keep rising only if their keys work.
+async function state() {
+  if (!room) return { connected: false };
+  const remotes = [];
+  for (const p of room.remoteParticipants.values()) {
+    const entry = { identity: p.identity, encrypted: p.isEncrypted, framesDecoded: 0, audioPackets: 0, errors: errors[p.identity] ?? 0 };
+    for (const pub of p.trackPublications.values()) {
+      const receiver = pub.track?.receiver;
+      if (!receiver) continue;
+      (await receiver.getStats()).forEach((s) => {
+        if (s.type !== 'inbound-rtp') return;
+        if (s.kind === 'video') entry.framesDecoded += s.framesDecoded ?? 0;
+        if (s.kind === 'audio') entry.audioPackets += s.packetsReceived ?? 0;
+      });
+    }
+    remotes.push(entry);
+  }
+  return { connected: room.state === 'connected', identity: me, mode, e2ee: room.isE2EEEnabled, sendingIndex, remotes };
+}
+
+$('setup').addEventListener('submit', (e) => {
+  e.preventDefault();
+  join().catch((err) => { $('status').textContent = `Couldn't join: ${err.message ?? err}`; });
+});
+$('next').addEventListener('click', () => nextKey());
+$('leave').addEventListener('click', async () => { await room?.disconnect(); $('leave').disabled = true; });
+setInterval(async () => { if (room) $('status').textContent = JSON.stringify(await state(), null, 2); }, 1000);
+
+window.trial = { state, nextKey, join };
+</script>
+</body>
+</html>
