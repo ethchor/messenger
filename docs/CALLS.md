@@ -83,7 +83,7 @@ What LiveKit's frame encryption does, read in its WebRTC fork (`webrtc-sdk/webrt
 ### Calling someone
 
 1. Alice taps Call. Her device claims a key package for each of Bob's devices and makes the call group with them. It takes only devices that are in their chat, with the account key the chat knows, so the server can't slip one of its own in. It also asks our server for a room (`POST /v1/calls`), and gets a random room id and a **ticket**, a 32-byte secret.
-2. It posts a `CallOffer` in their chat, with the call id, audio or video, the room id, the ticket, and the Welcome for Bob's devices. The post is marked to ring, so the server sends Bob's devices a ring push. Alice's device joins the room.
+2. It posts a `CallOffer` in their chat, with the call id, audio or video, the room id, the ticket, and the Welcome for Bob's devices. The post is marked to ring, so the server sends Bob's devices a ring push. It names only people whose apps take calls, and not Alice's own other devices. Alice's device joins the room.
 3. Each of Bob's devices fetches the offer, joins the call group from the Welcome, and rings. Bob's device also opens its connection to the room (receiving nothing yet), so answering only has to start its microphone. Alice's other devices show "On a call on your iPhone".
 4. Bob answers on his phone. It posts `CallAnswer` in the chat, and his other devices stop ringing. It also commits the removal of his other devices from the call group. Media flows as soon as both have the new keys.
 5. Either of them hangs up: a `CallEnd` in the chat, and both delete the call group.
@@ -201,7 +201,8 @@ Tokens are JWTs signed with HMAC-SHA256, which the server makes with the crates 
 - **The SFU restarts, or the media VPS moves:** the call group and its keys stay. The member with the lowest index opens a new room and posts `CallMoved`, with the new room and ticket, in the call group, and everyone reconnects. A restart costs seconds, not the call.
 - **messenger-server unreachable during a call:** media carries on, but joins and leaves wait. So someone who leaves keeps valid keys until the server is back and their removal goes through.
 - **The app killed during a call:** the others remove its device once LiveKit reports it gone. On its next start, the app deletes the call group and notes the call as ended.
-- **A ring that arrives late** finds the call answered, ended or past 45 s, and ends at once (on an iPhone after the call screen shows briefly, as iOS requires).
+- **A ring that arrives late** finds the call answered or ended, or its room closed, and ends at once (on an iPhone after the call screen shows briefly, as iOS requires). How old an offer is goes by the sender's clock, which may be off, so that alone counts only past 5 minutes. If the caller's app died and the room hasn't closed yet, the phone rings for at most 50 s.
+- **A call that poses as a chat:** a call's id is also its group's, and people in a chat know the chat's id. An offer with the id of anything already on the device is dropped, and whatever is done to a call touches only groups that are calls.
 
 ### The call check
 

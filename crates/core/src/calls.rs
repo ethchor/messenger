@@ -633,6 +633,10 @@ fn apply_offer(
     if !valid || call(ctx.conn, &offer.call_id)?.is_some() {
         return Ok(false);
     }
+    if store::conversation(ctx.conn, &offer.call_id)?.is_some() {
+        log::warn!("ignoring a call that goes by a chat's id");
+        return Ok(false);
+    }
     let group = conv.kind == conversation_kind::GROUP;
     let own = from.sender.account_id == ctx.account.account_id;
     let prefs = store::conversation_prefs(ctx.conn, &conv.id)?;
@@ -728,6 +732,13 @@ fn apply_offer(
 
 // ---- the call's group ----
 
+/// The group of the call `id`, if this device has it. Ids come from other
+/// people: one that's a chat's finds nothing, so nothing done to a call can
+/// touch a chat.
+fn call_group(conn: &Connection, id: &[u8]) -> Result<Option<ConversationRow>> {
+    Ok(store::conversation(conn, id)?.filter(|c| c.kind == conversation_kind::CALL))
+}
+
 /// Joins a call's group from its Welcome, if it's a group of devices that are
 /// in the chat `conv` too.
 fn join_group(ctx: &Ctx<'_>, conv: &ConversationRow, call_id: &[u8], welcome: &[u8]) -> Result<()> {
@@ -791,7 +802,7 @@ fn in_chat(chat: &[MemberInfo], member: &MemberInfo) -> bool {
 
 /// Deletes a call's group with its keys, and whatever was still to go out.
 fn delete_group(ctx: &Ctx<'_>, call_id: &[u8]) -> Result<()> {
-    if store::conversation(ctx.conn, call_id)?.is_none() {
+    if call_group(ctx.conn, call_id)?.is_none() {
         return Ok(());
     }
     if let Ok(mut group) = group_ops::load_group(ctx.provider, call_id) {
@@ -809,7 +820,7 @@ fn delete_group(ctx: &Ctx<'_>, call_id: &[u8]) -> Result<()> {
 /// The call's group as it is now, unless this device isn't in it or is
 /// leaving it.
 fn group_of(ctx: &Ctx<'_>, call: &CallRow) -> Result<Option<(ConversationRow, MlsGroup)>> {
-    let Some(conv) = store::conversation(ctx.conn, &call.id)?.filter(|c| c.active) else { return Ok(None) };
+    let Some(conv) = call_group(ctx.conn, &call.id)?.filter(|c| c.active) else { return Ok(None) };
     if leaving(ctx.conn, &conv.id)? {
         return Ok(None);
     }
@@ -1364,6 +1375,27 @@ impl Client {
         Ok(ids.iter().map(hex::encode).collect())
     }
 
+    /// Offers a call under an id and a time of the caller's choosing, as a
+    /// tampered-with app could (tests only).
+    #[cfg(feature = "fault-injection")]
+    pub fn forge_call_offer(&self, conversation_id: &str, call_id: &str, sent_at_ms: i64) -> Result<()> {
+        let chat = self.chat_id(conversation_id)?;
+        let call_id = parse_id(call_id)?;
+        self.with_tx(|ctx| {
+            let offer = CallOffer {
+                call_id,
+                video: false,
+                room: vec![1; CALL_ROOM_ID_LEN],
+                ticket: vec![2; CALL_TICKET_LEN],
+                welcome: Vec::new(),
+            };
+            let forged = Content { sent_at_ms: sent_at_ms.max(0) as u64, ..content(ctx, Body::CallOffer(offer))? };
+            queue_content(ctx, &active_conversation(ctx.conn, &chat)?, &forged, false).map(|_| ())
+        })?;
+        self.settle();
+        Ok(())
+    }
+
     // ---- what the apps do ----
 
     /// Says whether this app takes calls. Apps that do call this with `true`
@@ -1729,7 +1761,7 @@ impl Client {
         let (Some(url), Some(token), Some(_)) = (&call.url, &call.token, &call.identity) else { return Ok(None) };
         let conn = &state.conn;
         // Asked to join: in the room, but without keys until we're brought in.
-        if store::conversation(conn, &call.id)?.is_none() {
+        if call_group(conn, &call.id)?.is_none() {
             return Ok(None);
         }
         let provider = Provider::new(&self.crypto, conn);
@@ -1778,7 +1810,8 @@ impl Client {
     pub fn call_check(&self, call_id: &str) -> Result<ChatCheck> {
         let id = parse_id(call_id)?;
         let state = self.lock()?;
-        if call(&state.conn, &id)?.is_none_or(|c| c.state != CallState::Active) {
+        let active = call(&state.conn, &id)?.is_some_and(|c| c.state == CallState::Active);
+        if !active || call_group(&state.conn, &id)?.is_none() {
             return Err(Error::InvalidInput("you're not on that call".into()));
         }
         let provider = Provider::new(&self.crypto, &state.conn);

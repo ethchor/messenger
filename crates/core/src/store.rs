@@ -2031,6 +2031,17 @@ pub fn wake_tokens(conn: &Connection, conversation_id: &[u8]) -> Result<Vec<Vec<
     Ok(rows)
 }
 
+/// The wake tokens of the people a call rings: those whose apps take calls,
+/// and not our own other devices.
+pub fn ring_tokens(conn: &Connection, conversation_id: &[u8], our_account: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT DISTINCT token FROM wake_tokens WHERE conversation_id = ?1 AND account_id != ?2 \
+         AND account_id IN (SELECT account_id FROM call_ready) ORDER BY account_id",
+    )?;
+    let rows = stmt.query_map(params![conversation_id, our_account], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// The wake tokens to name when posting one of our messages: everyone's,
 /// except that a reply in a group thread wakes only the people following it
 /// (who wrote its first message or replied in it).

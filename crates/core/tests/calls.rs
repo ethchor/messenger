@@ -270,6 +270,72 @@ fn a_call_rings_phones_and_a_missed_one_wakes_them() {
     assert_eq!(pushed(), vec![Delivery { username: "bob".into(), kind: "apns", ring: false }]);
 }
 
+/// A call in a chat where some can't take it, from someone with two phones:
+/// it rings only those it's for.
+#[test]
+fn a_call_rings_nobody_it_is_not_for() {
+    let net = Net::new();
+    let (alice, bob) = (net.register("alice"), net.register("bob"));
+    let dave = net.open("dave");
+    dave.register("dave").unwrap(); // an app from before calls
+    let spare = net.link(&alice, "alice-spare");
+    let everyone = [&alice, &bob, &dave, &spare];
+    let chat = alice.create_group("Friends", &["bob".into(), "dave".into()], "").unwrap();
+    settle(&everyone);
+    for (client, byte) in everyone.iter().zip(1..) {
+        client.set_push_target(PushTarget::Apns { token: vec![byte; 32], sandbox: true }).unwrap();
+    }
+    settle(&everyone);
+    settle(&everyone);
+    std::thread::sleep(Duration::from_millis(600));
+    net.pushes.lock().unwrap().clear();
+    alice.start_call(&chat, false).unwrap();
+    std::thread::sleep(Duration::from_millis(600));
+    let rung = std::mem::take(&mut *net.pushes.lock().unwrap());
+    assert_eq!(rung, vec![Delivery { username: "bob".into(), kind: "apns", ring: true }]);
+}
+
+/// Someone in a chat passes the chat itself off as a call: whatever becomes
+/// of that "call", the chat is untouched.
+#[test]
+fn a_forged_call_cannot_harm_a_chat() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    let group = alice.create_group("Both", &["bob".into()], "").unwrap();
+    settle(&[&alice, &bob]);
+    for id in [&chat, &group] {
+        bob.send_text(id, "still here", None).unwrap();
+    }
+    settle(&[&alice, &bob]);
+    let intact = |when: &str| {
+        for id in [&chat, &group] {
+            let texts: Vec<_> = bob.messages(id, 50).unwrap().into_iter().filter(|m| !m.system).collect();
+            assert_eq!(texts.len(), 1, "{when}: the chat's messages");
+            let codes = [&alice, &bob].map(|c| c.chat_check(id).unwrap().code);
+            assert_eq!(codes[0], codes[1], "{when}: the chat's keys");
+        }
+    };
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    intact("before");
+    for sent_at in [0, now] {
+        for (within, posing) in [(&chat, &chat), (&group, &group), (&chat, &group), (&group, &chat)] {
+            alice.forge_call_offer(within, posing, sent_at).unwrap();
+            bob.sync(0).unwrap();
+            intact("offered");
+            skip(&[&bob], MINUTE);
+            bob.sync(0).unwrap();
+            intact("rung out");
+        }
+    }
+    assert!(bob.calls().unwrap().is_empty());
+    // And they still work, both ways.
+    for id in [&chat, &group] {
+        alice.send_text(id, "good", None).unwrap();
+        settle(&[&alice, &bob]);
+        assert_eq!(bob.messages(id, 50).unwrap().last().unwrap().text, "good");
+    }
+}
+
 #[test]
 fn nobody_answers() {
     let net = Net::new();

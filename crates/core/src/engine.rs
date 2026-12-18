@@ -225,7 +225,9 @@ impl Client {
                 let mut wake = Vec::new();
                 if row.notify {
                     let state = self.lock()?;
+                    let me = state.account.as_ref().map(|a| a.account_id.as_slice()).unwrap_or_default();
                     wake = match &row.content_id {
+                        _ if row.ring => store::ring_tokens(&state.conn, &row.conversation_id, me)?,
                         Some(content_id) => {
                             store::wake_tokens_for_message(&state.conn, &row.conversation_id, content_id)?
                         }
