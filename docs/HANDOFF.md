@@ -1,6 +1,6 @@
 # Handoff
 
-Where the work stands (17 December 2026), the rules for working on it, and what comes next. Read this first when picking the project up; [ARCHITECTURE.md](ARCHITECTURE.md) explains how things work, and [DEPLOY.md](DEPLOY.md) how to run them.
+Where the work stands (18 December 2026), the rules for working on it, and what comes next. Read this first when picking the project up; [ARCHITECTURE.md](ARCHITECTURE.md) explains how things work, and [DEPLOY.md](DEPLOY.md) how to run them.
 
 ## What this is
 
@@ -114,14 +114,14 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 
 ## Next, in order
 
-1. **This round into `main`:** a pull request, so CI compiles the iPhone and Mac app, then Vimu tries the apps. Then deploy the server and the apps together (see above), and make the first invite codes on the VPS.
+1. **This round is in `main`** (#33, merged 18 December, with the iPhone and Mac app compiled by CI). Next Vimu tries the apps; then deploy the server and the apps together (see above), and make the first invite codes on the VPS.
 2. **Fetched files at rest:** photos and files sit decrypted in the app's folder, under the platform's file encryption only; sealing them with a key from the database would cover them too.
 3. **The first manual run of "Release builds":** set the four `ANDROID_*` secrets first (DEPLOY.md).
-4. **Calls**, 1:1 and group, audio and video: designed in [CALLS.md](CALLS.md), waiting for Vimu's approval and the decisions at its end (how media reaches the VPS, which the Cloudflare Tunnel can't carry; and the paid Apple developer account, without which an iPhone can't ring while Messenger is closed). In short:
+4. **Calls**, 1:1 and group, audio and video: designed in [CALLS.md](CALLS.md), revised after an outside review. Decided: self-hosted LiveKit alone on a separate media VPS; UnifiedPush now, with FCM and the app's own connection before a public release; keys changing every 10 minutes. Open: the paid Apple developer account, without which an iPhone can't ring while Messenger is closed, and the proposals under Limits and choices. First comes a one-week trial on the media VPS. In short:
    - each call is its own short-lived MLS group of the devices in it, with per-sender AES-256-GCM keys derived from it as RFC 9605 does for MLS, and new keys on every join and leave;
-   - self-hosted LiveKit (Apache-2.0) forwards the encrypted frames, and its SDKs handle the media; the core keeps the call state and the keys; CallKit on iPhone, `core-telecom` on Android;
+   - LiveKit (Apache-2.0) forwards the encrypted frames, and its SDKs handle the media behind a small media-session interface in each app; the core keeps the call state and the keys; CallKit on iPhone, `core-telecom` on Android;
    - not Signal's RingRTC or calling service (AGPL, and tied to Signal's accounts and WebRTC fork), though the design borrows from them;
-   - LiveKit's frame encryption was read in its source (December 2026): per-participant keys, AES-256 and HKDF are options, a sender with no key drops frames rather than send them in the clear, and the SFU can inject only blank frames and silence.
+   - LiveKit's frame encryption was read in its source (December 2026): per-participant keys, AES-256 and HKDF are options, a sender with no key drops frames rather than send them in the clear, and the SFU can inject only blank frames and silence. It has no replay check, hence the 10-minute keys.
 5. **Offline chats over Bluetooth mesh**, like bitchat: not designed yet; start with a design note in ARCHITECTURE.md. The server's ordering rule is what keeps MLS consistent, so a mesh can carry messages within an epoch but changes to a chat must wait for the server.
 6. **Message text in iPhone notifications** while Messenger isn't running: the notification extension reading the database through an App Group, once it's encrypted; needs the paid Apple account to be tried.
 7. **Key transparency, Privacy Pass, an OHTTP relay** (only worth it with someone independent running the relay), then an external audit.
