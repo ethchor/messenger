@@ -1,6 +1,6 @@
 # Calls: design
 
-Status: **proposed** (16 December 2026). Researched against the alternatives below; the media server runs on its own small VPS.
+Status: **replaced** (18 December 2026) by the design at 3141fee on `claude/epic-carson-25oshh`, with the changes in [CALLS-REVIEW.md](CALLS-REVIEW.md). Its keys come from the chat's MLS group, which an outside review rightly found lets chat members outside a call decrypt it. The choices of LiveKit and a separate media VPS still stand.
 
 ## The decision
 
