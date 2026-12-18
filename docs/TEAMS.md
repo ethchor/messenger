@@ -12,7 +12,7 @@ Status: **proposed** (18 December 2026). Nothing here is built yet. It takes in 
 - **Groups that can be run:** admins, announcement channels, invite links and QR codes with approval, and messages that disappear after a set time.
 - **Spaces** for a team: a directory of people, open and private channels, groups such as `@design` to mention, Personal and Work kept apart with working hours, and one step to take someone out of everything when they leave.
 - **Bots** that post from CI and monitoring, and answer when someone @mentions them, as @Claude does in Slack. They run on the team's own machine and say where what they're asked goes.
-- **Claude, as in Slack:** @claude in the chats that add it, a 1:1 chat with Claude, and a connector so Claude Code and Claude Desktop can read and send your messages.
+- **Claude, as in Slack:** @claude in the chats that add it, a 1:1 chat with Claude, and a connector so Claude Code, Claude Desktop and claude.ai can read and send your messages, listed in Claude's connector directory.
 
 All of it is opt-in where that makes sense. What concerns a whole chat is a setting of that chat; what's personal stays on your devices. The server learns very little that's new.
 
@@ -307,14 +307,22 @@ messenger-cli --data /srv/claude bot --listen 127.0.0.1:8090 \
 - The bot sees only what it's asked about. To have Claude look through your own chats, use the connector below.
 - Its machine needs an Anthropic API key, and the team pays for what it uses. Whoever runs it holds the keys of every chat it's in: for a circle of friends, perhaps whoever runs the server.
 
-**Claude's apps reading Messenger.** `messenger-cli mcp` is a connector: an MCP server (the protocol Claude's apps use for connectors) that Claude Code or Claude Desktop starts on your computer. It's one of your linked devices, linked like any other, so it counts towards the five.
+**Claude's apps reading Messenger, on your computer.** `messenger-cli mcp` is a connector: an MCP server (the protocol Claude's apps use for connectors) that Claude Code or Claude Desktop starts on your computer. It's one of your linked devices, linked like any other, so it counts towards the five.
 
-- Its tools list chats, read a chat or a thread, search (once search exists), send a message, reply in a thread and react. Sending is a tool of its own, so a Claude app can let it read freely and still ask you before anything goes out.
+- Its tools list chats, read a chat or a thread, search (once search exists), send a message, reply in a thread and react. Each says whether it only reads or changes something, so a Claude app can let it read freely and still ask you before anything goes out.
 - It shows only the chats you list (`--chats`), never locked chats or vanish messages. Reading through it marks nothing read and sends no receipts.
 - Its keys and database stay on your computer, encrypted as the apps' are: the CLI's database isn't today, and a connector's has to be. What Claude reads through it goes to Anthropic.
 - A message Claude sends for you says so (`Text.via = 10`, "Claude"), and the apps show it as "with Claude".
 - It syncs when it runs. Like any device, one left off longer than the server keeps messages falls behind.
-- claude.ai on the web and phones reaches connectors over the internet, so using it there would put this connector, and a device's keys, on a server you run, behind a sign-in. That's for later, if at all.
+- For Claude Desktop it comes as a [desktop extension](https://claude.com/docs/connectors/building/mcpb), an `.mcpb` file that installs with one click, handed out with each release. Anthropic's directory no longer takes desktop extensions on their own.
+
+**In Claude's connector directory,** for claude.ai on the web and phones, and for anyone who'd rather press Connect than install anything. Claude reaches a directory connector from Anthropic's servers, at one public HTTPS address on port 443, signed in with OAuth ([Anthropic's requirements](https://claude.com/docs/connectors/building/review-criteria)). So it can't run on your computer, and whatever answers at that address sees what Claude reads.
+
+- **The address is the server's,** `https://<server>/mcp`, since a listing has to be on the service's own domain. It holds no keys and keeps nothing: it passes each request to one of your devices, which keeps a connection open for them while it can answer. That device answers from its own copy, with the same tools and limits as above, and keeps a log of what Claude read and sent, shown in the app.
+- **Connecting** opens a page at the server's address with a code. You approve it in the app, as when linking a device, and choose which chats Claude may see (kept on your device, which enforces them) and which device answers. Claude gets a token for that alone. Disconnecting, in the app or in Claude, ends it.
+- **It works while that device is on:** in practice a Mac or PC, since a phone answers only while the app is open. Otherwise the tool says "Your Mac is off, so Messenger can't answer right now."
+- **What the server sees.** What Claude reads and sends passes through it, so the server could see it, and could ask your device for the chats you allowed in Claude's name; your device's log would show those requests. Through the Cloudflare Tunnel, Cloudflare could see it too. The connect page says so. To have no one in the middle, run the connector on a machine of your own that's reachable on port 443, and add its address in Claude as a [custom connector](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp).
+- **The listing.** Anthropic reviews a connector before listing it, and again later. It needs OAuth, a title and a reads-or-changes mark on every tool, clear errors, the Streamable HTTP transport, and a documentation page, a privacy policy, a support contact and an icon. It's submitted from a paid Claude account. Until it's listed, and for people on other servers, it's added by address as a custom connector.
 
 ## The server
 
@@ -322,8 +330,9 @@ messenger-cli --data /srv/claude bot --listen 127.0.0.1:8090 \
 |---|---|
 | at most 100 wake tokens a post | 500, and `GET /v1/server` says how many |
 | unsigned posts aren't rate-limited | a per-address limit on them, generous enough for normal use |
+| no connector | `/mcp` and OAuth sign-in for Claude's directory connector, passing requests to your devices and keeping nothing |
 
-Invite link boxes and space groups are ordinary mailboxes; nothing else changes.
+Invite link boxes and space groups are ordinary mailboxes; beyond these rows, nothing changes.
 
 ## What the server learns
 
@@ -334,6 +343,7 @@ Invite link boxes and space groups are ordinary mailboxes; nothing else changes.
 | with notifications on, which accounts each message in a quiet chat wakes: who it mentions or answers | mentions in other chats, notification levels, filing, keywords, working hours, saved messages |
 | which accounts are bots: the flag is in their key packages | what bots are asked or answer, or where they send it |
 | one more linked device on your account, for the connector | what Claude reads or sends through it |
+| with the directory connector on, what Claude reads and sends through it, as it passes | the rest of your chats: it holds no keys |
 
 With notifications on, the server already learns who is in a chat with whom. Quiet chats narrow that to whom each message is for, which tells it a little more.
 
@@ -362,6 +372,8 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | Managed Agents sessions | deleted once the bot has answered |
 | What the connector shows | the chats you list; never locked chats or vanish messages; it marks nothing read |
 | Messages Claude sends for you | marked "with Claude" |
+| The directory connector | answered by one of your devices, never by a device kept on the server, so the server holds no keys |
+| The connector's log | every read and send, kept on the device that answered |
 | Time zone | off until turned on |
 | Link previews | off; made by the sender |
 
@@ -369,7 +381,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 - **Alongside older apps:** mentions, formatting, links, profile fields, polls and bots. Older apps show the text ("@maya", `*bold*`, the poll written out, the message in which a bot says it's a bot) and skip what they don't know, as the proto's rules intend. Pins, votes, link previews, the bot label and the "with Claude" mark are simply missing there.
 - **Everyone updated, chat by chat:** rules and spaces. Required capabilities make that automatic: a chat can't turn rules on while an older app is in it, or add one once it has them.
-- **The server first:** the higher wake cap and the post limit. Apps send no more than `GET /v1/server` allows, so they keep working with an older server.
+- **The server first:** the higher wake cap, the post limit and the connector's address. Apps send no more than `GET /v1/server` allows, so they keep working with an older server.
 
 ## Building it, in order
 
@@ -384,11 +396,12 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | 7 | Spaces: the space group, directory, channels, joining, Personal and Work, working hours, removal | 5–7 days |
 | 8 | Activity, the Mac's shortcuts | 1–2 days |
 | 9 | Bots: posting in, answering mentions, the bot flag and label, the rule on adding them | 2–3 days |
-| 10 | Claude: the connector, and the program that lets a bot ask Claude | 3–4 days |
+| 10 | Claude: the connector on your computer, as a desktop extension, and the program that lets a bot ask Claude | 3–4 days |
+| 11 | Claude's directory: the connector at the server's address, OAuth sign-in through the app, passing requests to your devices, then the listing | 4–6 days |
 
-The connector needs nothing else in this note, so it could come first.
+The connectors need nothing else in this note, so they could come first.
 
-Each step gets its own pull request with end-to-end tests: people with linked devices, an admin and a member, a commit against the rules being skipped by everyone, joining by link with and without approval, a space with an open and a private channel, removal from a space, a bot answering a mention in a thread, and the connector reading and sending through a linked device.
+Each step gets its own pull request with end-to-end tests: people with linked devices, an admin and a member, a commit against the rules being skipped by everyone, joining by link with and without approval, a space with an open and a private channel, removal from a space, a bot answering a mention in a thread, and the connectors reading and sending through a linked device, directly and through the server.
 
 ## Not in this note
 
