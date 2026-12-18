@@ -104,7 +104,9 @@ docker compose up -d
 
 echo "== Renewing the certificate"
 line="40 3 * * * $(pwd)/renew-cert.sh >> /var/log/livekit-cert.log 2>&1"
-( crontab -l 2>/dev/null | grep -v 'renew-cert.sh' ; echo "$line" ) | crontab -
+# "|| true": with pipefail, an empty crontab (or one holding only this line)
+# fails the grep, and the subshell would stop before adding the line.
+( crontab -l 2>/dev/null | grep -v 'renew-cert.sh' || true ; echo "$line" ) | crontab -
 
 echo "== Check"
 for _ in $(seq 1 30); do

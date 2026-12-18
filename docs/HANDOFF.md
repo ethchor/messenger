@@ -115,10 +115,10 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 ## Next, in order
 
 1. **Before 6 February 2027, upgrade Google Cloud's billing account to a paid one.** It's a free trial, and when that ends Google stops everything on it, the live server included ([HOSTING.md](HOSTING.md)). The server's `e2-micro` stays free after upgrading.
-2. **This round is in `main`** (#33, merged 18 December, with the iPhone and Mac app compiled by CI). Next Vimu tries the apps; then deploy the server and the apps together (see above), and make the first invite codes on the VPS.
+2. **This round is in `main`** (#33, merged 18 December, with the iPhone and Mac app compiled by CI). Next Vimu tries the apps; then deploy the server and the apps together (see above), and make the first invite codes on the VPS. Also check that the server's nightly backup is scheduled (`sudo crontab -l` on its VM should list `backup.sh`): until 18 December, `setup-vps.sh` stopped before adding it on a machine with an empty crontab.
 3. **Fetched files at rest:** photos and files sit decrypted in the app's folder, under the platform's file encryption only; sealing them with a key from the database would cover them too.
 4. **The first manual run of "Release builds":** set the four `ANDROID_*` secrets first (DEPLOY.md).
-5. **Calls**, 1:1 and group, audio and video: designed in [CALLS.md](CALLS.md), revised after an outside review. Decided: self-hosted LiveKit alone on a separate media VPS; UnifiedPush now, with FCM and the app's own connection before a public release; keys changing every 10 minutes. Open: the paid Apple developer account, without which an iPhone can't ring while Messenger is closed, and the proposals under Limits and choices. First comes a one-week trial on the media machine: [CALLS-TRIAL.md](CALLS-TRIAL.md), with everything it needs in `infra/media/`. The machine is made (`livekit-media` in Delhi, 18 December); next come its DNS name, its tunnel and `setup.sh`, which need Vimu's Cloudflare account. In short:
+5. **Calls**, 1:1 and group, audio and video: designed in [CALLS.md](CALLS.md), revised after an outside review. Decided: self-hosted LiveKit alone on a separate media VPS; UnifiedPush now, with FCM and the app's own connection before a public release; keys changing every 10 minutes. Open: the paid Apple developer account, without which an iPhone can't ring while Messenger is closed, and the proposals under Limits and choices. First comes a one-week trial on the media machine: [CALLS-TRIAL.md](CALLS-TRIAL.md), with everything it needs in `infra/media/`. The machine is set up (`livekit-media` in Delhi, 18 December): `livekit.qwantarc.com` and `turn.qwantarc.com` answer. The trial's tests are next, on phones. In short:
    - each call is its own short-lived MLS group of the devices in it, with per-sender AES-256-GCM keys derived from it as RFC 9605 does for MLS, and new keys on every join and leave;
    - LiveKit (Apache-2.0) forwards the encrypted frames, and its SDKs handle the media behind a small media-session interface in each app; the core keeps the call state and the keys; CallKit on iPhone, `core-telecom` on Android;
    - not Signal's RingRTC or calling service (AGPL, and tied to Signal's accounts and WebRTC fork), though the design borrows from them;
@@ -131,6 +131,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 
 ## Things learned the hard way
 
+- Under `set -euo pipefail`, `( crontab -l | grep -v … ; echo "$line" ) | crontab -` stops before the echo when nothing is left after the grep (an empty crontab, or one holding only that line), and installs an empty crontab. `grep -v … || true` fixes it; both setup scripts have it.
 - `ureq`'s body limit fails when the body is exactly the limit. The core reads with `limit(max + 1)` and checks the length itself.
 - `svgelements` drops an element's transform unless its path is taken as `abs(Path(shape))`. `scripts/artwork.py` does this.
 - Kotlin: `ExperimentalLayoutApi` is in `androidx.compose.foundation.layout`.

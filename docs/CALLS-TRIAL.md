@@ -2,7 +2,7 @@
 
 Status: **ready to run** (18 December 2026). The week on the media machine that comes before building calls ([CALLS.md](CALLS.md), "The trial"). Everything it uses is in `infra/media/`.
 
-The machine exists: `livekit-media`, an `e2-standard-2` in Delhi (asia-south2-a) at **34.131.86.80**, made on 18 December in the server's Google Cloud project. Setting it up continues at step 2.
+The machine is set up: `livekit-media`, an `e2-standard-2` in Delhi (asia-south2-a) at **34.131.86.80**, in the server's Google Cloud project, since 18 December. `https://livekit.qwantarc.com` answers through its own tunnel, and `turn.qwantarc.com` serves TURN with a Let's Encrypt certificate. The tests come next; to make tokens, log in as in step 3 and run step 5 there.
 
 ## What it settles
 

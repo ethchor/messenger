@@ -72,7 +72,9 @@ fi
 
 echo "== Nightly backups"
 line="15 3 * * * $(pwd)/backup.sh >> /var/log/messenger-backup.log 2>&1"
-( crontab -l 2>/dev/null | grep -v "messenger.*backup.sh" ; echo "$line" ) | crontab -
+# "|| true": with pipefail, an empty crontab (or one holding only this line)
+# fails the grep, and the subshell would stop before adding the line.
+( crontab -l 2>/dev/null | grep -v "messenger.*backup.sh" || true ; echo "$line" ) | crontab -
 
 docker compose -f docker-compose.yml ps
 echo "Done. In the apps, use https://$(grep '^DOMAIN=' .env | cut -d= -f2) as the server."
