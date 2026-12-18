@@ -11,7 +11,7 @@ Status: **proposed** (18 December 2026). Nothing here is built yet. It takes in 
 - **Saved messages and reminders.**
 - **Groups that can be run:** admins, announcement channels, invite links and QR codes with approval, and messages that disappear after a set time.
 - **Spaces** for a team: a directory of people, open and private channels, groups such as `@design` to mention, Personal and Work kept apart with working hours, and one step to take someone out of everything when they leave.
-- **Bots** that post from CI and monitoring, still end-to-end encrypted.
+- **Bots** that post from CI and monitoring, and answer when someone @mentions them, as @Claude does in Slack. They run on the team's own machine and say where what they're asked goes.
 
 All of it is opt-in where that makes sense. What concerns a whole chat is a setting of that chat; what's personal stays on your devices. The server learns very little that's new.
 
@@ -32,7 +32,7 @@ All of it is opt-in where that makes sense. What concerns a whole chat is a sett
 | Place | Who changes it | Holds today | Gains |
 |---|---|---|---|
 | `GroupMeta`, the group context extension every member agrees on | anyone in the chat, by a commit (as the chat's rules allow) | kind, title, colour, the chat it replaces | nothing (see below) |
-| **`ChatRules`**, a new group context extension | the chat's admins, by a commit, or anyone while it has none | – | admins; who may add, edit and post; quiet; the timer; pins; a description; the invite link; the space |
+| **`ChatRules`**, a new group context extension | the chat's admins, by a commit, or anyone while it has none | – | admins; who may add, edit and post, and add bots; quiet; the timer; pins; a description; the invite link; the space |
 | `ChatPrefs`, synced over your own devices' group | you alone, for one chat | pin, archive, mute, lock | the notification level; the space you file it under |
 | **A space group**, new, never shown as a chat | the space's admins | – | the channel list, user groups, who may make channels |
 
@@ -90,7 +90,7 @@ message Profile {
   string title = 5;       // "Designer"
   string time_zone = 6;   // IANA, "Asia/Kolkata"; empty unless turned on
   Status status = 7;
-  bool bot = 8;
+  string sends_to = 8;    // bots only (see Bots)
 }
 
 message Status {
@@ -166,6 +166,7 @@ message ChatRules {
   string description = 9;
   JoinLink join_link = 10;
   bytes space = 11;               // a channel: its space's group id
+  bool admins_add_bots = 12;      // only admins add bots, whatever `add` says
 }
 
 message Pin {
@@ -222,6 +223,7 @@ A space is a team: its people, its channels and its rules.
     repeated Channel channels = 1;          // the open ones
     repeated UserGroup user_groups = 2;
     ChatRules.Who create_channels = 3;
+    repeated bytes bots = 4;                // the team's bots, vouched for by its admins
   }
   message Channel {
     bytes group_id = 1;
@@ -248,11 +250,44 @@ A space is a team: its people, its channels and its rules.
   - **Working hours** for each space (weekdays 9 to 6, say): outside them its chats don't notify, though they still sync. "Pause" does the same until you resume. Both are yours alone.
 - **Size.** Made for small teams: up to about 100 people and 50 channels. A change to `SpaceInfo` is a commit that carries all of it, a few kilobytes at that size. The harder ceiling is the server's 1 MiB per post. A Welcome carries the whole MLS tree, and with post-quantum keys each device takes up to about 3 KB of it, so groups of a few hundred devices come near it. Past that, Welcomes would have to go as files, like attachments.
 
-### Activity, the Mac, bots
+### Activity and the Mac
 
 - **Activity:** one list of mentions of you, replies to your messages and replies in threads you follow, newest first, each opening at its message. It's a read model in the core, like threads, and an item is new while its message is unread.
 - **The Mac:** ⌘K to jump to any chat or person, ↑ to edit your last message, and a window for each chat, next to today's ⌘N, ⌘F and ⌘1–3.
-- **Bots** are accounts like anyone's (so they need a sign-up code), run by the CLI on a machine the team owns. `messenger-cli bot --listen 127.0.0.1:8090` takes `POST /send` with a chat and some text, behind a token of its own, so CI and monitoring can post. A bot's profile says it's a bot, and the apps label it. It holds the keys of every chat it's in, so it needs the care a member's laptop does. You add one to a channel like a person.
+
+### Bots
+
+A bot is an account like anyone's (so it needs a sign-up code), run by the CLI on a machine the team owns. It's a member of each chat it's added to and holds that chat's keys, so it needs the care a member's laptop does. It stays connected, so it needs no pushes. It does two things.
+
+**Posting in.** `messenger-cli bot --listen 127.0.0.1:8090` takes `POST /send` with a chat, some text and, if wanted, a thread, behind a token of its own, so CI and monitoring can post.
+
+**Answering when asked**, as @Claude does in Slack. Someone writes "@helper what did we decide about pricing?"; the bot hands it to a program the team picks, and posts the program's answer in the thread.
+
+```sh
+messenger-cli --data /srv/helper bot --listen 127.0.0.1:8090 \
+  --on-mention ./answer --sends-to "Anthropic's API"
+```
+
+- **What's for it:** a message that mentions it, or a user group it's in, and anything in a 1:1 chat with it. `@everyone` doesn't count, and neither do edits or vanish messages. To follow up in a thread, mention it again.
+- **What it passes on:** the program gets JSON on its input: the chat's name, the message, and the rest of its thread as far as the bot has it (each message's sender, time and text, and any files, fetched); in a 1:1 chat, the conversation so far. Nothing else from the chat.
+- **The answer:** what the program prints is posted as the reply, in the thread (in a 1:1 chat, as a message), formatting included. Meanwhile the bot shows as typing, for up to 10 minutes. If the program fails, the bot says so in a line. Mentions are answered in the order they came, and one deleted before its turn is dropped.
+- **The program** can call Claude through Anthropic's API, run Claude Code on a copy of a repository on that machine, or run a model on the machine itself. Only the last keeps everything there.
+
+**Knowing it's a bot.** The flag goes in the bot's MLS credential, next to its username:
+
+```proto
+message MemberIdentity {
+  …
+  bool bot = 7;   // set when the account is made (`register --bot`)
+}
+```
+
+- Every member sees it from the group itself, from the moment the bot is added, and the apps mark it wherever its name shows.
+- `Profile.sends_to` says where what it's asked goes. The apps show it on the bot's profile and in the @ list, and the bot says it in a message of its own when it's added ("I'm a bot. What you ask me goes to Anthropic's API"), which older apps show too.
+- A chat's rules can leave adding bots to admins (`admins_add_bots`), even where anyone may add people. An add carries the newcomer's key package, credential included, so every member can check it like any other rule.
+- A space's admins can vouch for the team's bots (`SpaceInfo.bots`), and their label says so.
+
+**What a label can't do.** A bot is a member, and any member, bot or person, can copy what it reads. "Only the message and its thread" is a promise of the CLI's code, not something the encryption enforces, which is why the team runs its bots itself. Anything sent to an AI service leaves end-to-end encryption and is kept on that service's terms, where a disappearing timer can't reach it. And like anyone added later, a bot can't read what came before it joined: add it to a channel early, or quote what it needs.
 
 ## The server
 
@@ -270,6 +305,7 @@ Invite link boxes and space groups are ordinary mailboxes; nothing else changes.
 | one more mailbox for each space and each live invite link | a space's name, channels, people, roles or user groups, or which groups are channels |
 | posts to an invite box from the addresses of the people asking, and fetches from admins' devices | which chat a link is for, or who asked |
 | with notifications on, which accounts each message in a quiet chat wakes: who it mentions or answers | mentions in other chats, notification levels, filing, keywords, working hours, saved messages |
+| which accounts are bots: the flag is in their key packages | what bots are asked or answer, or where they send it |
 
 With notifications on, the server already learns who is in a chat with whom. Quiet chats narrow that to whom each message is for, which tells it a little more.
 
@@ -290,12 +326,16 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | Invite links | approval on; a week unless set otherwise; no wake-ups |
 | Link scheme | one of the app's own; https links later, which need the server to serve app association files |
 | Spaces | about 100 people and 50 channels; anyone in a space can make a channel; channels start quiet |
+| What bots answer | mentions of them, and everything in a 1:1 chat with them; not `@everyone`, edits or vanish messages |
+| What a bot passes on | the message and its thread; in a 1:1 chat, the conversation so far |
+| Adding bots | like adding people, unless the chat's rules leave it to admins |
+| A bot's answer | up to 10 minutes, shown as typing |
 | Time zone | off until turned on |
 | Link previews | off; made by the sender |
 
 ## Compatibility
 
-- **Alongside older apps:** mentions, formatting, links, profile fields and polls. Older apps show the text ("@maya", `*bold*`, the poll written out) and skip what they don't know, as the proto's rules intend. Pins, votes and link previews are simply missing there.
+- **Alongside older apps:** mentions, formatting, links, profile fields, polls and bots. Older apps show the text ("@maya", `*bold*`, the poll written out, the message in which a bot says it's a bot) and skip what they don't know, as the proto's rules intend. Pins, votes, link previews and the bot label are simply missing there.
 - **Everyone updated, chat by chat:** rules and spaces. Required capabilities make that automatic: a chat can't turn rules on while an older app is in it, or add one once it has them.
 - **The server first:** the higher wake cap and the post limit. Apps send no more than `GET /v1/server` allows, so they keep working with an older server.
 
@@ -310,13 +350,15 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | 5 | Chat rules: admins; the add, edit and post rules; pins; descriptions; timers | 3–4 days |
 | 6 | Invite links and QR codes, and the limit on posts | 2–3 days |
 | 7 | Spaces: the space group, directory, channels, joining, Personal and Work, working hours, removal | 5–7 days |
-| 8 | Activity, the Mac's shortcuts, the CLI's bot mode | 2–3 days |
+| 8 | Activity, the Mac's shortcuts | 1–2 days |
+| 9 | Bots: posting in, answering mentions, the bot flag and label, the rule on adding them | 2–3 days |
 
-Each step gets its own pull request with end-to-end tests: people with linked devices, an admin and a member, a commit against the rules being skipped by everyone, joining by link with and without approval, a space with an open and a private channel, and removal from a space.
+Each step gets its own pull request with end-to-end tests: people with linked devices, an admin and a member, a commit against the rules being skipped by everyone, joining by link with and without approval, a space with an open and a private channel, removal from a space, and a bot answering a mention in a thread.
 
 ## Not in this note
 
 - Calls and huddles, which get their own design in `docs/CALLS.md`.
 - Guests from outside a space, and channels shared between servers.
+- Bots run by anyone outside the team, such as a shared service for many teams: whoever runs a bot holds the keys of every chat it's in.
 - Online and last-seen indicators. They'd show coworkers each other's routines and give the server a steady signal; statuses cover most of the need.
 - Admins reading messages, server-side search, legal hold and compliance export: impossible by design. Disappearing timers, and a member exporting a chat, are the honest substitutes.
