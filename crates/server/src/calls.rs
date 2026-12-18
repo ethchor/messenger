@@ -262,8 +262,9 @@ pub(crate) async fn join_call(
 ) -> Result<Json<CallJoined>, ApiError> {
     let calls = calls(&state)?;
     let room = calls.admitted(&room, &headers)?;
-    // LiveKit would open a closed room again for anyone with a token, so an
-    // old ticket doesn't get one.
+    // LiveKit opens a closed room again for anyone with a token, so an old
+    // ticket doesn't get one. A token from the call's last 10 minutes still
+    // can, until LiveKit runs with `room.auto_create: false`.
     if calls.devices_in(&room).await?.is_none() {
         return Err(ApiError::not_found("this call has ended"));
     }
