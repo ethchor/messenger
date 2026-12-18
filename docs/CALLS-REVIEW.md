@@ -28,7 +28,7 @@ An outside review of the first calls design (`docs/CALLS.md` on this branch, 62d
 | "Option B first": random sender keys sent over the chat's MLS group | **Not as described.** An MLS application message in the chat reaches every chat member, so each key would need a second layer of encryption to each participant, plus acknowledgements and retries, which is where Element loses keys. The call group reuses what the core already has: groups, mailboxes, one commit per epoch, and hidden groups like the linked-devices group. It is no slower to build here. | Uses the call group. Keep it. |
 | Prove the LiveKit E2EE integration | **Right.** Reading the source settles the API; devices must still show it. | Source read: a key per participant, raw 256-bit keys through HKDF, AES-256-GCM, no sending in the clear without a key. Device tests are in the trial below. |
 | Check "epoch mod ring" against the API | **Right.** The trailer holds the key index in one byte, and the ring holds up to 256 keys. | Ring of 16, `epoch mod 16`, and old slots overwritten after 5 s. Test a key switch mid-call without reconnecting. |
-| Android should use FCM, since Web Push is for web apps | **The mechanism is wrong, the concern is real.** UnifiedPush's server side *is* Web Push (RFC 8030/8291/8292, in `crates/server/src/push/webpush.rs`), and the app has no Google services by design. But a public release can't require people to install ntfy: without a distributor, a phone can't ring while the app is closed. | UnifiedPush at high urgency. **Decision 1** below. |
+| Android should use FCM, since Web Push is for web apps | **The mechanism is wrong, the concern is real.** UnifiedPush's server side *is* Web Push (RFC 8030/8291/8292, in `crates/server/src/push/webpush.rs`), and the app has no Google services by design. But a public release can't require people to install ntfy: without a distributor, a phone can't ring while the app is closed. | UnifiedPush at high urgency. Fallbacks before a public release (**decided**, below). |
 | "A free Apple ID gets no push": verify it | **Already a fact.** Personal teams can't use the Push Notifications capability, and ARCHITECTURE.md already says push needs the paid account. | Decision 3 in 3141fee. Add the review's ringing cases to the tests. |
 | Set the UDP mux and TURN/TLS port explicitly | **Right.** LiveKit's TURN defaults to 5349, and the mux needs `udp_port` set with no port range. | Ports are named but not configured. See the config below. |
 | Bandwidth and sizing are estimates | **Right.** 62d5914's 1.35 GB an hour for 1:1 video counted only traffic out; 3141fee's 3–4 GB counts both ways. Check which way the provider meters, and measure. | Measure in the trial. |
@@ -47,7 +47,7 @@ An outside review of the first calls design (`docs/CALLS.md` on this branch, 62d
    - So a malicious SFU can't make new sound or pictures, but it can play back frames someone sent earlier under the same key: the same epoch, so up to an hour in 3141fee.
    - 3141fee's "it can't put sound or pictures into one" needs that qualifier.
    - Fixes, in order of cost:
-     1. a shorter key lifetime, such as 10 minutes, which narrows the window;
+     1. a shorter key lifetime, which narrows the window (decided: 10 minutes);
      2. a receiver-side check that each stream's IV timestamps only move forward, which needs a patch to LiveKit's WebRTC fork;
      3. listing it for the crypto review.
 2. **IVs.** IVs don't repeat under a key, since each key belongs to one sender for one epoch of at most an hour, and the IV holds the SSRC and RTP timestamp. That reasoning, and the IV layout, belong in the design for the crypto review.
@@ -91,14 +91,17 @@ room:
 ## Changes for 3141fee
 
 1. **Separate media VPS (the user's decision).** LiveKit runs alone on its own VPS with the settings above, not beside messenger-server. Rewrite decision 2 to match, and correct 2(b).
-2. **Replayed frames.** Qualify the SFU claim; pick a key lifetime (decision 2 below); list the receiver-side check for later.
+2. **Replayed frames.** Qualify the SFU claim; change keys every 10 minutes (decided, below); list the receiver-side check for later.
 3. **Survive an SFU restart or a change of IP.** Keep the call group and its keys. The member with the lowest index opens a new room and posts a `CallMoved` with the room and ticket in the call group, and everyone reconnects. A restart then costs seconds instead of the call, and the media VPS can be rebuilt on a new address in the middle of an attack.
 4. **Two devices answering a 1:1 call at once.** Only one removal commit is accepted; the other device finds itself removed and shows "Answered on your other device".
 5. **Blocked people in group calls.** The blocker's app neither subscribes to nor shows their tracks, and says someone they blocked is in the call.
 6. **Replacing LiveKit.** Name the media-session interface in each app, and say what replacing LiveKit would cost.
 7. **Tests.** Add the trial's tests and the review's ringing cases; check timings across the provider's metering; leave time for hardening in the estimates.
 
-## Decisions for the user
+## Decided (18 December 2026)
 
-1. **Android ringing for a public release:** UnifiedPush only, which needs a distributor such as ntfy, or with a fallback: FCM on phones with Google Play services, and the app's own connection in a foreground service on phones with neither.
-2. **Key lifetime:** an hour (3141fee) or 10 minutes, given replays.
+1. **Android ringing: fallbacks before a public release.**
+   - Calls are built on UnifiedPush at high urgency, for testers.
+   - Before a public release, add FCM on phones with Google Play services, and Messenger's own background connection on phones with neither. That connection is a foreground service holding the server's long poll.
+   - The ring path is built so the server can ring through any of these: each push target gains a kind.
+2. **Key lifetime: 10 minutes.** Keys change every 10 minutes as well as on every join and leave, so a replay can only reuse frames from the last 10 minutes. This replaces 3141fee's hourly empty commit.
