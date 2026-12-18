@@ -2,9 +2,11 @@
 //!
 //! | Method | Path | Auth | Body → Response |
 //! |---|---|---|---|
+//! | GET | `/v1/server` | none | → [`ServerInfo`] (whether signing up needs an invite) |
 //! | POST | `/v1/accounts` | proof of key possession | [`RegisterRequest`] → [`RegisterResponse`] |
 //! | POST | `/v1/accounts/recover` | recovery key | [`RecoverRequest`] → [`RegisterResponse`] |
 //! | DELETE | `/v1/accounts/me` | signed | → [`Empty`] (frees the username) |
+//! | POST | `/v1/invites` | signed | → [`InviteResponse`], or 429 with [`crate::invite::MAX_OPEN_INVITES`] waiting |
 //! | POST | `/v1/accounts/me/recovery-key` | signed + new recovery key | [`NewRecoveryKeyRequest`] → [`Empty`] |
 //! | GET | `/v1/directory/{username}` | none | → [`DirectoryEntry`] |
 //! | POST | `/v1/directory/{username}/key-package` | none | → [`KeyPackageResponse`] (consumes one) |
@@ -68,6 +70,11 @@ pub struct RegisterRequest {
     /// Signature by `recovery_key` over the same payload.
     #[serde(with = "b64")]
     pub recovery_signature: Vec<u8>,
+    /// An invite code, which a server that lets people in by invitation
+    /// needs (see [`ServerInfo`]); it's used up once the account is made.
+    /// Not signed: it's a one-time pass, not part of the account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invite: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -355,6 +362,14 @@ pub struct MailboxBatch {
     pub latest_commit_seq: Option<u64>,
     /// True when the batch was cut at the page size and more messages wait.
     pub more: bool,
+    /// Messages after the cursor were deleted before this device read them:
+    /// the server keeps messages only so long (30 days by default). Sent even
+    /// with no messages left, with `last_seq` the newest message's sequence
+    /// number, so the cursor can move past what's gone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seq: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -410,7 +425,29 @@ pub mod error_code {
     pub const TOO_LARGE: &str = "too_large";
     /// The account has uploaded as much as it may for now.
     pub const QUOTA: &str = "quota";
+    /// Too many requests from one network; `Retry-After` says when to try again.
+    pub const RATE_LIMITED: &str = "rate_limited";
+    /// The server lets people in by invitation, and the sign-up had no code.
+    pub const INVITE_REQUIRED: &str = "invite_required";
+    /// The invite code isn't one, or it's been used or has expired.
+    pub const INVITE_INVALID: &str = "invite_invalid";
     pub const INTERNAL: &str = "internal";
+}
+
+/// What a server asks of people signing up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerInfo {
+    /// Signing up needs an invite code from someone already on the server,
+    /// or from whoever runs it.
+    pub invite_only: bool,
+}
+
+/// A new invite code, which works once until `expires_at_ms`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InviteResponse {
+    /// As people type it: "XXXX-XXXX-XXXX-XXXX".
+    pub code: String,
+    pub expires_at_ms: u64,
 }
 
 /// Header names for signed requests (see [`crate::auth::request_payload`]).

@@ -23,10 +23,19 @@ The core owns all client state, including what the screens show (chat list, time
 
 ## Identity
 
-- An account is a random 128-bit id, a username, and an Ed25519 device key that is also the device's MLS signature key. There are no passwords: authenticated calls are signed by the device key, with a timestamp window and a replay cache.
+- An account is a random 128-bit id, a username, and an Ed25519 account key. Each device has its own device key, signed by the account key (a certificate), and is the account's MLS member in every chat; the account's first device signs with the account key itself. There are no passwords: authenticated calls are signed by a device key, with a timestamp window and a replay cache.
+- Signing up takes an invite code unless the server is started with `--sign-up open`. Whoever runs the server makes the first codes (`messenger-server invite`); anyone signed up can make more, ten waiting at a time. A code works once, for a week. The server keeps only its SHA-256 and deletes it once it's used, so it doesn't keep who invited whom. A sign-up checks the username before the code, so an app retrying a sign-up whose answer it lost learns its account exists, and recovers it, rather than that its code was used.
 - At sign-up the app generates a 64-character recovery key and registers an Ed25519 key derived from it. The recovery key can later move the account to a new device. Contacts then see a new safety number, and old history is not restored.
 - A lost recovery key can be replaced from Settings. The request is signed by the device key, and by the new recovery key to prove the device holds it. The old key stops working at once.
-- Each MLS credential carries `{account_id, username}`. Key packages are checked on upload: the leaf key must be the registered device key, and the credential must name the account. They are checked again by whoever adds the person.
+- Each MLS credential carries `{account_id, username}`, and a linked device's carries its device id and certificate. Key packages are checked on upload: the leaf key must be the registered device key, and the credential must name the account. They are checked again by whoever adds the person, and every member's certificate is checked on joining.
+
+## Linked devices
+
+[LINKED-DEVICES.md](LINKED-DEVICES.md) has the design. In short: an account has up to five devices, each a member of every chat, so a message reaches all of them. A new device shows a QR code with a one-time X-Wing key; a device the person already has approves it with Face ID or a fingerprint and leaves it a sealed bundle (account key, the device's certificate, settings, the list of chats, and with history the key to an encrypted archive of them), which the server keeps at most 10 minutes. The archive is sealed and opened in memory, never written out in the clear. An account's devices also share a private MLS group of their own, never shown as a chat, that carries pins, archive, mute, locks, blocks and read marks between them. Reset identity replaces the account key and signs out every other device.
+
+## Vanish mode
+
+In a 1:1 chat either person can turn on vanish mode, as on Instagram: messages sent in it are deleted on both sides once they've been seen and the chat is closed, and everything sent in it goes when it's turned off. A screenshot of the chat is announced to the other person, and on Android screenshots are blocked while it's on. It's an MLS message like any other, so the server doesn't know it's on.
 
 ## Conversations are MLS groups
 
@@ -57,7 +66,26 @@ Every member reads the same mailbox in the same order, so messages are shown in 
 - Leaving posts an MLS Remove proposal for ourselves; a member can't commit their own removal. The next member to see it commits it, and everyone shows "alice left". Until then the chat shows as leaving and takes no new messages from us. A 1:1 chat ends when either person leaves.
 - **Delete account** leaves every chat, then deletes the account on the server: its key packages, its intro inbox, the files it sent, and the username, which becomes free. **Remove from this device** leaves every chat and withdraws the device's key packages, but keeps the account for the recovery key.
 - Both then erase the local database. The server side goes first, so if the server can't be reached nothing changes; if the app stops halfway, the wipe finishes on the next start.
-- **Panic wipe** only erases the local database, at once: nothing is sent, so it works with no connection, and neither the server nor contacts notice. The recovery key brings the account back, without the old messages. Until the database is encrypted with a key held by the Keychain or Keystore, erasing relies on the platform's file encryption to make the deleted files unreadable.
+- **Panic wipe** only erases the local database, at once: nothing is sent, so it works with no connection, and neither the server nor contacts notice. The recovery key brings the account back, without the old messages. The deleted database was encrypted (see On the device), and the platform's file encryption covers what the flash storage keeps of deleted files.
+
+## One chat per person
+
+A 1:1 chat that ended and is started again carries on: the old chat's messages fold into the new one, below what it has. Starting a chat first fetches any invitation already waiting, so a chat someone has just started with us is joined rather than doubled.
+
+Two people can still start chats with each other at the same moment, before either has seen the other's (or two devices of one person can). Every device then keeps the one with the smaller group id, so all agree without asking anyone, and merges the other into it:
+
+- What's in the dropped chat moves into the kept one, below what it has, and so does whatever arrives in it later, so a message sent just before someone's phone went quiet still shows. Its own notes ("bob started this chat") don't.
+- Our messages still waiting to go out there are moved to the kept chat and encrypted for its group instead; ones the server has already taken are folded in once they're back.
+- Each device leaves the dropped chat, which ends like any 1:1 chat someone leaves, and then goes. Until then it's out of the list, and anything the apps do with its id goes to the kept chat, so a chat open on screen while it's merged carries on.
+
+## Away longer than the server keeps messages
+
+The server keeps messages 30 days (a setting), whether they've been read or not. A device away longer can come back to find some gone. Each fetch says so: a mailbox whose messages after the cursor were deleted is reported as `missed`, even with nothing left in it, with the newest sequence number, so the device moves past the gap rather than asking again.
+
+- A mailbox is one epoch, ended by a commit. If only messages were lost, the chat notes "Some messages sent while this device was away were lost" and carries on.
+- If the epoch's commit was among them, the device can't follow the chat any more: it has fallen behind. The chat says so, takes no new messages, and isn't fetched any more; what was waiting to go out fails.
+- A 1:1 chat starts again: a new chat with the same person whose group metadata names the one it replaces. The other side's devices keep the new chat and fold the old one into it (the smaller-id rule doesn't apply), and the old messages carry on in the new chat on both sides.
+- In a group, someone removes the person and adds them again. Joining a group we were in before, and were taken out of, left or fell behind in, starts afresh: the old group state is dropped, and the chat keeps its messages ("alice added you again").
 
 ## Receipts and typing
 
@@ -81,6 +109,15 @@ Photos, videos, voice notes and other files travel outside MLS, as encrypted blo
 - **What the apps strip.** Photos are re-encoded before they go, at most 2048 px on the long side, as JPEG with no EXIF, so neither where nor when they were taken nor the camera leaves the phone; GIFs go as they are. Videos are re-encoded at 720p (H.264 with AAC) without their metadata: on iPhone and Mac by AVFoundation's export, on Android by Media3, after which the app blanks the MP4's `udta`, `meta` and `uuid` boxes and zeroes its creation times. Documents and voice messages go as they are.
 - **Fetching in the apps.** Photos and voice messages are fetched as soon as they arrive, a few at a time; videos and other files wait for a tap. A file that's still on its way while its message is deleted, or the device erased, is thrown away rather than kept.
 - **Sharing out.** A file opened in another app, shared or saved is linked under the name it was sent with, in a temporary folder. The apps clear those links when they start and when the account leaves the device, since a link would keep a file readable after the core erased it.
+
+## On the device
+
+The core's database (messages, keys, MLS group state, everything) is SQLCipher, opened with a raw 256-bit key, so there's no password to stretch and opening is quick. The apps make the key once, from the platform's random source:
+
+- On iPhone and Mac it's a Keychain item, on this device only (never in a backup or on another device) and readable once the device has been unlocked after starting, so background syncs can open the database. If the Keychain can't be read, the app says so; it never makes a new key, which would lock the database.
+- On Android it's sealed (AES-GCM) by a key in the Android Keystore that never leaves it, in the phone's secure hardware where it has some, and the sealed key sits next to the database, out of backups.
+
+A database from an earlier version is encrypted in place the first time the app opens it with a key: copied whole into an encrypted one (`sqlcipher_export`, keeping the schema version) that then replaces it in one rename, so stopping halfway leaves the old file whole for next time. The CLI and the tests open without a key, as plain SQLite. SQLCipher uses Apple's CommonCrypto on Apple platforms and OpenSSL, built in, everywhere else.
 
 ## Crash safety
 
@@ -119,6 +156,8 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 | ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | which mailboxes belong to the same group across epochs |
 | how many messages each mailbox holds | which account reads or posts to a mailbox, unless linked by IP and timing |
 | which account uploaded a file, when, and its padded size | what the file is, which chat it went to, and which account fetched it |
+| how many devices each account has, when each was added and was last active | what's in the sealed bundle and history archive that link a device |
+| the hash of each invite code waiting to be used, and whose it is | who invited whom, once a code is used: it's deleted |
 
 Fetches are batched over one connection, so the server can link the mailboxes a device polls together. An OHTTP relay and per-mailbox fetching are planned, and so is Privacy Pass, so the server can rate-limit without identifying anyone.
 
@@ -128,10 +167,16 @@ Files are fetched by id alone, but whoever fetches one does so from an IP addres
 
 With notifications on, the server also learns which accounts each message wakes, and so who is in a chat with whom, much as Signal's server knows the recipients of every message. The push service (a UnifiedPush distributor's server, or Apple's) sees when a device gets a push, but not who it's from. Turning notifications off takes both away.
 
+### Rate limits
+
+The calls anyone can make without signing in are rate-limited per client address: signing up and recovering (10 at once, then one every 6 minutes), looking people up (60 at once, then one every 2 s), claiming key packages (60 at once, then one a minute) and collecting a link bundle (60 at once, then one a second). Over the limit, the server answers 429 with `Retry-After`, and the apps say to wait a minute. Signed calls answer to an account instead, and file uploads have their own quota.
+
+- The limits are kept in memory only. Each client is counted by its address (an IPv6 address by its /64), hashed under a key made when the server starts, so no address is stored, logged or kept across restarts.
+- Behind the Cloudflare Tunnel or Caddy every connection comes from the proxy, so the server takes the client's address from `CF-Connecting-IP`, or else the last `X-Forwarded-For` entry. It believes those only on a connection from a loopback or private address, so nobody connecting directly can pose as someone else.
+- Each device's one-time key packages go out at most 6 at once and then 2 an hour, whoever asks. Past that, a claim gets the device's last-resort package, which isn't used up. So nobody can run someone's key packages out faster than their device tops them up (to 20, when it finds fewer than 8, checking every six hours), and they stay reachable throughout.
+
 ## Known gaps
 
-- Local database: plain SQLite for now. SQLCipher with a raw key from the Keychain/Keystore is next.
+- Photos, videos and files that have been fetched sit decrypted in the app's own folder, protected by the platform's file encryption (iOS Data Protection, Android's file-based encryption) but not by the database key.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
-- The server could show different members different orders (a fork). Members would detect it by comparing MLS epoch authenticators, which is planned for the safety-number screen.
-- Messages wait 30 days on the server. A device offline longer than that misses commits and has to be re-added.
-- Two people starting a 1:1 chat with each other at the same moment get two chats.
+- The server could show different members different orders (a fork): they'd end up in different epochs with different keys and stop hearing each other. Chat info shows "This chat right now": the epoch and a 10-digit code from its MLS epoch authenticator (SHA-256 under a label), the same for everyone who saw the same history. Comparing it, at the same epoch, catches a fork; nothing compares it automatically yet.

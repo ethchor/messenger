@@ -86,6 +86,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -167,7 +168,7 @@ fun ChatScreen(state: UiState, model: AppViewModel) {
 private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val conversationId = state.openConversationId ?: return
     val conversation = state.openConversation
-    val canSend = conversation?.active == true && !conversation.leaving
+    val canSend = conversation?.active == true && !conversation.leaving && !conversation.fellBehind
     val inVanish = conversation?.vanishMode == true
     // Vanish mode is for 1:1 chats still going.
     val canVanish = canSend && conversation?.kind == ConversationKind.DIRECT && !conversation.blocked
@@ -213,6 +214,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     }
     val placeholder = when {
         conversation == null -> "Message"
+        conversation.fellBehind -> "This device fell behind in this chat"
         conversation.leaving -> "Leaving this chat…"
         !conversation.active ->
             if (conversation.kind == ConversationKind.DIRECT) "This chat has ended" else "You're no longer in this group"
@@ -447,6 +449,8 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     Text("You blocked ${conversation.title}.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     TextButton(onClick = { model.setBlocked(conversation.title, false) }) { Text("Unblock") }
                 }
+            } else if (conversation?.fellBehind == true) {
+                FellBehindCard(direct = conversation.kind == ConversationKind.DIRECT) { model.startOver(conversationId) }
             } else {
             MessageComposer(
                 draft = draft,
@@ -926,6 +930,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     val canLeave = conversation?.active == true && !conversation.leaving
     var members by remember { mutableStateOf<List<MemberView>>(emptyList()) }
     var safety by remember { mutableStateOf<SafetyNumber?>(null) }
+    var check by remember { mutableStateOf<com.qwantarc.messenger.core.ChatCheck?>(null) }
     var newMembers by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
@@ -941,6 +946,9 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
             members = model.members(conversationId)
             if (conversation?.kind == ConversationKind.DIRECT && conversation.active) {
                 safety = runCatching { model.safetyNumber(conversationId) }.getOrNull()
+            }
+            if (conversation?.active == true && !conversation.fellBehind) {
+                check = runCatching { model.chatCheck(conversationId) }.getOrNull()
             }
         } catch (e: Exception) {
             error = e.userMessage
@@ -1096,6 +1104,18 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                     safety?.let { number ->
                         InfoCard(title = "Safety number", detail = "60 digits") {
                             Box(Modifier.padding(vertical = 8.dp)) { SafetyNumberCard(number, conversation?.title ?: "them") }
+                        }
+                    }
+                    check?.let { now ->
+                        InfoCard(title = "This chat right now", detail = "version ${now.epoch}") {
+                            Text(
+                                now.code, fontFamily = FontFamily.Monospace, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                                color = tones().text, modifier = Modifier.padding(vertical = 6.dp),
+                            )
+                            Text(
+                                "Compare this with everyone in the chat, at the same version. The same code means the server has shown you all the same chat; a different one means it hasn't, so tell the others before you share anything sensitive.",
+                                fontSize = 13.sp, lineHeight = 18.sp, color = tones().secondary, modifier = Modifier.padding(bottom = 10.dp),
+                            )
                         }
                     }
                     InfoCard {
@@ -1821,5 +1841,44 @@ private fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.
             Icon(icon, contentDescription = null, tint = color.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
         }
         if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+    }
+}
+
+/**
+ * In place of the composer, in a chat this device fell behind in: it was away
+ * longer than the server keeps messages and missed changes to the chat, so it
+ * can't follow it any more.
+ */
+@Composable
+private fun FellBehindCard(direct: Boolean, startOver: suspend () -> Unit) {
+    val t = tones()
+    val scope = rememberCoroutineScope()
+    var problem by remember { mutableStateOf<String?>(null) }
+    var working by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp)).background(t.surface).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("This device fell behind", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            if (direct) "It was away too long and missed changes to this chat. Start it again to carry on: what's here comes along."
+            else "It was away too long and missed changes to this group. Ask someone in it to remove you and add you again.",
+            color = t.secondary, fontSize = 14.sp, lineHeight = 20.sp,
+        )
+        if (direct) {
+            Button(enabled = !working, onClick = {
+                working = true
+                scope.launch {
+                    try {
+                        startOver()
+                    } catch (e: Exception) {
+                        problem = e.userMessage
+                    } finally {
+                        working = false
+                    }
+                }
+            }) { Text("Start again", fontWeight = FontWeight.SemiBold) }
+        }
+        problem?.let { Text(it, color = t.danger, fontSize = 13.sp) }
     }
 }

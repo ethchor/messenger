@@ -33,7 +33,8 @@ object MessengerCore {
         client?.let { if (openedUrl == serverUrl) return it }
         client?.close()
         client = null
-        val opened = withContext(Dispatchers.IO) { MessengerClient(dataDir(context), serverUrl) }
+        // The database is encrypted with a key sealed by the Android Keystore.
+        val opened = withContext(Dispatchers.IO) { MessengerClient(dataDir(context), serverUrl, DatabaseKey.load(context)) }
         client = opened
         openedUrl = serverUrl
         opened

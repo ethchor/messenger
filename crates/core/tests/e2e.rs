@@ -14,6 +14,8 @@ use tempfile::TempDir;
 
 struct TestServer {
     url: String,
+    /// The server's database, for what only its operator can do.
+    db: std::path::PathBuf,
     /// Where the server keeps uploaded files.
     blobs: std::path::PathBuf,
     _runtime: tokio::runtime::Runtime,
@@ -29,6 +31,21 @@ fn start_server_with(push: PushConfig) -> TestServer {
 }
 
 fn start_server_full(push: PushConfig, blobs: messenger_server::blobs::BlobConfig) -> TestServer {
+    // Every test client connects from one address, and some tests sign up
+    // more people than a network may at once; the limits have tests of their own.
+    start_server_as(ServerSettings { push, blobs, ..ServerSettings::default() })
+}
+
+#[derive(Default)]
+struct ServerSettings {
+    push: PushConfig,
+    blobs: messenger_server::blobs::BlobConfig,
+    rate_limits: bool,
+    invite_only: bool,
+}
+
+fn start_server_as(settings: ServerSettings) -> TestServer {
+    let ServerSettings { push, blobs, rate_limits, invite_only } = settings;
     let dir = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let config = messenger_server::Config {
@@ -36,11 +53,13 @@ fn start_server_full(push: PushConfig, blobs: messenger_server::blobs::BlobConfi
         retention: Duration::from_secs(3600),
         push,
         blobs,
+        rate_limits,
+        invite_only,
     };
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     runtime.spawn(messenger_server::serve(listener, config, std::future::pending()));
-    TestServer { url, blobs: dir.path().join("blobs"), _runtime: runtime, _dir: dir }
+    TestServer { url, db: dir.path().join("server.db"), blobs: dir.path().join("blobs"), _runtime: runtime, _dir: dir }
 }
 
 struct Devices {
@@ -306,6 +325,60 @@ fn registration_rules() {
 }
 
 #[test]
+fn signing_up_by_invitation() {
+    let net = Devices {
+        server: start_server_as(ServerSettings { invite_only: true, ..ServerSettings::default() }),
+        dir: tempfile::tempdir().unwrap(),
+    };
+    // Before signing up, the app can tell it needs a code.
+    let alice = net.open("alice");
+    assert!(alice.server_info().unwrap().invite_only);
+    assert!(matches!(alice.register("alice"), Err(Error::InviteRequired)));
+    // A typo is caught before anything is sent.
+    assert!(matches!(alice.register_with_invite("alice", Some("not a code")), Err(Error::InviteInvalid)));
+    assert!(matches!(alice.register_with_invite("alice", Some("0000-0000-0000-0000")), Err(Error::InviteInvalid)));
+
+    // The first person comes in with a code from whoever runs the server,
+    // typed however they like.
+    let codes = messenger_server::make_invites(&net.server.db, 1, 7).unwrap();
+    alice.register_with_invite("alice", Some(&codes[0].to_lowercase().replace('-', " "))).unwrap();
+    let mallory = net.open("mallory");
+    assert!(matches!(mallory.register_with_invite("mallory", Some(&codes[0])), Err(Error::InviteInvalid)));
+
+    // Then she invites bob. A taken username doesn't use the code up.
+    let invite = alice.create_invite().unwrap();
+    let week = 7 * 24 * 3600 * 1000;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    assert!(invite.expires_at_ms.abs_diff(now + week) < 60_000);
+    let bob = net.open("bob");
+    assert!(matches!(bob.register_with_invite("alice", Some(&invite.code)), Err(Error::UsernameTaken)));
+    bob.register_with_invite("bob", Some(&invite.code)).unwrap();
+    assert!(matches!(mallory.register_with_invite("mallory", Some(&invite.code)), Err(Error::InviteInvalid)));
+
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "welcome", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&bob, &only_conversation(&bob)), vec!["welcome"]);
+
+    // An account has at most ten codes waiting; bob's, used, doesn't count.
+    for _ in 0..10 {
+        alice.create_invite().unwrap();
+    }
+    assert!(matches!(alice.create_invite(), Err(Error::InvalidInput(_))));
+    bob.create_invite().unwrap();
+}
+
+#[test]
+fn an_open_server_needs_no_invite() {
+    let net = Devices::new();
+    let alice = net.open("alice");
+    assert!(!alice.server_info().unwrap().invite_only);
+    // A code given anyway is ignored.
+    alice.register_with_invite("alice", Some("0000-0000-0000-0000")).unwrap();
+    net.register("bob");
+}
+
+#[test]
 fn key_packages_are_replenished() {
     let net = Devices::new();
     let alice = net.register("alice");
@@ -319,6 +392,37 @@ fn key_packages_are_replenished() {
     }
     settle(&[&alice]);
     assert_eq!(alice.conversations().unwrap().len(), 22);
+}
+
+#[test]
+fn key_packages_cant_be_drained() {
+    let net = Devices {
+        server: start_server_as(ServerSettings { rate_limits: true, ..ServerSettings::default() }),
+        dir: tempfile::tempdir().unwrap(),
+    };
+    let alice = net.register("alice");
+    // Anyone can claim alice's key packages, without signing in. Only a few of
+    // her one-time ones go out; after that every claim gets her last-resort
+    // package, which isn't used up, so she stays reachable.
+    let claim = || -> Vec<u8> {
+        let mut response =
+            ureq::post(&format!("{}/v1/directory/alice/key-package", net.server.url)).send_empty().unwrap();
+        response.body_mut().read_to_vec().unwrap()
+    };
+    let claimed: Vec<Vec<u8>> = (0..12).map(|_| claim()).collect();
+    let mut one_time = claimed[..6].to_vec();
+    one_time.sort();
+    one_time.dedup();
+    assert_eq!(one_time.len(), 6, "the first claims each get a key package of their own");
+    assert!(claimed[6..].iter().all(|kp| kp == &claimed[6]), "then the same last-resort one");
+    assert!(!one_time.contains(&claimed[6]));
+
+    // Adding her still works, with the package she has to spare.
+    let bob = net.register("bob");
+    let chat = bob.start_direct_chat("alice").unwrap();
+    bob.send_text(&chat, "hi", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&alice, &only_conversation(&alice)), vec!["hi"]);
 }
 
 fn notices(client: &Client, conversation: &str) -> Vec<String> {
@@ -1443,6 +1547,80 @@ fn files_go_through_a_bucket() {
 
 /// Ending a 1:1 chat and starting one again with the same person carries on
 /// in one chat, on both sides, with the old messages first.
+/// Alice starts a chat with bob that doesn't reach the server before bob
+/// starts his with her: neither has seen the other's.
+fn crossed_chats(net: &Devices) -> (Client, Client, String, String) {
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    alice.inject_fault(Some("commit-created"));
+    let a = alice.start_direct_chat("bob").unwrap();
+    drop(alice);
+    let b = bob.start_direct_chat("alice").unwrap();
+    assert_ne!(a, b);
+    (net.open("alice"), bob, a, b)
+}
+
+#[test]
+fn two_people_starting_a_chat_at_once_end_up_with_one() {
+    let net = Devices::new();
+    let (alice, bob, a, b) = crossed_chats(&net);
+    alice.send_text(&a, "hi bob", None).unwrap();
+    bob.send_text(&b, "hi alice", None).unwrap();
+    settle(&[&alice, &bob]);
+    settle(&[&alice, &bob]);
+
+    // Both keep the same one, with everything said in either.
+    let kept = a.clone().min(b.clone());
+    for client in [&alice, &bob] {
+        assert_eq!(only_conversation(client), kept);
+        let mut said = texts(client, &kept);
+        said.sort();
+        assert_eq!(said, vec!["hi alice", "hi bob"]);
+        // The dropped chat's own notes don't come along: at most the kept
+        // chat's own "alice started this chat" (its creator has none).
+        let started = notices(client, &kept).iter().filter(|n| n.contains("started this chat")).count();
+        assert!(started <= 1, "{:?}", notices(client, &kept));
+        assert!(!notices(client, &kept).iter().any(|n| n.contains("left")), "{:?}", notices(client, &kept));
+        assert!(client.conversation(&kept).unwrap().active);
+    }
+    // A chat left open on the dropped one carries on in the kept one.
+    let dropped = if kept == a { &a } else { &b };
+    let (on_dropped, other) = if dropped == &a { (&alice, &bob) } else { (&bob, &alice) };
+    on_dropped.send_text(dropped, "one chat now", None).unwrap();
+    assert_eq!(on_dropped.conversation(dropped).unwrap().id, kept);
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(other, &kept).last().map(String::as_str), Some("one chat now"));
+    // Starting a chat again finds it.
+    assert_eq!(alice.start_direct_chat("bob").unwrap(), kept);
+    assert_eq!(bob.start_direct_chat("alice").unwrap(), kept);
+}
+
+#[test]
+fn a_merged_chat_shows_what_someone_said_before_going_quiet() {
+    let net = Devices::new();
+    let (alice, bob, a, b) = crossed_chats(&net);
+    bob.send_text(&b, "are you there?", None).unwrap();
+    // Bob's phone goes in a drawer: he never sees alice's chat, and nobody
+    // finishes taking him out of whichever is dropped.
+    drop(bob);
+    settle(&[&alice]);
+    settle(&[&alice]);
+    let kept = a.min(b);
+    assert_eq!(only_conversation(&alice), kept);
+    assert_eq!(texts(&alice, &kept), vec!["are you there?"]);
+}
+
+#[test]
+fn a_chat_already_waiting_is_joined_rather_than_doubled() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let a = alice.start_direct_chat("bob").unwrap();
+    // Bob hasn't synced since: starting his own finds hers.
+    assert_eq!(bob.start_direct_chat("alice").unwrap(), a);
+    assert_eq!(only_conversation(&bob), a);
+}
+
 #[test]
 fn a_restarted_chat_carries_on_in_one_chat() {
     let net = Devices::new();
@@ -2051,4 +2229,206 @@ fn only_active(client: &Client) -> String {
     let active: Vec<_> = client.conversations().unwrap().into_iter().filter(|c| c.active).collect();
     assert_eq!(active.len(), 1, "{active:?}");
     active[0].id.clone()
+}
+
+/// The server lets go of everything it has, as it does with messages kept
+/// past its limit (30 days by default).
+fn forget_everything(net: &Devices) {
+    let soon = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 + 1000;
+    messenger_server::forget_messages_before(&net.server.db, soon).unwrap();
+}
+
+#[test]
+fn someone_taken_out_of_a_group_can_be_added_again() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let carol = net.register("carol");
+    let group = alice.create_group("Trip", &["bob".into(), "carol".into()], "").unwrap();
+    alice.send_text(&group, "before", None).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    alice.remove_member(&group, "carol").unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert!(!carol.conversation(&group).unwrap().active);
+
+    alice.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert!(carol.conversation(&group).unwrap().active);
+    assert!(notices(&carol, &group).contains(&"alice added you again".to_string()), "{:?}", notices(&carol, &group));
+    alice.send_text(&group, "welcome back", None).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    carol.send_text(&group, "glad to be back", None).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    // What she had stays, and the chat carries on both ways.
+    assert_eq!(texts(&carol, &group), vec!["before", "welcome back", "glad to be back"]);
+    assert_eq!(texts(&bob, &group).last().map(String::as_str), Some("glad to be back"));
+}
+
+#[test]
+fn messages_gone_before_a_device_came_back_are_noted() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "first", None).unwrap();
+    settle(&[&alice, &bob]);
+    // Bob is away; what alice says is gone before he's back.
+    alice.send_text(&chat, "while you were out", None).unwrap();
+    settle(&[&alice]);
+    forget_everything(&net);
+    settle(&[&bob]);
+    let summary = bob.conversation(&chat).unwrap();
+    assert!(summary.active && !summary.fell_behind);
+    assert!(notices(&bob, &chat).iter().any(|n| n.contains("were lost")), "{:?}", notices(&bob, &chat));
+    assert_eq!(texts(&bob, &chat), vec!["first"]);
+    // The chat carries on, and the news comes once.
+    alice.send_text(&chat, "still here", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&bob, &chat), vec!["first", "still here"]);
+    assert_eq!(notices(&bob, &chat).iter().filter(|n| n.contains("were lost")).count(), 1);
+}
+
+#[test]
+fn a_device_away_too_long_falls_behind_in_a_group_until_added_again() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let carol = net.register("carol");
+    let dave = net.register("dave");
+    let group = alice.create_group("Trip", &["bob".into(), "carol".into()], "").unwrap();
+    settle(&[&alice, &bob, &carol]);
+    // While bob is away the group changes, and that's gone before he's back.
+    alice.add_members(&group, &["dave".into()]).unwrap();
+    alice.send_text(&group, "dave's here", None).unwrap();
+    settle(&[&alice, &carol, &dave]);
+    forget_everything(&net);
+    settle(&[&bob]);
+    let summary = bob.conversation(&group).unwrap();
+    assert!(summary.fell_behind, "{summary:?}");
+    assert!(
+        notices(&bob, &group).iter().any(|n| n.contains("remove you and add you again")),
+        "{:?}",
+        notices(&bob, &group)
+    );
+    assert!(matches!(bob.send_text(&group, "hello?", None), Err(Error::FellBehind)));
+
+    // Carol takes him out and adds him again: he's back.
+    carol.remove_member(&group, "bob").unwrap();
+    settle(&[&alice, &carol, &dave]);
+    carol.add_members(&group, &["bob".into()]).unwrap();
+    settle(&[&alice, &bob, &carol, &dave]);
+    let summary = bob.conversation(&group).unwrap();
+    assert!(summary.active && !summary.fell_behind, "{summary:?}");
+    bob.send_text(&group, "back", None).unwrap();
+    settle(&[&alice, &bob, &carol, &dave]);
+    assert_eq!(texts(&dave, &group).last().map(String::as_str), Some("back"));
+}
+
+#[test]
+fn a_one_to_one_chat_fallen_behind_in_starts_again() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "hi", None).unwrap();
+    settle(&[&alice, &bob]);
+    // While bob is away, alice links a laptop, which changes every chat of
+    // hers, and that's gone before he's back.
+    let laptop = link(&net, &alice, "alice-laptop", "Laptop");
+    settle(&[&alice, &laptop]);
+    forget_everything(&net);
+    settle(&[&bob]);
+    assert!(bob.conversation(&chat).unwrap().fell_behind);
+    assert!(matches!(bob.send_text(&chat, "?", None), Err(Error::FellBehind)));
+
+    let fresh = bob.start_over(&chat).unwrap();
+    assert_ne!(fresh, chat);
+    bob.send_text(&fresh, "sorry, I was away", None).unwrap();
+    settle(&[&alice, &laptop, &bob]);
+    settle(&[&alice, &laptop, &bob]);
+    // Everyone is in the new chat, with the old one folded into it.
+    for client in [&alice, &laptop, &bob] {
+        assert_eq!(only_conversation(client), fresh);
+        let said = texts(client, &fresh);
+        assert!(said.contains(&"sorry, I was away".to_string()), "{said:?}");
+    }
+    assert!(texts(&alice, &fresh).contains(&"hi".to_string()));
+    assert!(texts(&bob, &fresh).contains(&"hi".to_string()));
+    alice.send_text(&fresh, "welcome back", None).unwrap();
+    settle(&[&alice, &laptop, &bob]);
+    assert_eq!(texts(&bob, &fresh).last().map(String::as_str), Some("welcome back"));
+}
+
+#[test]
+fn everyone_in_a_chat_sees_the_same_check() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let carol = net.register("carol");
+    let group = alice.create_group("Trip", &["bob".into()], "").unwrap();
+    settle(&[&alice, &bob]);
+    let before = alice.chat_check(&group).unwrap();
+    assert_eq!(bob.chat_check(&group).unwrap(), before);
+    assert_eq!(before.code.len(), 11, "{}", before.code);
+
+    // A change to the chat moves everyone on, together.
+    alice.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    let after = alice.chat_check(&group).unwrap();
+    assert!(after.epoch > before.epoch);
+    assert_ne!(after.code, before.code);
+    for client in [&bob, &carol] {
+        assert_eq!(client.chat_check(&group).unwrap(), after);
+    }
+
+    // 1:1 chats too, each its own.
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(alice.chat_check(&chat).unwrap(), bob.chat_check(&chat).unwrap());
+    assert_ne!(alice.chat_check(&chat).unwrap().code, after.code);
+}
+
+#[test]
+fn history_a_stopped_link_left_behind_is_swept() {
+    let net = Devices::new();
+    drop(net.register("alice"));
+    // What an older version could leave if it stopped while linking.
+    let transit = net.dir.path().join("alice").join("transit");
+    std::fs::create_dir_all(&transit).unwrap();
+    std::fs::write(transit.join("history-00aa.json"), br#"{"every":"chat"}"#).unwrap();
+    std::fs::write(transit.join("out-0011-0"), b"an upload still going").unwrap();
+    let _alice = net.open("alice");
+    assert!(!transit.join("history-00aa.json").exists());
+    assert!(transit.join("out-0011-0").exists(), "other transfers are left alone");
+}
+
+#[test]
+fn an_encrypted_database_works_the_same_and_stays_encrypted() {
+    let net = Devices::new();
+    let key = [9u8; 32];
+    let dir = net.dir.path().join("alice");
+    let open = |key: Option<&[u8]>| Client::open_with_key(&dir, &net.server.url, key);
+    let alice = open(Some(&key)).unwrap();
+    alice.register("alice").unwrap();
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "sealed at rest", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&bob, &chat), vec!["sealed at rest"]);
+    drop(alice);
+
+    // On disk it can't be read without the key, and can with it.
+    assert!(open(None).is_err());
+    assert!(open(Some(&[1u8; 32])).is_err());
+    let alice = open(Some(&key)).unwrap();
+    assert_eq!(texts(&alice, &chat), vec!["sealed at rest"]);
+    bob.send_text(&chat, "still works", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(texts(&alice, &chat), vec!["sealed at rest", "still works"]);
+
+    // Wiping the device leaves an empty database, still encrypted.
+    alice.wipe_this_device().unwrap();
+    drop(alice);
+    assert!(open(None).is_err());
+    assert!(open(Some(&key)).unwrap().account().unwrap().is_none());
 }

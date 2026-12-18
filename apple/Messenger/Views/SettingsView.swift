@@ -113,6 +113,8 @@ struct SettingsView: View {
                     KitSeparator()
                     KitValue("Server", value: URL(string: account.serverUrl)?.host() ?? account.serverUrl)
                     KitSeparator()
+                    KitLink(label: "Invite someone", hint: "A code to sign up with") { InvitePage() }
+                    KitSeparator()
                     KitLink(label: "Safety numbers", value: safetyCount) { SafetyNumbersView() }
                 }
                 KitCard(radius: 24) {

@@ -10,6 +10,7 @@ struct ConversationInfoView: View {
 
     @State private var members: [MemberView] = []
     @State private var safety: SafetyNumber?
+    @State private var check: ChatCheck?
     @State private var newMembers = ""
     @State private var working = false
     @State private var error: String?
@@ -106,6 +107,18 @@ struct ConversationInfoView: View {
                         InfoHeader(title: "Safety number", detail: "60 digits")
                     } footer: {
                         Text("Compare these digits with \(conversation?.title ?? "them") in person, or scan each other's code. If they match, nobody is listening in the middle.")
+                    }
+                }
+
+                if let check {
+                    Section {
+                        Text(check.code)
+                            .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                            .textSelection(.enabled)
+                    } header: {
+                        InfoHeader(title: "This chat right now", detail: "version \(check.epoch)")
+                    } footer: {
+                        Text("Compare this with everyone in the chat, at the same version. The same code means the server has shown you all the same chat; a different one means it hasn't, so tell the others before you share anything sensitive.")
                     }
                 }
 
@@ -250,6 +263,9 @@ struct ConversationInfoView: View {
             members = try await model.members(of: conversationId)
             if conversation?.kind == .direct && conversation?.active == true {
                 safety = try? await model.safetyNumber(of: conversationId)
+            }
+            if conversation?.active == true && conversation?.fellBehind == false {
+                check = try? await model.chatCheck(of: conversationId)
             }
         } catch {
             self.error = error.userMessage

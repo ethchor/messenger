@@ -112,6 +112,7 @@ private const val BLOCKED = "blocked"
 private const val LINKED_DEVICES = "devices"
 private const val LINK_DEVICE = "link-device"
 private const val RESET_IDENTITY = "reset-identity"
+private const val INVITE = "invite"
 
 /** The pages the first page's rows open. */
 private val CATEGORIES = setOf(PROFILE, ACCOUNT, PRIVACY, SECURITY, CHATS, NOTIFICATIONS)
@@ -138,6 +139,7 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
         page == LINKED_DEVICES -> LinkedDevicesPage(model, onLink = { page = LINK_DEVICE }) { page = MAIN }
         page == LINK_DEVICE -> LinkDevicePage(model) { page = LINKED_DEVICES }
         page == RESET_IDENTITY -> ResetIdentityPage(model) { page = ACCOUNT }
+        page == INVITE -> InvitePage(state, model) { page = MAIN }
         page == RECOVERY_KEY -> {
             val key = state.unconfirmedRecoveryKey
             // Confirming clears the key, which brings Settings back.
@@ -292,6 +294,9 @@ private fun MainPage(
                 KitCard(radius = 24.dp) {
                     KitRow("Recovery key", modifier = Modifier.clickable(role = Role.Button) { open(RECOVERY) }) { recoveryPill(); KitChevron() }
                     ValueRow("Server", host)
+                    KitRow("Invite someone", hint = "A code to sign up with", modifier = Modifier.clickable(role = Role.Button) { open(INVITE) }) {
+                        KitChevron()
+                    }
                     KitRow("Safety numbers", modifier = Modifier.clickable(role = Role.Button) { open(SAFETY_NUMBERS) }) {
                         KitValueText(safetyCount)
                         KitChevron()

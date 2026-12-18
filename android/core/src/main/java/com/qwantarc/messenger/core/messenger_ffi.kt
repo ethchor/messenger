@@ -681,6 +681,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_muted_forever(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_normalize_invite(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_account(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_members(
@@ -690,6 +692,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_begin_link(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_chat_check(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation(
     ): Int
@@ -702,6 +706,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_conversations(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_create_group(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_create_invite(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_current_conversation_id(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_delete_account(
     ): Int
@@ -785,6 +793,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_text(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_server_info(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_archived(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_blocked(
@@ -808,6 +818,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_over(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_sharing_location(
     ): Int
@@ -851,7 +863,7 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_messenger_ffi_fn_free_messengerclient(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_messenger_ffi_fn_constructor_messengerclient_new(`dataDir`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_messenger_ffi_fn_constructor_messengerclient_new(`dataDir`: RustBuffer.ByValue,`serverUrl`: RustBuffer.ByValue,`dbKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_messenger_ffi_fn_method_messengerclient_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -862,6 +874,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_link(`ptr`: Long,`deviceName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_chat_check(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_clear_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -874,6 +888,10 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_conversations(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_create_group(`ptr`: Long,`title`: RustBuffer.ByValue,`usernames`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_create_invite(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_current_conversation_id(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_delete_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -933,7 +951,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_refresh_profile_photo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_messenger_ffi_fn_method_messengerclient_register(`ptr`: Long,`username`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_register(`ptr`: Long,`username`: RustBuffer.ByValue,`invite`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_device(`ptr`: Long,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -956,6 +974,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_pending(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_text(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_server_info(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_archived(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`archived`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -981,6 +1001,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_start_direct_chat(`ptr`: Long,`username`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_start_over(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_start_sharing_location(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`untilMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_stop_sharing_location(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1003,6 +1025,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_fn_func_muted_forever(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
+    external fun uniffi_messenger_ffi_fn_func_normalize_invite(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun ffi_messenger_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_messenger_ffi_rustbuffer_from_bytes(`bytes`: ForeignBytes.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1131,6 +1155,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_func_muted_forever() and 0xFFFF) != 32854) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_func_normalize_invite() and 0xFFFF) != 9532) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_account() and 0xFFFF) != 22644) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1144,6 +1171,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users() and 0xFFFF) != 40144) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() and 0xFFFF) != 616) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() and 0xFFFF) != 55970) {
@@ -1162,6 +1192,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_create_group() and 0xFFFF) != 57379) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_create_invite() and 0xFFFF) != 32424) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_current_conversation_id() and 0xFFFF) != 45088) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_delete_account() and 0xFFFF) != 36753) {
@@ -1251,7 +1287,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo() and 0xFFFF) != 30875) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_register() and 0xFFFF) != 31889) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_register() and 0xFFFF) != 49125) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_device() and 0xFFFF) != 3252) {
@@ -1285,6 +1321,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_text() and 0xFFFF) != 43784) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_server_info() and 0xFFFF) != 38423) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_archived() and 0xFFFF) != 16237) {
@@ -1323,6 +1362,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat() and 0xFFFF) != 5035) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_start_over() and 0xFFFF) != 11933) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_start_sharing_location() and 0xFFFF) != 16641) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1347,7 +1389,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device() and 0xFFFF) != 21496) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_constructor_messengerclient_new() and 0xFFFF) != 20546) {
+    if ((lib.uniffi_messenger_ffi_checksum_constructor_messengerclient_new() and 0xFFFF) != 5093) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -1869,6 +1911,11 @@ public interface MessengerClientInterface {
     fun `blockedUsers`(): List<kotlin.String>
     
     /**
+     * The chat's state right now, to compare with everyone in it.
+     */
+    fun `chatCheck`(`conversationId`: kotlin.String): ChatCheck
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
     fun `clearConversation`(`conversationId`: kotlin.String)
@@ -1891,6 +1938,19 @@ public interface MessengerClientInterface {
      * Makes a group, in one of the group colours (or "" for none).
      */
     fun `createGroup`(`title`: kotlin.String, `usernames`: List<kotlin.String>, `colour`: kotlin.String): kotlin.String
+    
+    /**
+     * A new invite code for someone to sign up with. It works once, for a
+     * week; an account can have 10 waiting at a time.
+     */
+    fun `createInvite`(): Invite
+    
+    /**
+     * The chat `conversation_id` refers to now: itself, or the one it was
+     * merged into when two 1:1 chats with the same person crossed. For a
+     * chat that's open while it drops out of the list.
+     */
+    fun `currentConversationId`(`conversationId`: kotlin.String): kotlin.String
     
     /**
      * Leaves every conversation, deletes the account on the server (the
@@ -2015,7 +2075,11 @@ public interface MessengerClientInterface {
      */
     fun `refreshProfilePhoto`()
     
-    fun `register`(`username`: kotlin.String): Registration
+    /**
+     * Signs up. `invite` is the code a server that lets people in by
+     * invitation needs (see `server_info`); it's ignored by one that doesn't.
+     */
+    fun `register`(`username`: kotlin.String, `invite`: kotlin.String? = null): Registration
     
     /**
      * Signs another device out and takes it out of every chat.
@@ -2071,6 +2135,11 @@ public interface MessengerClientInterface {
     
     fun `sendText`(`conversationId`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String?): kotlin.String
     
+    /**
+     * What the server asks of people signing up. Works before signing up.
+     */
+    fun `serverInfo`(): ServerInfo
+    
     fun `setArchived`(`conversationId`: kotlin.String, `archived`: kotlin.Boolean)
     
     /**
@@ -2123,6 +2192,13 @@ public interface MessengerClientInterface {
     fun `sharedLocations`(): List<SharedLocation>
     
     fun `startDirectChat`(`username`: kotlin.String): kotlin.String
+    
+    /**
+     * Starts a 1:1 chat again after this device fell behind in it
+     * (`fell_behind`): a new chat with the same person that carries on
+     * from the old one. Returns the new chat's id.
+     */
+    fun `startOver`(`conversationId`: kotlin.String): kotlin.String
     
     /**
      * Starts sharing our location in a conversation, or changes until when
@@ -2200,16 +2276,20 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         this.cleanable = null
     }
     /**
-     * Opens the client stored in `data_dir` (created if missing).
+     * Opens the client stored in `data_dir` (created if missing). With
+     * `db_key`, 32 random bytes the app keeps in the Keychain or the Android
+     * Keystore, the database is encrypted (SQLCipher); one from before is
+     * encrypted on the way.
      */
-    constructor(`dataDir`: kotlin.String, `serverUrl`: kotlin.String) :
+    constructor(`dataDir`: kotlin.String, `serverUrl`: kotlin.String, `dbKey`: kotlin.ByteArray? = null) :
         this(UniffiWithHandle, 
     uniffiRustCallWithError(MessengerException) { _status ->
     UniffiLib.uniffi_messenger_ffi_fn_constructor_messengerclient_new(
     
         
         FfiConverterString.lower(`dataDir`),
-        FfiConverterString.lower(`serverUrl`),_status)
+        FfiConverterString.lower(`serverUrl`),
+        FfiConverterOptionalByteArray.lower(`dbKey`),_status)
 }
     )
 
@@ -2373,6 +2453,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * The chat's state right now, to compare with everyone in it.
+     */
+    @Throws(MessengerException::class)override fun `chatCheck`(`conversationId`: kotlin.String): ChatCheck {
+            return FfiConverterTypeChatCheck.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_chat_check(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
     @Throws(MessengerException::class)override fun `clearConversation`(`conversationId`: kotlin.String)
@@ -2462,6 +2560,44 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterString.lower(`title`),
         FfiConverterSequenceString.lower(`usernames`),
         FfiConverterString.lower(`colour`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * A new invite code for someone to sign up with. It works once, for a
+     * week; an account can have 10 waiting at a time.
+     */
+    @Throws(MessengerException::class)override fun `createInvite`(): Invite {
+            return FfiConverterTypeInvite.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_create_invite(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The chat `conversation_id` refers to now: itself, or the one it was
+     * merged into when two 1:1 chats with the same person crossed. For a
+     * chat that's open while it drops out of the list.
+     */
+    @Throws(MessengerException::class)override fun `currentConversationId`(`conversationId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_current_conversation_id(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
 }
     }
     )
@@ -2958,14 +3094,19 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
-    @Throws(MessengerException::class)override fun `register`(`username`: kotlin.String): Registration {
+    /**
+     * Signs up. `invite` is the code a server that lets people in by
+     * invitation needs (see `server_info`); it's ignored by one that doesn't.
+     */
+    @Throws(MessengerException::class)override fun `register`(`username`: kotlin.String, `invite`: kotlin.String?): Registration {
             return FfiConverterTypeRegistration.lift(
     callWithHandle {
     uniffiRustCallWithError(MessengerException) { _status ->
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_register(
         it,
         
-        FfiConverterString.lower(`username`),_status)
+        FfiConverterString.lower(`username`),
+        FfiConverterOptionalString.lower(`invite`),_status)
 }
     }
     )
@@ -3172,6 +3313,23 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    /**
+     * What the server asks of people signing up. Works before signing up.
+     */
+    @Throws(MessengerException::class)override fun `serverInfo`(): ServerInfo {
+            return FfiConverterTypeServerInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_server_info(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(MessengerException::class)override fun `setArchived`(`conversationId`: kotlin.String, `archived`: kotlin.Boolean)
         = 
     callWithHandle {
@@ -3370,6 +3528,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterString.lower(`username`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Starts a 1:1 chat again after this device fell behind in it
+     * (`fell_behind`): a new chat with the same person that carries on
+     * from the old one. Returns the new chat's id.
+     */
+    @Throws(MessengerException::class)override fun `startOver`(`conversationId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_start_over(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
 }
     }
     )
@@ -3718,6 +3896,55 @@ public object FfiConverterTypeAttachmentView: FfiConverterRustBuffer<AttachmentV
 
 
 
+/**
+ * A chat's state right now, to compare with everyone in it: the same code
+ * at the same epoch means the server showed them all the same history.
+ */
+data class ChatCheck (
+    /**
+     * How many changes the chat has been through. Codes compare only at the
+     * same one.
+     */
+    var `epoch`: kotlin.ULong
+    , 
+    /**
+     * 10 digits in two groups of five.
+     */
+    var `code`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeChatCheck: FfiConverterRustBuffer<ChatCheck> {
+    override fun read(buf: ByteBuffer): ChatCheck {
+        return ChatCheck(
+            FfiConverterULong.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ChatCheck) = (
+            FfiConverterULong.allocationSize(value.`epoch`) +
+            FfiConverterString.allocationSize(value.`code`)
+    )
+
+    override fun write(value: ChatCheck, buf: ByteBuffer) {
+            FfiConverterULong.write(value.`epoch`, buf)
+            FfiConverterString.write(value.`code`, buf)
+    }
+}
+
+
+
 data class ConversationSummary (
     var `id`: kotlin.String
     , 
@@ -3797,6 +4024,13 @@ data class ConversationSummary (
      * it's been compared again.
      */
     var `safetyChangedMs`: kotlin.Long?
+    , 
+    /**
+     * This device was away too long and missed changes to the chat, so it
+     * can't follow it any more: a 1:1 chat can be started again
+     * (`start_over`); in a group, someone has to remove us and add us again.
+     */
+    var `fellBehind`: kotlin.Boolean
     
 ){
     
@@ -3833,6 +4067,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -3856,7 +4091,8 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.allocationSize(value.`blocked`) +
             FfiConverterBoolean.allocationSize(value.`vanishMode`) +
             FfiConverterString.allocationSize(value.`colour`) +
-            FfiConverterOptionalLong.allocationSize(value.`safetyChangedMs`)
+            FfiConverterOptionalLong.allocationSize(value.`safetyChangedMs`) +
+            FfiConverterBoolean.allocationSize(value.`fellBehind`)
     )
 
     override fun write(value: ConversationSummary, buf: ByteBuffer) {
@@ -3880,6 +4116,51 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.write(value.`vanishMode`, buf)
             FfiConverterString.write(value.`colour`, buf)
             FfiConverterOptionalLong.write(value.`safetyChangedMs`, buf)
+            FfiConverterBoolean.write(value.`fellBehind`, buf)
+    }
+}
+
+
+
+/**
+ * A code someone can sign up with: it works once, until `expires_at_ms`.
+ */
+data class Invite (
+    /**
+     * As people type it: "XXXX-XXXX-XXXX-XXXX".
+     */
+    var `code`: kotlin.String
+    , 
+    var `expiresAtMs`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeInvite: FfiConverterRustBuffer<Invite> {
+    override fun read(buf: ByteBuffer): Invite {
+        return Invite(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Invite) = (
+            FfiConverterString.allocationSize(value.`code`) +
+            FfiConverterULong.allocationSize(value.`expiresAtMs`)
+    )
+
+    override fun write(value: Invite, buf: ByteBuffer) {
+            FfiConverterString.write(value.`code`, buf)
+            FfiConverterULong.write(value.`expiresAtMs`, buf)
     }
 }
 
@@ -4755,6 +5036,45 @@ public object FfiConverterTypeSafetyNumber: FfiConverterRustBuffer<SafetyNumber>
     override fun write(value: SafetyNumber, buf: ByteBuffer) {
             FfiConverterString.write(value.`digits`, buf)
             FfiConverterString.write(value.`qrPayload`, buf)
+    }
+}
+
+
+
+/**
+ * What a server asks of people signing up.
+ */
+data class ServerInfo (
+    /**
+     * Signing up needs an invite code: show a field for it.
+     */
+    var `inviteOnly`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
+    override fun read(buf: ByteBuffer): ServerInfo {
+        return ServerInfo(
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ServerInfo) = (
+            FfiConverterBoolean.allocationSize(value.`inviteOnly`)
+    )
+
+    override fun write(value: ServerInfo, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`inviteOnly`, buf)
     }
 }
 
@@ -6077,6 +6397,22 @@ public object FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer<Lis
     UniffiLib.uniffi_messenger_ffi_fn_func_muted_forever(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * An invite code as someone typed it, written the way the server expects
+         * ("XXXX-XXXX-XXXX-XXXX"), or nil if it can't be one. Forgives case, spaces,
+         * dashes, and O, I or L typed for 0 or 1.
+         */ fun `normalizeInvite`(`text`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_normalize_invite(
+    
+        
+        FfiConverterString.lower(`text`),_status)
 }
     )
     }

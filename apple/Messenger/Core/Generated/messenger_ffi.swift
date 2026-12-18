@@ -674,6 +674,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func blockedUsers() throws  -> [String]
     
     /**
+     * The chat's state right now, to compare with everyone in it.
+     */
+    func chatCheck(conversationId: String) throws  -> ChatCheck
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
     func clearConversation(conversationId: String) throws 
@@ -696,6 +701,19 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Makes a group, in one of the group colours (or "" for none).
      */
     func createGroup(title: String, usernames: [String], colour: String) throws  -> String
+    
+    /**
+     * A new invite code for someone to sign up with. It works once, for a
+     * week; an account can have 10 waiting at a time.
+     */
+    func createInvite() throws  -> Invite
+    
+    /**
+     * The chat `conversation_id` refers to now: itself, or the one it was
+     * merged into when two 1:1 chats with the same person crossed. For a
+     * chat that's open while it drops out of the list.
+     */
+    func currentConversationId(conversationId: String) throws  -> String
     
     /**
      * Leaves every conversation, deletes the account on the server (the
@@ -820,7 +838,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func refreshProfilePhoto() throws 
     
-    func register(username: String) throws  -> Registration
+    /**
+     * Signs up. `invite` is the code a server that lets people in by
+     * invitation needs (see `server_info`); it's ignored by one that doesn't.
+     */
+    func register(username: String, invite: String?) throws  -> Registration
     
     /**
      * Signs another device out and takes it out of every chat.
@@ -876,6 +898,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     
     func sendText(conversationId: String, text: String, replyTo: String?) throws  -> String
     
+    /**
+     * What the server asks of people signing up. Works before signing up.
+     */
+    func serverInfo() throws  -> ServerInfo
+    
     func setArchived(conversationId: String, archived: Bool) throws 
     
     /**
@@ -928,6 +955,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func sharedLocations() throws  -> [SharedLocation]
     
     func startDirectChat(username: String) throws  -> String
+    
+    /**
+     * Starts a 1:1 chat again after this device fell behind in it
+     * (`fell_behind`): a new chat with the same person that carries on
+     * from the old one. Returns the new chat's id.
+     */
+    func startOver(conversationId: String) throws  -> String
     
     /**
      * Starts sharing our location in a conversation, or changes until when
@@ -1018,15 +1052,19 @@ open class MessengerClient: MessengerClientProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_messenger_ffi_fn_clone_messengerclient(self.handle, $0) }
     }
     /**
-     * Opens the client stored in `data_dir` (created if missing).
+     * Opens the client stored in `data_dir` (created if missing). With
+     * `db_key`, 32 random bytes the app keeps in the Keychain or the Android
+     * Keystore, the database is encrypted (SQLCipher); one from before is
+     * encrypted on the way.
      */
-public convenience init(dataDir: String, serverUrl: String)throws  {
+public convenience init(dataDir: String, serverUrl: String, dbKey: Data? = nil)throws  {
     let handle =
         try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_constructor_messengerclient_new(
         FfiConverterString.lower(dataDir),
-        FfiConverterString.lower(serverUrl),uniffiCallStatus
+        FfiConverterString.lower(serverUrl),
+        FfiConverterOptionData.lower(dbKey),uniffiCallStatus
     )
 }
     self.init(unsafeFromHandle: handle)
@@ -1102,6 +1140,19 @@ open func blockedUsers()throws  -> [String]  {
 }
     
     /**
+     * The chat's state right now, to compare with everyone in it.
+     */
+open func chatCheck(conversationId: String)throws  -> ChatCheck  {
+    return try  FfiConverterTypeChatCheck_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_chat_check(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
 open func clearConversation(conversationId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -1164,6 +1215,34 @@ open func createGroup(title: String, usernames: [String], colour: String)throws 
         FfiConverterString.lower(title),
         FfiConverterSequenceString.lower(usernames),
         FfiConverterString.lower(colour),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * A new invite code for someone to sign up with. It works once, for a
+     * week; an account can have 10 waiting at a time.
+     */
+open func createInvite()throws  -> Invite  {
+    return try  FfiConverterTypeInvite_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_create_invite(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The chat `conversation_id` refers to now: itself, or the one it was
+     * merged into when two 1:1 chats with the same person crossed. For a
+     * chat that's open while it drops out of the list.
+     */
+open func currentConversationId(conversationId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_current_conversation_id(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
 }
@@ -1512,12 +1591,17 @@ open func refreshProfilePhoto()throws   {try rustCallWithError(FfiConverterTypeM
 }
 }
     
-open func register(username: String)throws  -> Registration  {
+    /**
+     * Signs up. `invite` is the code a server that lets people in by
+     * invitation needs (see `server_info`); it's ignored by one that doesn't.
+     */
+open func register(username: String, invite: String? = nil)throws  -> Registration  {
     return try  FfiConverterTypeRegistration_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_register(
             self.uniffiCloneHandle(),
-        FfiConverterString.lower(username),uniffiCallStatus
+        FfiConverterString.lower(username),
+        FfiConverterOptionString.lower(invite),uniffiCallStatus
     )
 })
 }
@@ -1666,6 +1750,18 @@ open func sendText(conversationId: String, text: String, replyTo: String?)throws
 })
 }
     
+    /**
+     * What the server asks of people signing up. Works before signing up.
+     */
+open func serverInfo()throws  -> ServerInfo  {
+    return try  FfiConverterTypeServerInfo_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_server_info(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func setArchived(conversationId: String, archived: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_set_archived(
@@ -1807,6 +1903,21 @@ open func startDirectChat(username: String)throws  -> String  {
     uniffi_messenger_ffi_fn_method_messengerclient_start_direct_chat(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(username),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Starts a 1:1 chat again after this device fell behind in it
+     * (`fell_behind`): a new chat with the same person that carries on
+     * from the old one. Returns the new chat's id.
+     */
+open func startOver(conversationId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_start_over(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
 }
@@ -2156,6 +2267,78 @@ public func FfiConverterTypeAttachmentView_lower(_ value: AttachmentView) -> Rus
 }
 
 
+/**
+ * A chat's state right now, to compare with everyone in it: the same code
+ * at the same epoch means the server showed them all the same history.
+ */
+public struct ChatCheck: Equatable, Hashable {
+    /**
+     * How many changes the chat has been through. Codes compare only at the
+     * same one.
+     */
+    public var epoch: UInt64
+    /**
+     * 10 digits in two groups of five.
+     */
+    public var code: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * How many changes the chat has been through. Codes compare only at the
+         * same one.
+         */epoch: UInt64, 
+        /**
+         * 10 digits in two groups of five.
+         */code: String) {
+        self.epoch = epoch
+        self.code = code
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ChatCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeChatCheck: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ChatCheck {
+        return
+            try ChatCheck(
+                epoch: FfiConverterUInt64.read(from: &buf), 
+                code: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ChatCheck, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.epoch, into: &buf)
+        FfiConverterString.write(value.code, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatCheck_lift(_ buf: RustBuffer) throws -> ChatCheck {
+    return try FfiConverterTypeChatCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeChatCheck_lower(_ value: ChatCheck) -> RustBuffer {
+    return FfiConverterTypeChatCheck.lower(value)
+}
+
+
 public struct ConversationSummary: Equatable, Hashable {
     public var id: String
     public var kind: ConversationKind
@@ -2216,6 +2399,12 @@ public struct ConversationSummary: Equatable, Hashable {
      * it's been compared again.
      */
     public var safetyChangedMs: Int64?
+    /**
+     * This device was away too long and missed changes to the chat, so it
+     * can't follow it any more: a 1:1 chat can be started again
+     * (`start_over`); in a group, someone has to remove us and add us again.
+     */
+    public var fellBehind: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2258,7 +2447,12 @@ public struct ConversationSummary: Equatable, Hashable {
         /**
          * 1:1 chats: when the other person's safety number changed, until
          * it's been compared again.
-         */safetyChangedMs: Int64?) {
+         */safetyChangedMs: Int64?, 
+        /**
+         * This device was away too long and missed changes to the chat, so it
+         * can't follow it any more: a 1:1 chat can be started again
+         * (`start_over`); in a group, someone has to remove us and add us again.
+         */fellBehind: Bool) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -2279,6 +2473,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.vanishMode = vanishMode
         self.colour = colour
         self.safetyChangedMs = safetyChangedMs
+        self.fellBehind = fellBehind
     }
 
     
@@ -2316,7 +2511,8 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 blocked: FfiConverterBool.read(from: &buf), 
                 vanishMode: FfiConverterBool.read(from: &buf), 
                 colour: FfiConverterString.read(from: &buf), 
-                safetyChangedMs: FfiConverterOptionInt64.read(from: &buf)
+                safetyChangedMs: FfiConverterOptionInt64.read(from: &buf), 
+                fellBehind: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -2341,6 +2537,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterBool.write(value.vanishMode, into: &buf)
         FfiConverterString.write(value.colour, into: &buf)
         FfiConverterOptionInt64.write(value.safetyChangedMs, into: &buf)
+        FfiConverterBool.write(value.fellBehind, into: &buf)
     }
 }
 
@@ -2357,6 +2554,69 @@ public func FfiConverterTypeConversationSummary_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeConversationSummary_lower(_ value: ConversationSummary) -> RustBuffer {
     return FfiConverterTypeConversationSummary.lower(value)
+}
+
+
+/**
+ * A code someone can sign up with: it works once, until `expires_at_ms`.
+ */
+public struct Invite: Equatable, Hashable {
+    /**
+     * As people type it: "XXXX-XXXX-XXXX-XXXX".
+     */
+    public var code: String
+    public var expiresAtMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * As people type it: "XXXX-XXXX-XXXX-XXXX".
+         */code: String, expiresAtMs: UInt64) {
+        self.code = code
+        self.expiresAtMs = expiresAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Invite: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeInvite: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Invite {
+        return
+            try Invite(
+                code: FfiConverterString.read(from: &buf), 
+                expiresAtMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Invite, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterUInt64.write(value.expiresAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInvite_lift(_ buf: RustBuffer) throws -> Invite {
+    return try FfiConverterTypeInvite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeInvite_lower(_ value: Invite) -> RustBuffer {
+    return FfiConverterTypeInvite.lower(value)
 }
 
 
@@ -3486,6 +3746,65 @@ public func FfiConverterTypeSafetyNumber_lift(_ buf: RustBuffer) throws -> Safet
 #endif
 public func FfiConverterTypeSafetyNumber_lower(_ value: SafetyNumber) -> RustBuffer {
     return FfiConverterTypeSafetyNumber.lower(value)
+}
+
+
+/**
+ * What a server asks of people signing up.
+ */
+public struct ServerInfo: Equatable, Hashable {
+    /**
+     * Signing up needs an invite code: show a field for it.
+     */
+    public var inviteOnly: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Signing up needs an invite code: show a field for it.
+         */inviteOnly: Bool) {
+        self.inviteOnly = inviteOnly
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ServerInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ServerInfo {
+        return
+            try ServerInfo(
+                inviteOnly: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ServerInfo, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.inviteOnly, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerInfo_lift(_ buf: RustBuffer) throws -> ServerInfo {
+    return try FfiConverterTypeServerInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerInfo_lower(_ value: ServerInfo) -> RustBuffer {
+    return FfiConverterTypeServerInfo.lower(value)
 }
 
 
@@ -4938,6 +5257,19 @@ public func mutedForever() -> Int64  {
     )
 })
 }
+/**
+ * An invite code as someone typed it, written the way the server expects
+ * ("XXXX-XXXX-XXXX-XXXX"), or nil if it can't be one. Forgives case, spaces,
+ * dashes, and O, I or L typed for 0 or 1.
+ */
+public func normalizeInvite(text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_normalize_invite(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -4963,6 +5295,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_func_muted_forever() != 32854) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_func_normalize_invite() != 9532) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_account() != 22644) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4976,6 +5311,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users() != 40144) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() != 616) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() != 55970) {
@@ -4994,6 +5332,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_create_group() != 57379) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_create_invite() != 32424) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_current_conversation_id() != 45088) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_delete_account() != 36753) {
@@ -5083,7 +5427,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo() != 30875) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_register() != 31889) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_register() != 49125) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_device() != 3252) {
@@ -5117,6 +5461,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_text() != 43784) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_server_info() != 38423) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_archived() != 16237) {
@@ -5155,6 +5502,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat() != 5035) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_start_over() != 11933) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_start_sharing_location() != 16641) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5179,7 +5529,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device() != 21496) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_constructor_messengerclient_new() != 20546) {
+    if (uniffi_messenger_ffi_checksum_constructor_messengerclient_new() != 5093) {
         return InitializationResult.apiChecksumMismatch
     }
 

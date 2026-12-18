@@ -39,6 +39,8 @@ async fn start() -> Server {
         retention: std::time::Duration::from_secs(3600),
         push: Default::default(),
         blobs: Default::default(),
+        rate_limits: true,
+        invite_only: false,
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -93,6 +95,7 @@ impl Server {
             timestamp_ms: timestamp,
             identity_signature: account_key.sign(&payload).to_bytes().to_vec(),
             recovery_signature: recovery.sign(&payload).to_bytes().to_vec(),
+            invite: None,
         };
         let response = self.http.post(format!("{}/v1/accounts", self.url)).json(&request).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK, "{}", response.text().await.unwrap());

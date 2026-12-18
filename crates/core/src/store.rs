@@ -2,7 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use crate::Result;
+use crate::{Error, Result};
 
 const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (
@@ -91,6 +91,53 @@ CREATE TABLE IF NOT EXISTS ops (
     created_at      INTEGER NOT NULL
 );
 "#;
+
+fn apply_key(conn: &Connection, key: &[u8]) -> Result<()> {
+    conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", hex::encode(key)))?;
+    Ok(())
+}
+
+/// A database written before encryption, read whole into an encrypted copy
+/// that then takes its place in one rename. If the app stops halfway, the
+/// old file is still whole and this runs again next time.
+fn encrypt_plaintext_database(path: &std::path::Path, key: &[u8]) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let side = |suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        std::path::PathBuf::from(name)
+    };
+    // A plain database starts with SQLite's header; an encrypted one, with
+    // random salt. Anything else (empty, encrypted already) is left alone.
+    let mut header = [0u8; 16];
+    let plain_header =
+        std::fs::File::open(path).and_then(|mut file| std::io::Read::read_exact(&mut file, &mut header)).is_ok()
+            && &header == b"SQLite format 3\0";
+    if !plain_header {
+        return Ok(());
+    }
+    let encrypting = side(".encrypting");
+    let _ = std::fs::remove_file(&encrypting);
+    {
+        let plain = Connection::open(path)?;
+        let version: i64 = plain.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        plain.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
+        plain.execute(
+            "ATTACH DATABASE ?1 AS encrypted KEY ?2",
+            params![encrypting.to_string_lossy(), format!("x'{}'", hex::encode(key))],
+        )?;
+        plain.query_row("SELECT sqlcipher_export('encrypted')", [], |_| Ok(()))?;
+        plain.execute_batch(&format!("PRAGMA encrypted.user_version = {version}; DETACH DATABASE encrypted;"))?;
+    }
+    // The old journal belongs to the plain file; it mustn't meet the new one.
+    for suffix in ["-wal", "-shm"] {
+        let _ = std::fs::remove_file(side(suffix));
+    }
+    std::fs::rename(&encrypting, path).map_err(|e| Error::Storage(format!("encrypting the database: {e}")))?;
+    Ok(())
+}
 
 /// Schema changes after the first release, applied in order on open. `PRAGMA
 /// user_version` records how many have run. Append only.
@@ -271,6 +318,19 @@ const MIGRATIONS: &[&str] = &[
             AND m2.seq IS NOT NULL AND m2.local_id < messages.local_id ORDER BY m2.local_id DESC LIMIT 1), 0)
     WHERE system = 1 AND seq IS NULL;
     "#,
+    // 14: two 1:1 chats with one person, started at the same moment. Every
+    // device keeps the same one; the other is merged into it (see
+    // fold_merged), its messages placed `merge_offset` epochs lower.
+    r#"
+    ALTER TABLE conversations ADD COLUMN merged_into BLOB;
+    ALTER TABLE conversations ADD COLUMN merge_offset INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // 15: chats this device fell behind in: it was away longer than the
+    // server keeps messages and missed a change to the chat, so it can't
+    // follow it any more (see Client::start_over).
+    r#"
+    ALTER TABLE conversations ADD COLUMN fell_behind INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// Where a note made on this device goes: just after the newest message
@@ -352,8 +412,28 @@ pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-pub fn open(path: &std::path::Path) -> Result<Connection> {
+/// SQLCipher's raw keys are this long: no password stretching, so opening
+/// is quick; the apps keep the key in the Keychain or the Android Keystore.
+pub const DB_KEY_LEN: usize = 32;
+
+/// Opens (or creates) the database at `path`, encrypted with `key` if one is
+/// given. A database written before it was encrypted is encrypted in place
+/// first. Without a key it's plain SQLite, as for the CLI and tests.
+pub fn open_with_key(path: &std::path::Path, key: Option<&[u8]>) -> Result<Connection> {
+    if let Some(key) = key {
+        if key.len() != DB_KEY_LEN {
+            return Err(Error::InvalidInput(format!("the database key must be {DB_KEY_LEN} bytes")));
+        }
+        encrypt_plaintext_database(path, key)?;
+    }
     let mut conn = Connection::open(path)?;
+    if let Some(key) = key {
+        apply_key(&conn, key)?;
+    }
+    // A wrong key, or none for an encrypted database, shows here: the first
+    // page can't be read.
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
+        .map_err(|_| Error::Storage("the database can't be opened with this key".into()))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // FULL: a commit acknowledged to the server must survive power loss.
     conn.pragma_update(None, "synchronous", "FULL")?;
@@ -505,7 +585,7 @@ pub fn active_direct_with(conn: &Connection, username: &str) -> Result<Option<Co
         .query_row(
             &format!(
                 "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE kind = 1 AND active = 1 AND peer_username = ?1 \
-                 ORDER BY created_at LIMIT 1"
+                 AND merged_into IS NULL ORDER BY created_at LIMIT 1"
             ),
             params![username],
             conversation_from_row,
@@ -728,6 +808,7 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
     let old: Vec<Vec<u8>> = {
         let mut stmt = conn.prepare(
             "SELECT id FROM conversations WHERE kind = 1 AND active = 0 AND peer_username = ?1 AND id != ?2 \
+             AND merged_into IS NULL \
              AND id NOT IN (SELECT conversation_id FROM conversation_prefs WHERE hidden = 1) ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map(params![peer, into], |r| r.get(0))?;
@@ -779,6 +860,207 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
         conn.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
     }
     Ok(old.len())
+}
+
+/// How far below a chat's oldest message one merged into it goes: well under
+/// anything it has, its own epochs kept in order.
+const MERGE_GAP: i64 = 1_000_000;
+
+/// Active 1:1 chats with `username` not merged into another, by group id.
+pub fn unmerged_directs_with(conn: &Connection, username: &str) -> Result<Vec<ConversationRow>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE kind = 1 AND active = 1 AND peer_username = ?1 \
+         AND merged_into IS NULL ORDER BY id"
+    ))?;
+    let rows = stmt.query_map(params![username], conversation_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// Merges the 1:1 chat `from` into `into`, with the same person: what's in
+/// it, and what arrives in it from now on, moves over (see [`fold_merged`]),
+/// below everything `into` has.
+pub fn set_merged_into(conn: &Connection, from: &[u8], into: &[u8]) -> Result<()> {
+    let floor: i64 = conn.query_row(
+        "SELECT MIN(COALESCE(MIN(epoch), 0), 0) FROM messages WHERE conversation_id = ?1",
+        params![into],
+        |r| r.get(0),
+    )?;
+    conn.execute(
+        "UPDATE conversations SET merged_into = ?2, merge_offset = ?3 WHERE id = ?1",
+        params![from, into, floor - MERGE_GAP],
+    )?;
+    Ok(())
+}
+
+/// Our messages still to go out in `from`, moved to `into` to go out there
+/// instead, encrypted for its group when they're sent; files still uploading
+/// go with them. Ones the server has already taken stay, to be folded once
+/// they're back. Commits, Welcomes and the like belong to `from`'s group and
+/// stay too.
+pub fn move_unsent(conn: &Connection, from: &[u8], into: &[u8]) -> Result<()> {
+    conn.execute(
+        "UPDATE outbox SET conversation_id = ?2, state = ?3, mailbox = NULL, epoch = NULL, prev_commit_seq = NULL, \
+         payload = NULL, seq = NULL \
+         WHERE conversation_id = ?1 AND kind = ?4 AND plaintext IS NOT NULL AND latest_only = 0 AND ephemeral = 0 \
+         AND state IN (?3, ?5, ?6)",
+        params![
+            from,
+            into,
+            outbox_state::QUEUED,
+            messenger_protocol::api::MessageKind::Application.as_i64(),
+            outbox_state::READY,
+            outbox_state::CONFLICT
+        ],
+    )?;
+    conn.execute(
+        "UPDATE OR IGNORE messages SET conversation_id = ?2 \
+         WHERE conversation_id = ?1 AND system = 0 AND seq IS NULL \
+         AND content_id NOT IN (SELECT content_id FROM outbox WHERE conversation_id = ?1 AND content_id IS NOT NULL)",
+        params![from, into],
+    )?;
+    conn.execute(
+        "UPDATE OR IGNORE attachments SET conversation_id = ?2 \
+         WHERE conversation_id = ?1 AND content_id IN (SELECT content_id FROM messages WHERE conversation_id = ?2)",
+        params![from, into],
+    )?;
+    Ok(())
+}
+
+/// Marks a chat this device fell behind in: it can't read or send there any
+/// more, so what was waiting to go out has failed, and nothing more is
+/// fetched for it.
+pub fn set_fell_behind(conn: &Connection, id: &[u8]) -> Result<()> {
+    conn.execute("UPDATE conversations SET fell_behind = 1 WHERE id = ?1", params![id])?;
+    conn.execute(
+        "UPDATE messages SET status = ?2 WHERE conversation_id = ?1 AND status = ?3",
+        params![id, message_status::FAILED, message_status::SENDING],
+    )?;
+    for table in ["outbox", "ops", "location_shares"] {
+        conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
+    }
+    Ok(())
+}
+
+/// Ends a chat on this device alone: for one that can't go on (this device
+/// fell behind in it, or the other side started it again).
+pub fn end_conversation_locally(conn: &Connection, id: &[u8]) -> Result<()> {
+    conn.execute("UPDATE conversations SET active = 0 WHERE id = ?1", params![id])?;
+    for table in ["outbox", "ops", "location_shares", "locations", "wake_tokens"] {
+        conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
+    }
+    Ok(())
+}
+
+/// What a group's old membership left behind, before joining it again.
+pub fn clear_group_state(conn: &Connection, id: &[u8]) -> Result<()> {
+    for table in ["outbox", "ops", "location_shares", "locations", "wake_tokens"] {
+        conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
+    }
+    conn.execute("UPDATE conversations SET fell_behind = 0 WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn fell_behind(conn: &Connection, id: &[u8]) -> Result<bool> {
+    Ok(conn
+        .query_row("SELECT fell_behind FROM conversations WHERE id = ?1", params![id], |r| r.get::<_, i64>(0))
+        .optional()?
+        .is_some_and(|v| v != 0))
+}
+
+/// Chats this device fell behind in.
+pub fn fell_behind_ids(conn: &Connection) -> Result<std::collections::HashSet<Vec<u8>>> {
+    let mut stmt = conn.prepare("SELECT id FROM conversations WHERE fell_behind = 1")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The chat `id` was merged into, if it was (and so on, if that one was
+/// too); otherwise `id` itself.
+pub fn resolve_merged(conn: &Connection, id: &[u8]) -> Result<Vec<u8>> {
+    let mut id = id.to_vec();
+    for _ in 0..8 {
+        let next: Option<Vec<u8>> = conn
+            .query_row("SELECT merged_into FROM conversations WHERE id = ?1", params![id], |r| r.get(0))
+            .optional()?
+            .flatten();
+        match next {
+            Some(next) => id = next,
+            None => break,
+        }
+    }
+    Ok(id)
+}
+
+/// Chats merged into another: the list leaves them out.
+pub fn merged_ids(conn: &Connection) -> Result<std::collections::HashSet<Vec<u8>>> {
+    let mut stmt = conn.prepare("SELECT id FROM conversations WHERE merged_into IS NOT NULL")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Moves what's arrived in each merged chat into the chat it was merged
+/// into: messages the server has placed, with their reactions, receipts and
+/// files, and how many are unread. A merged chat's own notes ("Bob started
+/// this chat") aren't kept. Messages still on their way stay until they're
+/// sent, since sending finds them where they are; once the merged chat has
+/// ended, what's left moves too (unsent, as failed) and it goes. Returns the
+/// chats something moved into, and files left over, to delete once committed.
+pub fn fold_merged(conn: &Connection) -> Result<(Vec<Vec<u8>>, Vec<String>)> {
+    let merged: Vec<(Vec<u8>, Vec<u8>, i64, bool)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, merged_into, merge_offset, active FROM conversations WHERE merged_into IS NOT NULL")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut changed = Vec::new();
+    let mut files = Vec::new();
+    for (from, into, offset, active) in merged {
+        if conversation(conn, &into)?.is_none() {
+            // What it was merged into is gone (deleted from this device): so is it.
+            files.extend(purge_conversation(conn, &from)?);
+            continue;
+        }
+        conn.execute("DELETE FROM messages WHERE conversation_id = ?1 AND system = 1", params![from])?;
+        if !active {
+            conn.execute(
+                "UPDATE messages SET status = ?2 WHERE conversation_id = ?1 AND status = ?3",
+                params![from, message_status::FAILED, message_status::SENDING],
+            )?;
+        }
+        let placed = if active { " AND seq IS NOT NULL" } else { "" };
+        let moved = conn.execute(
+            &format!(
+                "UPDATE OR IGNORE messages SET conversation_id = ?2, epoch = epoch + ?3 WHERE conversation_id = ?1{placed}"
+            ),
+            params![from, into, offset],
+        )?;
+        for (table, column) in [("reactions", "target"), ("read_receipts", "target"), ("attachments", "content_id")] {
+            conn.execute(
+                &format!(
+                    "UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1 \
+                     AND {column} IN (SELECT content_id FROM messages WHERE conversation_id = ?2)"
+                ),
+                params![from, into],
+            )?;
+        }
+        if moved > 0 {
+            conn.execute(
+                "UPDATE conversations SET unread = unread + (SELECT unread FROM conversations WHERE id = ?1), \
+                 updated_at = MAX(updated_at, (SELECT updated_at FROM conversations WHERE id = ?1)) WHERE id = ?2",
+                params![from, into],
+            )?;
+            conn.execute("UPDATE conversations SET unread = 0 WHERE id = ?1", params![from])?;
+            changed.push(into.clone());
+        }
+        if !active {
+            conn.execute(
+                "UPDATE OR IGNORE conversation_prefs SET conversation_id = ?2 WHERE conversation_id = ?1",
+                params![from, into],
+            )?;
+            files.extend(purge_conversation(conn, &from)?);
+        }
+    }
+    Ok((changed, files))
 }
 
 /// Saves the sync position fields of a conversation.
@@ -2005,6 +2287,52 @@ pub fn is_forwarded_message(conn: &Connection, conversation_id: &[u8], content_i
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PLAIN_HEADER: &[u8] = b"SQLite format 3\0";
+
+    fn header(path: &std::path::Path) -> Vec<u8> {
+        std::fs::read(path).unwrap()[..16].to_vec()
+    }
+
+    #[test]
+    fn an_encrypted_database_opens_only_with_its_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let key = [7u8; DB_KEY_LEN];
+        {
+            let conn = open_with_key(&path, Some(&key)).unwrap();
+            meta_set(&conn, "hello", b"world").unwrap();
+        }
+        assert_ne!(header(&path), PLAIN_HEADER);
+        let conn = open_with_key(&path, Some(&key)).unwrap();
+        assert_eq!(meta_get(&conn, "hello").unwrap().as_deref(), Some(&b"world"[..]));
+        drop(conn);
+        assert!(open_with_key(&path, None).is_err());
+        assert!(open_with_key(&path, Some(&[8u8; DB_KEY_LEN])).is_err());
+        assert!(open_with_key(&path, Some(&[7u8; 16])).is_err());
+    }
+
+    #[test]
+    fn a_plain_database_is_encrypted_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let version = {
+            let conn = open_with_key(&path, None).unwrap();
+            meta_set(&conn, "kept", b"through it").unwrap();
+            conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap()
+        };
+        assert_eq!(header(&path), PLAIN_HEADER);
+        let key = [3u8; DB_KEY_LEN];
+        let conn = open_with_key(&path, Some(&key)).unwrap();
+        assert_eq!(meta_get(&conn, "kept").unwrap().as_deref(), Some(&b"through it"[..]));
+        assert_eq!(conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0)).unwrap(), version);
+        drop(conn);
+        assert_ne!(header(&path), PLAIN_HEADER);
+        assert!(!dir.path().join("db.encrypting").exists());
+        // Opening again finds it encrypted already.
+        let conn = open_with_key(&path, Some(&key)).unwrap();
+        assert_eq!(meta_get(&conn, "kept").unwrap().as_deref(), Some(&b"through it"[..]));
+    }
 
     #[test]
     fn migrations_upgrade_a_first_release_database() {

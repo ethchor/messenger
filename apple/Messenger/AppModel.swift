@@ -127,8 +127,10 @@ final class AppModel {
     private func open(serverURL: String) async throws {
         if client != nil, openedURL == serverURL { return }
         let directory = try AppFiles.dataDirectory().path
+        // The database is encrypted with a key that never leaves the Keychain.
+        let key = try DatabaseKey.load()
         client = nil
-        client = try await core.run { try MessengerClient(dataDir: directory, serverUrl: serverURL) }
+        client = try await core.run { try MessengerClient(dataDir: directory, serverUrl: serverURL, dbKey: key) }
         openedURL = serverURL
     }
 
@@ -193,11 +195,13 @@ final class AppModel {
         return url
     }
 
-    func register(username: String) async {
+    /// Signs up. `invite` is the code a server that lets people in by
+    /// invitation asks for.
+    func register(username: String, invite: String? = nil) async {
         await whileBusy {
             try await self.open(serverURL: self.normalizedServerURL())
             let client = try self.requireClient()
-            let registration = try await self.core.run { try client.register(username: username) }
+            let registration = try await self.core.run { try client.register(username: username, invite: invite) }
             self.account = registration.account
             self.phase = .recoveryKey(registration.recoveryKey)
         }
@@ -224,6 +228,18 @@ final class AppModel {
     }
 
     // MARK: - Account settings (these throw so the settings screen can show errors inline)
+
+    /// A new invite code for someone to sign up with: it works once, for a week.
+    func createInvite() async throws -> Invite {
+        let client = try requireClient()
+        return try await core.run { try client.createInvite() }
+    }
+
+    /// Whether this account's server asks new people for an invite code.
+    func serverInviteOnly() async throws -> Bool {
+        let client = try requireClient()
+        return try await core.run { try client.serverInfo() }.inviteOnly
+    }
 
     /// Replaces the recovery key. The old one stops working at once.
     func newRecoveryKey() async throws -> String {
@@ -458,6 +474,13 @@ final class AppModel {
         if let list = try? await core.run({ try client.conversations() }) {
             conversations = list
             notifications.setBadge(Self.badge(list))
+            // A chat open on screen that was merged into another with the same
+            // person (both started one at once) carries on in that one.
+            if let open = selectedConversationId, !list.contains(where: { $0.id == open }),
+               let current = try? await core.run({ try client.currentConversationId(conversationId: open) }),
+               current != open, list.contains(where: { $0.id == current }) {
+                selectedConversationId = current
+            }
         }
     }
 
@@ -901,6 +924,15 @@ final class AppModel {
         selectedConversationId = id
     }
 
+    /// Starts a 1:1 chat again after this device fell behind in it, and
+    /// opens the new one, which carries on from the old.
+    func startOver(_ conversationId: String) async throws {
+        let client = try requireClient()
+        let id = try await core.run { try client.startOver(conversationId: conversationId) }
+        await refreshConversations()
+        selectedConversationId = id
+    }
+
     func createGroup(title: String, usernames: [String], colour: String = "") async throws {
         let client = try requireClient()
         let id = try await core.run { try client.createGroup(title: title, usernames: usernames, colour: colour) }
@@ -953,6 +985,12 @@ final class AppModel {
     func safetyNumber(of conversationId: String) async throws -> SafetyNumber {
         let client = try requireClient()
         return try await core.run { try client.safetyNumber(conversationId: conversationId) }
+    }
+
+    /// The chat's state right now, to compare with everyone in it.
+    func chatCheck(of conversationId: String) async throws -> ChatCheck {
+        let client = try requireClient()
+        return try await core.run { try client.chatCheck(conversationId: conversationId) }
     }
 
     /// Leaves a chat. The others see it once one of them is online; until

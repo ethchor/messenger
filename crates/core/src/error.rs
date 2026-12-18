@@ -23,6 +23,17 @@ pub enum Error {
     Network(String),
     #[error("server error {status} ({code}): {message}")]
     Server { status: u16, code: String, message: String },
+    /// The server's limit on how fast anyone can sign up, look people up or
+    /// add them; it passes in a minute or so.
+    #[error("too many tries for now; wait a minute, then try again")]
+    RateLimited,
+    #[error("this server lets people in by invitation: ask someone on it for an invite code")]
+    InviteRequired,
+    #[error("that invite code doesn't work: it may have been used, or have expired")]
+    InviteInvalid,
+    /// This device was away too long and missed a change to the chat.
+    #[error("this device fell behind in this chat and can't send to it any more")]
+    FellBehind,
     #[error("storage error: {0}")]
     Storage(String),
     #[error("encryption error: {0}")]

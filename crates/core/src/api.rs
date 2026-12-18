@@ -7,9 +7,9 @@ use std::path::Path;
 use messenger_protocol::{
     api::{
         error_code, header, ConflictResponse, DeviceKeyPackages, DeviceList, DirectoryEntry, Empty, ErrorBody,
-        FetchRequest, FetchResponse, KeyPackageCount, KeyPackageResponse, LinkBundle, NewBlobRequest, NewBlobResponse,
-        NewRecoveryKeyRequest, PostMessage, PostResponse, PushInfo, PushRegistered, PushRegistration, RecoverRequest,
-        RegisterDeviceRequest, RegisterRequest, RegisterResponse, UploadKeyPackagesRequest,
+        FetchRequest, FetchResponse, InviteResponse, KeyPackageCount, KeyPackageResponse, LinkBundle, NewBlobRequest,
+        NewBlobResponse, NewRecoveryKeyRequest, PostMessage, PostResponse, PushInfo, PushRegistered, PushRegistration,
+        RecoverRequest, RegisterDeviceRequest, RegisterRequest, RegisterResponse, ServerInfo, UploadKeyPackagesRequest,
     },
     auth::request_payload,
     b64,
@@ -163,6 +163,23 @@ impl Api {
     pub fn register(&self, req: &RegisterRequest) -> Result<RegisterResponse> {
         self.json("POST", "/v1/accounts", Some(req)).map_err(|e| match e {
             Error::Server { code, .. } if code == error_code::USERNAME_TAKEN => Error::UsernameTaken,
+            Error::Server { code, .. } if code == error_code::INVITE_REQUIRED => Error::InviteRequired,
+            Error::Server { code, .. } if code == error_code::INVITE_INVALID => Error::InviteInvalid,
+            e => e,
+        })
+    }
+
+    pub fn server_info(&self) -> Result<ServerInfo> {
+        match self.json::<ServerInfo>("GET", "/v1/server", None::<&()>) {
+            // A server from before invitations lets anyone sign up.
+            Err(Error::Server { status: 404, .. }) => Ok(ServerInfo { invite_only: false }),
+            result => result,
+        }
+    }
+
+    pub fn new_invite(&self, signer: &RequestSigner<'_>) -> Result<InviteResponse> {
+        self.signed("POST", "/v1/invites", None::<&()>, signer).map_err(|e| match e {
+            Error::Server { code, message, .. } if code == error_code::QUOTA => Error::InvalidInput(message),
             e => e,
         })
     }
@@ -408,5 +425,8 @@ fn decode<T: DeserializeOwned>(status: u16, bytes: &[u8]) -> Result<T> {
         error: "http".into(),
         message: String::from_utf8_lossy(bytes).chars().take(200).collect(),
     });
+    if body.error == error_code::RATE_LIMITED {
+        return Err(Error::RateLimited);
+    }
     Err(Error::Server { status, code: body.error, message: body.message })
 }

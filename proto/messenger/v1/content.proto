@@ -240,4 +240,8 @@ message GroupMeta {
   // Groups: the colour picked when it was made ("rose", "blue", "green",
   // "marigold", "lilac", "graphite"); empty for none. Renaming keeps it.
   string colour = 3;
+  // 1:1 chats started again by someone whose device fell behind in the old
+  // one (missed changes the server no longer had): the old chat's group id.
+  // The other side keeps this chat and folds the old one into it.
+  bytes replaces = 4;
 }

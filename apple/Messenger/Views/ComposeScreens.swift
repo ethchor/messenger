@@ -207,6 +207,10 @@ struct NewChatView: View {
     @State private var working = false
     @State private var error: String?
     @State private var newGroup = false
+    @State private var inviting = false
+    /// On a server that lets people in by invitation, a friend needs a code,
+    /// not just a username. Nil until the server says.
+    @State private var inviteOnly: Bool?
     @FocusState private var searching: Bool
 
     private var name: String {
@@ -239,10 +243,17 @@ struct NewChatView: View {
                                 ShapeCard(title: "New group", detail: "Friends, family, the hike crew", colour: Palette.green, shape: .clover)
                             }
                             .buttonStyle(PressScale())
-                            ShareLink(item: "@\(me)", message: Text("Find me on Messenger: @\(me)")) {
-                                ShapeCard(title: "Invite a friend", detail: "Share @\(me) so they find you", colour: Palette.marigold, shape: .heart, delay: 0.12)
+                            if inviteOnly == true {
+                                Button { inviting = true } label: {
+                                    ShapeCard(title: "Invite a friend", detail: "A code to sign up with, and @\(me)", colour: Palette.marigold, shape: .heart, delay: 0.12)
+                                }
+                                .buttonStyle(PressScale())
+                            } else {
+                                ShareLink(item: "@\(me)", message: Text("Find me on Messenger: @\(me)")) {
+                                    ShapeCard(title: "Invite a friend", detail: "Share @\(me) so they find you", colour: Palette.marigold, shape: .heart, delay: 0.12)
+                                }
+                                .buttonStyle(PressScale())
                             }
-                            .buttonStyle(PressScale())
                         }
                         .padding(.horizontal, 16)
                         lookupCard
@@ -296,6 +307,8 @@ struct NewChatView: View {
             .background(Palette.home.ignoresSafeArea())
             .designFields()
             .toolbar(.hidden)
+            .navigationDestination(isPresented: $inviting) { InvitePage() }
+            .task { inviteOnly = try? await model.serverInviteOnly() }
             .navigationDestination(isPresented: $newGroup) {
                 NewGroupView(onDone: { dismiss() })
             }

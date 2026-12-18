@@ -131,6 +131,18 @@ const MIGRATIONS: &[&str] = &[
         created_at INTEGER NOT NULL
     ) WITHOUT ROWID;
     "#,
+    // 2: signing up by invitation. A code is kept only as its SHA-256, and
+    // goes once it's used or has expired, so who invited whom isn't kept.
+    // created_by is NULL for codes the server's operator made.
+    r#"
+    CREATE TABLE IF NOT EXISTS invites (
+        code_hash  BLOB PRIMARY KEY,
+        created_by BLOB,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS invites_by_creator ON invites(created_by);
+    "#,
 ];
 
 /// How long a link bundle waits for the new device.
@@ -218,6 +230,77 @@ pub fn insert_account(conn: &Connection, account: &Account) -> rusqlite::Result<
     }
 }
 
+/// How a sign-up went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignUp {
+    Done,
+    UsernameTaken,
+    /// No such invite, or it's been used or has expired.
+    BadInvite,
+}
+
+/// Makes the account, using up the invite with `invite` as its hash if one
+/// is needed, together: a sign-up that fails leaves the invite as it was.
+/// A taken username is reported first, so an app retrying a sign-up whose
+/// answer it lost learns its account exists (and recovers it) rather than
+/// that its invite was used.
+pub fn sign_up(conn: &mut Connection, account: &Account, invite: Option<&[u8]>) -> rusqlite::Result<SignUp> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let taken: bool =
+        tx.query_row("SELECT EXISTS(SELECT 1 FROM accounts WHERE username = ?1)", params![account.username], |row| {
+            row.get(0)
+        })?;
+    if taken {
+        return Ok(SignUp::UsernameTaken);
+    }
+    if let Some(hash) = invite {
+        let used =
+            tx.execute("DELETE FROM invites WHERE code_hash = ?1 AND expires_at > ?2", params![hash, now_ms()])?;
+        if used == 0 {
+            return Ok(SignUp::BadInvite);
+        }
+    }
+    if !insert_account(&tx, account)? {
+        return Ok(SignUp::UsernameTaken);
+    }
+    tx.commit()?;
+    Ok(SignUp::Done)
+}
+
+/// Keeps a new invite (by its hash). For an account's own, false when it
+/// already has `max_open` waiting to be used.
+pub fn insert_invite(
+    conn: &mut Connection,
+    code_hash: &[u8],
+    created_by: Option<&[u8]>,
+    expires_at: i64,
+    max_open: usize,
+) -> rusqlite::Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let now = now_ms();
+    if let Some(account_id) = created_by {
+        let open: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM invites WHERE created_by = ?1 AND expires_at > ?2",
+            params![account_id, now],
+            |row| row.get(0),
+        )?;
+        if open as usize >= max_open {
+            return Ok(false);
+        }
+    }
+    tx.execute(
+        "INSERT INTO invites (code_hash, created_by, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
+        params![code_hash, created_by, now, expires_at],
+    )?;
+    tx.commit()?;
+    Ok(true)
+}
+
+/// Forgets invites that have expired.
+pub fn delete_expired_invites(conn: &Connection, now: i64) -> rusqlite::Result<usize> {
+    conn.execute("DELETE FROM invites WHERE expires_at <= ?1", params![now])
+}
+
 /// The device an account starts with: its key is the account key.
 fn insert_first_device(conn: &Connection, account_id: &[u8], key: &[u8], intro_inbox: &[u8]) -> rusqlite::Result<()> {
     let now = now_ms();
@@ -284,6 +367,7 @@ pub fn delete_account(conn: &mut Connection, account: &Account) -> rusqlite::Res
     tx.execute("DELETE FROM key_packages WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM push_targets WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM wake_tokens WHERE account_id = ?1", params![account.account_id])?;
+    tx.execute("DELETE FROM invites WHERE created_by = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM accounts WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM messages WHERE mailbox = ?1", params![account.intro_inbox])?;
     tx.execute("DELETE FROM mailboxes WHERE mailbox = ?1", params![account.intro_inbox])?;
@@ -345,16 +429,20 @@ pub fn key_package_count(conn: &Connection, device_id: &[u8]) -> rusqlite::Resul
 }
 
 /// Hands out the oldest regular key package and deletes it, or the last-resort
-/// one (kept) when none are left.
-pub fn claim_key_package(conn: &mut Connection, device_id: &[u8]) -> rusqlite::Result<Option<Vec<u8>>> {
+/// one (kept) when none are left, or when `one_time` is false because this
+/// device's regular ones are going out too fast.
+pub fn claim_key_package(conn: &mut Connection, device_id: &[u8], one_time: bool) -> rusqlite::Result<Option<Vec<u8>>> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let regular: Option<(i64, Vec<u8>)> = tx
-        .query_row(
+    let regular: Option<(i64, Vec<u8>)> = if one_time {
+        tx.query_row(
             "SELECT id, data FROM key_packages WHERE device_id = ?1 AND last_resort = 0 ORDER BY id LIMIT 1",
             params![device_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .optional()?;
+        .optional()?
+    } else {
+        None
+    };
     let data = match regular {
         Some((id, data)) => {
             tx.execute("DELETE FROM key_packages WHERE id = ?1", params![id])?;
@@ -671,7 +759,7 @@ pub fn fetch(conn: &Connection, cursors: &[(Vec<u8>, u64)]) -> rusqlite::Result<
     let mut select = conn.prepare_cached(
         "SELECT seq, client_msg_id, kind, payload FROM messages WHERE mailbox = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
     )?;
-    let mut latest = conn.prepare_cached("SELECT latest_commit_seq FROM mailboxes WHERE mailbox = ?1")?;
+    let mut latest = conn.prepare_cached("SELECT latest_commit_seq, next_seq FROM mailboxes WHERE mailbox = ?1")?;
     for (mailbox, after) in cursors {
         if total_bytes >= MAX_FETCH_BYTES {
             break;
@@ -691,15 +779,30 @@ pub fn fetch(conn: &Connection, cursors: &[(Vec<u8>, u64)]) -> rusqlite::Result<
             total_bytes += payload.len();
             messages.push(Envelope { seq: seq as u64, client_msg_id, kind, payload });
         }
-        if messages.is_empty() {
+        let Some((latest_commit_seq, next_seq)) = latest
+            .query_row(params![mailbox], |row| Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, i64>(1)?)))
+            .optional()?
+        else {
+            continue;
+        };
+        // Messages go oldest first, so what's left of a mailbox is always
+        // its newest: a first message past the cursor's next, or none left
+        // though some came after the cursor, means some were never read.
+        let last_seq = (next_seq - 1).max(0) as u64;
+        let missed = match messages.first() {
+            Some(first) => first.seq > after + 1,
+            None => last_seq > *after,
+        };
+        if messages.is_empty() && !missed {
             continue;
         }
-        let latest_commit_seq: Option<i64> = latest.query_row(params![mailbox], |row| row.get(0)).optional()?.flatten();
         batches.push(MailboxBatch {
             mailbox: mailbox.clone(),
             messages,
             latest_commit_seq: latest_commit_seq.map(|s| s as u64),
             more,
+            missed,
+            last_seq: missed.then_some(last_seq),
         });
     }
     Ok(batches)
@@ -850,6 +953,37 @@ mod tests {
     }
 
     #[test]
+    fn a_fetch_says_when_messages_were_gone_before_they_were_read() {
+        let mut conn = memory();
+        let mb = [7u8; 32];
+        for (i, kind) in
+            [MessageKind::Application, MessageKind::Commit, MessageKind::Application].into_iter().enumerate()
+        {
+            let prev = if i == 2 { Some(2) } else { None };
+            post_message(&mut conn, &mb, &[i as u8; 16], kind, prev, b"m").unwrap();
+        }
+        // Kept too long: all three go.
+        assert_eq!(delete_messages_before(&mut conn, now_ms() + 1).unwrap(), 3);
+        let batches = fetch(&conn, &[(mb.to_vec(), 0)]).unwrap();
+        assert_eq!(batches.len(), 1, "an empty mailbox still says so");
+        assert!(batches[0].missed && batches[0].messages.is_empty());
+        assert_eq!(batches[0].last_seq, Some(3));
+        assert_eq!(batches[0].latest_commit_seq, Some(2));
+        // Read up to the end, nothing's missed.
+        assert!(fetch(&conn, &[(mb.to_vec(), 3)]).unwrap().is_empty());
+
+        // A new message after the gap comes with the news.
+        post_message(&mut conn, &mb, &[9; 16], MessageKind::Application, Some(2), b"new").unwrap();
+        let batches = fetch(&conn, &[(mb.to_vec(), 1)]).unwrap();
+        assert!(batches[0].missed);
+        assert_eq!(batches[0].messages.iter().map(|m| m.seq).collect::<Vec<_>>(), vec![4]);
+        let batches = fetch(&conn, &[(mb.to_vec(), 3)]).unwrap();
+        assert!(!batches[0].missed && batches[0].last_seq.is_none());
+        // A mailbox nobody has posted to yet has nothing to say.
+        assert!(fetch(&conn, &[([8u8; 32].to_vec(), 0)]).unwrap().is_empty());
+    }
+
+    #[test]
     fn key_package_claims_fall_back_to_last_resort() {
         let mut conn = memory();
         let account = Account {
@@ -867,10 +1001,13 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(key_package_count(&conn, &device).unwrap(), (2, true));
-        assert_eq!(claim_key_package(&mut conn, &device).unwrap().unwrap(), b"kp1");
-        assert_eq!(claim_key_package(&mut conn, &device).unwrap().unwrap(), b"kp2");
-        assert_eq!(claim_key_package(&mut conn, &device).unwrap().unwrap(), b"lr");
-        assert_eq!(claim_key_package(&mut conn, &device).unwrap().unwrap(), b"lr");
+        // Held back: the last resort goes out, and the regular ones stay.
+        assert_eq!(claim_key_package(&mut conn, &device, false).unwrap().unwrap(), b"lr");
+        assert_eq!(key_package_count(&conn, &device).unwrap(), (2, true));
+        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"kp1");
+        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"kp2");
+        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"lr");
+        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"lr");
         assert_eq!(key_package_count(&conn, &device).unwrap(), (0, true));
     }
 
@@ -982,7 +1119,7 @@ mod tests {
             .unwrap()
             .unwrap();
         store_key_packages(&mut conn, &account.account_id, &second, &[b"second".to_vec()], None).unwrap().unwrap();
-        assert_eq!(claim_key_package(&mut conn, &second).unwrap().unwrap(), b"second");
+        assert_eq!(claim_key_package(&mut conn, &second, true).unwrap().unwrap(), b"second");
         assert_eq!(key_package_count(&conn, &first.device_id).unwrap(), (1, false));
 
         // Invitations to any device's inbox wake the account; each device has its own push.
@@ -1101,5 +1238,57 @@ mod tests {
             let seqs: Vec<u64> = batches.iter().flat_map(|b| b.messages.iter().map(|m| m.seq)).collect();
             prop_assert_eq!(seqs, (1..=accepted.len() as u64).collect::<Vec<_>>());
         }
+    }
+
+    fn person(name: &str, id: u8) -> Account {
+        Account {
+            account_id: vec![id; 16],
+            username: name.into(),
+            identity_key: vec![id; 32],
+            recovery_key: vec![id; 32],
+            intro_inbox: vec![id; 32],
+            device_id: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_invite_works_once_while_it_lasts() {
+        let mut conn = memory();
+        let later = now_ms() + 3_600_000;
+        assert!(insert_invite(&mut conn, b"code", None, later, 10).unwrap());
+        assert_eq!(sign_up(&mut conn, &person("alice", 1), None).unwrap(), SignUp::Done);
+        // A taken username leaves the invite as it was.
+        assert_eq!(sign_up(&mut conn, &person("alice", 2), Some(b"code")).unwrap(), SignUp::UsernameTaken);
+        assert_eq!(sign_up(&mut conn, &person("bob", 3), Some(b"nope")).unwrap(), SignUp::BadInvite);
+        assert_eq!(sign_up(&mut conn, &person("bob", 3), Some(b"code")).unwrap(), SignUp::Done);
+        assert_eq!(sign_up(&mut conn, &person("carol", 4), Some(b"code")).unwrap(), SignUp::BadInvite);
+        // Nothing of a failed sign-up stays behind.
+        assert!(account_by_username(&conn, "carol").unwrap().is_none());
+
+        assert!(insert_invite(&mut conn, b"old", None, now_ms() - 1, 10).unwrap());
+        assert_eq!(sign_up(&mut conn, &person("carol", 4), Some(b"old")).unwrap(), SignUp::BadInvite);
+        assert_eq!(delete_expired_invites(&conn, now_ms()).unwrap(), 1);
+    }
+
+    #[test]
+    fn an_account_has_only_so_many_invites_waiting() {
+        let mut conn = memory();
+        let alice = person("alice", 1);
+        assert_eq!(sign_up(&mut conn, &alice, None).unwrap(), SignUp::Done);
+        let later = now_ms() + 3_600_000;
+        for i in 0..3u8 {
+            assert!(insert_invite(&mut conn, &[i], Some(&alice.account_id), later, 3).unwrap());
+        }
+        assert!(!insert_invite(&mut conn, &[9], Some(&alice.account_id), later, 3).unwrap());
+        // Using one frees a place.
+        assert_eq!(sign_up(&mut conn, &person("bob", 2), Some(&[0])).unwrap(), SignUp::Done);
+        assert!(insert_invite(&mut conn, &[9], Some(&alice.account_id), later, 3).unwrap());
+        // The operator's own don't count against anyone.
+        assert!(insert_invite(&mut conn, &[10], None, later, 3).unwrap());
+
+        // Her waiting invites go with her account.
+        delete_account(&mut conn, &alice).unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM invites", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 1);
     }
 }

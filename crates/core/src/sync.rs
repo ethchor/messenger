@@ -22,7 +22,7 @@ use crate::{
     api::RequestSigner,
     client::{queue_content, Client, Ctx},
     keys,
-    media::{decrypt_file, encrypt_file, encrypted_len},
+    media::{decrypt_to_vec, encrypt_bytes, encrypted_len},
     store::{self, attachment_state, conversation_kind, ConversationRow},
     Error, Result,
 };
@@ -125,14 +125,14 @@ impl Client {
         };
         let transit = self.transit_dir()?;
         let id = hex::encode(keys::random_bytes::<8>()?);
-        let plain = transit.join(format!("history-{id}.json"));
         let sealed = transit.join(format!("history-{id}.sealed"));
         let result = (|| {
-            std::fs::write(&plain, serde_json::to_vec(&archive)?)
-                .map_err(|e| Error::Storage(format!("writing the history: {e}")))?;
-            let size = std::fs::metadata(&plain).map_err(|e| Error::Storage(e.to_string()))?.len();
+            // Sealed straight from memory: every chat's history is never on
+            // the disk in the clear, even if the app stops halfway.
+            let plain = serde_json::to_vec(&archive)?;
+            let size = plain.len() as u64;
             let key = keys::random_bytes::<32>()?.to_vec();
-            let digest = encrypt_file(&self.crypto, &key, &plain, size, &sealed)?;
+            let digest = encrypt_bytes(&self.crypto, &key, &plain, &sealed)?;
             let length = encrypted_len(size);
             let (account, signer) = self.identity()?;
             let sign = |payload: &[u8]| keys::sign(&signer, payload);
@@ -145,7 +145,6 @@ impl Client {
             self.api.put_blob(&blob, &sealed, length)?;
             Ok(HistoryRef { blob_id: blob.id, key, digest: digest.to_vec(), size })
         })();
-        let _ = std::fs::remove_file(&plain);
         let _ = std::fs::remove_file(&sealed);
         result
     }
@@ -155,16 +154,14 @@ impl Client {
     pub(crate) fn import_history(&self, history: &HistoryRef) -> Result<()> {
         let transit = self.transit_dir()?;
         let sealed = transit.join(format!("history-{}.sealed", hex::encode(&history.blob_id)));
-        let plain = sealed.with_extension("json");
         let result = (|| {
             self.api.get_blob(&history.blob_id, &sealed, encrypted_len(history.size))?;
-            decrypt_file(&self.crypto, &history.key, &sealed, &history.digest, history.size, &plain)?;
-            let bytes = std::fs::read(&plain).map_err(|e| Error::Storage(format!("reading the history: {e}")))?;
+            // Opened into memory, never onto the disk.
+            let bytes = decrypt_to_vec(&self.crypto, &history.key, &sealed, &history.digest, history.size)?;
             let archive: Archive = serde_json::from_slice(&bytes)?;
             self.with_tx(|ctx| import(ctx.conn, &archive))
         })();
         let _ = std::fs::remove_file(&sealed);
-        let _ = std::fs::remove_file(&plain);
         result
     }
 }

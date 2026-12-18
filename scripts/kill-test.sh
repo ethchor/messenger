@@ -28,7 +28,7 @@ m() { "$BIN/messenger" --server "$URL" "$@"; }
 
 for point in commit-created commit-accepted commit-merge; do
   rm -rf "${WORK:?}"/*
-  "$BIN/messenger-server" --listen "127.0.0.1:${PORT}" --db "$WORK/server.db" >"$WORK/server.log" 2>&1 &
+  "$BIN/messenger-server" --listen "127.0.0.1:${PORT}" --db "$WORK/server.db" --sign-up open >"$WORK/server.log" 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 50); do
     curl --noproxy '*' -fs "$URL/v1/health" >/dev/null 2>&1 && break

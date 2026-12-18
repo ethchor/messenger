@@ -12,7 +12,9 @@ import com.qwantarc.messenger.core.AccountInfo
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
 import com.qwantarc.messenger.core.AttachmentView
+import com.qwantarc.messenger.core.ChatCheck
 import com.qwantarc.messenger.core.ConversationSummary
+import com.qwantarc.messenger.core.Invite
 import com.qwantarc.messenger.core.LinkedDevice
 import com.qwantarc.messenger.core.LocationShare
 import com.qwantarc.messenger.core.MemberView
@@ -293,9 +295,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return url
     }
 
-    fun register(username: String) = whileBusy {
+    /** Signs up; [invite] is the code a server that lets people in by invitation asks for. */
+    fun register(username: String, invite: String? = null) = whileBusy {
         open(normalizedServerUrl())
-        val registration = core { it.register(username) }
+        val registration = core { it.register(username, invite) }
         _state.update { it.copy(account = registration.account, phase = Phase.RecoveryKey(registration.recoveryKey)) }
     }
 
@@ -374,6 +377,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- account settings (these throw so the settings screen can show errors inline) ----
 
     /** Replaces the recovery key. The old one stops working at once. */
+    /** A new invite code for someone to sign up with: it works once, for a week. */
+    suspend fun createInvite(): Invite = detached { core { it.createInvite() } }
+
+    /** Whether this account's server asks new people for an invite code. */
+    suspend fun serverInviteOnly(): Boolean = core { it.serverInfo() }.inviteOnly
+
     suspend fun newRecoveryKey(): String = detached {
         val key = core { it.newRecoveryKey() }
         _state.update { it.copy(unconfirmedRecoveryKey = key) }
@@ -532,6 +541,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun refreshConversations() {
         runCatching { core { it.conversations() } }.onSuccess { list -> _state.update { it.copy(conversations = list) } }
+        // A chat open on screen that was merged into another with the same
+        // person (both started one at once) carries on in that one.
+        val open = _state.value.openConversationId ?: return
+        if (_state.value.conversations.none { it.id == open }) {
+            val current = runCatching { core { it.currentConversationId(open) } }.getOrNull()
+            if (current != null && current != open && _state.value.conversations.any { it.id == current }) {
+                openConversation(current)
+            }
+        }
     }
 
     private suspend fun loadMessages(conversationId: String) {
@@ -1009,6 +1027,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openConversation(id)
     }
 
+    /** Starts a 1:1 chat again after this device fell behind in it, and opens the new one, which carries on from the old. */
+    suspend fun startOver(conversationId: String) {
+        val id = core { it.startOver(conversationId) }
+        refreshConversations()
+        openConversation(id)
+    }
+
     suspend fun createGroup(title: String, usernames: List<String>, colour: String = "") {
         val id = core { it.createGroup(title, usernames, colour) }
         refreshConversations()
@@ -1177,6 +1202,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun members(conversationId: String): List<MemberView> = core { it.members(conversationId) }
 
     suspend fun safetyNumber(conversationId: String): SafetyNumber = core { it.safetyNumber(conversationId) }
+
+    /** The chat's state right now, to compare with everyone in it. */
+    suspend fun chatCheck(conversationId: String): ChatCheck = core { it.chatCheck(conversationId) }
 
     private fun whileBusy(work: suspend () -> Unit) {
         viewModelScope.launch {

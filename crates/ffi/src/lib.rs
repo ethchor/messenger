@@ -53,12 +53,15 @@ impl From<core::Error> for MessengerError {
             core::Error::UsernameTaken => Self::UsernameTaken(message),
             core::Error::UserNotFound(_) => Self::UserNotFound(message),
             core::Error::NoKeyPackages(_) => Self::NoKeyPackages(message),
-            core::Error::InvalidInput(_) => Self::InvalidInput(message),
+            core::Error::InvalidInput(_) | core::Error::InviteRequired | core::Error::InviteInvalid => {
+                Self::InvalidInput(message)
+            }
             core::Error::ConversationNotFound => Self::ConversationNotFound(message),
-            core::Error::NotAMember => Self::NotAMember(message),
+            core::Error::NotAMember | core::Error::FellBehind => Self::NotAMember(message),
             core::Error::BadRecoveryKey => Self::BadRecoveryKey(message),
             core::Error::Network(_) => Self::Network(message),
-            core::Error::Server { .. } => Self::Server(message),
+            // The apps show it as it reads; it needs no case of its own.
+            core::Error::Server { .. } | core::Error::RateLimited => Self::Server(message),
             core::Error::Storage(_) => Self::Storage(message),
             core::Error::Mls(_) => Self::Encryption(message),
             core::Error::InjectedFault(_) | core::Error::Internal(_) => Self::Internal(message),
@@ -79,6 +82,32 @@ pub struct AccountInfo {
 pub struct Registration {
     pub account: AccountInfo,
     pub recovery_key: String,
+}
+
+/// A chat's state right now, to compare with everyone in it: the same code
+/// at the same epoch means the server showed them all the same history.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ChatCheck {
+    /// How many changes the chat has been through. Codes compare only at the
+    /// same one.
+    pub epoch: u64,
+    /// 10 digits in two groups of five.
+    pub code: String,
+}
+
+/// What a server asks of people signing up.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ServerInfo {
+    /// Signing up needs an invite code: show a field for it.
+    pub invite_only: bool,
+}
+
+/// A code someone can sign up with: it works once, until `expires_at_ms`.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Invite {
+    /// As people type it: "XXXX-XXXX-XXXX-XXXX".
+    pub code: String,
+    pub expires_at_ms: u64,
 }
 
 /// One of the account's devices, for Settings → Linked devices.
@@ -222,6 +251,10 @@ pub struct ConversationSummary {
     /// 1:1 chats: when the other person's safety number changed, until
     /// it's been compared again.
     pub safety_changed_ms: Option<i64>,
+    /// This device was away too long and missed changes to the chat, so it
+    /// can't follow it any more: a 1:1 chat can be started again
+    /// (`start_over`); in a group, someone has to remove us and add us again.
+    pub fell_behind: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -493,6 +526,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             vanish_mode: c.vanish_mode,
             colour: c.colour,
             safety_changed_ms: c.safety_changed_ms,
+            fell_behind: c.fell_behind,
         }
     }
 }
@@ -543,19 +577,38 @@ pub struct MessengerClient {
 
 #[uniffi::export]
 impl MessengerClient {
-    /// Opens the client stored in `data_dir` (created if missing).
-    #[uniffi::constructor]
-    pub fn new(data_dir: String, server_url: String) -> Result<Arc<Self>> {
-        Ok(Arc::new(Self { inner: core::Client::open(data_dir, &server_url)? }))
+    /// Opens the client stored in `data_dir` (created if missing). With
+    /// `db_key`, 32 random bytes the app keeps in the Keychain or the Android
+    /// Keystore, the database is encrypted (SQLCipher); one from before is
+    /// encrypted on the way.
+    #[uniffi::constructor(default(db_key))]
+    pub fn new(data_dir: String, server_url: String, db_key: Option<Vec<u8>>) -> Result<Arc<Self>> {
+        Ok(Arc::new(Self { inner: core::Client::open_with_key(data_dir, &server_url, db_key.as_deref())? }))
     }
 
     pub fn account(&self) -> Result<Option<AccountInfo>> {
         Ok(self.inner.account()?.map(Into::into))
     }
 
-    pub fn register(&self, username: String) -> Result<Registration> {
-        let r = self.inner.register(&username)?;
+    /// Signs up. `invite` is the code a server that lets people in by
+    /// invitation needs (see `server_info`); it's ignored by one that doesn't.
+    #[uniffi::method(default(invite))]
+    pub fn register(&self, username: String, invite: Option<String>) -> Result<Registration> {
+        let r = self.inner.register_with_invite(&username, invite.as_deref())?;
         Ok(Registration { account: r.account.into(), recovery_key: r.recovery_key })
+    }
+
+    /// What the server asks of people signing up. Works before signing up.
+    pub fn server_info(&self) -> Result<ServerInfo> {
+        let info = self.inner.server_info()?;
+        Ok(ServerInfo { invite_only: info.invite_only })
+    }
+
+    /// A new invite code for someone to sign up with. It works once, for a
+    /// week; an account can have 10 waiting at a time.
+    pub fn create_invite(&self) -> Result<Invite> {
+        let invite = self.inner.create_invite()?;
+        Ok(Invite { code: invite.code, expires_at_ms: invite.expires_at_ms })
     }
 
     pub fn recover(&self, username: String, recovery_key: String) -> Result<AccountInfo> {
@@ -649,6 +702,26 @@ impl MessengerClient {
     /// and no goodbyes. The account remains for the recovery key.
     pub fn wipe_this_device(&self) -> Result<()> {
         Ok(self.inner.wipe_this_device()?)
+    }
+
+    /// The chat's state right now, to compare with everyone in it.
+    pub fn chat_check(&self, conversation_id: String) -> Result<ChatCheck> {
+        let check = self.inner.chat_check(&conversation_id)?;
+        Ok(ChatCheck { epoch: check.epoch, code: check.code })
+    }
+
+    /// The chat `conversation_id` refers to now: itself, or the one it was
+    /// merged into when two 1:1 chats with the same person crossed. For a
+    /// chat that's open while it drops out of the list.
+    pub fn current_conversation_id(&self, conversation_id: String) -> Result<String> {
+        Ok(self.inner.current_conversation_id(&conversation_id)?)
+    }
+
+    /// Starts a 1:1 chat again after this device fell behind in it
+    /// (`fell_behind`): a new chat with the same person that carries on
+    /// from the old one. Returns the new chat's id.
+    pub fn start_over(&self, conversation_id: String) -> Result<String> {
+        Ok(self.inner.start_over(&conversation_id)?)
     }
 
     pub fn leave_conversation(&self, conversation_id: String) -> Result<()> {
@@ -1051,6 +1124,14 @@ pub fn max_pinned() -> u32 {
 #[uniffi::export]
 pub fn muted_forever() -> i64 {
     core::MUTED_FOREVER
+}
+
+/// An invite code as someone typed it, written the way the server expects
+/// ("XXXX-XXXX-XXXX-XXXX"), or nil if it can't be one. Forgives case, spaces,
+/// dashes, and O, I or L typed for 0 or 1.
+#[uniffi::export]
+pub fn normalize_invite(text: String) -> Option<String> {
+    core::normalize_invite(&text)
 }
 
 #[uniffi::export]

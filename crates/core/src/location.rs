@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use messenger_protocol::v1::{content::Body, Content, Location};
 
 use crate::{
-    client::{active_conversation, leaving, parse_id, queue_content, Client, Ctx},
+    client::{active_conversation, leaving, queue_content, Client, Ctx},
     keys,
     store::{self, conversation_kind, ConversationRow, LocationRow},
     views::ConversationKind,
@@ -76,7 +76,7 @@ impl Client {
     /// `until_ms` None shares until [`Client::stop_sharing_location`].
     /// Positions go out with [`Client::update_location`].
     pub fn start_sharing_location(&self, conversation_id: &str, until_ms: Option<i64>) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         if until_ms.is_some_and(|until| until <= store::now_ms()) {
             return Err(Error::InvalidInput("sharing has to end in the future".into()));
         }
@@ -89,7 +89,7 @@ impl Client {
     /// Stops sharing our location in a conversation. The others forget it as
     /// soon as they receive this.
     pub fn stop_sharing_location(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let queued = self.with_tx(|ctx| {
             let was_sharing = store::delete_location_share(ctx.conn, &id)?;
             store::delete_unsent_latest_only(ctx.conn, &id, store::latest_only::LOCATION)?;

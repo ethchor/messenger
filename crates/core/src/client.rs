@@ -13,8 +13,9 @@ use std::{
 };
 
 use messenger_protocol::{
-    api::{MessageKind, NewRecoveryKeyRequest, RecoverRequest, RegisterRequest, UploadKeyPackagesRequest},
+    api::{MessageKind, NewRecoveryKeyRequest, RecoverRequest, RegisterRequest, ServerInfo, UploadKeyPackagesRequest},
     auth::{new_recovery_key_payload, recover_payload, register_payload},
+    invite::normalize_invite,
     normalize_username, padding,
     v1::{content::Body, group_meta::Kind, receipt, Content, Delete, Edit, Reaction, Receipt, Text, Typing},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
@@ -32,7 +33,7 @@ use crate::{
     mls::{self as group_ops},
     provider::Provider,
     store::{self, conversation_kind, message_status, outbox_state, ConversationRow, NewMessage, OutboxRow},
-    views::{AccountInfo, PrivacySettings, Registration},
+    views::{AccountInfo, Invite, PrivacySettings, Registration},
     Error, Result,
 };
 
@@ -215,6 +216,8 @@ pub struct Client {
     /// Files being uploaded or fetched right now.
     pub(crate) transfers: Mutex<crate::media::Transfers>,
     pub(crate) data_dir: PathBuf,
+    /// The database's key, if it's encrypted; a wipe makes the new one with it.
+    db_key: Option<Vec<u8>>,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -223,14 +226,22 @@ impl Client {
     /// Opens (or creates) the client stored in `data_dir`. `server_url` is
     /// used until an account is registered; after that the stored one wins.
     pub fn open(data_dir: impl AsRef<Path>, server_url: &str) -> Result<Self> {
+        Self::open_with_key(data_dir, server_url, None)
+    }
+
+    /// Like [`Self::open`], with the database encrypted (SQLCipher) with
+    /// `db_key`, 32 bytes the app keeps in the Keychain or the Android
+    /// Keystore. A database from before it was encrypted is encrypted first.
+    pub fn open_with_key(data_dir: impl AsRef<Path>, server_url: &str, db_key: Option<&[u8]>) -> Result<Self> {
         let dir = data_dir.as_ref();
         std::fs::create_dir_all(dir).map_err(|e| Error::Storage(format!("create {}: {e}", dir.display())))?;
-        let mut conn = store::open(&dir.join(DB_FILE))?;
+        let mut conn = store::open_with_key(&dir.join(DB_FILE), db_key)?;
         if store::meta_get(&conn, meta_key::PENDING_REMOVAL)?.is_some() {
             // The server side of a deletion or sign-out went through, then the
             // app stopped before the local wipe.
-            conn = wipe_database(conn, dir)?;
+            conn = wipe_database(conn, dir, db_key)?;
         }
+        sweep_history_leftovers(dir);
         let crypto = CryptoProvider::new().map_err(mls)?;
         let url = store::meta_get_string(&conn, meta_key::SERVER_URL)?.unwrap_or_else(|| server_url.to_string());
         let (account, signer) = load_account(&conn, &crypto)?;
@@ -243,6 +254,7 @@ impl Client {
             typing: Mutex::new(TypingState::default()),
             transfers: Mutex::new(Default::default()),
             data_dir: dir.to_path_buf(),
+            db_key: db_key.map(<[u8]>::to_vec),
         })
     }
 
@@ -326,7 +338,18 @@ impl Client {
     /// once; it stays available from [`Client::pending_recovery_key`] until
     /// [`Client::confirm_recovery_key_saved`] is called.
     pub fn register(&self, username: &str) -> Result<Registration> {
+        self.register_with_invite(username, None)
+    }
+
+    /// Signs up as `username`, with an invite code when the server lets
+    /// people in by invitation (see [`Self::server_info`]).
+    pub fn register_with_invite(&self, username: &str, invite: Option<&str>) -> Result<Registration> {
         let username = normalize_username(username).map_err(|e| Error::InvalidInput(e.to_string()))?;
+        // A typo is caught here, before any keys are made.
+        let invite = match invite.map(str::trim).filter(|code| !code.is_empty()) {
+            Some(code) => Some(normalize_invite(code).ok_or(Error::InviteInvalid)?),
+            None => None,
+        };
 
         // Reuse the keys of an earlier attempt for the same name, so a lost
         // response can be recovered from instead of burning the username.
@@ -381,6 +404,7 @@ impl Client {
             timestamp_ms,
             identity_signature: keys::sign(&signer, &payload)?,
             recovery_signature: recovery.sign(&payload),
+            invite,
         };
         let account_id = match self.api.register(&request) {
             Ok(response) => response.account_id,
@@ -406,6 +430,22 @@ impl Client {
             log::warn!("key package upload failed, will retry on sync: {e}");
         }
         Ok(Registration { account: self.account()?.expect("just registered"), recovery_key: recovery.display() })
+    }
+
+    /// What the server asks of people signing up. Works before signing up.
+    pub fn server_info(&self) -> Result<ServerInfo> {
+        self.api.server_info()
+    }
+
+    /// A new invite code for someone to sign up with. It works once, for a
+    /// week; an account can have 10 waiting at a time.
+    pub fn create_invite(&self) -> Result<Invite> {
+        let (account, signer) = self.identity()?;
+        let sign = |payload: &[u8]| keys::sign(&signer, payload);
+        let request_signer =
+            RequestSigner { account_id: &account.account_id, device_id: account.device_id(), sign: &sign };
+        let invite = self.api.new_invite(&request_signer)?;
+        Ok(Invite { code: invite.code, expires_at_ms: invite.expires_at_ms })
     }
 
     pub(crate) fn recover_request(
@@ -574,7 +614,7 @@ impl Client {
     fn erase_local_data(&self) -> Result<()> {
         let mut state = self.lock()?;
         let conn = std::mem::replace(&mut state.conn, Connection::open_in_memory()?);
-        state.conn = wipe_database(conn, &self.data_dir)?;
+        state.conn = wipe_database(conn, &self.data_dir, self.db_key.as_deref())?;
         state.account = None;
         state.signer = None;
         drop(state);
@@ -588,7 +628,7 @@ impl Client {
     /// processed it; until then the conversation shows as leaving and takes
     /// no new messages from us.
     pub fn leave_conversation(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         self.with_tx(|ctx| {
             let conv = store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
             if !conv.active {
@@ -628,7 +668,7 @@ impl Client {
     /// Tells the others whether we're typing. Call it as the draft changes;
     /// repeated calls are throttled, and a sent message clears it for them.
     pub fn set_typing(&self, conversation_id: &str, typing: bool) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         if !self.privacy_settings()?.typing_indicators {
             return Ok(());
         }
@@ -667,7 +707,7 @@ impl Client {
 
     /// Usernames of the people typing in a conversation right now.
     pub fn typing_users(&self, conversation_id: &str) -> Result<Vec<String>> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let now = store::now_ms();
         let mut state = self.typing.lock().map_err(|_| Error::Internal("typing lock".into()))?;
         state.incoming.retain(|_, (_, expires)| *expires > now);
@@ -830,13 +870,46 @@ impl Client {
         if let Some(existing) = store::active_direct_with(&self.lock()?.conn, &username)? {
             return Ok(hex::encode(existing.id));
         }
+        // They may have started one with us that's waiting to be fetched.
+        self.settle();
+        if let Some(existing) = store::active_direct_with(&self.lock()?.conn, &username)? {
+            return Ok(hex::encode(existing.id));
+        }
         let mut invitees = self.invitees(&username)?;
         invitees.extend(self.own_other_devices()?);
         let id = self.create_conversation(Kind::Direct, "", "", Some(&username), invitees)?;
         // A chat that ended before carries on in this one.
         store::absorb_ended_direct(&self.lock()?.conn, &username, &id)?;
         self.settle();
-        Ok(hex::encode(id))
+        // If theirs crossed ours, the two were merged: this is the one kept.
+        Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &id)?))
+    }
+
+    /// Starts a 1:1 chat again after this device fell behind in it (see
+    /// `fell_behind` on the chat): a new chat with the same person, carrying
+    /// on from the old one, which their devices fold into the new one when
+    /// they see it. Returns the new chat's id.
+    pub fn start_over(&self, conversation_id: &str) -> Result<String> {
+        let id = self.chat_id(conversation_id)?;
+        let peer = {
+            let state = self.lock()?;
+            let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
+            if conv.kind != conversation_kind::DIRECT || !store::fell_behind(&state.conn, &id)? {
+                return Err(Error::InvalidInput(
+                    "only a 1:1 chat this device fell behind in can be started again".into(),
+                ));
+            }
+            let peer = conv.peer_username.clone().ok_or(Error::ConversationNotFound)?;
+            // It's over here; what's in it carries on in the new one.
+            store::end_conversation_locally(&state.conn, &id)?;
+            peer
+        };
+        let mut invitees = self.invitees(&peer)?;
+        invitees.extend(self.own_other_devices()?);
+        let new = self.create_conversation_replacing(Kind::Direct, "", "", Some(&peer), invitees, &id)?;
+        store::absorb_ended_direct(&self.lock()?.conn, &peer, &new)?;
+        self.settle();
+        Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &new)?))
     }
 
     /// Creates a group with the given members, in one of [`GROUP_COLOURS`]
@@ -860,7 +933,7 @@ impl Client {
     /// Renames a group. Everyone in it sees the new name once the change
     /// is committed; there are no admins, so anyone in it can.
     pub fn rename_group(&self, conversation_id: &str, title: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let title = check_group_title(title)?.to_string();
         self.with_tx(|ctx| {
             let conv = store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
@@ -885,6 +958,19 @@ impl Client {
         peer: Option<&str>,
         invitees: Vec<Invitee>,
     ) -> Result<Vec<u8>> {
+        self.create_conversation_replacing(kind, title, colour, peer, invitees, &[])
+    }
+
+    /// Like `create_conversation`, for a 1:1 chat that replaces `replaces`.
+    pub(crate) fn create_conversation_replacing(
+        &self,
+        kind: Kind,
+        title: &str,
+        colour: &str,
+        peer: Option<&str>,
+        invitees: Vec<Invitee>,
+        replaces: &[u8],
+    ) -> Result<Vec<u8>> {
         self.with_tx(|ctx| {
             let group = group_ops::create_group(
                 ctx.provider,
@@ -895,6 +981,7 @@ impl Client {
                 kind,
                 title,
                 colour,
+                replaces,
             )?;
             let now = store::now_ms();
             let id = group.group_id().as_slice().to_vec();
@@ -931,7 +1018,7 @@ impl Client {
     }
 
     pub fn add_members(&self, conversation_id: &str, usernames: &[String]) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let conv = self.conversation_row(&id)?;
         if conv.kind == conversation_kind::DIRECT {
             return Err(Error::InvalidInput("start a group to chat with more people".into()));
@@ -952,7 +1039,7 @@ impl Client {
     }
 
     pub fn remove_member(&self, conversation_id: &str, username: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let username = normalize_username(username).map_err(|e| Error::InvalidInput(e.to_string()))?;
         self.with_tx(|ctx| {
             let conv = store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
@@ -1019,7 +1106,7 @@ impl Client {
             return Err(Error::InvalidInput("message is too long".into()));
         }
         let reply_to = reply_to.map(parse_id).transpose()?;
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec();
         let sent_at_ms = store::now_ms() as u64;
         self.with_tx(|ctx| {
@@ -1131,7 +1218,7 @@ impl Client {
         body: Body,
         apply_locally: impl FnOnce(&Ctx<'_>, &ConversationRow) -> Result<()>,
     ) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let content = Content {
             id: keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec(),
             sent_at_ms: store::now_ms() as u64,
@@ -1150,7 +1237,7 @@ impl Client {
     /// in it if read receipts are on. Replies in threads are read in their
     /// thread (see `mark_thread_read`).
     pub fn mark_read(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let queued = self.with_tx(|ctx| {
             store::mark_read(ctx.conn, &id)?;
             // Read here is read on our other devices too.
@@ -1170,7 +1257,7 @@ impl Client {
     /// Marks the replies in a thread read, with a read receipt for them if
     /// read receipts are on. `message_id` is the thread's first message.
     pub fn mark_thread_read(&self, conversation_id: &str, message_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let root = parse_id(message_id)?;
         let queued = self.with_tx(|ctx| {
             store::mark_thread_read(ctx.conn, &id, &root)?;
@@ -1185,6 +1272,14 @@ impl Client {
 
     /// Runs the outbox and a non-waiting sync, ignoring network errors: the
     /// work is saved and the next sync picks it up.
+    /// The chat an app means by `conversation_id`: that chat, or, if it was
+    /// merged into another with the same person, that one. So a chat that's
+    /// open on screen while it's merged carries on.
+    pub(crate) fn chat_id(&self, conversation_id: &str) -> Result<Vec<u8>> {
+        let id = parse_id(conversation_id)?;
+        store::resolve_merged(&self.lock()?.conn, &id)
+    }
+
     pub(crate) fn settle(&self) {
         if let Err(e) = self.sync(0) {
             log::info!("sync after change failed, will retry: {e}");
@@ -1240,6 +1335,9 @@ fn dedupe_usernames(usernames: &[String]) -> Result<Vec<String>> {
 
 pub(crate) fn active_conversation(conn: &Connection, id: &[u8]) -> Result<ConversationRow> {
     let conv = store::conversation(conn, id)?.ok_or(Error::ConversationNotFound)?;
+    if store::fell_behind(conn, &conv.id)? {
+        return Err(Error::FellBehind);
+    }
     if !conv.active || leaving(conn, &conv.id)? {
         return Err(Error::NotAMember);
     }
@@ -1278,8 +1376,20 @@ pub(crate) fn privacy_settings(conn: &Connection) -> Result<PrivacySettings> {
     })
 }
 
+/// History archives a link left behind when the app stopped halfway: sealed
+/// ones are useless without the key, which was only in memory, and versions
+/// before 0.1.1 also wrote the whole history out in the clear.
+fn sweep_history_leftovers(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir.join(crate::media::TRANSIT_DIR)) else { return };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with("history-") {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Closes and deletes the database files, then opens a fresh empty database.
-fn wipe_database(conn: Connection, dir: &Path) -> Result<Connection> {
+fn wipe_database(conn: Connection, dir: &Path, db_key: Option<&[u8]>) -> Result<Connection> {
     conn.close().map_err(|(_, e)| Error::Storage(format!("closing the database: {e}")))?;
     for name in [DB_FILE.to_string(), format!("{DB_FILE}-wal"), format!("{DB_FILE}-shm")] {
         match std::fs::remove_file(dir.join(&name)) {
@@ -1296,7 +1406,7 @@ fn wipe_database(conn: Connection, dir: &Path) -> Result<Connection> {
             Err(e) => return Err(Error::Storage(format!("deleting {folder}: {e}"))),
         }
     }
-    store::open(&dir.join(DB_FILE))
+    store::open_with_key(&dir.join(DB_FILE), db_key)
 }
 
 /// A message's `(reply_to, thread_root)`.

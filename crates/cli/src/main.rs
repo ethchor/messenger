@@ -36,7 +36,14 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Create an account. Prints the recovery key once.
-    Register { username: String },
+    Register {
+        username: String,
+        /// Invite code, for a server that lets people in by invitation.
+        #[arg(long)]
+        invite: Option<String>,
+    },
+    /// Make an invite code for someone to sign up with (works once, for a week).
+    Invite,
     /// Move an account onto this (empty) data directory.
     Recover { username: String, recovery_key: String },
     /// Show the account on this device.
@@ -204,6 +211,56 @@ enum Command {
     Members { conversation: String },
     /// Show the safety number of a 1:1 chat.
     Safety { conversation: String },
+    // ---- linked devices ----
+    /// On a new device (an empty data directory): make a link code for one of
+    /// your devices to approve, then run `link-wait`.
+    LinkCode {
+        /// What the other devices will call this one.
+        name: String,
+    },
+    /// On the new device: wait (up to 10 minutes) until the link is approved.
+    LinkWait,
+    /// On a device you have: approve a new one from its link code.
+    Approve {
+        code: String,
+        /// Start the new device fresh, without the chats' history.
+        #[arg(long)]
+        fresh: bool,
+    },
+    /// This account's devices.
+    Devices,
+    /// Remove one of your devices (by id or id prefix) from every chat.
+    RemoveDevice { device: String },
+    /// Replace the account key with the recovery key, signing out every
+    /// other device. Contacts see a new safety number.
+    ResetIdentity { recovery_key: String },
+    // ---- chat actions (on this account's devices only) ----
+    /// Pin a chat to the top (at most 5), or unpin it.
+    Pin { conversation: String, state: Toggle },
+    /// Archive a chat, or bring it back.
+    Archive { conversation: String, state: Toggle },
+    /// Mute a chat: for 8h, 1w or always; `off` unmutes.
+    Mute { conversation: String, r#for: String },
+    /// Lock a chat behind the device's own unlock, or unlock it.
+    Lock { conversation: String, state: Toggle },
+    /// Show a chat as unread until it's opened.
+    Unread { conversation: String },
+    /// Block someone, or unblock them.
+    Block { username: String, state: Toggle },
+    /// The people you've blocked.
+    Blocked,
+    /// Clear a chat's messages from this device.
+    Clear { conversation: String },
+    /// Delete a chat (leaving it if it's still going).
+    DeleteChat { conversation: String },
+    /// Turn vanish mode on or off in a 1:1 chat.
+    Vanish { conversation: String, state: Toggle },
+    /// Forward a message to other chats.
+    Forward { conversation: String, message: String, to: Vec<String> },
+    /// Start a 1:1 chat again after this device fell behind in it.
+    StartOver { conversation: String },
+    /// The chat's state right now, to compare with everyone in it.
+    Check { conversation: String },
     /// Keep syncing and print new messages as they arrive.
     Watch,
 }
@@ -224,8 +281,8 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let client = Client::open(&cli.data, &cli.server).context("opening the data directory")?;
     match cli.command {
-        Command::Register { username } => {
-            let registration = client.register(&username)?;
+        Command::Register { username, invite } => {
+            let registration = client.register_with_invite(&username, invite.as_deref())?;
             client.confirm_recovery_key_saved()?;
             println!("Registered as {} (account {})", registration.account.username, registration.account.account_id);
             println!("Recovery key (write it down; it is shown only once):");
@@ -239,6 +296,13 @@ fn main() -> Result<()> {
             Some(a) => println!("{} (account {}) on {}", a.username, a.account_id, a.server_url),
             None => println!("Not registered. Run: messenger register <username>"),
         },
+        Command::Invite => {
+            let invite = client.create_invite()?;
+            let day = 24 * 3600 * 1000;
+            let days = (invite.expires_at_ms.saturating_sub(now_ms() as u64) + day / 2) / day;
+            println!("{}", invite.code);
+            println!("It works once, for the next {days} days.");
+        }
         Command::NewRecoveryKey => {
             let key = client.new_recovery_key()?;
             client.confirm_recovery_key_saved()?;
@@ -515,6 +579,100 @@ fn main() -> Result<()> {
             let number = client.safety_number(&id)?;
             println!("{}", number.digits);
         }
+        Command::LinkCode { name } => {
+            println!("{}", client.begin_link(&name)?);
+            println!("Approve it on one of your devices (messenger approve <code>), then run: messenger link-wait");
+        }
+        Command::LinkWait => {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            loop {
+                if client.finish_link()? {
+                    let account = client.account()?.context("linked, but no account")?;
+                    println!("Linked as {} (account {})", account.username, account.account_id);
+                    break;
+                }
+                if std::time::Instant::now() > deadline {
+                    bail!("the link wasn't approved within 10 minutes; make a new code");
+                }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+        }
+        Command::Approve { code, fresh } => {
+            let name = client.link_request_name(&code)?;
+            client.approve_link(&code, !fresh)?;
+            println!("Approved {name:?}{}.", if fresh { ", starting fresh" } else { ", with the chats' history" });
+        }
+        Command::Devices => {
+            for d in client.devices()? {
+                let seen = if d.last_seen_ms == 0 {
+                    "not active yet".to_string()
+                } else {
+                    format!("active {}", ago(d.last_seen_ms as i64))
+                };
+                println!(
+                    "{}  {}{}  {seen}",
+                    &d.device_id[..12.min(d.device_id.len())],
+                    d.name,
+                    if d.this_device { " (this device)" } else { "" }
+                );
+            }
+        }
+        Command::RemoveDevice { device } => {
+            let query = device.trim().to_lowercase();
+            let found: Vec<_> = client.devices()?.into_iter().filter(|d| d.device_id.starts_with(&query)).collect();
+            let [one] = found.as_slice() else {
+                bail!("{query:?} doesn't name exactly one device (try: messenger devices)")
+            };
+            client.remove_device(&one.device_id)?;
+            println!("Removed {:?}.", one.name);
+        }
+        Command::ResetIdentity { recovery_key } => {
+            let account = client.reset_identity(&recovery_key)?;
+            println!("New identity for {}; every other device is signed out.", account.username);
+        }
+        Command::Pin { conversation, state } => client.set_pinned(&resolve(&client, &conversation)?, state.on())?,
+        Command::Archive { conversation, state } => {
+            client.set_archived(&resolve(&client, &conversation)?, state.on())?
+        }
+        Command::Mute { conversation, r#for } => {
+            let id = resolve(&client, &conversation)?;
+            let until = match r#for.as_str() {
+                "off" => None,
+                "always" => Some(messenger_core::MUTED_FOREVER),
+                "8h" => Some(now_ms() + 8 * 3600 * 1000),
+                "1w" => Some(now_ms() + 7 * 24 * 3600 * 1000),
+                other => bail!("mute for 8h, 1w or always, or off; not {other:?}"),
+            };
+            client.mute_conversation(&id, until)?;
+        }
+        Command::Lock { conversation, state } => client.set_locked(&resolve(&client, &conversation)?, state.on())?,
+        Command::Unread { conversation } => client.mark_unread(&resolve(&client, &conversation)?)?,
+        Command::Block { username, state } => client.set_blocked(&username, state.on())?,
+        Command::Blocked => {
+            for name in client.blocked_users()? {
+                println!("{name}");
+            }
+        }
+        Command::Clear { conversation } => client.clear_conversation(&resolve(&client, &conversation)?)?,
+        Command::DeleteChat { conversation } => client.delete_conversation(&resolve(&client, &conversation)?)?,
+        Command::Vanish { conversation, state } => {
+            client.set_vanish_mode(&resolve(&client, &conversation)?, state.on())?
+        }
+        Command::Forward { conversation, message, to } => {
+            let id = resolve(&client, &conversation)?;
+            let message = resolve_message(&client, &id, &message)?;
+            let targets = to.iter().map(|t| resolve(&client, t)).collect::<Result<Vec<_>>>()?;
+            let sent = client.forward_message(&id, &message, &targets)?;
+            println!("Forwarded to {} chat{}.", sent.len(), if sent.len() == 1 { "" } else { "s" });
+        }
+        Command::StartOver { conversation } => {
+            let id = client.start_over(&resolve(&client, &conversation)?)?;
+            println!("Started again: {id}");
+        }
+        Command::Check { conversation } => {
+            let check = client.chat_check(&resolve(&client, &conversation)?)?;
+            println!("{}  (version {})", check.code, check.epoch);
+        }
         Command::Watch => watch(&client)?,
     }
     Ok(())
@@ -697,6 +855,17 @@ fn watch(client: &Client) -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_secs(5));
             }
         }
+    }
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago".
+fn ago(at_ms: i64) -> String {
+    let minutes = (now_ms() - at_ms).max(0) / 60_000;
+    match minutes {
+        0 => "just now".into(),
+        1..=59 => format!("{minutes} min ago"),
+        60..=2879 => format!("{} h ago", minutes / 60),
+        _ => format!("{} days ago", minutes / 1440),
     }
 }
 

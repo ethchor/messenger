@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use rusqlite::{params, OptionalExtension};
-use sha2::{Digest, Sha512};
+use sha2::{Digest, Sha256, Sha512};
 
 use crate::{
     client::{leaving, parse_id, Client},
@@ -45,6 +45,14 @@ pub struct AccountInfo {
     pub account_id: String,
     pub username: String,
     pub server_url: String,
+}
+
+/// A code someone can sign up with: it works once, until `expires_at_ms`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invite {
+    /// As people type it: "XXXX-XXXX-XXXX-XXXX".
+    pub code: String,
+    pub expires_at_ms: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -117,6 +125,10 @@ pub struct ConversationSummary {
     /// 1:1 chats: when the other person's safety number changed, until it's
     /// been compared again.
     pub safety_changed_ms: Option<i64>,
+    /// This device was away too long and missed changes to the chat, so it
+    /// can't follow it any more: a 1:1 chat can be started again
+    /// (`start_over`); in a group, someone has to remove us and add us again.
+    pub fell_behind: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -264,6 +276,20 @@ pub struct SafetyNumber {
     pub qr_payload: String,
 }
 
+/// A chat's state right now, for everyone in it to compare. The server
+/// orders everything, so it could show some members a different history than
+/// others; they'd end up in different MLS epochs with different keys, and
+/// stop hearing each other without knowing why. The same code at the same
+/// epoch means they saw the same history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatCheck {
+    /// How many changes the chat has been through (its MLS epoch). Codes
+    /// compare only at the same one: a device behind just hasn't synced.
+    pub epoch: u64,
+    /// 10 digits in two groups of five, from the epoch's authenticator.
+    pub code: String,
+}
+
 fn status_of(code: i64) -> MessageStatus {
     match code {
         message_status::SENDING => MessageStatus::Sending,
@@ -286,11 +312,14 @@ impl Client {
         let mut out = Vec::new();
         let now = store::now_ms();
         let mut pinned_at = std::collections::HashMap::new();
+        let merged = store::merged_ids(conn)?;
+        let behind = store::fell_behind_ids(conn)?;
         for c in store::conversations(conn)? {
             let prefs = store::conversation_prefs(conn, &c.id)?;
-            // Deleted, and still leaving: gone from the list already. Our
-            // devices' own group is never a chat.
-            if prefs.hidden || c.kind == conversation_kind::DEVICES {
+            // Deleted, and still leaving: gone from the list already. So is a
+            // chat merged into another with the same person. Our devices' own
+            // group is never a chat.
+            if prefs.hidden || merged.contains(&c.id) || c.kind == conversation_kind::DEVICES {
                 continue;
             }
             let mut preview: Option<(String, String, bool, bool, bool)> = None;
@@ -350,6 +379,7 @@ impl Client {
                 vanish_mode: store::is_vanish(conn, &c.id)?,
                 colour,
                 safety_changed_ms: if direct { safety_changed_ms } else { None },
+                fell_behind: behind.contains(&c.id),
             });
             if let Some(at) = prefs.pinned_at {
                 pinned_at.insert(hex::encode(&c.id), at);
@@ -361,18 +391,43 @@ impl Client {
         Ok(out)
     }
 
+    /// The chat's state right now, to compare with everyone in it (see
+    /// [`ChatCheck`]).
+    pub fn chat_check(&self, conversation_id: &str) -> Result<ChatCheck> {
+        let id = self.chat_id(conversation_id)?;
+        let state = self.lock()?;
+        let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
+        if !conv.active || conv.kind == conversation_kind::DEVICES || store::fell_behind(&state.conn, &id)? {
+            return Err(Error::InvalidInput("only a chat that's still going can be checked".into()));
+        }
+        let provider = Provider::new(&self.crypto, &state.conn);
+        let group = group_ops::load_group(&provider, &id)?;
+        let epoch = group.epoch().as_u64();
+        let digest = Sha256::new()
+            .chain_update(b"messenger chat check v1")
+            .chain_update(epoch.to_be_bytes())
+            .chain_update(group.epoch_authenticator().as_slice())
+            .finalize();
+        let n = u64::from_be_bytes(digest[..8].try_into().expect("8 bytes")) % 10_000_000_000;
+        Ok(ChatCheck { epoch, code: format!("{:05} {:05}", n / 100_000, n % 100_000) })
+    }
+
+    /// The chat `conversation_id` refers to now: itself, or the one it was
+    /// merged into when two 1:1 chats with the same person crossed.
+    pub fn current_conversation_id(&self, conversation_id: &str) -> Result<String> {
+        Ok(hex::encode(self.chat_id(conversation_id)?))
+    }
+
     pub fn conversation(&self, conversation_id: &str) -> Result<ConversationSummary> {
-        self.conversations()?
-            .into_iter()
-            .find(|c| c.id == conversation_id.trim().to_ascii_lowercase())
-            .ok_or(Error::ConversationNotFound)
+        let id = hex::encode(self.chat_id(conversation_id)?);
+        self.conversations()?.into_iter().find(|c| c.id == id).ok_or(Error::ConversationNotFound)
     }
 
     /// The latest `limit` messages in the chat, oldest first. Replies in
     /// threads are left out: they're counted in the `thread` of the message
     /// they hang off (see `thread_messages`).
     pub fn messages(&self, conversation_id: &str, limit: u32) -> Result<Vec<MessageView>> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
         let mut views = MessageViews::new(&state.conn, &me, &id)?;
@@ -386,7 +441,7 @@ impl Client {
     /// A thread: the message it hangs off, then the latest `limit` replies,
     /// oldest first. `message_id` is the first message or any reply in it.
     pub fn thread_messages(&self, conversation_id: &str, message_id: &str, limit: u32) -> Result<Vec<MessageView>> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let target = parse_id(message_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
@@ -407,7 +462,7 @@ impl Client {
         Ok(first)
     }
     pub fn members(&self, conversation_id: &str) -> Result<Vec<MemberView>> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().ok_or(Error::NotRegistered)?.account_id.clone();
         let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
@@ -433,13 +488,13 @@ impl Client {
     /// (compare in person, or scan the QR code), no one is in the middle.
     /// The safety number was compared in person: it stops showing as changed.
     pub fn mark_safety_checked(&self, conversation_id: &str) -> Result<()> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         store::clear_safety_changed(&state.conn, &id)
     }
 
     pub fn safety_number(&self, conversation_id: &str) -> Result<SafetyNumber> {
-        let id = parse_id(conversation_id)?;
+        let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().ok_or(Error::NotRegistered)?.account_id.clone();
         let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;

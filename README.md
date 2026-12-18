@@ -12,12 +12,15 @@ One Rust core runs on every platform. Native apps sit on top of it: SwiftUI for 
 
 ## What works
 
-This is Phase 0 plus the v0.1 app shell. Working today:
+This is Phase 0 plus the v0.1 apps. Working today:
 
-- registration with a recovery key, recovery onto a new device, and replacing a lost recovery key;
+- signing up with an invite code (whoever runs the server makes the first ones; anyone signed up can make more), a recovery key, recovery onto a new device, and replacing a lost recovery key;
+- one account on up to five devices: a new phone, Mac or tablet shows a QR code, one you have approves it, and the chats and their history come across; Settings lists and removes them, and Reset identity signs out every other device;
 - 1:1 and group chats, with replies, threads, reactions with any emoji, edits and delete-for-everyone;
 - adding and removing members, leaving a group or ending a 1:1 chat, with concurrent changes resolved by the server's ordering rule;
-- one chat per person: a 1:1 chat that was ended and started again carries on with its history;
+- one chat per person: a 1:1 chat that was ended and started again carries on with its history, and two people starting one with each other at the same moment end up in one;
+- forwarding, group names and colours, and profile photos as well as drawn stickers or initials;
+- a device away longer than the server keeps messages (30 days) is told what it missed: lost messages are noted, a 1:1 chat it can't follow any more starts again with its history, and in a group someone adds it again;
 - vanish mode in 1:1 chats, as on Instagram: swipe up at the end of a chat; messages go once seen and the chat is closed, everything sent in it goes when it's turned off, and screenshots are announced;
 - per-chat actions on each device: mark read or unread, pin (up to 5), archive, mute (8 hours, a week, always), lock behind Face ID or fingerprint, block, clear and delete; none of it leaves the device;
 - read receipts and typing indicators, each of which can be turned off (both ways);
@@ -28,13 +31,14 @@ This is Phase 0 plus the v0.1 app shell. Working today:
 - deleting the account, or removing it from a device;
 - panic wipe: triple-tap “Chats” (⌥⇧⌘⌫ on the Mac) to erase the device at once, with no network;
 - app lock with Face ID, Touch ID, fingerprint or the device passcode; hiding the app in the app switcher; blocking screenshots on Android and screen capture on the Mac;
-- safety numbers with QR codes;
+- safety numbers with QR codes, and a code for everyone in a chat to compare that would show if the server gave them different histories;
+- rate limits on everything that needs no sign-in, so nobody can sign up in bulk, run through usernames or use up someone's key packages;
+- the database on each device encrypted with SQLCipher, under a key that stays in the Keychain or is sealed by the Android Keystore; one from an earlier version is encrypted in place;
 - crash recovery at every step of a commit.
 
 Not done yet, in roughly this order:
 
-- SQLCipher and keys wrapped by the Secure Enclave / Android Keystore. **Today the local database is plain SQLite with keys inside**, excluded from backups.
-- Message text in notifications on an iPhone where Messenger isn't running: the notification extension has to open the database through an App Group. Until then such a push shows "New message".
+- Message text in notifications on an iPhone where Messenger isn't running: the notification extension has to open the database through an App Group, with the key shared through the Keychain. Until then such a push shows "New message".
 - Calls.
 - Key transparency, Privacy Pass rate limiting, an OHTTP relay, and an external audit.
 
@@ -91,9 +95,9 @@ flowchart TB
 
 ### Identity
 
-- An account is a random 128-bit id, a username, and an Ed25519 device key that is also the device's MLS signature key. There are no passwords: requests are signed by the device key, with a timestamp window and a replay cache.
-- At sign-up the app makes a 64-character recovery key, which can later move the account to a new device. Contacts then see a new safety number, and old history isn't restored. A lost recovery key can be replaced from Settings.
-- Each MLS credential carries `{account_id, username}`. Key packages are checked when they're uploaded, and again by whoever adds the person.
+- An account is a random 128-bit id, a username, and an Ed25519 account key; each of its devices (up to five) has a device key of its own, signed by the account key. There are no passwords: requests are signed by a device key, with a timestamp window and a replay cache. Safety numbers come from account keys, so adding a device changes nothing for contacts.
+- Signing up takes an invite code unless the server lets anyone in. At sign-up the app makes a 64-character recovery key, which can later move the account to a new device. Contacts then see a new safety number, and old history isn't restored. A lost recovery key can be replaced from Settings.
+- Each MLS credential carries `{account_id, username}`, and a linked device's carries its certificate from the account key. Key packages are checked when they're uploaded, and again by whoever adds the person. [docs/LINKED-DEVICES.md](docs/LINKED-DEVICES.md) has how linking works.
 
 ### Conversations are MLS groups
 
@@ -251,6 +255,8 @@ A position is an MLS application message in the chat it's shared with, so the se
 | ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | which mailboxes belong to the same group across epochs |
 | how many messages each mailbox holds | which account reads or posts to a mailbox, unless linked by IP and timing |
 | which account uploaded a file, when, and its padded size | what the file is, which chat it went to, and which account fetched it |
+| how many devices each account has, when each was added and was last active | what's in the sealed bundle and history archive that link a device |
+| the hash of each invite code waiting to be used, and whose it is | who invited whom, once a code is used: it's deleted |
 
 Fetches are batched over one connection, so the server can link the mailboxes a device polls together; an OHTTP relay and per-mailbox fetching are planned. With notifications on, the server also learns which accounts each message wakes, and so who chats with whom; turning notifications off takes that away. [ARCHITECTURE.md](docs/ARCHITECTURE.md#what-the-server-learns) has the details and the known gaps.
 
@@ -260,7 +266,9 @@ JSON over HTTPS, with binary fields as base64url. Calls that act for an account 
 
 | Call | What it does |
 |---|---|
-| `POST /v1/accounts` | Register a username, device key, recovery key and intro inbox |
+| `GET /v1/server` | Whether signing up needs an invite code |
+| `POST /v1/accounts` | Register a username, device key, recovery key and intro inbox, with an invite code if the server asks for one |
+| `POST /v1/invites` | A new invite code, which works once, for a week |
 | `POST /v1/accounts/recover` | Move the account to a new device key, signed with the recovery key |
 | `POST /v1/accounts/me/recovery-key` | Replace the recovery key |
 | `DELETE /v1/accounts/me` | Delete the account, its key packages, its intro inbox and its files |
@@ -297,7 +305,10 @@ It builds everything, starts a fresh server, and fills chats from three more peo
 
 ```sh
 cargo run -p messenger-server -- --listen 0.0.0.0:8080
+cargo run -p messenger-server -- invite      # a code for the first person to sign up with
 ```
+
+People sign up with an invite code. Whoever runs the server makes the first ones with `messenger-server invite` (`--count` for more); after that, anyone signed up can make more in the app, or with `messenger-cli invite`. A code works once, for a week, and each account can have ten waiting. `--sign-up open` lets anyone who finds the server in, which is handy on your own network.
 
 | Flag | Default | |
 |---|---|---|
@@ -312,6 +323,8 @@ cargo run -p messenger-server -- --listen 0.0.0.0:8080
 | `--allow-private-push` | off | Allow Web Push endpoints on private networks, for a push service on your LAN |
 | `--apns-key`, `--apns-key-id`, `--apns-team-id` | none | Apple push key, for notifications on iPhone and Mac |
 | `--apns-topic` | `com.qwantarc.messenger` | The app's bundle id |
+| `--sign-up` | `invite` | `invite`: signing up needs a code; `open`: anyone can sign up |
+| `--no-rate-limits` | off | Don't limit how fast anyone can sign up, look people up or claim key packages; only for load tests |
 
 Each flag can also be set in the environment, as `MESSENGER_LISTEN`, `MESSENGER_DB` and so on.
 
@@ -325,6 +338,8 @@ scripts/kill-test.sh       # crash a client mid-commit, check it recovers
 Before pushing, also run `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings`.
 
 ### Two people on the CLI
+
+Against a local server started with `--sign-up open` (or add `--invite <code>` to `register`):
 
 ```sh
 cargo run -q -p messenger-cli -- --data /tmp/alice register alice
@@ -346,9 +361,11 @@ Every command explains itself with `--help`.
 
 | | |
 |---|---|
-| Account | `register`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `sign-out`, `delete-account`, `wipe` |
-| Chats | `chat`, `group`, `add`, `remove`, `leave`, `members`, `safety`, `list`, `show`, `thread` |
-| Messages | `send` (with `--reply-to` or `--thread`), `send-file`, `download`, `react`, `edit`, `delete`, `typing` |
+| Account | `register`, `invite`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `sign-out`, `delete-account`, `wipe` |
+| Devices | `link-code`, `link-wait` (on the new device), `approve`, `devices`, `remove-device`, `reset-identity` |
+| Chats | `chat`, `group`, `add`, `remove`, `leave`, `members`, `safety`, `check`, `list`, `show`, `thread`, `start-over` |
+| Chat actions | `pin`, `archive`, `mute`, `lock`, `unread`, `block`, `blocked`, `clear`, `delete-chat`, `vanish` |
+| Messages | `send` (with `--reply-to` or `--thread`), `send-file`, `download`, `react`, `edit`, `delete`, `forward`, `typing` |
 | Location | `share-location`, `stop-location`, `locate`, `locations` |
 | Notifications | `push-info`, `push`, `push-off`, `notifications` |
 | Syncing | `sync`, `watch` |
