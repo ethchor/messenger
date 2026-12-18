@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.qwantarc.messenger.AppVisibility
 import com.qwantarc.messenger.MessengerCore
+import com.qwantarc.messenger.calls.Calls
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -24,7 +25,8 @@ class PushSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val client = runCatching { MessengerCore.openExisting(applicationContext) }.getOrNull()
             ?: return@withContext Result.success()
         if (runCatching { client.account() }.getOrNull() == null) return@withContext Result.success()
-        runCatching { client.sync(0u) }
+        Calls.prepare(applicationContext)
+        runCatching { client.sync(0u) }.onSuccess { Calls.changed(it.callsChanged) }
         // On screen, the app shows what's new itself.
         if (!AppVisibility.onScreen.value) {
             val notes = runCatching { client.takeNotifications(50u) }.getOrDefault(emptyList())

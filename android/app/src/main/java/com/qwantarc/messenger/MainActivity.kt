@@ -21,14 +21,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.qwantarc.messenger.calls.CallNotifications
+import com.qwantarc.messenger.calls.Calls
 import com.qwantarc.messenger.media.MediaLimits
 import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.push.Push
+import com.qwantarc.messenger.ui.CallActions
+import com.qwantarc.messenger.ui.LocalCallActions
 import com.qwantarc.messenger.ui.LocalPickers
 import com.qwantarc.messenger.ui.LockScreen
 import com.qwantarc.messenger.ui.MessengerTheme
 import com.qwantarc.messenger.ui.MessengerUi
 import com.qwantarc.messenger.ui.Pickers
+import com.qwantarc.messenger.ui.WithCall
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -55,6 +60,26 @@ class MainActivity : FragmentActivity() {
 
     /** Once allowed, they hold the button again. */
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /** What to do once the microphone is allowed: call, or answer. */
+    private var withMicrophone: (() -> Unit)? = null
+    private val callMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val go = withMicrophone
+        withMicrophone = null
+        if (allowed) go?.invoke() else model.showToast("Calls need the microphone: allow it in Android settings")
+    }
+
+    private val callActions = object : CallActions {
+        override fun call(conversationId: String) = needingMicrophone { model.startCall(conversationId) }
+
+        override fun answer(callId: String) = needingMicrophone { Calls.answer(callId) }
+    }
+
+    private fun needingMicrophone(go: () -> Unit) {
+        if (Calls.hasMicrophone(this)) return go()
+        withMicrophone = go
+        callMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+    }
 
     private val pickers = object : Pickers {
         override fun pickPhotosAndVideos(tray: String) {
@@ -119,22 +144,30 @@ class MainActivity : FragmentActivity() {
             }
         }
         // Not when the activity is recreated: the chat was opened the first time.
-        if (savedInstanceState == null) openFromNotification(intent)
+        if (savedInstanceState == null) {
+            openFromNotification(intent)
+            answerFromNotification(intent)
+        }
         setContent {
             MessengerTheme(model.appearance) {
                 val lockState by lock.state.collectAsStateWithLifecycle()
-                if (lockState.locked || lockState.welcoming) {
-                    LockScreen(
-                        lockState,
-                        onUnlock = { authenticate(AppLock.Purpose.UNLOCK) },
-                        onPasscode = { authenticate(AppLock.Purpose.UNLOCK, credentialOnly = true) },
-                        onWelcomed = { lock.welcomed() },
-                    )
-                } else {
-                    CompositionLocalProvider(LocalPickers provides pickers) {
-                        MessengerUi(model, lockState) { authenticate(AppLock.Purpose.TURN_ON) }
+                // A call shows over the app lock too: it gives away no chats.
+                CompositionLocalProvider(LocalCallActions provides callActions) {
+                    WithCall(model) {
+                        if (lockState.locked || lockState.welcoming) {
+                            LockScreen(
+                                lockState,
+                                onUnlock = { authenticate(AppLock.Purpose.UNLOCK) },
+                                onPasscode = { authenticate(AppLock.Purpose.UNLOCK, credentialOnly = true) },
+                                onWelcomed = { lock.welcomed() },
+                            )
+                        } else {
+                            CompositionLocalProvider(LocalPickers provides pickers) {
+                                MessengerUi(model, lockState) { authenticate(AppLock.Purpose.TURN_ON) }
+                            }
+                            com.qwantarc.messenger.ui.ChatUnlockCard(chatUnlock.value)
+                        }
                     }
-                    com.qwantarc.messenger.ui.ChatUnlockCard(chatUnlock.value)
                 }
                 // Hide in recent apps: the splash's settled frame over everything
                 // while we're away (FLAG_SECURE blanks the thumbnail itself).
@@ -171,6 +204,13 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openFromNotification(intent)
+        answerFromNotification(intent)
+    }
+
+    private fun answerFromNotification(intent: Intent?) {
+        val call = intent?.getStringExtra(CallNotifications.EXTRA_ANSWER) ?: return
+        intent.removeExtra(CallNotifications.EXTRA_ANSWER)
+        callActions.answer(call)
     }
 
     private fun openFromNotification(intent: Intent?) {

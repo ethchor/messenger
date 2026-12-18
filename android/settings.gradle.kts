@@ -17,6 +17,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Only LiveKit's fork of Twilio's AudioSwitch, which isn't elsewhere.
+        maven("https://jitpack.io") { content { includeModule("com.github.davidliu", "audioswitch") } }
     }
 }
 
