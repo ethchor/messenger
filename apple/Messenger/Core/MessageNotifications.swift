@@ -46,6 +46,8 @@ final class MessageNotifications: NSObject {
     @ObservationIgnored var onOpen: ((String, String?) -> Void)?
     /// A push arrived while the app runs: time to sync.
     @ObservationIgnored var onPush: (() -> Void)?
+    /// A call's notification was used: its id, and whether to answer it.
+    @ObservationIgnored var onCall: ((String, Bool) -> Void)?
     /// Apple handed out a device token, for the server.
     @ObservationIgnored var onToken: ((Data) -> Void)?
 
@@ -60,7 +62,19 @@ final class MessageNotifications: NSObject {
         super.init()
         // Before launch finishes, so tapping a notification that launched the app is seen.
         center.delegate = self
+        center.setNotificationCategories([UNNotificationCategory(
+            identifier: Self.callCategory,
+            actions: [
+                UNNotificationAction(identifier: Self.answerAction, title: "Answer", options: [.foreground]),
+                UNNotificationAction(identifier: Self.declineAction, title: "Decline", options: [.destructive]),
+            ],
+            intentIdentifiers: []
+        )])
     }
+
+    private static let callCategory = "call"
+    nonisolated private static let answerAction = "answer"
+    nonisolated private static let declineAction = "decline"
 
     // MARK: - Settings
 
@@ -171,6 +185,22 @@ final class MessageNotifications: NSObject {
         }
     }
 
+    /// Someone's calling while the app isn't in front; in front, the call itself shows.
+    func showCall(_ id: String, from name: String) {
+        guard enabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = previews ? name : "Messenger"
+        content.body = "Incoming call"
+        content.sound = .default
+        content.categoryIdentifier = Self.callCategory
+        content.userInfo = ["callId": id]
+        center.add(UNNotificationRequest(identifier: "call-\(id)", content: content, trigger: nil))
+    }
+
+    func clearCall(_ id: String) {
+        center.removeDeliveredNotifications(withIdentifiers: ["call-\(id)"])
+    }
+
     /// The chat was opened: its notifications have done their job.
     func clear(conversationId: String) {
         Task {
@@ -219,6 +249,15 @@ extension MessageNotifications: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse
     ) async {
         let info = response.notification.request.content.userInfo
+        if let callId = info["callId"] as? String {
+            let action = response.actionIdentifier
+            await MainActor.run {
+                // A plain tap only opens the app, where the call shows.
+                if action == Self.answerAction { self.onCall?(callId, true) }
+                if action == Self.declineAction { self.onCall?(callId, false) }
+            }
+            return
+        }
         let conversationId = info["conversationId"] as? String
         let thread = info["threadRoot"] as? String
         await MainActor.run {

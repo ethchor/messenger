@@ -43,6 +43,11 @@ struct ChatView: View {
         conversation?.kind == .direct && canSend && conversation?.blocked == false
     }
 
+    /// Someone whose app takes no calls yet: the core says so when it's tried.
+    private var canCall: Bool {
+        model.calls.offered && conversation?.kind == .direct && canSend && conversation?.blocked == false
+    }
+
     private var conversation: ConversationSummary? {
         model.conversations.first { $0.id == conversationId }
     }
@@ -304,6 +309,9 @@ struct ChatView: View {
             // The header names the chat; nothing in the middle as well.
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             #endif
+            if canCall {
+                CallButtonItem(name: conversation?.title ?? "") { Task { await model.calls.start(conversationId) } }
+            }
             #if os(macOS)
             DetailsButtonItem { showInfo.toggle() }
             #endif
@@ -1282,6 +1290,19 @@ struct DetailsButtonItem: ToolbarContent {
     }
 }
 #endif
+
+/// Calls the other person, at the far end of the toolbar.
+struct CallButtonItem: ToolbarContent {
+    let name: String
+    let action: () -> Void
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button(action: action) { Label("Call \(name)", systemImage: "phone") }
+                .help("Call \(name)")
+        }
+    }
+}
 
 struct ChatHeaderItem<Header: View>: ToolbarContent {
     @ViewBuilder var header: Header
