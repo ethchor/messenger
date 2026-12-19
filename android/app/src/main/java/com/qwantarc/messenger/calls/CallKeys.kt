@@ -4,7 +4,6 @@ import io.livekit.android.e2ee.KeyProvider
 import livekit.org.webrtc.FrameCryptorFactory
 import livekit.org.webrtc.FrameCryptorKeyDerivationAlgorithm
 import livekit.org.webrtc.FrameCryptorKeyProvider
-import java.security.SecureRandom
 
 /**
  * The keys a call's sound is encrypted with, for LiveKit: one per device and
@@ -20,9 +19,7 @@ internal class CallKeys : KeyProvider {
         /* sharedKey = */ false,
         /* ratchetSalt = */ SALT.toByteArray(),
         /* ratchetWindowSize = */ 0,
-        // LiveKit plays a frame that ends with these bytes as it is, so its
-        // server can add sound of its own. Nobody knows ours, so it can't.
-        /* uncryptedMagicBytes = */ ByteArray(32).also { SecureRandom().nextBytes(it) },
+        /* uncryptedMagicBytes = */ MAGIC.toByteArray(),
         /* failureTolerance = */ -1,
         /* keyRingSize = */ RING,
         // Without a key a frame is dropped, never sent or played as it is.
@@ -42,8 +39,11 @@ internal class CallKeys : KeyProvider {
 
     override fun getLatestKeyIndex(participantId: String): Int = sendingIndex
 
-    /** The server's own choice of those bytes: not taken (see above). */
-    override fun setSifTrailer(trailer: ByteArray) = Unit
+    /**
+     * How LiveKit's server marks frames of its own. Only its known silence
+     * gets through that way; WebRTC drops anything else that isn't encrypted.
+     */
+    override fun setSifTrailer(trailer: ByteArray) = rtcKeyProvider.setSifTrailer(trailer)
 
     // Keys come from the core alone: none are shared, set as text, or ratcheted.
     override var enableSharedKey: Boolean
@@ -61,6 +61,7 @@ internal class CallKeys : KeyProvider {
 
     private companion object {
         const val SALT = "LKFrameEncryptionKey"
+        const val MAGIC = "LK-ROCKS"
         const val RING = 16
     }
 }

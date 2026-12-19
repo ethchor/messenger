@@ -90,6 +90,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
     private var switchJob: Job? = null
     private val undecipherable = mutableSetOf<String>()
     private var troubleJob: Job? = null
+    private var arrivalJob: Job? = null
     private var closed = false
 
     init {
@@ -234,8 +235,8 @@ internal class CallMediaSession(context: Context, private val events: Events) {
     }
 
     /**
-     * Only trouble that lasts: when someone drops out, LiveKit's server fills
-     * in with frames of its own for a moment, which we refuse.
+     * Only trouble that lasts: a frame or two may fail as keys change or
+     * someone reconnects.
      */
     private fun reportTrouble() {
         if (undecipherable.isEmpty()) {
@@ -256,8 +257,30 @@ internal class CallMediaSession(context: Context, private val events: Events) {
             val wanted = identity.value in known
             for (publication in participant.trackPublications.values) {
                 val remote = publication as? RemoteTrackPublication ?: continue
-                if (remote.subscribed != wanted) remote.setSubscribed(wanted)
+                if (remote.isDesired != wanted) remote.setSubscribed(wanted)
             }
+        }
+        watchArrivals()
+    }
+
+    /** Whether someone's sound we asked for isn't here. */
+    private fun isMissingSound(): Boolean = room.remoteParticipants.values.any { participant ->
+        participant.trackPublications.values.any { it is RemoteTrackPublication && it.isDesired && it.track == null }
+    }
+
+    /**
+     * Joining again after a lost network, LiveKit can get stuck without ever
+     * bringing the others' sound, and doesn't notice. A new connection does.
+     */
+    private fun watchArrivals() {
+        arrivalJob?.cancel()
+        if (!isMissingSound()) return
+        arrivalJob = scope.launch {
+            delay(ARRIVES_WITHIN_MS)
+            if (closed || room.state != Room.State.CONNECTED || !isMissingSound()) return@launch
+            Log.w(TAG, "their sound never came: joining again")
+            events.onConnected(false)
+            events.onRoomLost()
         }
     }
 
@@ -370,6 +393,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         const val SWITCH_AFTER_MS = 1_000L
         const val FORGET_AFTER_MS = 5_000L
         const val TROUBLE_AFTER_MS = 5_000L
+        const val ARRIVES_WITHIN_MS = 8_000L
 
         /** Checked with the LiveKit version in libs.versions.toml; look again when it changes. */
         val CRYPTORS: java.lang.reflect.Field by lazy {
