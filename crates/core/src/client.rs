@@ -9,7 +9,10 @@
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicI64, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
 };
 
 use messenger_protocol::{
@@ -17,7 +20,7 @@ use messenger_protocol::{
     auth::{new_recovery_key_payload, recover_payload, register_payload},
     invite::normalize_invite,
     normalize_username, padding,
-    v1::{content::Body, group_meta::Kind, receipt, Content, Delete, Edit, Reaction, Receipt, Text, Typing},
+    v1::{content::Body, group_meta::Kind, receipt, Content, Delete, Edit, GroupMeta, Reaction, Receipt, Text, Typing},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
 };
 use openmls_basic_credential::SignatureKeyPair;
@@ -28,6 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     api::{Api, RequestSigner},
+    calls,
     error::mls,
     keys::{self, RecoveryKey, CIPHERSUITE},
     mls::{self as group_ops},
@@ -85,6 +89,8 @@ pub(crate) mod meta_key {
     pub const DEVICES_TO_ADD: &str = "devices_to_add";
     /// A link this (new) device is waiting for (JSON of devices::PendingLink).
     pub const PENDING_LINK: &str = "pending_link";
+    /// This app takes calls, and says so in every chat.
+    pub const CALLS: &str = "calls";
 }
 
 #[derive(Debug, Clone)]
@@ -117,6 +123,8 @@ pub(crate) struct Ctx<'a> {
     pub signer: &'a SignatureKeyPair,
     pub account: &'a Account,
     pub fault: Option<&'a str>,
+    /// The time for calls: they ring, and change keys, by the clock.
+    pub now: i64,
 }
 
 /// A group change that is retried in the next epoch if another member's
@@ -142,6 +150,10 @@ pub(crate) enum Op {
     /// Give the group a new name (its colour stays).
     Rename {
         title: String,
+    },
+    /// Give a call new keys, if it's still in this epoch.
+    Rekey {
+        epoch: u64,
     },
 }
 
@@ -218,6 +230,8 @@ pub struct Client {
     pub(crate) data_dir: PathBuf,
     /// The database's key, if it's encrypted; a wipe makes the new one with it.
     db_key: Option<Vec<u8>>,
+    /// How far ahead tests have moved the clock calls go by, in ms.
+    clock_ahead: AtomicI64,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -255,6 +269,7 @@ impl Client {
             transfers: Mutex::new(Default::default()),
             data_dir: dir.to_path_buf(),
             db_key: db_key.map(<[u8]>::to_vec),
+            clock_ahead: AtomicI64::new(0),
         })
     }
 
@@ -266,6 +281,17 @@ impl Client {
     #[cfg(feature = "fault-injection")]
     pub fn inject_fault(&self, name: Option<&str>) {
         *self.fault.lock().unwrap() = name.map(str::to_string);
+    }
+
+    /// Moves the clock calls go by ahead (tests only).
+    #[cfg(feature = "fault-injection")]
+    pub fn skip_time(&self, ms: i64) {
+        self.clock_ahead.fetch_add(ms, Ordering::Relaxed);
+    }
+
+    /// The time, for calls.
+    pub(crate) fn now(&self) -> i64 {
+        store::now_ms() + self.clock_ahead.load(Ordering::Relaxed)
     }
 
     /// Latches the client as crashed when `result` is an injected fault.
@@ -301,6 +327,7 @@ impl Client {
 
     fn with_tx_inner<T>(&self, f: impl FnOnce(&Ctx<'_>) -> Result<T>) -> Result<T> {
         let fault = self.fault.lock().map_err(|_| Error::Internal("fault lock".into()))?.clone();
+        let now = self.now();
         let mut guard = self.lock()?;
         let State { conn, account, signer } = &mut *guard;
         let account = account.as_ref().ok_or(Error::NotRegistered)?;
@@ -308,7 +335,7 @@ impl Client {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = {
             let provider = Provider::new(&self.crypto, &tx);
-            let ctx = Ctx { conn: &tx, provider: &provider, signer, account, fault: fault.as_deref() };
+            let ctx = Ctx { conn: &tx, provider: &provider, signer, account, fault: fault.as_deref(), now };
             f(&ctx)?
         };
         tx.commit()?;
@@ -569,6 +596,7 @@ impl Client {
             }
         }
         self.with_tx(|ctx| {
+            calls::leave_all(ctx)?;
             store::meta_set(ctx.conn, meta_key::PENDING_REMOVAL, if delete { b"delete" } else { b"device" })?;
             for conv in store::conversations(ctx.conn)? {
                 if conv.active {
@@ -766,7 +794,7 @@ impl Client {
 
     /// Looks a user up and claims a key package for each of their devices
     /// (just one, from a server before linked devices).
-    fn invitees(&self, username: &str) -> Result<Vec<Invitee>> {
+    pub(crate) fn invitees(&self, username: &str) -> Result<Vec<Invitee>> {
         let entry = self.api.directory(username)?;
         let claimed = match self.api.claim_device_key_packages(username) {
             Ok(devices) => devices.devices.into_iter().map(|d| (d.device, d.key_package)).collect::<Vec<_>>(),
@@ -978,10 +1006,13 @@ impl Client {
                 &ctx.account.account_id,
                 &ctx.account.username,
                 ctx.account.device.as_ref(),
-                kind,
-                title,
-                colour,
-                replaces,
+                &GroupMeta {
+                    kind: kind as i32,
+                    title: title.to_string(),
+                    colour: colour.to_string(),
+                    replaces: replaces.to_vec(),
+                    chat: Vec::new(),
+                },
             )?;
             let now = store::now_ms();
             let id = group.group_id().as_slice().to_vec();
@@ -1270,8 +1301,6 @@ impl Client {
         Ok(())
     }
 
-    /// Runs the outbox and a non-waiting sync, ignoring network errors: the
-    /// work is saved and the next sync picks it up.
     /// The chat an app means by `conversation_id`: that chat, or, if it was
     /// merged into another with the same person, that one. So a chat that's
     /// open on screen while it's merged carries on.
@@ -1280,8 +1309,10 @@ impl Client {
         store::resolve_merged(&self.lock()?.conn, &id)
     }
 
+    /// Runs the outbox and a non-waiting sync, ignoring network errors: the
+    /// work is saved and the next sync picks it up.
     pub(crate) fn settle(&self) {
-        if let Err(e) = self.sync(0) {
+        if let Err(e) = self.sync_once(0) {
             log::info!("sync after change failed, will retry: {e}");
         }
     }
@@ -1357,8 +1388,11 @@ pub(crate) fn queue_leave(ctx: &Ctx<'_>, conv: &ConversationRow) -> Result<()> {
     }
     // Group changes we haven't made yet no longer matter. A commit already
     // in flight stays: it settles the current epoch either way.
-    let stale: Vec<i64> =
-        store::pending_ops(ctx.conn)?.into_iter().filter(|op| op.conversation_id == conv.id).map(|op| op.id).collect();
+    let stale: Vec<i64> = store::pending_ops(ctx.conn, i64::MAX)?
+        .into_iter()
+        .filter(|op| op.conversation_id == conv.id)
+        .map(|op| op.id)
+        .collect();
     store::delete_open_ops(ctx.conn, &stale)?;
     store::insert_op(ctx.conn, &conv.id, LEAVE_OP)?;
     // Nothing more goes out there, and nobody's location stays behind.
@@ -1533,6 +1567,7 @@ pub(crate) fn queue_content(ctx: &Ctx<'_>, conv: &ConversationRow, content: &Con
             seq: None,
             ephemeral,
             notify: false,
+            ring: false,
         },
     )
 }

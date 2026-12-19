@@ -100,6 +100,9 @@ pub struct ChatCheck {
 pub struct ServerInfo {
     /// Signing up needs an invite code: show a field for it.
     pub invite_only: bool,
+    /// The server has a media server for calls: without it, show no call
+    /// buttons.
+    pub calls: bool,
 }
 
 /// A code someone can sign up with: it works once, until `expires_at_ms`.
@@ -135,6 +138,151 @@ pub struct SyncReport {
     pub profiles_changed: bool,
     /// Our messages whose files haven't gone up yet: call `send_pending`.
     pub unsent_media: u32,
+    /// Calls that changed: read each with `call`.
+    pub calls_changed: Vec<String>,
+}
+
+/// Where a call is, for this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CallState {
+    /// We're calling; it's ringing at the other end.
+    Calling,
+    /// Someone's calling us: ring, unless `silent`.
+    Ringing,
+    /// We asked to join a group's call.
+    Joining,
+    /// We're in the call.
+    Active,
+    /// Another of our devices is in it, or is calling.
+    Elsewhere,
+    /// A group's call that we could join.
+    Open,
+    Ended,
+}
+
+impl From<core::CallState> for CallState {
+    fn from(state: core::CallState) -> Self {
+        match state {
+            core::CallState::Calling => Self::Calling,
+            core::CallState::Ringing => Self::Ringing,
+            core::CallState::Joining => Self::Joining,
+            core::CallState::Active => Self::Active,
+            core::CallState::Elsewhere => Self::Elsewhere,
+            core::CallState::Open => Self::Open,
+            core::CallState::Ended => Self::Ended,
+        }
+    }
+}
+
+/// Why a call ended, as we saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CallEndReason {
+    HungUp,
+    Declined,
+    /// They were on another call.
+    Busy,
+    /// Nobody answered our call.
+    NoAnswer,
+    /// We didn't answer theirs.
+    Missed,
+    /// Another call in the same chat goes on instead: show nothing.
+    Replaced,
+    /// It broke off.
+    Failed,
+}
+
+impl From<core::EndReason> for CallEndReason {
+    fn from(reason: core::EndReason) -> Self {
+        match reason {
+            core::EndReason::HungUp => Self::HungUp,
+            core::EndReason::Declined => Self::Declined,
+            core::EndReason::Busy => Self::Busy,
+            core::EndReason::NoAnswer => Self::NoAnswer,
+            core::EndReason::Missed => Self::Missed,
+            core::EndReason::Replaced => Self::Replaced,
+            core::EndReason::Failed => Self::Failed,
+        }
+    }
+}
+
+/// One device in a call.
+#[derive(Clone, uniffi::Record)]
+pub struct CallPerson {
+    /// Its name on the media server.
+    pub identity: String,
+    pub username: String,
+    /// The 32-byte key its media is encrypted with, for LiveKit's key
+    /// provider. Empty for someone we blocked: don't subscribe to them.
+    pub key: Vec<u8>,
+    pub blocked: bool,
+}
+
+impl From<core::CallPerson> for CallPerson {
+    fn from(p: core::CallPerson) -> Self {
+        Self { identity: p.identity, username: p.username, key: p.key, blocked: p.blocked }
+    }
+}
+
+/// What a call's media session needs. When `room` or `token` changes,
+/// connect again with the new ones. When `key_index` changes, install
+/// everyone's new keys at that index at once, and start sending with ours a
+/// second later. Show nobody the room has that isn't in `others`.
+#[derive(Clone, uniffi::Record)]
+pub struct CallMedia {
+    pub room: String,
+    pub url: String,
+    /// Lets this device into the room, within 10 minutes.
+    pub token: String,
+    pub key_index: u32,
+    /// Our own name in the room, and the key we send with.
+    pub me: CallPerson,
+    pub others: Vec<CallPerson>,
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct CallView {
+    pub id: String,
+    pub conversation_id: String,
+    pub is_group: bool,
+    pub video: bool,
+    pub state: CallState,
+    /// In a muted chat: show it, but don't ring.
+    pub silent: bool,
+    pub started_by: String,
+    /// One of our devices started it.
+    pub outgoing: bool,
+    pub started_at_ms: i64,
+    pub answered_at_ms: Option<i64>,
+    pub end_reason: Option<CallEndReason>,
+    /// What to connect with, once the media server has let us in. While a
+    /// call rings, connect but send nothing until it's `Active`.
+    pub media: Option<CallMedia>,
+}
+
+impl From<core::CallView> for CallView {
+    fn from(c: core::CallView) -> Self {
+        Self {
+            id: c.id,
+            conversation_id: c.conversation_id,
+            is_group: c.is_group,
+            video: c.video,
+            state: c.state.into(),
+            silent: c.silent,
+            started_by: c.started_by,
+            outgoing: c.outgoing,
+            started_at_ms: c.started_at_ms,
+            answered_at_ms: c.answered_at_ms,
+            end_reason: c.end_reason.map(Into::into),
+            media: c.media.map(|m| CallMedia {
+                room: m.room,
+                url: m.url,
+                token: m.token,
+                key_index: m.key_index,
+                me: m.me.into(),
+                others: m.others.into_iter().map(Into::into).collect(),
+            }),
+        }
+    }
 }
 
 /// How we appear to the others: a line drawing and an ink, by name. Empty
@@ -606,7 +754,7 @@ impl MessengerClient {
     /// What the server asks of people signing up. Works before signing up.
     pub fn server_info(&self) -> Result<ServerInfo> {
         let info = self.inner.server_info()?;
-        Ok(ServerInfo { invite_only: info.invite_only })
+        Ok(ServerInfo { invite_only: info.invite_only, calls: info.calls })
     }
 
     /// A new invite code for someone to sign up with. It works once, for a
@@ -931,7 +1079,84 @@ impl MessengerClient {
             locations_changed: r.locations_changed,
             profiles_changed: r.profiles_changed,
             unsent_media: r.unsent_media,
+            calls_changed: r.calls_changed,
         })
+    }
+
+    // ---- calls ----
+
+    /// Says whether this app takes calls. An app that does calls this with
+    /// true each time it starts; until then calls are ignored, and nobody is
+    /// offered to call us.
+    pub fn set_calls_enabled(&self, on: bool) -> Result<()> {
+        Ok(self.inner.set_calls_enabled(on)?)
+    }
+
+    /// Whether anyone else in a chat has an app that takes calls.
+    pub fn can_call(&self, conversation_id: String) -> Result<bool> {
+        Ok(self.inner.can_call(&conversation_id)?)
+    }
+
+    /// Calls the other person in a 1:1 chat, or starts a call in a group;
+    /// if one is going there, answers or joins it. Returns the call's id.
+    pub fn start_call(&self, conversation_id: String, video: bool) -> Result<String> {
+        Ok(self.inner.start_call(&conversation_id, video)?)
+    }
+
+    /// Answers a call that's ringing. Our other devices stop.
+    pub fn answer_call(&self, call_id: String) -> Result<()> {
+        Ok(self.inner.answer_call(&call_id)?)
+    }
+
+    /// Says no to a call that's ringing: on every device for a 1:1 call,
+    /// only here for a group's.
+    pub fn decline_call(&self, call_id: String) -> Result<()> {
+        Ok(self.inner.decline_call(&call_id)?)
+    }
+
+    /// Joins a group's call: we're in it once its state is `Active`.
+    pub fn join_call(&self, call_id: String) -> Result<()> {
+        Ok(self.inner.join_call(&call_id)?)
+    }
+
+    /// Hangs up, leaves a group's call, or gives up on one that's ringing.
+    pub fn end_call(&self, call_id: String) -> Result<()> {
+        Ok(self.inner.end_call(&call_id)?)
+    }
+
+    /// Every call that isn't over, oldest first.
+    pub fn calls(&self) -> Result<Vec<CallView>> {
+        Ok(self.inner.calls()?.into_iter().map(Into::into).collect())
+    }
+
+    /// One call, also for a while after it ended.
+    pub fn call(&self, call_id: String) -> Result<CallView> {
+        Ok(self.inner.call(&call_id)?.into())
+    }
+
+    /// The same code for everyone in a call means everyone is in the same
+    /// call with the same keys. It changes with each change of keys.
+    pub fn call_check(&self, call_id: String) -> Result<ChatCheck> {
+        let check = self.inner.call_check(&call_id)?;
+        Ok(ChatCheck { epoch: check.epoch, code: check.code })
+    }
+
+    /// LiveKit reported someone's device (by its `identity`) gone from the
+    /// room, or back. One gone for 30 seconds is taken out of the call.
+    pub fn set_call_person_present(&self, call_id: String, identity: String, present: bool) -> Result<()> {
+        Ok(self.inner.set_call_person_present(&call_id, &identity, present)?)
+    }
+
+    /// LiveKit gave up reconnecting, or closed the room. The call gets a new
+    /// token, or a new room: look at its `media` again when it changes.
+    pub fn call_room_lost(&self, call_id: String) -> Result<()> {
+        Ok(self.inner.call_room_lost(&call_id)?)
+    }
+
+    /// Ends calls the app was in when it last stopped. Call it when the app
+    /// starts, before the first sync.
+    pub fn end_interrupted_calls(&self) -> Result<()> {
+        Ok(self.inner.end_interrupted_calls()?)
     }
 
     // ---- profile ----
