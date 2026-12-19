@@ -79,7 +79,12 @@ dependencies {
     // Push without Google: a UnifiedPush distributor app (ntfy, for one)
     // hands out a Web Push endpoint and wakes the app; WorkManager runs the
     // sync a push asks for.
-    implementation(libs.unifiedpush.connector)
+    implementation(libs.unifiedpush.connector) {
+        // Its Tink is the server's edition, whose full protobuf clashes with
+        // the light one LiveKit brings. Android's has none of its own.
+        exclude(group = "com.google.crypto.tink", module = "tink")
+    }
+    implementation(libs.tink.android)
     implementation(libs.androidx.work.runtime)
     // Videos: Transformer re-encodes them to 720p H.264 before sending (and
     // drops what the camera wrote about them); ExoPlayer plays them.
@@ -87,6 +92,9 @@ dependencies {
     implementation(libs.androidx.media3.effect)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    // Calls: the sound, through LiveKit. Who's in a call, and its keys, are
+    // the core's business.
+    implementation(libs.livekit.android)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)

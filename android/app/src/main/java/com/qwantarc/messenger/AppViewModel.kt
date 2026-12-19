@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.qwantarc.messenger.calls.Calls
 import com.qwantarc.messenger.core.AccountInfo
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
@@ -109,6 +110,8 @@ data class UiState(
     val profilePhotos: Map<String, String> = emptyMap(),
     /** A short confirmation at the foot of the screen, gone after 1.7 s. */
     val toast: String? = null,
+    /** The server has what calls need: without it, there are no call buttons. */
+    val callsOffered: Boolean = false,
     /** Files on their way down. */
     val fetching: Set<AttachmentRef> = emptySet(),
 ) {
@@ -224,6 +227,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         // The client stays open: the location sharing service may still use it.
         syncJob?.cancel()
+        Calls.setAppSyncing(false)
         pollDispatcher.close()
         trays.values.forEach { it.clear() }
     }
@@ -281,6 +285,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun loadSettings() {
         runCatching { core { it.privacySettings() } }.onSuccess { privacy -> _state.update { it.copy(privacy = privacy) } }
         runCatching { core { it.pendingRecoveryKey() } }.onSuccess { key -> _state.update { it.copy(unconfirmedRecoveryKey = key) } }
+        runCatching { core { it.serverInfo() } }.onSuccess { info -> _state.update { it.copy(callsOffered = info.calls) } }
     }
 
     fun setServerUrl(url: String) = _state.update { it.copy(serverUrl = url) }
@@ -396,6 +401,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun removeFromDevice() = removeAccount { it.removeFromDevice() }
 
     private suspend fun removeAccount(action: (MessengerClient) -> Unit) = detached {
+        Calls.leave()
         stopSync()
         try {
             core(action)
@@ -411,6 +417,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The account is leaving this device: no more pushes or notifications, and the look and tips back to the start. */
     private fun forgetLocalState() {
+        Calls.forget()
         Push.forget(getApplication<Application>())
         Notifier.cancelAll(getApplication<Application>())
         VoicePlayer.stop()
@@ -463,8 +470,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun startSync() {
         if (syncJob != null) return
         val c = client ?: return
+        Calls.setAppSyncing(true)
         syncJob = viewModelScope.launch {
             var backoffMs = 1_000L
+            Calls.prepare(getApplication<Application>())
             while (isActive) {
                 try {
                     val report = withContext(pollDispatcher) { c.sync(25_000u) }
@@ -489,6 +498,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopSync() {
         syncJob?.cancel()
         syncJob = null
+        Calls.setAppSyncing(false)
     }
 
     /** One round now, without waiting (pull to refresh, back from background). */
@@ -496,6 +506,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.phase != Phase.Ready) return
         viewModelScope.launch {
             try {
+                Calls.prepare(getApplication<Application>())
                 apply(core { it.sync(0u) })
                 _state.update { it.copy(online = true) }
             } catch (e: Exception) {
@@ -505,6 +516,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun apply(report: SyncReport) {
+        Calls.changed(report.callsChanged)
         if (_state.value.phase != Phase.Ready) return
         report.typingChanged.forEach { refreshTyping(it) }
         // Cheap, and it also notices shares that just ran out.
@@ -715,6 +727,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setTyping(conversationId: String, typing: Boolean) {
         if (!_state.value.privacy.typingIndicators) return
         typingUpdates.tryEmit(conversationId to typing)
+    }
+
+    // ---- calls ----
+
+    /** Calls the other person in a chat; the microphone is allowed already. */
+    fun startCall(conversationId: String) {
+        VoicePlayer.stop()
+        viewModelScope.launch {
+            try {
+                Calls.start(conversationId)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.userMessage) }
+            }
+        }
     }
 
     // ---- navigation ----

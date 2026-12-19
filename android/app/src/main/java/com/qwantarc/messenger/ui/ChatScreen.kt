@@ -234,6 +234,10 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val appearance = LocalAppearance.current
     val listState = rememberLazyListState()
     val typingNames = state.typing[conversationId].orEmpty()
+    val callActions = LocalCallActions.current
+    // Someone whose app takes no calls yet: the core says so when it's tried.
+    val canCall = state.callsOffered && canSend && conversation?.kind == ConversationKind.DIRECT && !conversation.blocked
+    val onCall: (() -> Unit)? = if (canCall && callActions != null) ({ callActions.call(conversationId) }) else null
 
     BackHandler { model.closeConversation() }
     LaunchedEffect(state.messages.size) {
@@ -295,7 +299,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             CompositionLocalProvider(LocalForceDark provides true) {
                 MessengerTheme(appearance, systemBars = false) {
-                    ChatHeader(conversation, typing = typingNames.isNotEmpty(), online = state.online, onBack = model::closeConversation) { showInfo = true }
+                    ChatHeader(conversation, typing = typingNames.isNotEmpty(), online = state.online, onBack = model::closeConversation, onCall = onCall) { showInfo = true }
                 }
             }
             androidx.compose.animation.AnimatedVisibility(!state.online) {
@@ -1562,7 +1566,7 @@ private class VanishPullFeel(density: androidx.compose.ui.unit.Density, private 
  * details. The iPhone app draws the same header (ChatHeader).
  */
 @Composable
-private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, online: Boolean, onBack: () -> Unit, onInfo: () -> Unit) {
+private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, online: Boolean, onBack: () -> Unit, onCall: (() -> Unit)?, onInfo: () -> Unit) {
     val t = tones()
     val status = when {
         conversation == null -> ""
@@ -1607,6 +1611,7 @@ private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, onli
                 Text(status, fontSize = 12.5.sp, color = if (typing) t.typing else t.secondary, maxLines = 1)
             }
         }
+        if (onCall != null) RoundButton(Glyphs.Phone, "Call ${conversation?.title ?: ""}", size = 42, onClick = onCall)
     }
 }
 
