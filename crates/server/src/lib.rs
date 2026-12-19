@@ -12,6 +12,7 @@
 
 mod auth;
 pub mod blobs;
+pub mod calls;
 mod db;
 mod devices;
 mod error;
@@ -49,6 +50,8 @@ pub struct Config {
     pub rate_limits: bool,
     /// Signing up needs an invite code (see `invites`).
     pub invite_only: bool,
+    /// The media server for calls; without it, calls are off.
+    pub calls: Option<calls::CallsConfig>,
 }
 
 pub(crate) struct AppState {
@@ -61,6 +64,7 @@ pub(crate) struct AppState {
     pub blobs: blobs::BlobStore,
     pub limits: limits::Limits,
     pub invite_only: bool,
+    pub calls: Option<calls::Calls>,
 }
 
 impl AppState {
@@ -74,16 +78,21 @@ impl AppState {
                 key
             }
         };
+        let ticket_key = calls::ticket_key(&conn)?;
+        // After the pusher, which installs rustls' crypto provider.
+        let push = push::Pusher::new(config.push.clone(), vapid)?;
+        let calls = config.calls.as_ref().map(|calls| calls::Calls::new(calls, ticket_key)).transpose()?;
         Ok(Arc::new(Self {
             db: std::sync::Mutex::new(conn),
             posted: Notify::new(),
             replay: auth::ReplayCache::default(),
             crypto: openmls_libcrux_crypto::CryptoProvider::new()
                 .map_err(|e| anyhow::anyhow!("crypto provider: {e:?}"))?,
-            push: push::Pusher::new(config.push.clone(), vapid)?,
+            push,
             blobs: blobs::BlobStore::open(&config.blobs, &config.db_path)?,
             limits: limits::Limits::new(config.rate_limits)?,
             invite_only: config.invite_only,
+            calls,
         }))
     }
 
@@ -127,6 +136,9 @@ pub async fn serve(
     let state = AppState::open(&config)?;
     if state.push.apns_enabled() {
         tracing::info!("pushes to iPhones are on");
+    }
+    if let Some(calls) = &config.calls {
+        tracing::info!(url = %calls.url, "calls are on");
     }
     let sweeper = tokio::spawn(sweep_forever(state.clone(), config.retention));
     let pusher = tokio::spawn(push::run(state.clone()));

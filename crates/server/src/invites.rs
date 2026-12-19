@@ -56,7 +56,7 @@ pub(crate) fn invalid() -> ApiError {
 }
 
 pub(crate) async fn server_info(State(state): State<Arc<AppState>>) -> Json<ServerInfo> {
-    Json(ServerInfo { invite_only: state.invite_only })
+    Json(ServerInfo { invite_only: state.invite_only, calls: state.calls.is_some() })
 }
 
 /// POST /v1/invites: a new code from someone already here.

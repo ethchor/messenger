@@ -41,6 +41,10 @@ pub const DEVICE_ID_LEN: usize = 16;
 pub const LINK_ID_LEN: usize = 16;
 /// Most devices one account may have.
 pub const MAX_DEVICES: usize = 5;
+pub const CALL_ROOM_ID_LEN: usize = 16;
+pub const CALL_TICKET_LEN: usize = 32;
+/// Most devices in one call.
+pub const MAX_CALL_DEVICES: u32 = 16;
 
 /// Largest encrypted file a server accepts, unless it's set lower.
 pub const MAX_BLOB_BYTES: u64 = 100 * 1024 * 1024;

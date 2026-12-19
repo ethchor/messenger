@@ -1,6 +1,6 @@
 # Calls: design
 
-Status: **proposed** (18 December 2026), and revised the same day after an outside review, cross-checked in a second session. Four decisions are made and two are open; they're at the end.
+Status: **being built.** Step 1, the server, is written (18 December 2026); the core and the apps are next, and no app has calls yet. The design was revised on 18 December after an outside review, cross-checked in a second session. Four decisions are made and two are open; they're at the end.
 
 ## What you get
 
@@ -13,7 +13,7 @@ Status: **proposed** (18 December 2026), and revised the same day after an outsi
 
 ## How it works today
 
-There are no calls. Chats are MLS groups ([ARCHITECTURE.md](ARCHITECTURE.md)); the server stores and orders their encrypted messages per mailbox, and wakes devices with pushes that carry nothing.
+The apps have no calls. Chats are MLS groups ([ARCHITECTURE.md](ARCHITECTURE.md)); the server stores and orders their encrypted messages per mailbox, and wakes devices with pushes that carry nothing.
 
 ## What Signal does, and what we take from it
 
@@ -152,14 +152,16 @@ LiveKit runs alone on a small machine of its own (2 vCPU), from `infra/media/`. 
 
 | What | |
 |---|---|
-| `POST /v1/calls` (signed) | Opens a room on the media VPS: returns its id, a ticket, and LiveKit's address. At most 30 an hour per account. |
-| `POST /v1/calls/{room}/join` (ticket only) | A LiveKit token for that room only, under a random identity, valid 10 minutes: it can send and receive media, nothing else. Rate-limited per address, as the other calls without signing in are. |
+| `POST /v1/calls` (signed) | Opens a room on the media VPS: returns its id, a ticket, and LiveKit's address. At most 30 an hour per account (10 at once, then one every 3 minutes). |
+| `POST /v1/calls/{room}/join` (ticket only) | A LiveKit token for that room only, under a random identity, valid 10 minutes: it can send and receive media, nothing else. 404 once the room has closed, since LiveKit opens it again for anyone with a token (so a token from the call's last 10 minutes still could, until `room.auto_create: false` is set in `livekit.yaml.in`, which has to wait for the trial: its links rely on rooms opening themselves). Rate-limited per address, as the other calls without signing in are. |
 | `GET /v1/calls/{room}` (ticket only) | Whether the room is still open, and how many people are in it. |
-| `ring: true` on a post | The devices woken get a ring push instead of a plain one. On an iPhone it's a VoIP push (`apns-push-type: voip`); through UnifiedPush it's sent at high urgency; on a Mac it's an alert. Each expires after 45 s, skips the 2 s spacing, and is limited to 10 a minute per device. |
-| `PUT /v1/push` | iPhones also register a VoIP push token. Each push target gains a kind, so FCM and the app's own connection can be added as ways to ring before a public release. |
+| `ring: true` on a post | The devices woken get a ring push instead of a plain one. On an iPhone it's a VoIP push (`apns-push-type: voip`); through UnifiedPush it's sent at high urgency; on a Mac it's an alert. Each expires after 45 s, skips the 2 s spacing, and is limited to 10 a minute per account; past that it's an ordinary push. |
+| `PUT /v1/push` | iPhones also register a VoIP push token (`apns_voip`), kept beside the alert one and used only for rings. Each push target has a kind, so FCM and the app's own connection can be added as ways to ring before a public release. |
 | `GET /v1/server` | Says whether calls are on, so apps hide the call buttons when they aren't. |
 
-Tokens are JWTs signed with HMAC-SHA256, which the server can make with the crates it already has. Calls work like files: opening a room is signed, as an upload is, and joining one takes only the ticket, as fetching a file takes only its id. So the server isn't told which account joined which call, though timing and addresses can link them. The server deliberately doesn't know who is in which chat, so it can't check that; the ticket, the call group and end-to-end encryption do that work.
+The server keeps nothing about a call. A ticket is an HMAC of its room's id under a key of the server's own, so it can be checked without being stored, and LiveKit knows which rooms are open. The ticket goes in a header (`x-messenger-call-ticket`), never in an address, which could end up in a log. Because a ring expires, a phone that was off learns of the call from the missed-call note, which wakes it as any message does.
+
+Tokens are JWTs signed with HMAC-SHA256, which the server makes with the crates it already had. Calls work like files: opening a room is signed, as an upload is, and joining one takes only the ticket, as fetching a file takes only its id. So the server isn't told which account joined which call, though timing and addresses can link them. The server deliberately doesn't know who is in which chat, so it can't check that; the ticket, the call group and end-to-end encryption do that work.
 
 ### On each device
 
@@ -237,7 +239,7 @@ Apps from before calls ignore call messages, so a call to someone on one would r
 | Step | What | Rough size |
 |---|---|---|
 | 0 | The trial on the media VPS (below), before building the rest | 1 week |
-| 1 | `infra/media/`, and the server: rooms, tickets and tokens; ring pushes, including VoIP on iPhone, with a kind for each push target; limits; `/v1/server` | 2–3 days |
+| 1 | **Written.** `infra/media/`, and the server: rooms, tickets and tokens; ring pushes, including VoIP on iPhone, with a kind for each push target; limits; `/v1/server` | 2–3 days |
 | 2 | Core: call messages; the call group and its keys; ringing, answered elsewhere, declined, busy, missed, both calling at once; joining and leaving; 10-minute keys; moving to a new room; the FFI | 3–4 days |
 | 3 | Apps: the media session, and 1:1 audio inside the app, without the system call screens yet, on iPhone, Mac and Android | 3–4 days |
 | 4 | Ringing and the system call screens: PushKit and CallKit, `core-telecom` and full-screen intents, the Mac's notification | 2–3 days |

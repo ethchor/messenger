@@ -75,6 +75,16 @@ struct Args {
     /// from `messenger-server invite`; or "open", anyone who finds the server.
     #[arg(long, env = "MESSENGER_SIGN_UP", value_enum, default_value_t = SignUp::Invite)]
     sign_up: SignUp,
+    /// Turns on calls: the address of the LiveKit server apps connect to,
+    /// like wss://livekit.example.com (docs/CALLS.md).
+    #[arg(long, env = "MESSENGER_LIVEKIT_URL", requires_all = ["livekit_api_key", "livekit_api_secret"])]
+    livekit_url: Option<String>,
+    /// LiveKit's API key: LIVEKIT_API_KEY in the media machine's .env.
+    #[arg(long, env = "MESSENGER_LIVEKIT_API_KEY")]
+    livekit_api_key: Option<String>,
+    /// That key's secret.
+    #[arg(long, env = "MESSENGER_LIVEKIT_API_SECRET", hide_env_values = true)]
+    livekit_api_secret: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -148,6 +158,12 @@ async fn main() -> anyhow::Result<()> {
         },
         rate_limits: !args.no_rate_limits,
         invite_only: args.sign_up == SignUp::Invite,
+        calls: match (args.livekit_url, args.livekit_api_key, args.livekit_api_secret) {
+            (Some(url), Some(api_key), Some(api_secret)) => {
+                Some(messenger_server::calls::CallsConfig { url, api_key, api_secret })
+            }
+            _ => None,
+        },
     };
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);

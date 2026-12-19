@@ -21,7 +21,7 @@ use messenger_protocol::{
 use tower_http::trace::TraceLayer;
 
 use crate::{
-    auth, blobs, db, invites, key_packages,
+    auth, blobs, calls, db, invites, key_packages,
     limits::{self, Kind},
     push, ApiError, AppState,
 };
@@ -78,6 +78,9 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/v1/links/{link_id}",
             put(crate::devices::put_link).merge(get(crate::devices::take_link).route_layer(limited(Kind::Link))),
         )
+        .route("/v1/calls", post(calls::new_call))
+        .route("/v1/calls/{room}", get(calls::call_status).route_layer(limited(Kind::Call)))
+        .route("/v1/calls/{room}/join", post(calls::join_call).route_layer(limited(Kind::Call)))
         // Base64 inflates payloads by a third; leave room for JSON framing.
         .layer(DefaultBodyLimit::max(MAX_PAYLOAD_BYTES * 2))
         .layer(TraceLayer::new_for_http())
@@ -342,21 +345,22 @@ async fn post_message(
     for token in &req.wake {
         check_len("wake token", token, WAKE_TOKEN_LEN)?;
     }
-    let (outcome, wake) = state
+    let (outcome, wake, ring) = state
         .with_db(move |conn, _| {
             let outcome =
                 db::post_message(conn, &mailbox, &req.client_msg_id, req.kind, req.prev_commit_seq, &req.payload)?;
             // Only a new post wakes anyone; a retry already did.
-            let mut wake = Vec::new();
+            let (mut wake, mut ring) = (Vec::new(), Vec::new());
             if let db::PostOutcome::Accepted { .. } = outcome {
                 if req.kind == MessageKind::Welcome {
                     wake.extend(db::account_by_intro_inbox(conn, &mailbox)?);
                 }
                 if !req.wake.is_empty() {
-                    wake.extend(db::accounts_by_wake_tokens(conn, &req.wake)?);
+                    let named = db::accounts_by_wake_tokens(conn, &req.wake)?;
+                    if req.ring { &mut ring } else { &mut wake }.extend(named);
                 }
             }
-            Ok((outcome, wake))
+            Ok((outcome, wake, ring))
         })
         .await?;
     match outcome {
@@ -364,6 +368,9 @@ async fn post_message(
             state.posted.notify_waiters();
             for account in wake {
                 state.push.wake(account);
+            }
+            for account in ring {
+                state.push.ring(account);
             }
             Ok(Json(PostResponse { seq }).into_response())
         }
@@ -394,6 +401,7 @@ async fn register_push(
                 conn,
                 &account.account_id,
                 &account.device_id,
+                push::purpose_of(&req.target),
                 push::kind_of(&req.target),
                 &req.target,
             )?;

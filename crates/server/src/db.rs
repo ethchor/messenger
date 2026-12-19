@@ -143,6 +143,24 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS invites_by_creator ON invites(created_by);
     "#,
+    // 3: calls. A device can have a second push target, only for rings: an
+    // iPhone's VoIP token.
+    r#"
+    CREATE TABLE push_targets_by_purpose (
+        device_id  BLOB NOT NULL REFERENCES devices(device_id) ON DELETE CASCADE,
+        purpose    TEXT NOT NULL,
+        account_id BLOB NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+        kind       TEXT NOT NULL,
+        target     TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (device_id, purpose)
+    ) WITHOUT ROWID;
+    INSERT INTO push_targets_by_purpose (device_id, purpose, account_id, kind, target, updated_at)
+        SELECT device_id, 'wake', account_id, kind, target, updated_at FROM push_targets;
+    DROP TABLE push_targets;
+    ALTER TABLE push_targets_by_purpose RENAME TO push_targets;
+    CREATE INDEX IF NOT EXISTS push_targets_by_account ON push_targets(account_id);
+    "#,
 ];
 
 /// How long a link bundle waits for the new device.
@@ -536,26 +554,55 @@ pub fn set_server_key(conn: &Connection, name: &str, value: &[u8]) -> rusqlite::
     Ok(())
 }
 
-/// Sets where to push an account's device, replacing what was there.
+/// What a push target is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Everything, rings too unless the device has a target for those.
+    Wake,
+    /// Rings only.
+    Ring,
+}
+
+impl Purpose {
+    fn as_str(self) -> &'static str {
+        match self {
+            Purpose::Wake => "wake",
+            Purpose::Ring => "ring",
+        }
+    }
+}
+
+/// Sets where to push an account's device, replacing what was there for the
+/// same purpose.
 pub fn set_push_target(
     conn: &Connection,
     account_id: &[u8],
     device_id: &[u8],
+    purpose: Purpose,
     kind: &str,
     target: &PushTarget,
 ) -> rusqlite::Result<()> {
     let json = serde_json::to_string(target).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     conn.execute(
-        "INSERT INTO push_targets (device_id, account_id, kind, target, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT(device_id) DO UPDATE SET kind = excluded.kind, target = excluded.target,
+        "INSERT INTO push_targets (device_id, account_id, kind, target, updated_at, purpose)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(device_id, purpose) DO UPDATE SET kind = excluded.kind, target = excluded.target,
              updated_at = excluded.updated_at",
-        params![device_id, account_id, kind, json, now_ms()],
+        params![device_id, account_id, kind, json, now_ms(), purpose.as_str()],
     )?;
     Ok(())
 }
 
-pub fn push_targets(conn: &Connection, account_id: &[u8]) -> rusqlite::Result<Vec<PushTarget>> {
-    let mut stmt = conn.prepare_cached("SELECT target FROM push_targets WHERE account_id = ?1")?;
+/// Where to push an account's devices: one target for each device that has
+/// any for `purpose`.
+pub fn push_targets(conn: &Connection, account_id: &[u8], purpose: Purpose) -> rusqlite::Result<Vec<PushTarget>> {
+    let mut stmt = conn.prepare_cached(match purpose {
+        Purpose::Wake => "SELECT target FROM push_targets WHERE account_id = ?1 AND purpose = 'wake'",
+        Purpose::Ring => {
+            "SELECT target FROM push_targets p WHERE account_id = ?1 AND (purpose = 'ring' OR NOT EXISTS
+                 (SELECT 1 FROM push_targets r WHERE r.device_id = p.device_id AND r.purpose = 'ring'))"
+        }
+    })?;
     let rows = stmt.query_map(params![account_id], |row| row.get::<_, String>(0))?;
     let mut targets = Vec::new();
     for json in rows {
@@ -1052,11 +1099,11 @@ mod tests {
         let id = &account.account_id;
         let device = first_device(&conn, &account).unwrap().unwrap().device_id;
         let apns = PushTarget::Apns { token: vec![5; 32], sandbox: false };
-        set_push_target(&conn, id, &device, "apns", &apns).unwrap();
+        set_push_target(&conn, id, &device, Purpose::Wake, "apns", &apns).unwrap();
         let webpush =
             PushTarget::Webpush { endpoint: "https://ntfy.sh/up".into(), p256dh: vec![4; 65], auth: vec![6; 16] };
-        set_push_target(&conn, id, &device, "webpush", &webpush).unwrap();
-        assert_eq!(push_targets(&conn, id).unwrap(), vec![webpush]);
+        set_push_target(&conn, id, &device, Purpose::Wake, "webpush", &webpush).unwrap();
+        assert_eq!(push_targets(&conn, id, Purpose::Wake).unwrap(), vec![webpush]);
 
         set_wake_token(&conn, id, &[7; 16]).unwrap();
         set_wake_token(&conn, id, &[8; 16]).unwrap();
@@ -1066,16 +1113,46 @@ mod tests {
 
         // A new device starts without pushes.
         replace_device(&mut conn, id, &[9; 32], &[10; 32]).unwrap();
-        assert!(push_targets(&conn, id).unwrap().is_empty());
+        assert!(push_targets(&conn, id, Purpose::Wake).unwrap().is_empty());
         assert!(wake_token(&conn, id).unwrap().is_none());
 
         let recovered = Account { identity_key: vec![9; 32], intro_inbox: vec![10; 32], ..account.clone() };
         let device = first_device(&conn, &recovered).unwrap().unwrap().device_id;
-        set_push_target(&conn, id, &device, "apns", &apns).unwrap();
+        set_push_target(&conn, id, &device, Purpose::Wake, "apns", &apns).unwrap();
         set_wake_token(&conn, id, &[11; 16]).unwrap();
         delete_account(&mut conn, &account).unwrap();
-        assert!(push_targets(&conn, id).unwrap().is_empty());
+        assert!(push_targets(&conn, id, Purpose::Wake).unwrap().is_empty());
         assert!(accounts_by_wake_tokens(&conn, &[vec![11; 16]]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rings_go_to_a_devices_ring_target_if_it_has_one() {
+        let mut conn = memory();
+        let alice = person("alice", 1);
+        assert!(insert_account(&conn, &alice).unwrap());
+        assert!(insert_device(&mut conn, &device(&alice, 20)).unwrap());
+        let id = &alice.account_id;
+        let phone = first_device(&conn, &alice).unwrap().unwrap().device_id;
+        let alert = PushTarget::Apns { token: vec![5; 32], sandbox: false };
+        let voip = PushTarget::ApnsVoip { token: vec![6; 32], sandbox: false };
+        let mac = PushTarget::Apns { token: vec![7; 32], sandbox: false };
+        set_push_target(&conn, id, &phone, Purpose::Wake, "apns", &alert).unwrap();
+        set_push_target(&conn, id, &[20; 16], Purpose::Wake, "apns", &mac).unwrap();
+        let targets = |purpose| push_targets(&conn, id, purpose).unwrap();
+        assert_eq!(targets(Purpose::Ring).len(), 2);
+
+        set_push_target(&conn, id, &phone, Purpose::Ring, "apns_voip", &voip).unwrap();
+        let (wake, ring) = (targets(Purpose::Wake), targets(Purpose::Ring));
+        assert!(wake.len() == 2 && wake.contains(&alert) && wake.contains(&mac), "{wake:?}");
+        assert!(ring.len() == 2 && ring.contains(&voip) && ring.contains(&mac), "{ring:?}");
+
+        // With the VoIP token gone, rings fall back to the alert.
+        delete_push_target(&conn, id, &voip).unwrap();
+        assert!(targets(Purpose::Ring).contains(&alert));
+        // Turning pushes off takes both away.
+        set_push_target(&conn, id, &phone, Purpose::Ring, "apns_voip", &voip).unwrap();
+        delete_push(&conn, id, &phone).unwrap();
+        assert_eq!(targets(Purpose::Ring), vec![mac]);
     }
 
     fn device(account: &Account, n: u8) -> Device {
@@ -1126,13 +1203,13 @@ mod tests {
         assert_eq!(account_by_intro_inbox(&conn, &[20; 32]).unwrap(), Some(account.account_id.clone()));
         let a = PushTarget::Apns { token: vec![5; 32], sandbox: false };
         let b = PushTarget::Apns { token: vec![6; 32], sandbox: false };
-        set_push_target(&conn, &account.account_id, &first.device_id, "apns", &a).unwrap();
-        set_push_target(&conn, &account.account_id, &second, "apns", &b).unwrap();
+        set_push_target(&conn, &account.account_id, &first.device_id, Purpose::Wake, "apns", &a).unwrap();
+        set_push_target(&conn, &account.account_id, &second, Purpose::Wake, "apns", &b).unwrap();
         set_wake_token(&conn, &account.account_id, &[7; 16]).unwrap();
-        assert_eq!(push_targets(&conn, &account.account_id).unwrap().len(), 2);
+        assert_eq!(push_targets(&conn, &account.account_id, Purpose::Wake).unwrap().len(), 2);
         // A gone target is only that one.
         delete_push_target(&conn, &account.account_id, &a).unwrap();
-        assert_eq!(push_targets(&conn, &account.account_id).unwrap(), vec![b.clone()]);
+        assert_eq!(push_targets(&conn, &account.account_id, Purpose::Wake).unwrap(), vec![b.clone()]);
         // Turning pushes off on the last pushed device drops the wake token.
         delete_push(&conn, &account.account_id, &second).unwrap();
         assert!(wake_token(&conn, &account.account_id).unwrap().is_none());

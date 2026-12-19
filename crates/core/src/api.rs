@@ -172,7 +172,7 @@ impl Api {
     pub fn server_info(&self) -> Result<ServerInfo> {
         match self.json::<ServerInfo>("GET", "/v1/server", None::<&()>) {
             // A server from before invitations lets anyone sign up.
-            Err(Error::Server { status: 404, .. }) => Ok(ServerInfo { invite_only: false }),
+            Err(Error::Server { status: 404, .. }) => Ok(ServerInfo { invite_only: false, calls: false }),
             result => result,
         }
     }
