@@ -89,6 +89,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
     private var microphone: LocalAudioTrack? = null
     private var switchJob: Job? = null
     private val undecipherable = mutableSetOf<String>()
+    private var troubleJob: Job? = null
     private var closed = false
 
     init {
@@ -116,13 +117,8 @@ internal class CallMediaSession(context: Context, private val events: Events) {
     fun startSending() {
         if (sending || closed) return
         sending = true
-        scope.launch {
-            connecting.withLock {
-                if (room.state != Room.State.CONNECTED) return@withLock // connect() will
-                publish()
-                noticeLoss()
-            }
-        }
+        // Not connected yet: onConnected() will.
+        if (room.state == Room.State.CONNECTED) publishSoon()
     }
 
     fun setMuted(value: Boolean) {
@@ -163,11 +159,25 @@ internal class CallMediaSession(context: Context, private val events: Events) {
             if (!closed && connectedWith == to.token) events.onRoomLost()
             return@withLock
         }
+        // The rest waits for RoomEvent.Connected: LiveKit isn't quite there
+        // yet, and keeps what happens meanwhile to itself.
+        noticeLoss()
+    }
+
+    private fun onConnected() {
         events.onConnected(true)
         room.remoteParticipants.keys.forEach { events.onPresence(it.value, true) }
         subscribe()
-        publish()
-        noticeLoss()
+        publishSoon()
+    }
+
+    private fun publishSoon() {
+        scope.launch {
+            connecting.withLock {
+                publish()
+                noticeLoss()
+            }
+        }
     }
 
     /** Losing the room while [connecting] was held went unnoticed by [onEvent]. */
@@ -179,6 +189,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
 
     private fun onEvent(event: RoomEvent) {
         when (event) {
+            is RoomEvent.Connected -> onConnected()
             is RoomEvent.ParticipantConnected -> {
                 event.participant.identity?.let { events.onPresence(it.value, true) }
                 subscribe()
@@ -186,7 +197,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
             is RoomEvent.ParticipantDisconnected -> event.participant.identity?.let {
                 undecipherable.remove(it.value)
                 events.onPresence(it.value, false)
-                events.onTrouble(undecipherable.isNotEmpty())
+                reportTrouble()
             }
             is RoomEvent.TrackPublished -> if (event.participant is LocalParticipant) letSoundThrough() else subscribe()
             // LiveKit may publish our track afresh, again without its
@@ -219,7 +230,24 @@ internal class CallMediaSession(context: Context, private val events: Events) {
             E2EEState.OK, E2EEState.NEW, E2EEState.KEY_RATCHETED -> undecipherable.remove(who)
             else -> undecipherable.add(who)
         }
-        events.onTrouble(undecipherable.isNotEmpty())
+        reportTrouble()
+    }
+
+    /**
+     * Only trouble that lasts: when someone drops out, LiveKit's server fills
+     * in with frames of its own for a moment, which we refuse.
+     */
+    private fun reportTrouble() {
+        if (undecipherable.isEmpty()) {
+            troubleJob?.cancel()
+            troubleJob = null
+            events.onTrouble(false)
+        } else if (troubleJob == null) {
+            troubleJob = scope.launch {
+                delay(TROUBLE_AFTER_MS)
+                events.onTrouble(true)
+            }
+        }
     }
 
     private fun subscribe() {
@@ -341,6 +369,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         const val SPEECH_BITS_PER_SECOND = 32_000
         const val SWITCH_AFTER_MS = 1_000L
         const val FORGET_AFTER_MS = 5_000L
+        const val TROUBLE_AFTER_MS = 5_000L
 
         /** Checked with the LiveKit version in libs.versions.toml; look again when it changes. */
         val CRYPTORS: java.lang.reflect.Field by lazy {
