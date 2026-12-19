@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		5A0000000000000000000015 /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A0000000000000000000008 /* NotificationService.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		5A0000000000000000000052 /* LiveKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5A0000000000000000000051 /* LiveKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -61,6 +62,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A0000000000000000000052 /* LiveKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -127,6 +129,7 @@
 			);
 			name = Messenger;
 			packageProductDependencies = (
+				5A0000000000000000000051 /* LiveKit */,
 			);
 			productName = Messenger;
 			productReference = 5A0000000000000000000007 /* Messenger.app */;
@@ -181,6 +184,9 @@
 			);
 			mainGroup = 5A0000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				5A0000000000000000000050 /* XCRemoteSwiftPackageReference "client-sdk-swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5A0000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -402,7 +408,7 @@
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Keeps sharing your location with the chats you chose while Messenger is in the background, until the time you set or until you stop.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Shares your location only with the chats you choose, and shows theirs on the map.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shares your location only with the chats you choose, and shows theirs on the map.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records the voice messages you send, only while you hold the button.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records the voice messages you send, only while you hold the button, and carries your voice in calls.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Saves the photos and videos you choose from your chats.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -464,7 +470,7 @@
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Keeps sharing your location with the chats you chose while Messenger is in the background, until the time you set or until you stop.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Shares your location only with the chats you choose, and shows theirs on the map.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shares your location only with the chats you choose, and shows theirs on the map.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records the voice messages you send, only while you hold the button.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records the voice messages you send, only while you hold the button, and carries your voice in calls.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Saves the photos and videos you choose from your chats.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -588,6 +594,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		5A0000000000000000000050 /* XCRemoteSwiftPackageReference "client-sdk-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/livekit/client-sdk-swift.git";
+			requirement = {
+				kind = exactVersion;
+				version = 2.21.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		5A0000000000000000000051 /* LiveKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A0000000000000000000050 /* XCRemoteSwiftPackageReference "client-sdk-swift" */;
+			productName = LiveKit;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 5A0000000000000000000001 /* Project object */;
 }

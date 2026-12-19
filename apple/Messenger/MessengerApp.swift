@@ -11,6 +11,7 @@ struct MessengerApp: App {
     @State private var model = AppModel()
     @State private var lock = AppLock()
     @State private var appearance = Appearance()
+    @State private var callWindow: CallWindow?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
@@ -30,7 +31,10 @@ struct MessengerApp: App {
                     }
                     await model.start()
                 }
-                .onAppear { lock.applyWindowSharing() }
+                .onAppear {
+                    lock.applyWindowSharing()
+                    if callWindow == nil { callWindow = CallWindow(model: model, appearance: appearance) }
+                }
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
@@ -182,6 +186,8 @@ struct RootView: View {
             case .ready:
                 #if os(iOS)
                 MainTabs()
+                    .safeAreaInset(edge: .top, spacing: 0) { CallBar() }
+                    .animation(.easeOut(duration: 0.2), value: model.calls.ongoing?.minimized)
                     .fullScreenCover(isPresented: notificationPromptShown) {
                         NotificationPrompt { notificationsPrompted = true }
                     }

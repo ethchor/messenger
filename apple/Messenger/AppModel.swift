@@ -86,13 +86,23 @@ final class AppModel {
     /// Uploads go one round at a time; asking during one asks for another.
     @ObservationIgnored private var uploading = false
     @ObservationIgnored private var uploadAgain = false
-    private let core = CoreQueue()
+    private let core: CoreQueue
+    /// The call on this device, if any.
+    @ObservationIgnored let calls: Calls
 
     init() {
+        let core = CoreQueue()
+        self.core = core
+        calls = Calls(core: core)
         serverURL = UserDefaults.standard.string(forKey: Self.serverURLKey) ?? Self.defaultServerURL
         location.onFix = { [weak self] fix in self?.sendLocation(fix) }
         notifications.onOpen = { [weak self] id, thread in self?.openFromNotification(id, thread: thread) }
         notifications.onPush = { [weak self] in Task { await self?.syncNow() } }
+        notifications.onCall = { [weak self] id, answer in
+            guard let calls = self?.calls else { return }
+            Task { if answer { await calls.answer(id) } else if calls.ongoing?.call.id == id { await calls.end() } }
+        }
+        calls.onError = { [weak self] message in self?.errorMessage = message }
         notifications.onToken = { [weak self] token in self?.sendPushToken(token) }
         // iOS can launch the app in the background for a location update,
         // without any window: start here rather than from a view.
@@ -253,6 +263,7 @@ final class AppModel {
     /// device, then goes back to sign-up.
     func deleteAccount() async throws {
         let client = try requireClient()
+        await calls.leave()
         stopSyncLoop()
         do {
             try await core.run { try client.deleteAccount() }
@@ -336,6 +347,7 @@ final class AppModel {
     /// account back.
     func removeFromDevice() async throws {
         let client = try requireClient()
+        await calls.leave()
         stopSyncLoop()
         do {
             try await core.run { try client.removeFromDevice() }
@@ -360,6 +372,7 @@ final class AppModel {
     }
 
     private func signedOut() {
+        calls.forget()
         location.setSharing(false)
         notifications.forget()
         VoicePlayer.shared.stop()
@@ -399,6 +412,7 @@ final class AppModel {
         guard syncTask == nil, let client else { return }
         syncTask = Task { [weak self] in
             var delay: UInt64 = 1
+            await self?.calls.prepare(client)
             while !Task.isCancelled {
                 guard let core = self?.core else { return }
                 do {
@@ -429,6 +443,7 @@ final class AppModel {
     /// One round now, without waiting (pull to refresh, back from background).
     func syncNow() async {
         guard phase == .ready, let client else { return }
+        await calls.prepare(client)
         do {
             let report = try await core.run { try client.sync(waitMs: 0) }
             isOnline = true
@@ -439,6 +454,7 @@ final class AppModel {
     }
 
     private func apply(_ report: SyncReport) async {
+        calls.changed(report.callsChanged)
         guard phase == .ready else { return }
         for id in report.typingChanged {
             await refreshTyping(id)

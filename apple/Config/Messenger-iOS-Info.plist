@@ -2,11 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Location sharing keeps updating while the app is in the background;
-	     background refresh checks for messages now and then, for
-	     notifications without push. -->
+	<!-- A call goes on, and location sharing keeps updating, while the app
+	     is in the background; background refresh checks for messages now
+	     and then, for notifications without push. -->
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>audio</string>
 		<string>location</string>
 		<string>fetch</string>
 	</array>
