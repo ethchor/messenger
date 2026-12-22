@@ -374,6 +374,14 @@ const MIGRATIONS: &[&str] = &[
     -- A change someone else should make first: ours waits its turn.
     ALTER TABLE ops ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 17: whose microphone is off and whose camera is on in a call: this
+    // device's in `calls`, everyone's in `call_devices`.
+    r#"
+    ALTER TABLE calls ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE calls ADD COLUMN camera INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE call_devices ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE call_devices ADD COLUMN camera INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// Where a note made on this device goes: just after the newest message

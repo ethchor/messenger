@@ -821,6 +821,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_call_person_present(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_call_sending(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_locked(
@@ -1028,6 +1030,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_blocked(`ptr`: Long,`username`: RustBuffer.ByValue,`blocked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_call_person_present(`ptr`: Long,`callId`: RustBuffer.ByValue,`identity`: RustBuffer.ByValue,`present`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_call_sending(`ptr`: Long,`callId`: RustBuffer.ByValue,`muted`: Byte,`camera`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1415,6 +1419,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_call_person_present() and 0xFFFF) != 19353) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_call_sending() and 0xFFFF) != 52247) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled() and 0xFFFF) != 51193) {
@@ -2297,6 +2304,12 @@ public interface MessengerClientInterface {
      * room, or back. One gone for 30 seconds is taken out of the call.
      */
     fun `setCallPersonPresent`(`callId`: kotlin.String, `identity`: kotlin.String, `present`: kotlin.Boolean)
+    
+    /**
+     * Says whether this device's microphone is off and its camera on, for
+     * the others to see. Call it each time either changes.
+     */
+    fun `setCallSending`(`callId`: kotlin.String, `muted`: kotlin.Boolean, `camera`: kotlin.Boolean)
     
     /**
      * Says whether this app takes calls. An app that does calls this with
@@ -3724,6 +3737,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Says whether this device's microphone is off and its camera on, for
+     * the others to see. Call it each time either changes.
+     */
+    @Throws(MessengerException::class)override fun `setCallSending`(`callId`: kotlin.String, `muted`: kotlin.Boolean, `camera`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_call_sending(
+        it,
+        
+        FfiConverterString.lower(`callId`),
+        FfiConverterBoolean.lower(`muted`),
+        FfiConverterBoolean.lower(`camera`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Says whether this app takes calls. An app that does calls this with
      * true each time it starts; until then calls are ignored, and nobody is
      * offered to call us.
@@ -4383,6 +4416,16 @@ data class CallPerson (
     var `key`: kotlin.ByteArray
     , 
     var `blocked`: kotlin.Boolean
+    , 
+    /**
+     * Its microphone is off, by its own word.
+     */
+    var `muted`: kotlin.Boolean
+    , 
+    /**
+     * Its camera is on, by its own word. Its picture may still be on the way.
+     */
+    var `camera`: kotlin.Boolean
     
 ){
     
@@ -4403,6 +4446,8 @@ public object FfiConverterTypeCallPerson: FfiConverterRustBuffer<CallPerson> {
             FfiConverterString.read(buf),
             FfiConverterByteArray.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -4410,7 +4455,9 @@ public object FfiConverterTypeCallPerson: FfiConverterRustBuffer<CallPerson> {
             FfiConverterString.allocationSize(value.`identity`) +
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterByteArray.allocationSize(value.`key`) +
-            FfiConverterBoolean.allocationSize(value.`blocked`)
+            FfiConverterBoolean.allocationSize(value.`blocked`) +
+            FfiConverterBoolean.allocationSize(value.`muted`) +
+            FfiConverterBoolean.allocationSize(value.`camera`)
     )
 
     override fun write(value: CallPerson, buf: ByteBuffer) {
@@ -4418,6 +4465,8 @@ public object FfiConverterTypeCallPerson: FfiConverterRustBuffer<CallPerson> {
             FfiConverterString.write(value.`username`, buf)
             FfiConverterByteArray.write(value.`key`, buf)
             FfiConverterBoolean.write(value.`blocked`, buf)
+            FfiConverterBoolean.write(value.`muted`, buf)
+            FfiConverterBoolean.write(value.`camera`, buf)
     }
 }
 
@@ -4430,6 +4479,9 @@ data class CallView (
     , 
     var `isGroup`: kotlin.Boolean
     , 
+    /**
+     * It began with video, or someone's camera has been on since.
+     */
     var `video`: kotlin.Boolean
     , 
     var `state`: CallState
