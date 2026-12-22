@@ -126,7 +126,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 6. **Offline chats over Bluetooth mesh**, like bitchat: not designed yet; start with a design note in ARCHITECTURE.md. The server's ordering rule is what keeps MLS consistent, so a mesh can carry messages within an epoch but changes to a chat must wait for the server.
 7. **Message text in iPhone notifications** while Messenger isn't running: the notification extension reading the database through an App Group, once it's encrypted; needs the paid Apple account to be tried.
 8. **Key transparency, Privacy Pass, an OHTTP relay** (only worth it with someone independent running the relay), then an external audit.
-9. **Smaller ideas:** message search, drafts that survive leaving a chat, @mentions, disappearing-message timers for groups, adding someone back without removing them first.
+9. **Teams and spaces**, with the Claude connector: designed in [TEAMS.md](TEAMS.md), approved on 22 December, and being built in the order at its end, one pull request a step. [TEAMS-COMPARED.md](TEAMS-COMPARED.md) says how Slack, Teams and others do it, and what we took. It covers what were smaller ideas here: message search, drafts, @mentions, timers for groups, and adding someone back without removing them first.
 10. **A full check of the work**, and testing on phones, when Vimu asks.
 
 ## Things learned the hard way
