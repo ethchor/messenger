@@ -13,22 +13,66 @@
 //! whenever someone joins.
 
 use messenger_protocol::{
-    api::{PushInfo, PushRegistration, PushTarget},
+    api::{PostMessage, PushInfo, PushRegistration, PushTarget, OLD_MAX_WAKE_TOKENS},
     v1::{content::Body, Content, MemberIdentity, Wake},
     CONTENT_ID_LEN, WAKE_TOKEN_LEN,
 };
 use rusqlite::Connection;
 
 use crate::{
-    api::RequestSigner,
+    api::{PostResult, RequestSigner},
     client::{leaving, meta_key, queue_content, Client, Ctx},
     keys,
     store::{self, conversation_kind, latest_only, ConversationRow},
     views::MessageNotification,
-    Result,
+    Error, Result,
 };
 
+/// How long we go by what the server said it takes, in ms.
+const MAX_WAKE_TTL_MS: u64 = 24 * 60 * 60 * 1000;
+
 impl Client {
+    /// Posts a message, with as many of its wake tokens as the server takes,
+    /// the first ones. Only a post with more than any server takes makes us
+    /// ask it, about once a day.
+    pub(crate) fn post_and_wake(&self, mailbox: &[u8], mut post: PostMessage) -> Result<PostResult> {
+        let many = post.wake.len() > OLD_MAX_WAKE_TOKENS as usize;
+        if many {
+            post.wake.truncate(self.max_wake_tokens()?);
+        }
+        // They come with the people it mentions first, which the server has
+        // no business knowing.
+        post.wake.sort();
+        let result = self.api.post(mailbox, &post);
+        if let (true, Err(Error::Server { status: 400, .. })) = (many, &result) {
+            // It may be an older version again, which takes fewer: ask anew.
+            store::meta_delete(&self.lock()?.conn, meta_key::MAX_WAKE_AT)?;
+        }
+        result
+    }
+
+    fn max_wake_tokens(&self) -> Result<usize> {
+        let now = self.now().max(0) as u64;
+        {
+            let state = self.lock()?;
+            let asked_at = store::meta_get_u64(&state.conn, meta_key::MAX_WAKE_AT)?;
+            if asked_at > 0 && now.saturating_sub(asked_at) < MAX_WAKE_TTL_MS {
+                return Ok(store::meta_get_u64(&state.conn, meta_key::MAX_WAKE)? as usize);
+            }
+        }
+        let most = match self.api.server_info() {
+            Ok(info) => info.max_wake_tokens,
+            Err(e) => {
+                log::info!("asking how many devices a post can wake failed: {e}");
+                return Ok(OLD_MAX_WAKE_TOKENS as usize);
+            }
+        };
+        let state = self.lock()?;
+        store::meta_set_u64(&state.conn, meta_key::MAX_WAKE, most.into())?;
+        store::meta_set_u64(&state.conn, meta_key::MAX_WAKE_AT, now)?;
+        Ok(most as usize)
+    }
+
     /// What the server can push to, and its VAPID key for Web Push
     /// (UnifiedPush) registrations.
     pub fn push_info(&self) -> Result<PushInfo> {
