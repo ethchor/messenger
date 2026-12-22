@@ -12,6 +12,8 @@
 //! A new member gets everyone's token because members share theirs again
 //! whenever someone joins.
 
+use std::collections::HashSet;
+
 use messenger_protocol::{
     api::{PostMessage, PushInfo, PushRegistration, PushTarget, OLD_MAX_WAKE_TOKENS},
     v1::{content::Body, Content, MemberIdentity, Wake},
@@ -182,6 +184,18 @@ impl Client {
                 }
             })
             .collect())
+    }
+
+    /// Of the messages an app shows notifications for, those still unread.
+    /// The others' can go: they were read, here or on another of our
+    /// devices, or deleted.
+    pub fn still_unread(&self, message_ids: &[String]) -> Result<Vec<String>> {
+        let ids: HashSet<Vec<u8>> = message_ids.iter().filter_map(|id| hex::decode(id).ok()).collect();
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let state = self.lock()?;
+        Ok(store::still_unread(&state.conn, &ids)?.into_iter().map(hex::encode).collect())
     }
 }
 

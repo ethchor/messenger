@@ -2342,6 +2342,13 @@ pub fn take_notifications(conn: &Connection, limit: u32) -> Result<Vec<Notificat
     Ok(out)
 }
 
+/// Which of these messages are unread still.
+pub fn still_unread(conn: &Connection, content_ids: &std::collections::HashSet<Vec<u8>>) -> Result<Vec<Vec<u8>>> {
+    let mut stmt = conn.prepare_cached("SELECT content_id FROM messages WHERE unread = 1")?;
+    let ids = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids.into_iter().filter(|id| content_ids.contains(id)).collect())
+}
+
 /// Someone's position as last received.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocationRow {

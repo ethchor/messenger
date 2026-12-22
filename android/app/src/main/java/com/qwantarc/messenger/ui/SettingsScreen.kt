@@ -106,6 +106,7 @@ private const val ACCOUNT = "account"
 private const val PRIVACY = "privacy"
 private const val CHATS = "chats"
 private const val NOTIFICATIONS = "notifications"
+private const val KEYWORDS = "keywords"
 private const val SECURITY = "security"
 private const val RECOVERY = "recovery"
 private const val BLOCKED = "blocked"
@@ -135,6 +136,7 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
         }
         page == RECOVERY -> RecoveryKeySettings(state, model) { page = MAIN }
         page == BLOCKED -> BlockedScreen(model) { page = PRIVACY }
+        page == KEYWORDS -> KeywordsScreen(model) { page = NOTIFICATIONS }
         page == DELETE_ACCOUNT -> DeleteAccountPage(account.username, model) { page = MAIN }
         page == LINKED_DEVICES -> LinkedDevicesPage(model, onLink = { page = LINK_DEVICE }) { page = MAIN }
         page == LINK_DEVICE -> LinkDevicePage(model) { page = LINKED_DEVICES }
@@ -203,7 +205,7 @@ private fun MainPage(
     when (category) {
         PROFILE -> KitPage("Profile", back) { ProfilePage(state, model) }
         CHATS -> KitPage("Chats and appearance", back) { LookPage(state, model) }
-        NOTIFICATIONS -> KitPage("Notifications", back) { NotificationsSection(appLockOn = lock.enabled) }
+        NOTIFICATIONS -> KitPage("Notifications", back) { NotificationsSection(appLockOn = lock.enabled) { open(KEYWORDS) } }
         PRIVACY -> KitPage("Privacy", back) {
             KitCard {
                 SwitchRow("Read receipts", checked = state.privacy.readReceipts) {
@@ -393,7 +395,7 @@ private fun MainPage(
  * distributor app; the app then fetches and decrypts what's new itself.
  */
 @Composable
-private fun NotificationsSection(appLockOn: Boolean) {
+private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
     val context = LocalContext.current
     val status by Push.status.collectAsStateWithLifecycle()
     var enabled by remember { mutableStateOf(Push.isEnabled(context)) }
@@ -478,6 +480,9 @@ private fun NotificationsSection(appLockOn: Boolean) {
         }
     }
     KitFoot("App lock doesn’t cover notifications. Hide names and messages to keep your chats behind the lock.")
+    KitCard {
+        KitRow("Keywords", hint = "Words that count as a mention of you in a group", modifier = Modifier.clickable(role = Role.Button, onClick = onKeywords)) { KitChevron() }
+    }
     KitFoot(
         "A push carries nothing readable. This phone fetches and decrypts new messages itself. To wake the right phones, " +
             "the server learns who you chat with, and the push app sees only that a push came; with notifications off, neither does.",

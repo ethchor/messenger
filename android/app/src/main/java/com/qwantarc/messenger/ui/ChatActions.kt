@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.ConversationSummary
+import com.qwantarc.messenger.core.NotificationLevel
 
 /** The chat actions that need a second tap to confirm. */
 sealed class ChatConfirm(val conversation: ConversationSummary) {
@@ -116,6 +117,7 @@ fun ChatActionsMenu(
     if (!expanded) return
     val t = tones()
     var muteOpen by remember { mutableStateOf(false) }
+    var levelOpen by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<ChatConfirm?>(null) }
     val id = conversation.id
     val unread = conversation.unread > 0u || conversation.markedUnread
@@ -199,6 +201,25 @@ fun ChatActionsMenu(
                                     MuteChip("8 hours", false) { act { model.mute(id, 8 * HOUR) } }
                                     MuteChip("1 week", false) { act { model.mute(id, 7 * 24 * HOUR) } }
                                     MuteChip("Always", conversation.mutedUntilMs == mutedForever()) { act { model.mute(id, null) } }
+                                }
+                            }
+                        }
+                        if (conversation.kind == ConversationKind.GROUP) {
+                            Column {
+                                ActionRow(
+                                    "Notify me about", Glyphs.Bell,
+                                    value = if (conversation.level == NotificationLevel.ALL) "All" else "Mentions",
+                                ) { levelOpen = !levelOpen }
+                                androidx.compose.animation.AnimatedVisibility(levelOpen) {
+                                    androidx.compose.foundation.layout.FlowRow(
+                                        Modifier.padding(start = 54.dp, end = 14.dp, bottom = 12.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        NotificationLevel.entries.forEach { level ->
+                                            MuteChip(level.title, conversation.level == level) { act { model.setLevel(id, level) } }
+                                        }
+                                    }
                                 }
                             }
                         }

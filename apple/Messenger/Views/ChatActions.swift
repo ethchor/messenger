@@ -80,6 +80,7 @@ struct ChatActionsMenu: View {
             Label(conversation.archived ? "Unarchive" : "Archive", systemImage: conversation.archived ? "tray.and.arrow.up" : "archivebox")
         }
         MuteMenu(conversation: conversation)
+        if conversation.kind == .group { LevelMenu(conversation: conversation) }
         Button {
             Task { await model.setLocked(id, !conversation.locked) }
         } label: {
@@ -233,6 +234,18 @@ struct ChatSettingsSection: View {
                 .padding(.vertical, 2)
             }
             .padding(.vertical, 4)
+            if conversation.kind == .group {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Notify me about").font(.system(size: 16, weight: .semibold))
+                    FlowRow(spacing: 6) {
+                        ForEach([NotificationLevel.all, .forUs], id: \.self) { level in
+                            FilterChip(title: level.title, selected: conversation.level == level) { Task { await model.setLevel(id, level) } }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+                .padding(.vertical, 4)
+            }
             Toggle(isOn: Binding(get: { conversation.locked }, set: { on in Task { await model.setLocked(id, on) } })) {
                 Label("Lock chat", systemImage: "lock")
             }

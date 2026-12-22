@@ -205,6 +205,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                 tray = tray,
                 trayKey = trayKey,
                 onVoiceNote = { note -> model.sendVoiceNote(conversationId, note, rootId, inThread = true) },
+                whoIsHere = if (isGroup) ({ model.mentionable(conversationId, thread = true) }) else null,
             )
         }
         }

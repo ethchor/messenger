@@ -1370,6 +1370,13 @@ impl MessengerClient {
         Ok(self.inner.clear_push_target()?)
     }
 
+    /// Of the messages with a notification on screen, those still unread:
+    /// take the others' down (read here or elsewhere, or deleted). Call
+    /// after a sync.
+    pub fn still_unread(&self, message_ids: Vec<String>) -> Result<Vec<String>> {
+        Ok(self.inner.still_unread(&message_ids)?)
+    }
+
     /// Incoming messages to show notifications for, each handed out once
     /// (messages already read are skipped). Call after a sync.
     pub fn take_notifications(&self, limit: u32) -> Result<Vec<MessageNotification>> {

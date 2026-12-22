@@ -477,6 +477,7 @@ final class AppModel {
             await loadThread(ref)
         }
         await showNotifications()
+        await clearReadNotifications()
         if report.unsentMedia > 0 {
             sendPendingMedia()
         }
@@ -569,10 +570,8 @@ final class AppModel {
         guard isVisible, let client else { return }
         notifications.clear(conversationId: conversationId)
         _ = try? await core.run { try client.markRead(conversationId: conversationId) }
-        if let index = conversations.firstIndex(where: { $0.id == conversationId }) {
-            conversations[index].unread = 0
-        }
-        notifications.setBadge(Self.badge(conversations))
+        // What's left to read: replies in threads that aren't open.
+        await refreshConversations()
     }
 
     // MARK: - Profile
@@ -703,6 +702,17 @@ final class AppModel {
         #endif
     }
 
+    /// Takes down the notifications of messages read on another device, or
+    /// deleted.
+    private func clearReadNotifications() async {
+        guard let client else { return }
+        let shown = await notifications.shownMessages()
+        guard !shown.isEmpty,
+              let unread = try? await core.run({ try client.stillUnread(messageIds: shown) })
+        else { return }
+        notifications.clear(messageIds: shown.filter { !unread.contains($0) })
+    }
+
     /// A message notification was tapped.
     func openFromNotification(_ conversationId: String, thread: String? = nil) {
         guard phase == .ready else {
@@ -740,6 +750,22 @@ final class AppModel {
         await perform { _ = try $0.sendText(conversationId: conversationId, text: text, replyTo: replyTo) }
         await loadMessages(conversationId)
         await refreshConversations()
+    }
+
+    /// Whom a message in a group can mention, for picking after "@". In a
+    /// thread, `@everyone` isn't offered.
+    func mentionable(in conversationId: String, thread: Bool = false) async -> Mentionable {
+        let others = ((try? await members(of: conversationId)) ?? []).filter { !$0.isMe }.map(\.username).sorted()
+        return Mentionable(people: others, everyone: thread || others.isEmpty ? nil : others.count)
+    }
+
+    /// How many people `@everyone` in `text` notifies, when that's enough to
+    /// ask first.
+    func everyoneToAskAbout(_ text: String, in conversationId: String) async -> Int? {
+        guard let client,
+              let people = try? await core.run({ try client.everyoneToAskAbout(conversationId: conversationId, text: text) })
+        else { return nil }
+        return Int(people)
     }
 
     /// Replies in a thread; the reply shows there, not in the chat.
@@ -1091,9 +1117,9 @@ func parseUsernames(_ text: String) -> [String] {
 // MARK: - What this device does with each chat
 
 extension AppModel {
-    /// Unread chats for the app's badge: muted and archived ones don't count.
+    /// The number on the app's icon: what each chat adds to it.
     static func badge(_ list: [ConversationSummary]) -> Int {
-        list.filter { $0.mutedUntilMs == nil && !$0.archived }.reduce(0) { $0 + Int($1.unread) }
+        list.reduce(0) { $0 + Int($1.badge) }
     }
 
     /// Runs one chat action, then shows the list as it is now.
@@ -1154,6 +1180,39 @@ extension AppModel {
     func unmute(_ id: String) async {
         if await chatAction({ try $0.muteConversation(conversationId: id, untilMs: nil) }) {
             showToast("Unmuted")
+        }
+    }
+
+    /// What a group notifies for, unless it's muted.
+    func setLevel(_ id: String, _ level: NotificationLevel) async {
+        if await chatAction({ try $0.setNotificationLevel(conversationId: id, level: level) }) {
+            showToast(level == .all ? "Notifying you about all messages" : "Notifying you about mentions and replies")
+        }
+    }
+
+    /// Words that count as a mention of us in a group.
+    func keywords() async -> [String] {
+        guard let client else { return [] }
+        return (try? await core.run { try client.keywords() }) ?? []
+    }
+
+    /// Adds a keyword. Returns what's wrong with it, if anything is.
+    func addKeyword(_ word: String) async -> String? {
+        await problem { try $0.addKeyword(word: word) }
+    }
+
+    func removeKeyword(_ word: String) async -> String? {
+        await problem { try $0.removeKeyword(word: word) }
+    }
+
+    /// Does something and returns what went wrong, for the screen it's on to say.
+    private func problem(_ action: @escaping @Sendable (MessengerClient) throws -> Void) async -> String? {
+        do {
+            let client = try requireClient()
+            try await core.run { try action(client) }
+            return nil
+        } catch {
+            return error.userMessage
         }
     }
 

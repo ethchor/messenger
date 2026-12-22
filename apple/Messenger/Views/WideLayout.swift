@@ -49,6 +49,9 @@ struct CompactPinnedCards: View {
                 .overlay(alignment: .topTrailing) {
                     ShapeSticker(kind: PinnedCard.shape(for: chat, model: model), size: 38, delay: 0.1 + Double(i) * 0.05).padding(8)
                 }
+                .overlay(alignment: .bottomTrailing) {
+                    if chat.unreadForUs > 0 { MentionBadge(count: Int(chat.unreadForUs)).padding(10) }
+                }
                 .overlay {
                     if selected {
                         RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Palette.text, lineWidth: 3).padding(-3)

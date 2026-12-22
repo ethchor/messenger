@@ -385,6 +385,39 @@ fn a_device_that_slept_shows_what_nobody_read() {
 }
 
 #[test]
+fn a_notification_goes_once_its_message_is_read_elsewhere_or_deleted() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let bobs_mac = net.link(&bob, "bob-mac", true);
+    let everyone = [&alice, &bob, &bobs_mac];
+    settle(&everyone);
+    read(&[&alice, &bob, &bobs_mac], &group);
+
+    let first = alice.send_text(&group, "one", None).unwrap();
+    let second = alice.send_text(&group, "two", None).unwrap();
+    let third = alice.send_text(&group, "three", None).unwrap();
+    settle(&everyone);
+    let shown: Vec<String> = bob.take_notifications(10).unwrap().into_iter().map(|n| n.message_id).collect();
+    assert_eq!(shown, [first.clone(), second.clone(), third.clone()]);
+    let mut still = bob.still_unread(&shown).unwrap();
+    still.sort();
+    let mut all = shown.clone();
+    all.sort();
+    assert_eq!(still, all, "nobody has read them");
+
+    alice.delete_message(&group, &second).unwrap();
+    settle(&everyone);
+    assert!(!bob.still_unread(&shown).unwrap().contains(&second), "it was deleted");
+    assert_eq!(bob.still_unread(&shown).unwrap().len(), 2);
+
+    bobs_mac.mark_read(&group).unwrap();
+    settle(&everyone);
+    assert!(bob.still_unread(&shown).unwrap().is_empty(), "read on the Mac");
+    // Anything else an app might ask about isn't a message.
+    assert!(bob.still_unread(&["call-1".into(), String::new()]).unwrap().is_empty());
+}
+
+#[test]
 fn keywords_count_as_a_mention() {
     let net = Net::new();
     let ([alice, bob], group) = net.group(["alice", "bob"]);

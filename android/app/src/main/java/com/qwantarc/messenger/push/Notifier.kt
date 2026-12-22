@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -29,6 +30,9 @@ object Notifier {
     private const val CHANNEL_MESSAGES = "messages"
     private const val CHANNEL_CHECKING = "checking"
     private const val TAG = "message"
+
+    /** In a notification: the ids of the messages it shows, oldest first. */
+    private const val EXTRA_MESSAGES = "com.qwantarc.messenger.MESSAGES"
 
     /** Whether Android lets the app show notifications (Android 13 asks first). */
     fun allowed(context: Context): Boolean {
@@ -73,11 +77,12 @@ object Notifier {
                 .setContentTitle("Messenger")
                 .setContentText(if (count > 1) "New messages" else "New message")
                 .build()
+            val earlier = active.firstOrNull { it.id == id && it.tag == TAG }?.notification
             val builder = baseBuilder(context, conversationId, items.last().sentAtMs, thread)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setPublicVersion(onLockScreen)
+                .addExtras(messageIds(earlier?.messageIds.orEmpty() + items.map { it.messageId }))
             if (previews) {
-                val earlier = active.firstOrNull { it.id == id && it.tag == TAG }?.notification
                 val style = earlier?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
                     ?: NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
                 style.isGroupConversation = first.isGroup
@@ -97,6 +102,44 @@ object Notifier {
             manager.notify(TAG, id, builder.build())
         }
     }
+
+    /**
+     * Takes down what's shown of messages that aren't unread any more: read
+     * on another device, or deleted. [stillUnread] picks those that are.
+     */
+    @SuppressLint("MissingPermission") // only changes what's on screen already
+    fun clearRead(context: Context, stillUnread: (List<String>) -> List<String>) {
+        val manager = NotificationManagerCompat.from(context)
+        val shown = runCatching { manager.activeNotifications }.getOrDefault(emptyList())
+            .filter { it.tag == TAG && it.notification.messageIds.isNotEmpty() }
+        if (shown.isEmpty()) return
+        val unread = stillUnread(shown.flatMap { it.notification.messageIds }).toSet()
+        for (it in shown) {
+            val ids = it.notification.messageIds
+            val left = ids.filter { id -> id in unread }
+            if (left.isEmpty()) {
+                manager.cancel(TAG, it.id)
+            } else if (left.size < ids.size) {
+                // Some are: show the rest again, without a sound.
+                val builder = NotificationCompat.Builder(context, it.notification).setOnlyAlertOnce(true).addExtras(messageIds(left))
+                NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it.notification)?.let { style ->
+                    // The style keeps only the latest, so the two are matched from the end.
+                    val messages = style.messages.takeLast(ids.size)
+                    val rest = NotificationCompat.MessagingStyle(style.user)
+                    rest.isGroupConversation = style.isGroupConversation
+                    rest.conversationTitle = style.conversationTitle
+                    messages.zip(ids.takeLast(messages.size)).forEach { (message, id) -> if (id in unread) rest.addMessage(message) }
+                    builder.setStyle(rest).setContentText(rest.messages.lastOrNull()?.text)
+                }
+                manager.notify(TAG, it.id, builder.build())
+            }
+        }
+    }
+
+    private fun messageIds(ids: List<String>) = Bundle().apply { putStringArray(EXTRA_MESSAGES, ids.toTypedArray()) }
+
+    private val Notification.messageIds: List<String>
+        get() = extras.getStringArray(EXTRA_MESSAGES)?.toList().orEmpty()
 
     /** What a notification says of a message: in a thread, it says so. */
     private val MessageNotification.preview: String
