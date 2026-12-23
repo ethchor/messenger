@@ -677,6 +677,12 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_messenger_ffi_checksum_func_core_version(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_is_connector_code(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_func_max_connector_chats(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_func_max_connectors(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_keywords(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_pinned(
@@ -694,6 +700,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_members(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_answer_call(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_approve_connector(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_approve_link(
     ): Int
@@ -713,6 +721,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_chat_check(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_clear_push_target(
@@ -720,6 +730,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_close_conversation(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_confirm_recovery_key_saved(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_connector_request(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_connectors(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_conversations(
     ): Int
@@ -801,6 +815,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_register(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_remove_connector(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_remove_device(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_remove_from_device(
@@ -836,6 +852,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_call_sending(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_connector(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_locked(
     ): Int
@@ -917,6 +935,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_answer_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_approve_connector(`ptr`: Long,`code`: RustBuffer.ByValue,`chats`: RustBuffer.ByValue,`maySend`: Byte,`withEarlier`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_approve_link(`ptr`: Long,`code`: RustBuffer.ByValue,`withHistory`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_link(`ptr`: Long,`deviceName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -935,6 +955,8 @@ internal object UniffiLib {
     ): Byte
     external fun uniffi_messenger_ffi_fn_method_messengerclient_chat_check(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_clear_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_clear_push_target(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -943,6 +965,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_confirm_recovery_key_saved(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_connector_request(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_connectors(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_conversations(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_create_group(`ptr`: Long,`title`: RustBuffer.ByValue,`usernames`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1023,6 +1049,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_register(`ptr`: Long,`username`: RustBuffer.ByValue,`invite`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_connector(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_device(`ptr`: Long,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_from_device(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1058,6 +1086,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_call_sending(`ptr`: Long,`callId`: RustBuffer.ByValue,`muted`: Byte,`camera`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_connector(`ptr`: Long,`id`: RustBuffer.ByValue,`chats`: RustBuffer.ByValue,`maySend`: Byte,`withEarlier`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_locked(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`locked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1105,6 +1135,12 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_is_connector_code(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    external fun uniffi_messenger_ffi_fn_func_max_connector_chats(uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
+    external fun uniffi_messenger_ffi_fn_func_max_connectors(uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     external fun uniffi_messenger_ffi_fn_func_max_keywords(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_messenger_ffi_fn_func_max_pinned(uniffi_out_err: UniffiRustCallStatus, 
@@ -1237,6 +1273,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_func_core_version() and 0xFFFF) != 23338) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_func_is_connector_code() and 0xFFFF) != 37933) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_max_connector_chats() and 0xFFFF) != 4249) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_max_connectors() and 0xFFFF) != 30349) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_func_max_keywords() and 0xFFFF) != 44829) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1262,6 +1307,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_answer_call() and 0xFFFF) != 41852) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_approve_connector() and 0xFFFF) != 11492) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_approve_link() and 0xFFFF) != 36267) {
@@ -1291,6 +1339,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() and 0xFFFF) != 616) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector() and 0xFFFF) != 21522) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() and 0xFFFF) != 55970) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1301,6 +1352,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_confirm_recovery_key_saved() and 0xFFFF) != 23642) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_connector_request() and 0xFFFF) != 36306) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_connectors() and 0xFFFF) != 32889) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_conversations() and 0xFFFF) != 16620) {
@@ -1423,6 +1480,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_register() and 0xFFFF) != 49125) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_connector() and 0xFFFF) != 23724) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_device() and 0xFFFF) != 3252) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1475,6 +1535,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled() and 0xFFFF) != 51193) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() and 0xFFFF) != 13900) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() and 0xFFFF) != 18702) {
@@ -2060,6 +2123,14 @@ public interface MessengerClientInterface {
     fun `answerCall`(`callId`: kotlin.String)
     
     /**
+     * Lets the computer that shows `code` into `chats`: to write there too,
+     * with `may_send`, and with the messages from before, with
+     * `with_earlier`. The chats open for it over the next few syncs, so keep
+     * the app open for a moment. Returns the connector's id.
+     */
+    fun `approveConnector`(`code`: kotlin.String, `chats`: List<kotlin.String>, `maySend`: kotlin.Boolean, `withEarlier`: kotlin.Boolean): kotlin.String
+    
+    /**
      * On a signed-in device: approves the device that showed `code`, with
      * the chat history unless `with_history` is false.
      */
@@ -2107,6 +2178,12 @@ public interface MessengerClientInterface {
     fun `chatCheck`(`conversationId`: kotlin.String): ChatCheck
     
     /**
+     * The chats that can be picked for Claude, the latest active first. Not
+     * locked ones, nor ones in vanish mode.
+     */
+    fun `chatsForConnector`(): List<ConversationSummary>
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
     fun `clearConversation`(`conversationId`: kotlin.String)
@@ -2122,6 +2199,14 @@ public interface MessengerClientInterface {
     fun `closeConversation`(`conversationId`: kotlin.String)
     
     fun `confirmRecoveryKeySaved`()
+    
+    /**
+     * What the code shown on a computer asks for, before approving it. Fails
+     * if it's no longer good, or comes from another server.
+     */
+    fun `connectorRequest`(`code`: kotlin.String): ConnectRequest
+    
+    fun `connectors`(): List<Connector>
     
     fun `conversations`(): List<ConversationSummary>
     
@@ -2307,6 +2392,12 @@ public interface MessengerClientInterface {
     fun `register`(`username`: kotlin.String, `invite`: kotlin.String? = null): Registration
     
     /**
+     * Ends a connection. What it had is erased there once that computer is
+     * online.
+     */
+    fun `removeConnector`(`id`: kotlin.String)
+    
+    /**
      * Signs another device out and takes it out of every chat.
      */
     fun `removeDevice`(`deviceId`: kotlin.String)
@@ -2392,6 +2483,12 @@ public interface MessengerClientInterface {
      * offered to call us.
      */
     fun `setCallsEnabled`(`on`: kotlin.Boolean)
+    
+    /**
+     * Changes which chats a connector sees and whether it may write. A chat
+     * that's no longer in `chats` is erased from its computer.
+     */
+    fun `setConnector`(`id`: kotlin.String, `chats`: List<kotlin.String>, `maySend`: kotlin.Boolean, `withEarlier`: kotlin.Boolean)
     
     fun `setLocked`(`conversationId`: kotlin.String, `locked`: kotlin.Boolean)
     
@@ -2698,6 +2795,30 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Lets the computer that shows `code` into `chats`: to write there too,
+     * with `may_send`, and with the messages from before, with
+     * `with_earlier`. The chats open for it over the next few syncs, so keep
+     * the app open for a moment. Returns the connector's id.
+     */
+    @Throws(MessengerException::class)override fun `approveConnector`(`code`: kotlin.String, `chats`: List<kotlin.String>, `maySend`: kotlin.Boolean, `withEarlier`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_approve_connector(
+        it,
+        
+        FfiConverterString.lower(`code`),
+        FfiConverterSequenceString.lower(`chats`),
+        FfiConverterBoolean.lower(`maySend`),
+        FfiConverterBoolean.lower(`withEarlier`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * On a signed-in device: approves the device that showed `code`, with
      * the chat history unless `with_history` is false.
      */
@@ -2859,6 +2980,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * The chats that can be picked for Claude, the latest active first. Not
+     * locked ones, nor ones in vanish mode.
+     */
+    @Throws(MessengerException::class)override fun `chatsForConnector`(): List<ConversationSummary> {
+            return FfiConverterSequenceTypeConversationSummary.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
     @Throws(MessengerException::class)override fun `clearConversation`(`conversationId`: kotlin.String)
@@ -2918,6 +3057,39 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 }
     }
     
+    
+
+    
+    /**
+     * What the code shown on a computer asks for, before approving it. Fails
+     * if it's no longer good, or comes from another server.
+     */
+    @Throws(MessengerException::class)override fun `connectorRequest`(`code`: kotlin.String): ConnectRequest {
+            return FfiConverterTypeConnectRequest.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_connector_request(
+        it,
+        
+        FfiConverterString.lower(`code`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(MessengerException::class)override fun `connectors`(): List<Connector> {
+            return FfiConverterSequenceTypeConnector.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_connectors(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     
@@ -3610,6 +3782,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Ends a connection. What it had is erased there once that computer is
+     * online.
+     */
+    @Throws(MessengerException::class)override fun `removeConnector`(`id`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_remove_connector(
+        it,
+        
+        FfiConverterString.lower(`id`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Signs another device out and takes it out of every chat.
      */
     @Throws(MessengerException::class)override fun `removeDevice`(`deviceId`: kotlin.String)
@@ -3925,6 +4115,27 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Changes which chats a connector sees and whether it may write. A chat
+     * that's no longer in `chats` is erased from its computer.
+     */
+    @Throws(MessengerException::class)override fun `setConnector`(`id`: kotlin.String, `chats`: List<kotlin.String>, `maySend`: kotlin.Boolean, `withEarlier`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_connector(
+        it,
+        
+        FfiConverterString.lower(`id`),
+        FfiConverterSequenceString.lower(`chats`),
+        FfiConverterBoolean.lower(`maySend`),
+        FfiConverterBoolean.lower(`withEarlier`),_status)
 }
     }
     
@@ -4816,6 +5027,124 @@ public object FfiConverterTypeChatCheck: FfiConverterRustBuffer<ChatCheck> {
 
 
 
+/**
+ * What the code on a computer asks for.
+ */
+data class ConnectRequest (
+    /**
+     * The name it gave itself.
+     */
+    var `name`: kotlin.String
+    , 
+    var `madeAtMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeConnectRequest: FfiConverterRustBuffer<ConnectRequest> {
+    override fun read(buf: ByteBuffer): ConnectRequest {
+        return ConnectRequest(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ConnectRequest) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterLong.allocationSize(value.`madeAtMs`)
+    )
+
+    override fun write(value: ConnectRequest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterLong.write(value.`madeAtMs`, buf)
+    }
+}
+
+
+
+/**
+ * Claude on one of the person's computers, reading and maybe writing in the
+ * chats they picked for it, for Settings → Linked devices.
+ */
+data class Connector (
+    /**
+     * What `set_connector` and `remove_connector` take.
+     */
+    var `id`: kotlin.String
+    , 
+    /**
+     * What it's called: "Claude on Maya's MacBook".
+     */
+    var `name`: kotlin.String
+    , 
+    var `maySend`: kotlin.Boolean
+    , 
+    /**
+     * Ids of the chats it may see.
+     */
+    var `chats`: List<kotlin.String>
+    , 
+    var `addedAtMs`: kotlin.Long
+    , 
+    /**
+     * It has been heard from. Before that it's still being connected.
+     */
+    var `connected`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeConnector: FfiConverterRustBuffer<Connector> {
+    override fun read(buf: ByteBuffer): Connector {
+        return Connector(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Connector) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterBoolean.allocationSize(value.`maySend`) +
+            FfiConverterSequenceString.allocationSize(value.`chats`) +
+            FfiConverterLong.allocationSize(value.`addedAtMs`) +
+            FfiConverterBoolean.allocationSize(value.`connected`)
+    )
+
+    override fun write(value: Connector, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterBoolean.write(value.`maySend`, buf)
+            FfiConverterSequenceString.write(value.`chats`, buf)
+            FfiConverterLong.write(value.`addedAtMs`, buf)
+            FfiConverterBoolean.write(value.`connected`, buf)
+    }
+}
+
+
+
 data class ConversationSummary (
     var `id`: kotlin.String
     , 
@@ -5431,6 +5760,12 @@ data class MessageView (
      * A copy of a message from another chat: shown as "Forwarded".
      */
     var `forwarded`: kotlin.Boolean
+    , 
+    /**
+     * What its sender wrote it with, such as "Claude": shown as "with
+     * Claude" next to the time.
+     */
+    var `via`: kotlin.String?
     
 ){
     
@@ -5464,6 +5799,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterSequenceTypeAttachmentView.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -5484,7 +5820,8 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalTypeThreadSummary.allocationSize(value.`thread`) +
             FfiConverterSequenceTypeAttachmentView.allocationSize(value.`attachments`) +
             FfiConverterBoolean.allocationSize(value.`vanish`) +
-            FfiConverterBoolean.allocationSize(value.`forwarded`)
+            FfiConverterBoolean.allocationSize(value.`forwarded`) +
+            FfiConverterOptionalString.allocationSize(value.`via`)
     )
 
     override fun write(value: MessageView, buf: ByteBuffer) {
@@ -5505,6 +5842,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterSequenceTypeAttachmentView.write(value.`attachments`, buf)
             FfiConverterBoolean.write(value.`vanish`, buf)
             FfiConverterBoolean.write(value.`forwarded`, buf)
+            FfiConverterOptionalString.write(value.`via`, buf)
     }
 }
 
@@ -7417,6 +7755,34 @@ public object FfiConverterSequenceTypeCallView: FfiConverterRustBuffer<List<Call
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeConnector: FfiConverterRustBuffer<List<Connector>> {
+    override fun read(buf: ByteBuffer): List<Connector> {
+        val len = buf.getInt()
+        return List<Connector>(len) {
+            FfiConverterTypeConnector.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Connector>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeConnector.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Connector>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeConnector.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeConversationSummary: FfiConverterRustBuffer<List<ConversationSummary>> {
     override fun read(buf: ByteBuffer): List<ConversationSummary> {
         val len = buf.getInt()
@@ -7721,6 +8087,44 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_messenger_ffi_fn_func_core_version(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Whether `text` is the code that connects Claude, not one that links a
+         * device.
+         */ fun `isConnectorCode`(`text`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_is_connector_code(
+    
+        
+        FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Most chats one connector may see, and most connectors an account has.
+         */ fun `maxConnectorChats`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_max_connector_chats(
+    
+        _status)
+}
+    )
+    }
+    
+ fun `maxConnectors`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_max_connectors(
     
         _status)
 }

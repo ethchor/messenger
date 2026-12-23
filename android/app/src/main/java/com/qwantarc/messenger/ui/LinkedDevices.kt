@@ -90,7 +90,9 @@ import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.qwantarc.messenger.AppLock
 import com.qwantarc.messenger.AppViewModel
+import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.LinkedDevice
+import com.qwantarc.messenger.core.isConnectorCode
 import com.qwantarc.messenger.userMessage
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
@@ -190,7 +192,7 @@ internal fun qrBitmap(text: String): Bitmap {
 /** Settings → Linked devices. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LinkedDevicesPage(model: AppViewModel, onLink: () -> Unit, onBack: () -> Unit) {
+fun LinkedDevicesPage(model: AppViewModel, onLink: () -> Unit, onConnect: () -> Unit, onConnector: (String) -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var devices by remember { mutableStateOf<List<LinkedDevice>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -253,6 +255,7 @@ fun LinkedDevicesPage(model: AppViewModel, onLink: () -> Unit, onBack: () -> Uni
             }
         }
         KitFoot("On a new computer, tablet or phone, choose “Link to an existing account” and scan the code it shows. Pins, archive, mute, locks and blocks follow you to every device.")
+        ConnectorsSection(model, onConnect, onConnector)
         error?.let { KitFoot(it, color = t.danger) }
     }
 
@@ -288,12 +291,17 @@ private fun lastSeen(device: LinkedDevice): String {
     return "Active " + DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
 }
 
-/** Scan (or paste) the new device's code, then approve it. */
+/**
+ * Scan (or paste) the code a new device shows, or Claude on a computer, then
+ * approve it. Which of the two it is, the code says; [claude] only changes
+ * the words on the first screen.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LinkDevicePage(model: AppViewModel, onDone: () -> Unit) {
+fun LinkDevicePage(state: UiState, model: AppViewModel, claude: Boolean = false, onDone: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var claudeCode by remember { mutableStateOf<String?>(null) }
     var code by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var pasted by remember { mutableStateOf("") }
@@ -308,12 +316,17 @@ fun LinkDevicePage(model: AppViewModel, onDone: () -> Unit) {
     BackHandler(onBack = onDone)
 
     fun read(text: String) {
-        if (code != null || working) return
+        if (code != null || claudeCode != null || working) return
         val trimmed = text.trim()
         scope.launch {
             try {
-                name = model.linkRequestName(trimmed).ifBlank { "New device" }
-                code = trimmed
+                if (isConnectorCode(trimmed)) {
+                    name = model.connectorName(trimmed)
+                    claudeCode = trimmed
+                } else {
+                    name = model.linkRequestName(trimmed).ifBlank { "New device" }
+                    code = trimmed
+                }
                 error = null
             } catch (e: Exception) {
                 error = e.userMessage
@@ -324,12 +337,20 @@ fun LinkDevicePage(model: AppViewModel, onDone: () -> Unit) {
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Link a device", fontWeight = FontWeight.SemiBold) },
+                title = {
+                    val forClaude = claudeCode != null || (claude && code == null)
+                    Text(if (forClaude) "Connect Claude" else "Link a device", fontWeight = FontWeight.SemiBold)
+                },
                 navigationIcon = { RoundBarButton(onDone, "Back", Glyphs.Back) },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
         },
     ) { padding ->
+        val connecting = claudeCode
+        if (connecting != null) {
+            ConnectorApproval(connecting, name, state, model, Modifier.padding(padding).imePadding(), onDone)
+            return@Scaffold
+        }
         Column(
             Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp),
         ) {
@@ -341,16 +362,19 @@ fun LinkDevicePage(model: AppViewModel, onDone: () -> Unit) {
                     ) {
                         QrScanner(onCode = ::read)
                     }
-                    Footer("On the new device, choose “Link to an existing account” and point the camera at its code.")
+                    Footer(
+                        if (claude) "On your computer, ask Claude about your Messenger chats. It opens a page with a code: point the camera at it."
+                        else "On the new device, choose “Link to an existing account” and point the camera at its code.",
+                    )
                 } else {
-                    Footer("Allow the camera to scan the new device's code, or paste the code below.")
+                    Footer("Allow the camera to scan the ${if (claude) "page Claude opens on your computer" else "new device's code"}, or paste the code below.")
                 }
                 SectionHeader("Or paste the code")
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = pasted,
                         onValueChange = { pasted = it },
-                        placeholder = { Text("$LINK_PREFIX…") },
+                        placeholder = { Text(if (claude) "messenger-connect:…" else "$LINK_PREFIX…") },
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth(),
@@ -396,7 +420,7 @@ fun LinkDevicePage(model: AppViewModel, onDone: () -> Unit) {
     }
 }
 
-/** The camera, reading QR codes that are link codes. */
+/** The camera, reading QR codes that link a device or connect Claude. */
 @Composable
 internal fun QrScanner(onCode: (String) -> Unit) {
     val context = LocalContext.current
@@ -425,7 +449,7 @@ internal fun QrScanner(onCode: (String) -> Unit) {
                         )
                         val text = runCatching { reader.decode(BinaryBitmap(HybridBinarizer(source)), hints).text }.getOrNull()
                         reader.reset()
-                        if (text != null && text.startsWith(LINK_PREFIX)) {
+                        if (text != null && (text.startsWith(LINK_PREFIX) || isConnectorCode(text))) {
                             found = true
                             ContextCompat.getMainExecutor(context).execute { onCode(text) }
                         }

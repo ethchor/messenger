@@ -330,6 +330,49 @@ final class AppModel {
         try await core.run { try client.removeDevice(deviceId: deviceId) }
     }
 
+    // MARK: - Claude on a computer
+
+    func connectors() async throws -> [Connector] {
+        let client = try requireClient()
+        return try await core.run { try client.connectors() }
+    }
+
+    /// The chats that can be picked for it.
+    func chatsForConnector() async throws -> [ConversationSummary] {
+        let client = try requireClient()
+        return try await core.run { try client.chatsForConnector() }
+    }
+
+    /// What the computer showing `code` is called. Throws if the code is no longer good.
+    func connectorName(_ code: String) async throws -> String {
+        let client = try requireClient()
+        return try await core.run { try client.connectorRequest(code: code).name }
+    }
+
+    func approveConnector(_ code: String, _ choice: ConnectorChoice) async throws {
+        let client = try requireClient()
+        try await core.run {
+            _ = try client.approveConnector(
+                code: code, chats: Array(choice.chats), maySend: choice.maySend, withEarlier: choice.withEarlier)
+        }
+        Task { await syncNow() }
+    }
+
+    func setConnector(_ id: String, _ choice: ConnectorChoice) async throws {
+        let client = try requireClient()
+        try await core.run {
+            try client.setConnector(
+                id: id, chats: Array(choice.chats), maySend: choice.maySend, withEarlier: choice.withEarlier)
+        }
+        Task { await syncNow() }
+    }
+
+    func removeConnector(_ id: String) async throws {
+        let client = try requireClient()
+        try await core.run { try client.removeConnector(id: id) }
+        Task { await syncNow() }
+    }
+
     /// A new account key with the recovery key: every other device is signed
     /// out, and chats end until started again.
     func resetIdentity(recoveryKey: String) async throws {

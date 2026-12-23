@@ -9,7 +9,7 @@ flowchart TB
         apple["iPhone and Mac app<br/>SwiftUI"] --> ffi
         android["Android app<br/>Jetpack Compose"] --> ffi
         ffi["messenger-ffi<br/>UniFFI bindings<br/>for Swift and Kotlin"] --> core
-        cli["messenger-cli<br/>for development<br/>and tests"] --> core
+        cli["messenger-cli<br/>for development, tests<br/>and Claude"] --> core
         core["messenger-core<br/>OpenMLS on libcrux<br/>SQLite store, outbox, sync<br/>read models"]
     end
     core <-->|"HTTPS and JSON,<br/>signed requests"| server["messenger-server<br/>accounts and key packages<br/>ordered mailboxes<br/>encrypted files"]
@@ -32,6 +32,15 @@ The core owns all client state, including what the screens show (chat list, time
 ## Linked devices
 
 [LINKED-DEVICES.md](LINKED-DEVICES.md) has the design. In short: an account has up to five devices, each a member of every chat, so a message reaches all of them. A new device shows a QR code with a one-time X-Wing key; a device the person already has approves it with Face ID or a fingerprint and leaves it a sealed bundle (account key, the device's certificate, settings, the list of chats, and with history the key to an encrypted archive of them), which the server keeps at most 10 minutes. The archive is sealed and opened in memory, never written out in the clear. An account's devices also share a private MLS group of their own, never shown as a chat, that carries pins, archive, mute, locks, blocks and read marks between them. Since it tells a device what to do, a device joins it, and listens there, only if the account key vouches for every device in it: anyone can make a group that says it's yours. Reset identity replaces the account key and signs out every other device.
+
+## Claude on a computer
+
+[TEAMS.md](TEAMS.md) has the design, under "Claude's apps reading Messenger", and [CONNECT-CLAUDE.md](CONNECT-CLAUDE.md) how to use it. In short: `messenger mcp` is a program that Claude Desktop or Claude Code starts and talks to over its input and output. It's a **connector**: a member of the chats its person picked for it, and of nothing else, whose key the account key vouches for.
+
+- It isn't one of the account's devices: it isn't registered with the server, signs no requests, never has the account key, and isn't in the group of the person's own devices. Its device id is a hash of its key, so everyone can tell it's a connector, and it can't pass for a phone. Others take only messages and reactions from it.
+- What it may do is a setting all the person's devices share (`CONNECTOR`, `CONNECTOR_CHAT`). Each of them keeps it to that: brings it into the chats on its list, takes it out of all others, and tells it what it may do through a mailbox that only they and it can find. The connector keeps itself to it as well, and drops what isn't on the list.
+- Only one program may have its database open at a time, and every Claude app starts its own, so they take turns with a lock on the folder (`lock.rs`).
+- The tools and the protocol are apart from the program (`connector_tools.rs` in the core, `mcp.rs` in `messenger-protocol`), so the server's connector can use them too.
 
 ## Vanish mode
 
@@ -173,6 +182,7 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 | how many messages each mailbox holds | which account reads or posts to a mailbox, unless linked by IP and timing |
 | which account uploaded a file, when, and its padded size | what the file is, which chat it went to, and which account fetched it |
 | how many devices each account has, when each was added and was last active | what's in the sealed bundle and history archive that link a device |
+| that a program without an account looks one up and reads some mailboxes, when Claude is connected on a computer | that it's Claude's, what it may see, or what it reads |
 | the hash of each invite code waiting to be used, and whose it is | who invited whom, once a code is used: it's deleted |
 
 Fetches are batched over one connection, so the server can link the mailboxes a device polls together. An OHTTP relay and per-mailbox fetching are planned, and so is Privacy Pass, so the server can rate-limit without identifying anyone.
@@ -196,4 +206,5 @@ The calls anyone can make without signing in are rate-limited per client address
 - Photos, videos and files that have been fetched sit decrypted in the app's own folder, protected by the platform's file encryption (iOS Data Protection, Android's file-based encryption) but not by the database key.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
 - In a group, only whoever adds a device checks that its account key vouches for it. Someone in the group with a changed app could bring in a device that says it's somebody else there, and write as them. On your own devices it can't pass for you: only what your account key vouches for counts as yours. In chats with rules every member will check every device ([TEAMS.md](TEAMS.md)).
+- The same goes for a connector: the program changes nothing about a chat, but someone who took over the computer it runs on could use its keys to add or remove people there. In chats with rules the others will skip that.
 - The server could show different members different orders (a fork): they'd end up in different epochs with different keys and stop hearing each other. Chat info shows "This chat right now": the epoch and a 10-digit code from its MLS epoch authenticator (SHA-256 under a label), the same for everyone who saw the same history. Comparing it, at the same epoch, catches a fork; nothing compares it automatically yet.

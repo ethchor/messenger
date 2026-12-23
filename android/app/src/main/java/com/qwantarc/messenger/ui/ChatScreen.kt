@@ -957,6 +957,9 @@ private fun RetrySheet(onRetry: () -> Unit, onDelete: () -> Unit, onDismiss: () 
 private fun MessageFooter(message: MessageView, color: Color, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (message.edited && !message.deleted) Text("edited", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
+        // Written by Claude for its sender (docs/TEAMS.md).
+        val via = message.via
+        if (via != null && !message.deleted) Text("with $via", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
         when {
             message.outgoing && message.status == MessageStatus.FAILED ->
                 Text("Couldn't send. Tap to retry", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF8A7A))

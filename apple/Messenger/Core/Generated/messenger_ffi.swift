@@ -669,6 +669,14 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func answerCall(callId: String) throws 
     
     /**
+     * Lets the computer that shows `code` into `chats`: to write there too,
+     * with `may_send`, and with the messages from before, with
+     * `with_earlier`. The chats open for it over the next few syncs, so keep
+     * the app open for a moment. Returns the connector's id.
+     */
+    func approveConnector(code: String, chats: [String], maySend: Bool, withEarlier: Bool) throws  -> String
+    
+    /**
      * On a signed-in device: approves the device that showed `code`, with
      * the chat history unless `with_history` is false.
      */
@@ -716,6 +724,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func chatCheck(conversationId: String) throws  -> ChatCheck
     
     /**
+     * The chats that can be picked for Claude, the latest active first. Not
+     * locked ones, nor ones in vanish mode.
+     */
+    func chatsForConnector() throws  -> [ConversationSummary]
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
     func clearConversation(conversationId: String) throws 
@@ -731,6 +745,14 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func closeConversation(conversationId: String) throws 
     
     func confirmRecoveryKeySaved() throws 
+    
+    /**
+     * What the code shown on a computer asks for, before approving it. Fails
+     * if it's no longer good, or comes from another server.
+     */
+    func connectorRequest(code: String) throws  -> ConnectRequest
+    
+    func connectors() throws  -> [Connector]
     
     func conversations() throws  -> [ConversationSummary]
     
@@ -916,6 +938,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func register(username: String, invite: String?) throws  -> Registration
     
     /**
+     * Ends a connection. What it had is erased there once that computer is
+     * online.
+     */
+    func removeConnector(id: String) throws 
+    
+    /**
      * Signs another device out and takes it out of every chat.
      */
     func removeDevice(deviceId: String) throws 
@@ -1001,6 +1029,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * offered to call us.
      */
     func setCallsEnabled(on: Bool) throws 
+    
+    /**
+     * Changes which chats a connector sees and whether it may write. A chat
+     * that's no longer in `chats` is erased from its computer.
+     */
+    func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: Bool) throws 
     
     func setLocked(conversationId: String, locked: Bool) throws 
     
@@ -1236,6 +1270,25 @@ open func answerCall(callId: String)throws   {try rustCallWithError(FfiConverter
 }
     
     /**
+     * Lets the computer that shows `code` into `chats`: to write there too,
+     * with `may_send`, and with the messages from before, with
+     * `with_earlier`. The chats open for it over the next few syncs, so keep
+     * the app open for a moment. Returns the connector's id.
+     */
+open func approveConnector(code: String, chats: [String], maySend: Bool, withEarlier: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_approve_connector(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(code),
+        FfiConverterSequenceString.lower(chats),
+        FfiConverterBool.lower(maySend),
+        FfiConverterBool.lower(withEarlier),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * On a signed-in device: approves the device that showed `code`, with
      * the chat history unless `with_history` is false.
      */
@@ -1352,6 +1405,19 @@ open func chatCheck(conversationId: String)throws  -> ChatCheck  {
 }
     
     /**
+     * The chats that can be picked for Claude, the latest active first. Not
+     * locked ones, nor ones in vanish mode.
+     */
+open func chatsForConnector()throws  -> [ConversationSummary]  {
+    return try  FfiConverterSequenceTypeConversationSummary.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Deletes the chat's messages and files on this device; the chat stays.
      */
 open func clearConversation(conversationId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -1392,6 +1458,29 @@ open func confirmRecoveryKeySaved()throws   {try rustCallWithError(FfiConverterT
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * What the code shown on a computer asks for, before approving it. Fails
+     * if it's no longer good, or comes from another server.
+     */
+open func connectorRequest(code: String)throws  -> ConnectRequest  {
+    return try  FfiConverterTypeConnectRequest_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_connector_request(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(code),uniffiCallStatus
+    )
+})
+}
+    
+open func connectors()throws  -> [Connector]  {
+    return try  FfiConverterSequenceTypeConnector.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_connectors(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
 open func conversations()throws  -> [ConversationSummary]  {
@@ -1883,6 +1972,19 @@ open func register(username: String, invite: String? = nil)throws  -> Registrati
 }
     
     /**
+     * Ends a connection. What it had is erased there once that computer is
+     * online.
+     */
+open func removeConnector(id: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_remove_connector(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Signs another device out and takes it out of every chat.
      */
 open func removeDevice(deviceId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -2110,6 +2212,22 @@ open func setCallsEnabled(on: Bool)throws   {try rustCallWithError(FfiConverterT
     uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(
             self.uniffiCloneHandle(),
         FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Changes which chats a connector sees and whether it may write. A chat
+     * that's no longer in `chats` is erased from its computer.
+     */
+open func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_connector(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterSequenceString.lower(chats),
+        FfiConverterBool.lower(maySend),
+        FfiConverterBool.lower(withEarlier),uniffiCallStatus
     )
 }
 }
@@ -3018,6 +3136,167 @@ public func FfiConverterTypeChatCheck_lower(_ value: ChatCheck) -> RustBuffer {
 }
 
 
+/**
+ * What the code on a computer asks for.
+ */
+public struct ConnectRequest: Equatable, Hashable {
+    /**
+     * The name it gave itself.
+     */
+    public var name: String
+    public var madeAtMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The name it gave itself.
+         */name: String, madeAtMs: Int64) {
+        self.name = name
+        self.madeAtMs = madeAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ConnectRequest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConnectRequest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ConnectRequest {
+        return
+            try ConnectRequest(
+                name: FfiConverterString.read(from: &buf), 
+                madeAtMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ConnectRequest, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterInt64.write(value.madeAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConnectRequest_lift(_ buf: RustBuffer) throws -> ConnectRequest {
+    return try FfiConverterTypeConnectRequest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConnectRequest_lower(_ value: ConnectRequest) -> RustBuffer {
+    return FfiConverterTypeConnectRequest.lower(value)
+}
+
+
+/**
+ * Claude on one of the person's computers, reading and maybe writing in the
+ * chats they picked for it, for Settings → Linked devices.
+ */
+public struct Connector: Equatable, Hashable {
+    /**
+     * What `set_connector` and `remove_connector` take.
+     */
+    public var id: String
+    /**
+     * What it's called: "Claude on Maya's MacBook".
+     */
+    public var name: String
+    public var maySend: Bool
+    /**
+     * Ids of the chats it may see.
+     */
+    public var chats: [String]
+    public var addedAtMs: Int64
+    /**
+     * It has been heard from. Before that it's still being connected.
+     */
+    public var connected: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What `set_connector` and `remove_connector` take.
+         */id: String, 
+        /**
+         * What it's called: "Claude on Maya's MacBook".
+         */name: String, maySend: Bool, 
+        /**
+         * Ids of the chats it may see.
+         */chats: [String], addedAtMs: Int64, 
+        /**
+         * It has been heard from. Before that it's still being connected.
+         */connected: Bool) {
+        self.id = id
+        self.name = name
+        self.maySend = maySend
+        self.chats = chats
+        self.addedAtMs = addedAtMs
+        self.connected = connected
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Connector: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeConnector: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Connector {
+        return
+            try Connector(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                maySend: FfiConverterBool.read(from: &buf), 
+                chats: FfiConverterSequenceString.read(from: &buf), 
+                addedAtMs: FfiConverterInt64.read(from: &buf), 
+                connected: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Connector, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterBool.write(value.maySend, into: &buf)
+        FfiConverterSequenceString.write(value.chats, into: &buf)
+        FfiConverterInt64.write(value.addedAtMs, into: &buf)
+        FfiConverterBool.write(value.connected, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConnector_lift(_ buf: RustBuffer) throws -> Connector {
+    return try FfiConverterTypeConnector.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeConnector_lower(_ value: Connector) -> RustBuffer {
+    return FfiConverterTypeConnector.lower(value)
+}
+
+
 public struct ConversationSummary: Equatable, Hashable {
     public var id: String
     public var kind: ConversationKind
@@ -3770,6 +4049,11 @@ public struct MessageView: Equatable, Hashable {
      * A copy of a message from another chat: shown as "Forwarded".
      */
     public var forwarded: Bool
+    /**
+     * What its sender wrote it with, such as "Claude": shown as "with
+     * Claude" next to the time.
+     */
+    public var via: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3792,7 +4076,11 @@ public struct MessageView: Equatable, Hashable {
          */vanish: Bool, 
         /**
          * A copy of a message from another chat: shown as "Forwarded".
-         */forwarded: Bool) {
+         */forwarded: Bool, 
+        /**
+         * What its sender wrote it with, such as "Claude": shown as "with
+         * Claude" next to the time.
+         */via: String?) {
         self.id = id
         self.sender = sender
         self.outgoing = outgoing
@@ -3810,6 +4098,7 @@ public struct MessageView: Equatable, Hashable {
         self.attachments = attachments
         self.vanish = vanish
         self.forwarded = forwarded
+        self.via = via
     }
 
     
@@ -3844,7 +4133,8 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 thread: FfiConverterOptionTypeThreadSummary.read(from: &buf), 
                 attachments: FfiConverterSequenceTypeAttachmentView.read(from: &buf), 
                 vanish: FfiConverterBool.read(from: &buf), 
-                forwarded: FfiConverterBool.read(from: &buf)
+                forwarded: FfiConverterBool.read(from: &buf), 
+                via: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -3866,6 +4156,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterSequenceTypeAttachmentView.write(value.attachments, into: &buf)
         FfiConverterBool.write(value.vanish, into: &buf)
         FfiConverterBool.write(value.forwarded, into: &buf)
+        FfiConverterOptionString.write(value.via, into: &buf)
     }
 }
 
@@ -6265,6 +6556,31 @@ fileprivate struct FfiConverterSequenceTypeCallView: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeConnector: FfiConverterRustBuffer {
+    typealias SwiftType = [Connector]
+
+    public static func write(_ value: [Connector], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeConnector.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Connector] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Connector]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeConnector.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeConversationSummary: FfiConverterRustBuffer {
     typealias SwiftType = [ConversationSummary]
 
@@ -6544,6 +6860,35 @@ public func coreVersion() -> String  {
 })
 }
 /**
+ * Whether `text` is the code that connects Claude, not one that links a
+ * device.
+ */
+public func isConnectorCode(text: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_is_connector_code(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * Most chats one connector may see, and most connectors an account has.
+ */
+public func maxConnectorChats() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_max_connector_chats(uniffiCallStatus
+    )
+})
+}
+public func maxConnectors() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_max_connectors(uniffiCallStatus
+    )
+})
+}
+/**
  * How many keywords someone can have.
  */
 public func maxKeywords() -> UInt32  {
@@ -6619,6 +6964,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_func_core_version() != 23338) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_func_is_connector_code() != 37933) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_max_connector_chats() != 4249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_max_connectors() != 30349) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_func_max_keywords() != 44829) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6644,6 +6998,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_answer_call() != 41852) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_approve_connector() != 11492) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_approve_link() != 36267) {
@@ -6673,6 +7030,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() != 616) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector() != 21522) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() != 55970) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6683,6 +7043,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_confirm_recovery_key_saved() != 23642) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_connector_request() != 36306) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_connectors() != 32889) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_conversations() != 16620) {
@@ -6805,6 +7171,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_register() != 49125) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_connector() != 23724) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_device() != 3252) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6857,6 +7226,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled() != 51193) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() != 13900) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() != 18702) {

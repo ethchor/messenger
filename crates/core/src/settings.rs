@@ -12,7 +12,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{
     client::{meta_key, Client, Ctx},
-    store, sync, Result,
+    connector, store, sync, Result,
 };
 
 /// Most settings told in one message.
@@ -29,6 +29,15 @@ pub(crate) fn get(conn: &Connection, kind: Kind, item: &[u8]) -> Result<Vec<u8>>
         .unwrap_or_default())
 }
 
+/// Whether a setting is, or ever was, set.
+pub(crate) fn known(conn: &Connection, kind: Kind, item: &[u8]) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM settings WHERE kind = ?1 AND item = ?2)",
+        params![kind as i32, item],
+        |r| r.get(0),
+    )?)
+}
+
 /// What's set of a kind.
 pub(crate) fn items(conn: &Connection, kind: Kind) -> Result<Vec<Vec<u8>>> {
     let mut stmt = conn.prepare_cached("SELECT item FROM settings WHERE kind = ?1 AND value != x'' ORDER BY item")?;
@@ -39,24 +48,39 @@ pub(crate) fn items(conn: &Connection, kind: Kind) -> Result<Vec<Vec<u8>>> {
 /// Changes a setting, here and on our other devices; an empty value unsets
 /// it. Returns whether there's something to send them.
 pub(crate) fn set(ctx: &Ctx<'_>, kind: Kind, item: &[u8], value: &[u8]) -> Result<bool> {
-    if get(ctx.conn, kind, item)? == value {
-        return Ok(false);
+    set_all(ctx, &[(kind, item.to_vec(), value.to_vec())])
+}
+
+/// [`set`] for several at once: our other devices hear of them together.
+pub(crate) fn set_all(ctx: &Ctx<'_>, changes: &[(Kind, Vec<u8>, Vec<u8>)]) -> Result<bool> {
+    let mut settings = Vec::new();
+    for (kind, item, value) in changes {
+        if &get(ctx.conn, *kind, item)? == value {
+            continue;
+        }
+        // Later than the change it replaces, whatever our clocks say.
+        let last: Option<i64> = ctx
+            .conn
+            .query_row(
+                "SELECT changed_at FROM settings WHERE kind = ?1 AND item = ?2",
+                params![*kind as i32, item],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let setting = Setting {
+            kind: (*kind).into(),
+            item: item.clone(),
+            value: value.clone(),
+            changed_at_ms: ctx.now.max(last.unwrap_or(0).saturating_add(1)),
+        };
+        keep(ctx.conn, &setting)?;
+        settings.push(setting);
     }
-    // Later than the change it replaces, whatever our clocks say.
-    let last: Option<i64> = ctx
-        .conn
-        .query_row("SELECT changed_at FROM settings WHERE kind = ?1 AND item = ?2", params![kind as i32, item], |r| {
-            r.get(0)
-        })
-        .optional()?;
-    let setting = Setting {
-        kind: kind.into(),
-        item: item.to_vec(),
-        value: value.to_vec(),
-        changed_at_ms: ctx.now.max(last.unwrap_or(0).saturating_add(1)),
-    };
-    keep(ctx.conn, &setting)?;
-    sync::queue_sync(ctx, DeviceSync { settings: vec![setting], ..Default::default() })
+    let mut queued = false;
+    for batch in settings.chunks(BATCH) {
+        queued |= sync::queue_sync(ctx, DeviceSync { settings: batch.to_vec(), ..Default::default() })?;
+    }
+    Ok(queued)
 }
 
 /// Keeps a setting, unless we have a later one. Two changed in the same
@@ -74,7 +98,13 @@ fn keep(conn: &Connection, s: &Setting) -> Result<()> {
 /// Takes in what another of our devices says.
 pub(crate) fn apply(ctx: &Ctx<'_>, sync: &DeviceSync) -> Result<()> {
     for setting in sync.settings.iter().filter(|s| s.item.len() + s.value.len() <= MAX_BYTES) {
-        keep(ctx.conn, setting)?;
+        if setting.kind == Kind::Connector as i32 {
+            let was = get(ctx.conn, Kind::Connector, &setting.item)?;
+            keep(ctx.conn, setting)?;
+            connector::changed_elsewhere(ctx, &setting.item, &was)?;
+        } else {
+            keep(ctx.conn, setting)?;
+        }
     }
     if sync.wants_settings {
         tell_all(ctx)?;
@@ -82,8 +112,13 @@ pub(crate) fn apply(ctx: &Ctx<'_>, sync: &DeviceSync) -> Result<()> {
     Ok(())
 }
 
-/// Tells our other devices every setting we have, and what we unset.
+/// Tells our other devices every setting we have, what we unset, and who we
+/// blocked.
 fn tell_all(ctx: &Ctx<'_>) -> Result<()> {
+    let blocked = store::blocked_users(ctx.conn)?;
+    if !blocked.is_empty() {
+        sync::queue_sync(ctx, DeviceSync { blocked, ..Default::default() })?;
+    }
     let mut stmt = ctx.conn.prepare("SELECT kind, item, value, changed_at FROM settings ORDER BY kind, item")?;
     let settings = stmt
         .query_map([], |r| {

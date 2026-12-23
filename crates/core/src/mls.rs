@@ -108,6 +108,11 @@ impl MemberInfo {
     pub fn account_key(&self) -> Vec<u8> {
         keys::account_key_of(&self.identity, &self.signature_key)
     }
+
+    /// Whether it's a connector, not a device (see connector.rs).
+    pub fn is_connector(&self) -> bool {
+        keys::is_connector(&self.identity, &self.signature_key)
+    }
 }
 
 /// Every leaf of a group: each device of each person in it.
