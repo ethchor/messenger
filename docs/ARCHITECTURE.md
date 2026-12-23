@@ -127,9 +127,13 @@ What people say about themselves (a picture, a name, pronouns, what they do, a s
 
 ## Links
 
-- Links aren't sent as anything special: each device finds them in the text it shows (`links.rs`). They open in the site's own app, or in the browser. Nothing is fetched before someone taps.
+- Links aren't sent as anything special: each device finds them in the text it shows (`links.rs`). They open in the site's own app, or in the browser. Reading a message fetches nothing.
 - Only `http` and `https`, and `https` where the text doesn't say. An address written without either counts when its ending is a common one ("youtube.com", "wa.me/…"), so file names and "ok.in" don't.
 - A link opens the address you can read. Text with characters that hide or turn around what's written has no links, and neither does a site's name that mixes in letters from another alphabet, or anything that looks like an email address or a sign-in inside an address.
+- Before a link opens, the apps ask (`opening.rs`). They show the whole address with its site in bold, say that it could be unsafe, and what's odd about it: a name that looks like a bank's or another known one's, unusual letters, another address inside it, an app to download, a short link, no encryption. That's worked out on the device from the address alone, so it can't find every bad link, and nothing in the apps calls one safe. Someone can choose not to be asked about a site again. That stays on their device, and doesn't count for an address with something odd about it.
+- **Previews** are off until someone turns them on (Privacy, Link previews). Then the device of whoever writes a link reads its page and puts the title, a few words and a small picture in the message, encrypted like the rest (`previews.rs`). The site sees that device's internet address, even if the message is never sent. Reading a message with a preview contacts nobody. Those who leave previews off send none and see none.
+- The reader (`pages.rs`) goes only to `https` addresses on the public internet, never to the network the device is on, and says neither who asks nor which app. Some sites it doesn't ask at all: meetings, those that only answer people who are signed in, and those that turn it away. Their links show what the address itself tells ("Group invite").
+- Popular sites have their own icon ([SITE-ICONS.md](SITE-ICONS.md)). Only the site's own addresses get it: `youtube.com.example.org` is a globe and its whole name.
 
 ## Files
 
