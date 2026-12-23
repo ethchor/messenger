@@ -249,6 +249,14 @@ fn any(address: &str, at: &Address<'_>, get: Get<'_>) -> Result<Described> {
     let title = without_the_site(&words(&head.title, usize::MAX), &site, at.host, &head.site_name);
     let mut picture = head.picture.and_then(|p| secure(&p, &fetched.address));
     let mut page = Page { title, description: head.description, picture: None };
+    if at.site() == Site::GitHub {
+        // A repository's name and what it's about are its title in one, and
+        // then its description again.
+        let (name, about) = page.title.split_once(": ").unwrap_or((&page.title, ""));
+        if name.eq_ignore_ascii_case(&at.what()) {
+            (page.title, page.description) = (name.to_string(), about.to_string());
+        }
+    }
     if at.site() == Site::WhatsApp {
         // An invite or a channel that's gone only has WhatsApp's own words
         // and logo.

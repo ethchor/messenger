@@ -14,9 +14,9 @@ struct SiteMark {
 }
 
 extension LinkSite {
-    var mark: SiteMark { Self.marks[self] ?? Self.web }
+    var mark: SiteMark { Self.marks[self] ?? Self.globe }
 
-    private static let web = SiteMark(
+    private static let globe = SiteMark(
         tile: [0xB9D3FF], ink: 0x141414,
         shapes: [
             ArtworkStroke(.stroke, "M19.6 12 C19.6 16.2 16.2 19.6 12 19.6 C7.8 19.6 4.4 16.2 4.4 12 C4.4 7.8 7.8 4.4 12 4.4 C16.2 4.4 19.6 7.8 19.6 12 Z", width: 1.6, dash: []),

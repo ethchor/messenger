@@ -17,9 +17,9 @@ internal class SiteMark(
 )
 
 internal val LinkSite.mark: SiteMark
-    get() = marks[this] ?: web
+    get() = marks[this] ?: globe
 
-private val web = SiteMark(
+private val globe = SiteMark(
     tile = listOf(0xFFB9D3FF),
     ink = 0xFF141414,
     shapes = listOf(
