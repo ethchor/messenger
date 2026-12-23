@@ -1436,6 +1436,87 @@ fn damaged_and_missing_files_are_refused() {
     assert!(attachment.error.as_deref().unwrap().contains("no longer on the server"));
 }
 
+/// An iPhone gives an app's folder a new address with every update.
+#[test]
+fn files_stay_when_the_apps_folder_moves() {
+    let net = Devices::new();
+    let at = |place: &str| net.dir.path().join(place);
+    let (alice, bob) = (net.register("alice"), net.register("bob"));
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    let scratch = tempfile::tempdir().unwrap();
+    let send = |from: &Client, name: &str, seed: u8| {
+        let (path, bytes) = made_up_file(scratch.path(), name, 20_000, seed);
+        let photo = file(path, AttachmentKind::Photo, "image/jpeg", name);
+        (from.send_media(&chat, "", vec![photo], None, false).unwrap(), bytes)
+    };
+    let the_file = |client: &Client, id: &str| {
+        let message = client.messages(&chat, 20).unwrap().into_iter().find(|m| m.id == id).unwrap();
+        message.attachments.into_iter().next().unwrap()
+    };
+    let (sent, bytes) = send(&alice, "a.jpg", 1);
+    let (face, face_bytes) = made_up_file(scratch.path(), "face.jpg", 9_000, 2);
+    alice.set_profile_photo(Some(&face)).unwrap();
+    alice.send_pending().unwrap();
+    settle(&[&alice, &bob]);
+    bob.download_attachment(&chat, &sent, 0).unwrap();
+    bob.profile_photo("alice").unwrap().unwrap();
+    // One is still waiting to go out.
+    let (waiting, waiting_bytes) = send(&alice, "b.jpg", 3);
+    // The server deletes files after a while: these are the only copies now.
+    let gone_from_the_server = || {
+        for folder in std::fs::read_dir(&net.server.blobs).unwrap().flatten() {
+            if folder.file_name() != "incoming" && folder.path().is_dir() {
+                std::fs::remove_dir_all(folder.path()).unwrap();
+            }
+        }
+    };
+    gone_from_the_server();
+
+    drop((alice, bob));
+    for name in ["alice", "bob"] {
+        std::fs::rename(at(name), at(&format!("{name}-2"))).unwrap();
+    }
+    let (alice, bob) = (net.open("alice-2"), net.open("bob-2"));
+    for (client, place) in [(&alice, "alice-2"), (&bob, "bob-2")] {
+        let found = the_file(client, &sent);
+        assert_eq!(found.state, AttachmentState::Ready, "{place}");
+        let path = found.path.unwrap();
+        assert!(std::path::Path::new(&path).starts_with(at(place)), "{path}");
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(client.download_attachment(&chat, &sent, 0).unwrap(), path);
+        let photo = client.profile_photo("alice").unwrap().unwrap();
+        assert!(std::path::Path::new(&photo).starts_with(at(place)), "{photo}");
+        assert_eq!(std::fs::read(&photo).unwrap(), face_bytes);
+    }
+    alice.send_pending().unwrap();
+    settle(&[&alice, &bob]);
+    let fetched = bob.download_attachment(&chat, &waiting, 0).unwrap();
+    assert_eq!(std::fs::read(fetched).unwrap(), waiting_bytes);
+
+    // Versions before this one didn't look in the new place, asked the
+    // server, and gave up on files that were here. They come back.
+    gone_from_the_server();
+    let hidden = net.dir.path().join("hidden");
+    std::fs::rename(at("alice-2").join("media"), &hidden).unwrap();
+    assert!(alice.download_attachment(&chat, &sent, 0).is_err());
+    let lost = the_file(&alice, &sent);
+    assert_eq!((lost.state, lost.path), (AttachmentState::Failed, None));
+    drop(alice);
+    std::fs::remove_dir_all(at("alice-2").join("media")).ok();
+    std::fs::rename(&hidden, at("alice-2").join("media")).unwrap();
+    std::fs::rename(at("alice-2"), at("alice-3")).unwrap();
+    let alice = net.open("alice-3");
+    let found = the_file(&alice, &sent);
+    assert_eq!((found.state, found.error), (AttachmentState::Ready, None));
+    let path = found.path.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+    // And they go with their message, wherever they are now.
+    alice.delete_message(&chat, &sent).unwrap();
+    assert!(!std::path::Path::new(&path).exists());
+}
+
 #[test]
 fn files_go_with_their_message() {
     let net = Devices::new();

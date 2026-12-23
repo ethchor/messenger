@@ -78,6 +78,9 @@ pub(crate) mod meta_key {
     /// When our photo last went up, in ms.
     pub const PROFILE_PHOTO_AT: &str = "profile_photo_at";
     pub const TYPING_INDICATORS: &str = "typing_indicators";
+    /// The folder this device's files were in when the app last opened (see
+    /// media::follow_files).
+    pub const MEDIA_FOLDER: &str = "media_folder";
     /// Where pushes for this device go (JSON of the protocol's PushTarget).
     pub const PUSH_TARGET: &str = "push_target";
     /// Our wake token, shared in every conversation.
@@ -280,6 +283,9 @@ impl Client {
             conn = wipe_database(conn, dir, db_key)?;
         }
         sweep_history_leftovers(dir);
+        if let Err(e) = crate::media::follow_files(&mut conn, dir) {
+            log::warn!("finding this device's files: {e}");
+        }
         let crypto = CryptoProvider::new().map_err(mls)?;
         let url = store::meta_get_string(&conn, meta_key::SERVER_URL)?.unwrap_or_else(|| server_url.to_string());
         let (account, signer) = load_account(&conn, &crypto)?;
