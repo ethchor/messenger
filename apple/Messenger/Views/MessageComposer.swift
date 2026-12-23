@@ -27,6 +27,8 @@ struct MessageComposer: View {
     @State private var lineHeight: CGFloat = 46
     @State private var mentions = MentionTyping()
     @FocusState private var typing: Bool
+    /// Where the text field is, in the window.
+    @State private var place = Place()
     /// Words are selected in the text.
     @State private var selecting = false
 
@@ -77,7 +79,7 @@ struct MessageComposer: View {
                     FormatMenu()
                         .frame(height: lineHeight)
                 } else if let tray, !recorder.isRecording {
-                    AttachMenu(tray: tray, conversationId: conversationId)
+                    AttachMenu(tray: tray, conversationId: conversationId, type: type)
                         .frame(height: lineHeight)
                 }
                 if recorder.isRecording {
@@ -106,6 +108,7 @@ struct MessageComposer: View {
                                 .hidden()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineHeight = $0 }
                         }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place.frame = $0 }
                         .selectsWords($selecting)
                         .onSubmit { if !pickSelected() { send() } }
                         // On a keyboard, the list of people is worked with
@@ -118,14 +121,10 @@ struct MessageComposer: View {
                         .onChange(of: text) { old, new in textChanged(from: old, to: new) }
                         .focused($typing)
                         .overlay {
-                            // The keyboard takes the camera's place.
                             if tray?.panel != nil {
                                 Color.clear
                                     .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        tray?.panel = nil
-                                        typing = true
-                                    }
+                                    .onTapGesture(perform: type)
                                     .accessibilityHidden(true)
                             }
                         }
@@ -163,7 +162,7 @@ struct MessageComposer: View {
         }
         .onChange(of: tray?.panel == nil) { _, closed in if !closed { typing = false } }
         #if os(iOS)
-        .modifier(OnMediaSheet(tray: tray))
+        .modifier(OnMediaSheet(tray: tray, conversationId: conversationId, type: type))
         #endif
         .onDisappear {
             if recorder.isRecording { recorder.cancel() }
@@ -178,6 +177,19 @@ struct MessageComposer: View {
         placeholder
         #endif
     }
+
+    /// Back to the text: the keyboard takes the place of the card.
+    private func type() {
+        #if os(iOS)
+        tray?.awaitKeyboard()
+        TypingField.type(in: place.frame)
+        #endif
+        tray?.panel = nil
+        typing = true
+    }
+
+    /// Changes while things move, and nothing is drawn from it.
+    private final class Place { var frame = CGRect.zero }
 
     private func send() {
         guard canSend else { return }
@@ -293,8 +305,9 @@ private struct RecordingBar: View {
 
 // MARK: - Files for the next message
 
-/// What to add photos and videos with: the camera, or those there are.
-enum MediaSide { case camera, photos }
+/// What the card under the composer shows: what there is to add, the camera,
+/// or the photos and videos there are.
+enum MediaSide { case choices, camera, photos }
 
 /// Files picked for the next message, made ready to send as soon as they're
 /// picked. They go with the message, its text as their caption.
@@ -323,6 +336,27 @@ final class AttachmentTray {
 
     /// What's open under the composer to add to it. iPhone and iPad only.
     var panel: MediaSide?
+    #if os(iOS)
+    /// The card has given way to the keyboard, which isn't there yet.
+    private(set) var awaitsKeyboard = false
+    /// The card is where the keyboard would be, or was until the keyboard is.
+    var holdsBottom: Bool { panel != nil || awaitsKeyboard }
+
+    /// The composer stays up meanwhile, instead of going down and up again.
+    func awaitKeyboard() {
+        awaitsKeyboard = true
+        Task {
+            // With a keyboard on the desk, none comes.
+            try? await Task.sleep(for: .milliseconds(600))
+            keyboardCame()
+        }
+    }
+
+    func keyboardCame() {
+        guard awaitsKeyboard else { return }
+        withAnimation(.smooth(duration: 0.3)) { awaitsKeyboard = false }
+    }
+    #endif
 
     var isEmpty: Bool { items.isEmpty }
     var hasFiles: Bool { items.contains { $0.state.file != nil } }
@@ -439,49 +473,45 @@ private struct PickedMovie: Transferable {
     }
 }
 
-/// The paper clip: photos and videos, the camera, or any file.
+/// The round +: what there is to add. On iPhone and iPad that comes in a card
+/// where the keyboard would be, and from the camera or the photos in there, +
+/// is the way back to it.
 private struct AttachMenu: View {
     let tray: AttachmentTray
     /// The chat, for sharing a live location from here. Nil in a thread.
     var conversationId: String?
+    /// Back to the text, with the keyboard.
+    let type: () -> Void
+    #if os(macOS)
     @Environment(AppModel.self) private var model
     @State private var open = false
     /// Picked on the sheet, for once that has gone.
     @State private var chosen: AttachSheet.Choice?
     @State private var choosingFiles = false
-    #if os(macOS)
     @State private var choosingPhotos = false
     @State private var picked: [PhotosPickerItem] = []
     #endif
 
     var body: some View {
-        // With the camera or the photos open, it closes them.
-        Button { if tray.panel == nil { open = true } else { tray.panel = nil } } label: {
+        Button(action: tapped) {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .semibold))
-                .rotationEffect(.degrees(tray.panel == nil ? 0 : 45))
-                .animation(.spring(duration: 0.3), value: tray.panel == nil)
                 .frame(width: 46, height: 46)
                 .overlay(Circle().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1.5))
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale())
         .foregroundStyle(.primary)
-        .disabled(tray.room == 0 && tray.panel == nil)
-        .accessibilityLabel(tray.panel == nil ? "Attach" : "Close")
+        .accessibilityLabel("Attach")
+        #if os(macOS)
+        .disabled(tray.room == 0)
         .sheet(isPresented: $open, onDismiss: goOn) {
             AttachSheet(conversationId: conversationId) { choice in
                 chosen = choice
                 open = false
             }
             .environment(model)
-            #if os(iOS)
-            .presentationDetents([.height(conversationId == nil ? 230 : 250), .medium])
-            .presentationCornerRadius(26)
-            .presentationDragIndicator(.visible)
-            #endif
         }
-        #if os(macOS)
         .photosPicker(
             isPresented: $choosingPhotos,
             selection: $picked,
@@ -494,36 +524,41 @@ private struct AttachMenu: View {
             tray.add(items)
             picked = []
         }
-        #endif
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { tray.add(files: urls) }
         }
+        #endif
     }
 
-    /// The sheet has gone: opens what was picked on it. Any sooner and that
-    /// would open, close and open again.
+    private func tapped() {
+        #if os(iOS)
+        if tray.panel == .choices { type() } else { withAnimation(.smooth(duration: 0.3)) { tray.panel = .choices } }
+        #else
+        open = true
+        #endif
+    }
+
+    #if os(macOS)
+    /// The sheet has gone: on to what was picked on it.
     private func goOn() {
         let choice = chosen
         chosen = nil
         switch choice {
         case .files: choosingFiles = true
-        #if os(iOS)
-        case .photos: tray.panel = .photos
-        case .camera: tray.panel = .camera
-        #else
         case .photos: choosingPhotos = true
-        case .camera: break
-        #endif
-        case nil: break
+        case .camera, nil: break
         }
     }
+    #endif
 }
 
 /// The attach sheet: Photos, Camera, File and Location as coloured tiles,
 /// and live location's durations one step in.
-private struct AttachSheet: View {
+struct AttachSheet: View {
     enum Choice { case photos, camera, files }
     let conversationId: String?
+    /// It needs more room, for how long to share a location.
+    var onTime: () -> Void = {}
     let pick: (Choice) -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -550,7 +585,10 @@ private struct AttachSheet: View {
                     if hasCamera { tile("Camera", "camera", 0xFFE58A, delay: 0.04) { pick(.camera) } }
                     tile("File", "doc", 0xD9D2FF, delay: 0.08) { pick(.files) }
                     if conversationId != nil {
-                        tile("Location", "location", 0xBDEBCB, delay: 0.12) { withAnimation { choosingTime = true } }
+                        tile("Location", "location", 0xBDEBCB, delay: 0.12) {
+                            withAnimation { choosingTime = true }
+                            onTime()
+                        }
                     }
                 }
                 .padding(.top, 6)

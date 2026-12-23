@@ -4,13 +4,15 @@ import Photos
 import PhotosUI
 import SwiftUI
 
-/// The camera, or the newest photos and videos, in a card at the bottom of
-/// the screen: where the keyboard would be, with the composer right above it.
-/// Dragged up, it grows to the whole screen. Android's MediaSheet.kt is the
-/// same.
+/// What there is to add, the camera, or the newest photos and videos, in a
+/// card at the bottom of the screen: where the keyboard would be, with the
+/// composer right above it. Its × brings the keyboard back. Dragged up, it
+/// grows to the whole screen. Android's MediaSheet.kt is the same.
 struct MediaSheet: View {
     /// What it shows; nil closes it.
     @Binding var side: MediaSide?
+    /// The chat, for sharing a live location from here. Nil elsewhere.
+    var conversationId: String?
     /// How many more files fit.
     let free: Int
     /// Which of the phone's photos are picked, in order.
@@ -18,6 +20,9 @@ struct MediaSheet: View {
     /// Tapped: in if it wasn't, out if it was.
     let onPicked: (PHAsset) -> Void
     let onTaken: (PendingCapture.Source) -> Void
+    var onFiles: (([URL]) -> Void)?
+    /// The ×. Without it, that only closes the card.
+    var onClose: (() -> Void)?
     /// Goes on with what's picked. Nil where it's in the message at once.
     var onNext: (() -> Void)?
     /// Where the card starts, in the window.
@@ -30,6 +35,9 @@ struct MediaSheet: View {
     @State private var camera = SnapCamera()
     @State private var recents = RecentMedia()
     @State private var size = Self.small
+    /// What it showed last, while it goes away.
+    @State private var last = MediaSide.camera
+    @State private var choosingFiles = false
     /// Apple's own picker, with its albums and search.
     @State private var searching = false
     @State private var results: [PhotosPickerItem] = []
@@ -44,16 +52,22 @@ struct MediaSheet: View {
     /// A call shows us with it.
     private var callHasCamera: Bool { model.calls.ongoing?.camera == true }
     private var recording: Bool { camera.recordingSince != nil }
+    private var shown: MediaSide { side ?? last }
 
     var body: some View {
         Group {
-            if side == .photos { photosSide } else { cameraSide }
+            switch shown {
+            case .choices: choicesSide
+            case .camera: cameraSide.environment(\.colorScheme, .dark)
+            case .photos: photosSide
+            }
         }
         .overlay(alignment: .top) {
             Capsule()
-                .fill(side == .photos ? Palette.secondary.opacity(0.45) : .white.opacity(0.95))
-                .frame(width: 38, height: 5)
-                .padding(.top, 8)
+                .fill(shown == .choices || noPhotosToShow ? Palette.secondary.opacity(0.45) : .white.opacity(0.95))
+                .shadow(color: .black.opacity(shown == .photos && !noPhotosToShow ? 0.35 : 0), radius: 3)
+                .frame(width: 44, height: 5)
+                .padding(.top, 7)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -64,7 +78,7 @@ struct MediaSheet: View {
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { onMoved?($0) }
         .presentationDetents([Self.small, .large], selection: $size)
         .presentationDragIndicator(.hidden)
-        .presentationBackground(side == .photos ? Palette.surface : .black)
+        .presentationBackground(shown == .camera ? .black : Palette.surface)
         .presentationContentInteraction(.resizes)
         .interactiveDismissDisabled(recording)
         .sensoryFeedback(.impact(weight: .medium), trigger: shots)
@@ -72,6 +86,7 @@ struct MediaSheet: View {
             if wantsCamera { await camera.open() } else { camera.close() }
         }
         .onAppear(perform: listen)
+        .onChange(of: side, initial: true) { _, side in if let side { last = side } }
         .onDisappear {
             camera.close()
             recents.close()
@@ -87,6 +102,10 @@ struct MediaSheet: View {
         camera.onProblem = { show($0) }
     }
 
+    private func close() {
+        if let onClose { onClose() } else { side = nil }
+    }
+
     /// It lands above the composer: back to the small card, to see it there.
     private func taken(_ source: PendingCapture.Source) {
         size = Self.small
@@ -98,6 +117,30 @@ struct MediaSheet: View {
         Task {
             try? await Task.sleep(for: .seconds(4))
             if problem == words { problem = nil }
+        }
+    }
+
+    private static let full = "\(MediaLimits.files) is the most in one message."
+
+    // MARK: - What there is to add
+
+    private var choicesSide: some View {
+        ScrollView {
+            AttachSheet(conversationId: conversationId, onTime: { size = .large }) { choice in
+                switch choice {
+                case .photos: side = .photos
+                case .camera: side = .camera
+                case .files: if free > 0 { choosingFiles = true } else { show(Self.full) }
+                }
+            }
+            .padding(.top, 58)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .overlay(alignment: .topLeading) { RoundGlass("xmark", "Close", action: close).padding(13) }
+        .overlay(alignment: .bottom) { if let problem { Note(problem).padding(.bottom, 14) } }
+        .animation(.easeOut(duration: 0.2), value: problem)
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            if case .success(let files) = result { onFiles?(files) }
         }
     }
 
@@ -130,12 +173,12 @@ struct MediaSheet: View {
         .overlay { whyNoPicture }
         .overlay(alignment: .top) {
             HStack {
-                if !recording { RoundGlass("xmark", "Close") { side = nil } }
+                if !recording { RoundGlass("xmark", "Close", action: close) }
                 Spacer()
                 if !recording, camera.state == .ready { more }
             }
             .overlay { if let since = camera.recordingSince { RecordingTime(since: since) } }
-            .padding(14)
+            .padding(13)
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
@@ -144,14 +187,13 @@ struct MediaSheet: View {
                     if camera.state == .ready { shutter }
                     if !recording {
                         HStack {
-                            RoundGlass("photo.on.rectangle", "Photos", size: 46) { side = .photos }
+                            RoundGlass("photo", "Photos", size: 54) { side = .photos }
                             Spacer()
                         }
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 14)
+            .modifier(AtTheFoot(low: size == Self.small, height: 78))
             .animation(.easeOut(duration: 0.2), value: problem)
         }
     }
@@ -187,10 +229,12 @@ struct MediaSheet: View {
     private var more: some View {
         Menu {
             if camera.hasFlash {
-                Picker("Flash", selection: Bindable(camera).flash) {
+                Picker(selection: Bindable(camera).flash) {
                     Label("Flash off", systemImage: "bolt.slash.fill").tag(SnapCamera.Flash.off)
                     Label("Automatic flash", systemImage: "bolt.badge.automatic.fill").tag(SnapCamera.Flash.auto)
                     Label("Flash on", systemImage: "bolt.fill").tag(SnapCamera.Flash.on)
+                } label: {
+                    EmptyView()
                 }
                 .pickerStyle(.palette)
             }
@@ -207,14 +251,17 @@ struct MediaSheet: View {
                 }
             }
         } label: {
-            RoundGlassFace(symbol: "ellipsis", size: 40)
+            RoundSymbol(symbol: "ellipsis")
         }
+        .menuOrder(.fixed)
+        .tint(Color.primary)
+        .modifier(OnGlass(shape: Circle()))
         .accessibilityLabel("Camera options")
     }
 
     private var shutter: some View {
         Button {
-            guard free > 0 else { return show("\(MediaLimits.files) is the most in one message.") }
+            guard free > 0 else { return show(Self.full) }
             shots += 1
             if !camera.films { camera.takePhoto() } else if recording { camera.stopRecording() } else { camera.startRecording() }
         } label: {
@@ -234,34 +281,39 @@ struct MediaSheet: View {
 
     // MARK: - The photos
 
+    private var noPhotosToShow: Bool { shown == .photos && (recents.access == .none || recents.found?.isEmpty == true) }
+
     private var photosSide: some View {
-        VStack(spacing: 0) {
+        Group {
+            if noPhotosToShow { noPhotos } else { grid }
+        }
+        .overlay(alignment: .top) {
             HStack {
-                RoundGlass("xmark", "Close", light: true) { side = nil }
+                RoundGlass("xmark", "Close", action: close)
                 Spacer()
                 if recents.access == .some {
-                    Button("Choose more") { recents.chooseMore() }
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.text)
-                        .padding(.horizontal, 12)
-                        .frame(height: 40)
-                        .buttonStyle(PressScale())
+                    Button { recents.chooseMore() } label: {
+                        Text("Choose more")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Color.primary)
+                            .padding(.horizontal, 16)
+                            .frame(height: 44)
+                            .contentShape(Capsule())
+                            .modifier(OnGlass(shape: Capsule()))
+                    }
+                    .buttonStyle(GlassPress())
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
-            .contentShape(Rectangle())
-            if recents.access == .none || recents.found?.isEmpty == true { noPhotos } else { grid }
+            .padding(13)
         }
         .overlay(alignment: .bottom) {
             VStack(spacing: 12) {
                 if let problem { Note(problem) }
                 ZStack {
                     HStack {
-                        RoundGlass("camera", "Camera", size: 46) { side = .camera }
+                        RoundGlass("camera", "Camera", size: 54) { side = .camera }
                         Spacer()
-                        RoundGlass("magnifyingglass", "Search photos", size: 46) { searching = true }
+                        RoundGlass("magnifyingglass", "Search photos", size: 54) { searching = true }
                     }
                     if let onNext, !picked.isEmpty {
                         Button("Next · \(picked.count)", action: onNext)
@@ -270,8 +322,7 @@ struct MediaSheet: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 14)
+            .modifier(AtTheFoot(low: size == Self.small, height: 54))
             .animation(.easeOut(duration: 0.2), value: problem)
         }
         .task { await recents.open() }
@@ -296,12 +347,12 @@ struct MediaSheet: View {
                 ForEach(recents.found ?? [], id: \.localIdentifier) { asset in
                     let order = picked.firstIndex(of: asset.localIdentifier).map { $0 + 1 }
                     PhotoTile(asset: asset, order: order) {
-                        if order == nil, free == 0 { show("\(MediaLimits.files) is the most in one message.") } else { onPicked(asset) }
+                        if order == nil, free == 0 { show(Self.full) } else { onPicked(asset) }
                     }
                 }
             }
         }
-        .contentMargins(.bottom, 74, for: .scrollContent)
+        .contentMargins(.bottom, 100, for: .scrollContent)
         .ignoresSafeArea(edges: .bottom)
     }
 
@@ -406,48 +457,74 @@ private struct SnapPreview: UIViewRepresentable {
     }
 }
 
-/// A round see-through button, over the camera or the photos.
+/// The card's own buttons at its foot, level with each other on both sides:
+/// the middle of them is 64 points up in the small card, and clear of the
+/// home bar in the large one.
+private struct AtTheFoot: ViewModifier {
+    let low: Bool
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 23)
+            .padding(.bottom, (low ? 64 : 84) - height / 2)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .ignoresSafeArea(.container, edges: .bottom)
+    }
+}
+
+/// A round glass button.
 private struct RoundGlass: View {
     let symbol: String
     let label: String
     let size: CGFloat
-    let light: Bool
     let action: () -> Void
 
-    init(_ symbol: String, _ label: String, size: CGFloat = 40, light: Bool = false, action: @escaping () -> Void) {
+    init(_ symbol: String, _ label: String, size: CGFloat = 44, action: @escaping () -> Void) {
         self.symbol = symbol
         self.label = label
         self.size = size
-        self.light = light
         self.action = action
     }
 
     var body: some View {
-        Button(action: action) { RoundGlassFace(symbol: symbol, size: size, light: light) }
-            .buttonStyle(PressScale())
+        Button(action: action) { RoundSymbol(symbol: symbol, size: size).modifier(OnGlass(shape: Circle())) }
+            .buttonStyle(GlassPress())
             .accessibilityLabel(label)
     }
 }
 
-private struct RoundGlassFace: View {
+private struct RoundSymbol: View {
     let symbol: String
-    let size: CGFloat
-    /// On a plain page rather than on a picture.
-    var light = false
+    var size: CGFloat = 44
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.4, weight: .semibold))
-            .foregroundStyle(light ? Palette.text : .white)
+            .font(.system(size: size * 0.4, weight: .medium))
+            .foregroundStyle(Color.primary)
             .frame(width: size, height: size)
-            .background {
-                if light {
-                    Circle().fill(Palette.text.opacity(0.08))
-                } else {
-                    Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
-                }
-            }
             .contentShape(Circle())
+    }
+}
+
+/// Apple's glass, which shows what's under it and answers the finger; see-
+/// through material on systems without it.
+private struct OnGlass<Outline: Shape>: ViewModifier {
+    let shape: Outline
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            content.background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
+/// Glass moves by itself when it's pressed.
+private struct GlassPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        if #available(iOS 26, *) { configuration.label } else { PressScale().makeBody(configuration: configuration) }
     }
 }
 
@@ -522,19 +599,27 @@ private struct RecordingTime: View {
 /// open, the way it sits on the keyboard.
 struct OnMediaSheet: ViewModifier {
     let tray: AttachmentTray?
+    let conversationId: String?
+    /// Back to the text, with the keyboard.
+    let type: () -> Void
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.verticalSizeClass) private var height
-    /// Where the card starts, and where the composer's room ends, in the window.
+    /// Where the card starts, in the window.
     @State private var top: CGFloat?
-    @State private var bottom: CGFloat = 0
+    /// Where it starts when it's as tall as the keyboard, for when it isn't
+    /// there yet: as it was last.
+    private static var usual: CGFloat?
 
     /// Elsewhere (an iPad, a phone on its side) it's over the chat instead.
     private var sitsUnder: Bool { width == .compact && height == .regular }
 
     private var lift: CGFloat {
-        guard sitsUnder, tray?.panel != nil, let top else { return 0 }
+        guard sitsUnder, let tray, tray.holdsBottom else { return 0 }
+        let window = TypingField.window
+        let floor = (window?.bounds.height ?? 0) - (window?.safeAreaInsets.bottom ?? 0)
+        let card = (tray.panel == nil ? nil : top) ?? Self.usual ?? floor * 0.62
         // Dragged up it goes over the composer, which stays where it is.
-        return min(max(0, bottom - top), bottom / 2)
+        return min(max(0, floor - card), floor / 2)
     }
 
     func body(content: Content) -> some View {
@@ -542,18 +627,35 @@ struct OnMediaSheet: ViewModifier {
             content
             Color.clear.frame(height: lift)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
         .animation(.smooth(duration: 0.3), value: lift)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            // Once the room for it is known.
+            Task { tray?.keyboardCame() }
+        }
+        .task(id: top) {
+            // Where it comes to rest, not where it's dragged through.
+            guard let top, sitsUnder, (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+            if tray?.panel != nil, let window = TypingField.window, top > window.bounds.height / 2 { Self.usual = top }
+        }
         .sheet(isPresented: Binding(get: { tray?.panel != nil }, set: { if !$0 { tray?.panel = nil } }), onDismiss: { top = nil }) {
             if let tray {
                 @Bindable var tray = tray
                 MediaSheet(
-                    side: $tray.panel, free: tray.room, picked: tray.picked,
-                    onPicked: { tray.toggle($0) }, onTaken: { tray.add($0) }, onMoved: { top = $0 }
+                    side: $tray.panel, conversationId: conversationId, free: tray.room, picked: tray.picked,
+                    onPicked: { tray.toggle($0) }, onTaken: { tray.add($0) }, onFiles: { tray.add(files: $0) },
+                    onClose: type, onMoved: { top = $0 }
                 )
                 .presentationBackgroundInteraction(.enabled(upThrough: MediaSheet.small))
             }
         }
+    }
+}
+
+extension View {
+    /// Above the card with the camera and the photos, which is where the
+    /// keyboard would be: no room is made for the keyboard as well.
+    func aboveMediaSheet(_ tray: AttachmentTray) -> some View {
+        ignoresSafeArea(tray.holdsBottom ? .keyboard : [], edges: .bottom)
     }
 }
 #endif

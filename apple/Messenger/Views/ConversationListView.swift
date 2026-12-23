@@ -578,6 +578,8 @@ extension ConversationListView {
         let tile: Color = selected ? Color(light: 0xECE9DE, dark: 0x1F1F23) : .clear
         return ConversationRow(conversation: conversation, compact: wide)
             .background(tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            // All of it can be held, not just the picture and the words.
+            .contentShape(Rectangle())
     }
 
     /// The recovery-key reminder, the one tip the list still shows.

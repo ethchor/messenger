@@ -22,8 +22,7 @@ struct ThreadView: View {
     @State private var tray = AttachmentTray()
     @State private var links = LinkTyping()
     @State private var opened = OpenedAttachment()
-    @State private var atEnd = false
-    @State private var composerHeight: CGFloat = 0
+    @State private var end = ChatEnd()
 
     private var conversation: ConversationSummary? {
         model.conversations.first { $0.id == ref.conversationId }
@@ -72,13 +71,13 @@ struct ThreadView: View {
                         Color.clear
                             .frame(height: 1)
                             .id("end")
-                            .onAppear { atEnd = true }
-                            .onDisappear { atEnd = false }
+                            .onAppear { end.inSight = true }
+                            .onDisappear { end.inSight = false }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                 }
-                .modifier(StaysAtEnd(atEnd: atEnd, under: composerHeight) { proxy.scrollTo("end", anchor: .bottom) })
+                .modifier(StaysAtEnd(end: end) { proxy.scrollTo("end", anchor: .bottom) })
             }
             .safeAreaInset(edge: .bottom) {
                 MessageComposer(
@@ -91,8 +90,11 @@ struct ThreadView: View {
                     onVoiceNote: sendVoiceNote
                 )
                 .disabled(!canSend)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { end.bottom = $0 }
             }
+            #if os(iOS)
+            .aboveMediaSheet(tray)
+            #endif
             .asksBeforeLinks()
             // On the chat's dark sheet, like the chat itself.
             .background {

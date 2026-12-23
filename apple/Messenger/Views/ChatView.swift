@@ -29,9 +29,7 @@ struct ChatView: View {
     /// The message being held: its reactions and actions are open over the chat.
     @State private var held: MessageView?
     @State private var forwardingHeld: MessageView?
-    @State private var atBottom = false
-    /// How tall the composer is, with what sits on it.
-    @State private var composerHeight: CGFloat = 0
+    @State private var end = ChatEnd()
     /// The pull counts only if it began at the end of the chat.
     @State private var pullTracking: Bool?
     @State private var pull = VanishPullFeel()
@@ -145,8 +143,8 @@ struct ChatView: View {
                     // swipe up turns vanish mode on or off.
                     Color.clear
                         .frame(height: 1)
-                        .onAppear { atBottom = true }
-                        .onDisappear { atBottom = false }
+                        .onAppear { end.inSight = true }
+                        .onDisappear { end.inSight = false }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -157,7 +155,7 @@ struct ChatView: View {
                         // Decided once, at the start: at the end of the chat,
                         // and going up more than sideways.
                         if pullTracking == nil {
-                            pullTracking = canVanish && atBottom && value.translation.height < 0
+                            pullTracking = canVanish && end.inSight && value.translation.height < 0
                                 && abs(value.translation.height) > abs(value.translation.width) * 1.5
                         }
                         guard pullTracking == true else { return }
@@ -220,7 +218,7 @@ struct ChatView: View {
                     proxy.scrollTo(last, anchor: .bottom)
                 }
             }
-            .modifier(StaysAtEnd(atEnd: atBottom, under: composerHeight) {
+            .modifier(StaysAtEnd(end: end) {
                 if let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
             })
         }
@@ -249,8 +247,11 @@ struct ChatView: View {
                 composer
             }
             .animation(.easeInOut(duration: 0.2), value: typingNames)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { end.bottom = $0 }
         }
+        #if os(iOS)
+        .aboveMediaSheet(tray)
+        #endif
         // The messages and the composer sit on a sheet with the chat's
         // paper: light in light mode, dark in dark mode (and in vanish mode).
         .background {
@@ -622,23 +623,33 @@ struct MessageScroll<Content: View>: View {
     }
 }
 
+/// Where the end of a chat is. Not a state of the chat's: those lay its
+/// messages out again when they change, which puts their end in and out of
+/// sight, and so on without end.
+@Observable
+final class ChatEnd {
+    /// The newest message is in sight.
+    @ObservationIgnored var inSight = false {
+        didSet { if !inSight { left = .now } }
+    }
+    /// When it went out of sight, which may be just before what covers it is
+    /// known to have grown.
+    @ObservationIgnored private(set) var left = Date.distantPast
+    /// Where the chat ends and what's under it starts, in the window.
+    var bottom: CGFloat = 0
+}
+
 /// Keeps the end of a chat in sight as what's under it grows: a longer text,
-/// files, or the card with the camera.
+/// files, the keyboard, or the card that takes its place.
 struct StaysAtEnd: ViewModifier {
-    let atEnd: Bool
-    /// How tall what's under the chat is.
-    let under: CGFloat
+    let end: ChatEnd
     let scroll: () -> Void
-    /// When its end went out of sight, which may be just before what covers
-    /// it is known to have grown.
-    @State private var left = Date.distantPast
     @State private var settling: Task<Void, Never>?
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: atEnd) { _, now in if !now { left = .now } }
-            .onChange(of: under) { before, now in
-                guard now > before, atEnd || Date.now.timeIntervalSince(left) < 0.5 else { return }
+            .onChange(of: end.bottom) { before, now in
+                guard now < before, end.inSight || Date.now.timeIntervalSince(end.left) < 0.5 else { return }
                 withAnimation(.easeOut(duration: 0.2)) { scroll() }
                 // Again once it has stopped growing, with its real room.
                 settling?.cancel()
