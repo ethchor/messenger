@@ -249,7 +249,7 @@ struct NewChatView: View {
                                 }
                                 .buttonStyle(PressScale())
                             } else {
-                                ShareLink(item: "@\(me)", message: Text("Find me on Messenger: @\(me)")) {
+                                ShareLink(item: "Find me on Messenger: @\(me)") {
                                     ShapeCard(title: "Invite a friend", detail: "Share @\(me) so they find you", colour: Palette.marigold, shape: .heart, delay: 0.12)
                                 }
                                 .buttonStyle(PressScale())
