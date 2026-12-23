@@ -9,11 +9,14 @@
 //!
 //! 1:1 chats have no mentions: everything in them is for us.
 
+use std::ops::Range;
+
 use messenger_protocol::v1::{setting::Kind, Mention};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{
     client::{Client, Ctx},
+    formatting,
     links::Link,
     mls::{self as group_ops},
     settings,
@@ -71,6 +74,11 @@ pub struct TextRun {
     pub for_us: bool,
     /// A web address: where it goes, always http or https (see links.rs).
     pub link: Option<String>,
+    /// How it looks (see formatting.rs).
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub code: bool,
 }
 
 /// Someone in a group, as mentions need them.
@@ -258,8 +266,16 @@ pub fn mention_being_typed(before_cursor: &str) -> Option<String> {
     ok.then(|| name.to_ascii_lowercase())
 }
 
-/// A text in pieces, for drawing. Empty when it has nothing special in it.
-pub(crate) fn runs(text: &str, found: &[Found], links: &[Link], me: &[u8], outgoing: bool) -> Vec<TextRun> {
+/// What means something in a text: its mentions, our keywords and its links,
+/// in order. Each comes with how it's drawn, but for the text itself (see
+/// formatting.rs).
+pub(crate) fn special(
+    text: &str,
+    found: &[Found],
+    links: &[Link],
+    me: &[u8],
+    outgoing: bool,
+) -> Vec<(Range<usize>, TextRun)> {
     let for_us = |f: &Found| match f.kind {
         kind::PERSON => f.account_id == me,
         _ => !outgoing,
@@ -267,33 +283,27 @@ pub(crate) fn runs(text: &str, found: &[Found], links: &[Link], me: &[u8], outgo
     // A link stays in one piece, to be tapped anywhere. A keyword in it still
     // shows.
     let within = |f: &Found, l: &Link| f.start < l.end && l.start < f.end();
-    let mut special: Vec<(usize, usize, TextRun)> = links
+    let mut special: Vec<(Range<usize>, TextRun)> = links
         .iter()
         .map(|l| {
             let for_us = found.iter().any(|f| within(f, l) && for_us(f));
-            (l.start, l.end, TextRun { for_us, link: Some(l.address.clone()), ..Default::default() })
+            (l.start..l.end, TextRun { for_us, link: Some(l.address.clone()), ..Default::default() })
         })
         .collect();
     special.extend(found.iter().filter(|f| !links.iter().any(|l| within(f, l))).map(|f| {
         let mention = (f.kind != kind::KEYWORD).then(|| f.username.clone());
-        (f.start, f.end(), TextRun { mention, for_us: for_us(f), ..Default::default() })
+        (f.start..f.end(), TextRun { mention, for_us: for_us(f), ..Default::default() })
     }));
-    special.sort_by_key(|(start, ..)| *start);
-
-    let mut runs = Vec::new();
-    let mut at = 0;
-    for (start, end, run) in special {
-        let (Some(plain), Some(special)) = (text.get(at..start), text.get(start..end)) else { continue };
-        if !plain.is_empty() {
-            runs.push(TextRun { text: plain.into(), ..Default::default() });
+    special.sort_by_key(|(at, _)| at.start);
+    let mut ended = 0;
+    special.retain(|(at, _)| {
+        let fits = at.start >= ended && at.start < at.end && text.get(at.clone()).is_some();
+        if fits {
+            ended = at.end;
         }
-        runs.push(TextRun { text: special.into(), ..run });
-        at = end;
-    }
-    if !runs.is_empty() && at < text.len() {
-        runs.push(TextRun { text: text[at..].into(), ..Default::default() });
-    }
-    runs
+        fits
+    });
+    special
 }
 
 // ---- keeping them ----
@@ -306,12 +316,15 @@ fn people(ctx: &Ctx<'_>, conv: &ConversationRow) -> Result<Vec<Person>> {
         .collect())
 }
 
-/// The mentions in a text we're sending.
+/// The mentions in a text we're sending. A name in code is only code.
 pub(crate) fn in_our_text(ctx: &Ctx<'_>, conv: &ConversationRow, text: &str) -> Result<Vec<Found>> {
     if conv.kind != conversation_kind::GROUP || !text.contains('@') {
         return Ok(Vec::new());
     }
-    Ok(find(text, &people(ctx, conv)?))
+    let mut found = find(text, &people(ctx, conv)?);
+    let code = formatting::code(text);
+    found.retain(|f| !code.iter().any(|c| c.contains(&f.start)));
+    Ok(found)
 }
 
 /// The mentions in a text we received, and where our keywords are in it.
@@ -662,16 +675,24 @@ mod tests {
         assert_eq!(find_keywords("@maya hi maya", &["maya".into()], &mention).len(), 1);
     }
 
+    /// How a text of one part is drawn. Empty: just as it is.
+    fn drawn(text: &str, found: &[Found], me: &[u8], outgoing: bool) -> Vec<TextRun> {
+        let special = special(text, found, &crate::links::find(text), me, outgoing);
+        let mut blocks = formatting::blocks(text, &special);
+        assert!(blocks.len() <= 1, "{blocks:?}");
+        blocks.pop().map(|b| b.runs).unwrap_or_default()
+    }
+
     #[test]
     fn text_comes_back_in_pieces() {
         let team = people(&["maya", "sam"]);
         let text = "Hi @maya, ask @sam";
-        let pieces = runs(text, &find(text, &team), &[], b"maya", false);
+        let pieces = drawn(text, &find(text, &team), b"maya", false);
         let run = |text: &str, mention: Option<&str>, for_us| TextRun {
             text: text.into(),
             mention: mention.map(Into::into),
             for_us,
-            link: None,
+            ..Default::default()
         };
         assert_eq!(
             pieces,
@@ -683,22 +704,25 @@ mod tests {
             ]
         );
         assert_eq!(pieces.iter().map(|p| p.text.as_str()).collect::<String>(), text);
-        assert_eq!(runs("nothing here", &[], &[], b"maya", false), []);
+        assert_eq!(drawn("nothing here", &[], b"maya", false), []);
         // Our own @everyone isn't for us.
         let all = find("@everyone", &team);
-        assert!(runs("@everyone", &all, &[], b"maya", false)[0].for_us);
-        assert!(!runs("@everyone", &all, &[], b"maya", true)[0].for_us);
+        assert!(drawn("@everyone", &all, b"maya", false)[0].for_us);
+        assert!(!drawn("@everyone", &all, b"maya", true)[0].for_us);
+        // What's kept of a text that has changed since doesn't fit any more.
+        assert_eq!(drawn("Hi", &find(text, &team), b"maya", false), []);
+        assert_eq!(drawn("Hi éééééé", &find(text, &team), b"maya", false), []);
     }
 
     #[test]
     fn a_link_is_one_piece_whatever_is_in_it() {
         // Each piece as [text], with @ for a mention, ! for us, > for a link.
-        let drawn = |text: &str, keywords: &[&str]| {
+        let pieces = |text: &str, keywords: &[&str]| {
             let mut found = find(text, &people(&["maya", "sam"]));
             let words: Vec<String> = keywords.iter().map(|k| k.to_string()).collect();
             found.extend(find_keywords(text, &words, &found));
             found.sort_by_key(|f| f.start);
-            let pieces = runs(text, &found, &crate::links::find(text), b"maya", false);
+            let pieces = drawn(text, &found, b"maya", false);
             assert!(pieces.is_empty() || pieces.iter().map(|p| p.text.as_str()).collect::<String>() == text);
             let mark = |on: bool, mark: &'static str| if on { mark } else { "" };
             pieces
@@ -709,13 +733,13 @@ mod tests {
                 })
                 .collect::<String>()
         };
-        assert_eq!(drawn("see example.com/a.", &[]), "[see ][>example.com/a][.]");
-        assert_eq!(drawn("https://example.com", &[]), "[>https://example.com]");
-        assert_eq!(drawn("@maya https://example.com @sam", &[]), "[@!@maya][ ][>https://example.com][ ][@@sam]");
+        assert_eq!(pieces("see example.com/a.", &[]), "[see ][>example.com/a][.]");
+        assert_eq!(pieces("https://example.com", &[]), "[>https://example.com]");
+        assert_eq!(pieces("@maya https://example.com @sam", &[]), "[@!@maya][ ][>https://example.com][ ][@@sam]");
         // Our keyword in a link: all of it still opens, and it still shows.
-        assert_eq!(drawn("Github: github.com/x", &["github"]), "[!Github][: ][!>github.com/x]");
-        assert_eq!(drawn("https://example.com/?a=1&@maya", &[]), "[!>https://example.com/?a=1&@maya]");
-        assert_eq!(drawn("nothing here", &[]), "");
+        assert_eq!(pieces("Github: github.com/x", &["github"]), "[!Github][: ][!>github.com/x]");
+        assert_eq!(pieces("https://example.com/?a=1&@maya", &[]), "[!>https://example.com/?a=1&@maya]");
+        assert_eq!(pieces("nothing here", &[]), "");
     }
 
     #[test]

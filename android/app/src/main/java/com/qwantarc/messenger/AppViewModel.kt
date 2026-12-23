@@ -27,6 +27,7 @@ import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
 import com.qwantarc.messenger.core.NotificationLevel
 import com.qwantarc.messenger.core.PersonProfile
+import com.qwantarc.messenger.core.PersonStatus
 import com.qwantarc.messenger.core.PrivacySettings
 import com.qwantarc.messenger.core.SafetyNumber
 import com.qwantarc.messenger.core.SharedLocation
@@ -43,6 +44,7 @@ import com.qwantarc.messenger.ui.AvatarDrawing
 import com.qwantarc.messenger.ui.EmojiCatalog
 import com.qwantarc.messenger.ui.Ink
 import com.qwantarc.messenger.ui.Mentionable
+import com.qwantarc.messenger.ui.nameOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -285,6 +287,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             loadSettings()
             refreshLocations()
             refreshProfiles()
+            noteTimeZone()
             // Our photo goes up again before it could expire on the server.
             runCatching { core { it.refreshProfilePhoto() } }
         }
@@ -644,6 +647,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         AppVisibility.onScreen.value = value
         if (value) {
             markOpenConversationRead()
+            noteTimeZone()
             if (_state.value.locationShares.isNotEmpty()) LocationSharingService.start(getApplication<Application>())
         } else if (uploading || unsentMedia > 0u) {
             // Android may stop the app before its files are up.
@@ -742,6 +746,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(error = e.userMessage) }
             }
         }
+    }
+
+    /** Sets what we say about ourselves. Returns what's wrong with it, if anything is. */
+    suspend fun setAbout(name: String, pronouns: String, title: String): String? {
+        val problem = runCatching { core { it.setAbout(name, pronouns, title) } }.exceptionOrNull()?.userMessage
+        refreshProfiles()
+        return problem
+    }
+
+    /** Sets our status, or clears it (null). Returns what's wrong with it, if anything is. */
+    suspend fun setStatus(status: PersonStatus?): String? {
+        val problem = runCatching { core { it.setStatus(status) } }.exceptionOrNull()?.userMessage
+        refreshProfiles()
+        return problem
+    }
+
+    /** Shows others what time it is for us, or no longer. */
+    suspend fun showLocalTime(on: Boolean) {
+        runCatching { core { it.shareTimeZone(if (on) java.util.TimeZone.getDefault().id else null) } }
+            .onFailure { e -> _state.update { it.copy(error = e.userMessage) } }
+        refreshProfiles()
+    }
+
+    /** Where this phone is now: if we show our time, the others hear when it has moved. */
+    private fun noteTimeZone() {
+        if (_state.value.phase != Phase.Ready) return
+        viewModelScope.launch { runCatching { core { it.noteTimeZone(java.util.TimeZone.getDefault().id) } } }
     }
 
     // ---- tips ----
@@ -1171,7 +1202,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens a chat; a locked one asks for the fingerprint, face or screen lock first. */
     fun openChat(conversation: ConversationSummary) {
-        if (conversation.locked) lock.askToOpenChat(conversation.id, conversation.title) else openConversation(conversation.id)
+        if (conversation.locked) lock.askToOpenChat(conversation.id, _state.value.profiles.nameOf(conversation)) else openConversation(conversation.id)
     }
 
     fun showError(message: String) {

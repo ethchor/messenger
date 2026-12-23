@@ -9,10 +9,12 @@ use sha2::{Digest, Sha512};
 
 use crate::{
     client::{leaving, parse_id, Client},
+    formatting::{self, TextBlock},
     links,
     media::{self, AttachmentKind},
-    mentions::{self, NotificationLevel, TextRun},
+    mentions::{self, NotificationLevel},
     mls::{self as group_ops},
+    names::Names,
     provider::Provider,
     store::{self, conversation_kind, message_status},
     Error, Result,
@@ -32,10 +34,13 @@ pub struct PrivacySettings {
 pub struct MessageNotification {
     pub message_id: String,
     pub conversation_id: String,
-    /// The other person in a 1:1 chat, or the group's name.
+    /// The other person in a 1:1 chat, by the name they go by, or the
+    /// group's name.
     pub title: String,
     pub is_group: bool,
+    /// Their username, and the name they go by.
     pub sender: String,
+    pub sender_name: String,
     pub text: String,
     pub sent_at_ms: i64,
     /// A reply in a thread: the thread's first message, to open it at.
@@ -78,7 +83,7 @@ pub struct SyncReport {
     pub typing_changed: Vec<String>,
     /// Conversations where someone's shared location changed (hex ids).
     pub locations_changed: Vec<String>,
-    /// Someone's avatar or ink changed (see `Client::profiles`).
+    /// Someone's profile changed (see `Client::profiles`).
     pub profiles_changed: bool,
     /// Our messages whose files haven't gone up yet: call `send_pending`.
     pub unsent_media: u32,
@@ -254,10 +259,11 @@ pub struct MessageView {
     pub outgoing: bool,
     /// Membership notices ("alice added bob").
     pub system: bool,
+    /// As it was typed.
     pub text: String,
-    /// The text in pieces, when it mentions someone, uses one of our keywords
-    /// or has a link in it: draw these instead. Otherwise empty.
-    pub runs: Vec<TextRun>,
+    /// The text in parts, when there's more to draw than that: something
+    /// bold, a list, a mention, a link. Draw these instead. Otherwise empty.
+    pub blocks: Vec<TextBlock>,
     pub sent_at_ms: i64,
     pub status: MessageStatus,
     pub reply_to: Option<ReplyPreview>,
@@ -278,6 +284,13 @@ pub struct MessageView {
     /// What its sender wrote it with, such as "Claude" (see connector.rs).
     /// The apps show "with Claude" next to the time.
     pub via: Option<String>,
+}
+
+impl MessageView {
+    /// Whether the text mentions us or uses one of our keywords.
+    pub fn for_us(&self) -> bool {
+        self.blocks.iter().flat_map(|b| &b.runs).any(|r| r.for_us)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -333,6 +346,7 @@ impl Client {
         let mut pinned_at = std::collections::HashMap::new();
         let merged = store::merged_ids(conn)?;
         let behind = store::fell_behind_ids(conn)?;
+        let names = Names::of(conn)?;
         for c in store::conversations(conn)? {
             let prefs = store::conversation_prefs(conn, &c.id)?;
             // Deleted, and still leaving: gone from the list already. So is a
@@ -366,8 +380,8 @@ impl Client {
             let last_in_thread = preview.as_ref().is_some_and(|p| p.4);
             let (last_message, last_sender) = match preview {
                 Some((_, sender, true, _, _)) => (Some("Message deleted".to_string()), Some(sender)),
-                Some((text, _, _, true, _)) => (Some(text), None),
-                Some((text, sender, _, _, _)) => (Some(text), Some(sender)),
+                Some((text, _, _, true, _)) => (Some(names.fill(&text)), None),
+                Some((text, sender, _, _, _)) => (Some(formatting::plain(&text)), Some(sender)),
                 None => (None, None),
             };
             let direct = c.kind == conversation_kind::DIRECT;
@@ -652,6 +666,8 @@ struct MessageViews<'a> {
     forwarded: std::collections::HashSet<Vec<u8>>,
     /// What messages were written with, for those that say.
     via: HashMap<Vec<u8>, i32>,
+    /// For notices.
+    names: Names,
     me: Vec<u8>,
 }
 
@@ -696,6 +712,7 @@ impl<'a> MessageViews<'a> {
             vanish,
             forwarded,
             via,
+            names: Names::of(conn)?,
             me: me.to_vec(),
         })
     }
@@ -767,22 +784,26 @@ impl<'a> MessageViews<'a> {
         let attachments = store::attachments(self.conn, self.conversation_id, &row.content_id)
             .map(|rows| rows.into_iter().map(AttachmentView::from).collect())
             .unwrap_or_default();
-        // A reply to a message that is only files names them: "Photo".
+        // What it answers, in short. Of only files, it names them: "Photo".
         let mut reply_to = row.reply_to;
-        if let Some(reply) = reply_to.as_mut().filter(|r| r.text.is_empty()) {
-            if let Some(summary) = hex::decode(&reply.id)
+        if let Some(reply) = &mut reply_to {
+            let files = hex::decode(&reply.id)
                 .ok()
+                .filter(|_| reply.text.is_empty())
                 .and_then(|id| store::attachments(self.conn, self.conversation_id, &id).ok())
-                .and_then(|rows| media::summary(&rows))
-            {
-                reply.text = summary;
-            }
+                .and_then(|rows| media::summary(&rows));
+            reply.text = files.unwrap_or_else(|| formatting::plain(&reply.text));
         }
-        let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
-        let links = if row.system { Vec::new() } else { links::find(&row.text) };
-        let runs = mentions::runs(&row.text, &found, &links, &self.me, row.outgoing);
+        let blocks = if row.system {
+            Vec::new()
+        } else {
+            let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
+            let special = mentions::special(&row.text, &found, &links::find(&row.text), &self.me, row.outgoing);
+            formatting::blocks(&row.text, &special)
+        };
+        let text = if row.system { self.names.fill(&row.text) } else { row.text };
         MessageView {
-            runs,
+            blocks,
             vanish: self.vanish.contains(&row.content_id),
             forwarded: self.forwarded.contains(&row.content_id),
             via: self.via.get(&row.content_id).map(|what| match Via::try_from(*what) {
@@ -796,7 +817,7 @@ impl<'a> MessageViews<'a> {
             sender: row.sender,
             outgoing: row.outgoing,
             system: row.system,
-            text: row.text,
+            text,
             sent_at_ms: row.sent_at,
             status,
             reply_to,

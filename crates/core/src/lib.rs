@@ -23,6 +23,7 @@ mod connector_tools;
 mod devices;
 mod engine;
 mod error;
+mod formatting;
 mod keys;
 mod links;
 mod location;
@@ -30,6 +31,7 @@ mod lock;
 mod media;
 mod mentions;
 mod mls;
+mod names;
 mod profile;
 mod provider;
 mod push;
@@ -46,13 +48,14 @@ pub use connector::{is_connector_code, ConnectRequest, Connection, Connector, MA
 pub use connector_tools::Freshness;
 pub use devices::LinkedDevice;
 pub use error::{Error, Result};
+pub use formatting::{mark_selection, BlockKind, TextBlock, TextChange, TextMark};
 pub use location::{LocationFix, LocationShare, SharedLocation};
 pub use lock::FolderLock;
 pub use media::{AttachmentKind, NewAttachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};
 pub use mentions::{mention_being_typed, NotificationLevel, TextRun, MAX_KEYWORDS};
 pub use messenger_protocol::api::{PushInfo, PushTarget, ServerInfo};
 pub use messenger_protocol::invite::normalize_invite;
-pub use profile::{PersonProfile, Profile};
+pub use profile::{PersonProfile, Profile, Status};
 pub use views::{
     AccountInfo, AttachmentState, AttachmentView, ChatCheck, ConversationKind, ConversationSummary, Invite, MemberView,
     MessageNotification, MessageStatus, MessageView, PrivacySettings, ReactionSummary, Registration, ReplyPreview,

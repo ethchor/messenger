@@ -24,6 +24,8 @@ struct ConversationInfoView: View {
         model.conversations.first { $0.id == conversationId }
     }
 
+    private var name: String? { conversation.map { model.name(of: $0) } }
+
     private var canLeave: Bool {
         conversation?.active == true && conversation?.leaving == false
     }
@@ -74,7 +76,7 @@ struct ConversationInfoView: View {
                     ForEach(members, id: \.accountId) { member in
                         HStack {
                             Avatar(title: member.username, size: 28)
-                            Text(member.username)
+                            Text(model.name(member.username))
                             if member.isMe {
                                 Text("you").foregroundStyle(.secondary)
                             }
@@ -106,7 +108,7 @@ struct ConversationInfoView: View {
                     } header: {
                         InfoHeader(title: "Safety number", detail: "60 digits")
                     } footer: {
-                        Text("Compare these digits with \(conversation?.title ?? "them") in person, or scan each other's code. If they match, nobody is listening in the middle.")
+                        Text("Compare these digits with \(name ?? "them") in person, or scan each other's code. If they match, nobody is listening in the middle.")
                     }
                 }
 
@@ -132,7 +134,7 @@ struct ConversationInfoView: View {
                     } footer: {
                         Text(conversation?.kind == .group
                              ? "The others see that you left. You won't get new messages from this group."
-                             : "\(conversation?.title ?? "They") will see that you left. You can start a new chat later.")
+                             : "\(name ?? "They") will see that you left. You can start a new chat later.")
                     }
                 } else if conversation?.leaving == true {
                     Section {
@@ -145,11 +147,11 @@ struct ConversationInfoView: View {
                     Section {
                         if conversation.kind == .direct {
                             if conversation.blocked {
-                                Button("Unblock \(conversation.title)") {
+                                Button("Unblock \(model.name(of: conversation))") {
                                     Task { await model.setBlocked(conversation.title, false) }
                                 }
                             } else {
-                                Button("Block \(conversation.title)", role: .destructive) {
+                                Button("Block \(model.name(of: conversation))", role: .destructive) {
                                     confirm = .block(conversation)
                                 }
                             }
@@ -177,7 +179,7 @@ struct ConversationInfoView: View {
                 }
             }
             .confirmationDialog(
-                "Remove \(removing?.username ?? "")?",
+                "Remove \(removing.map { model.name($0.username) } ?? "")?",
                 isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
                 titleVisibility: .visible
             ) {
@@ -185,7 +187,7 @@ struct ConversationInfoView: View {
                     if let member = removing { Task { await remove(member) } }
                 }
             } message: {
-                Text("\(removing?.username ?? "They") stops getting new messages from \(conversation?.title ?? "the group"). Everyone sees that you removed them.")
+                Text("\(removing.map { model.name($0.username) } ?? "They") stops getting new messages from \(name ?? "the group"). Everyone sees that you removed them.")
             }
             .toolbar {
                 if close == nil {
@@ -211,7 +213,7 @@ struct ConversationInfoView: View {
             } message: {
                 Text(conversation?.kind == .group
                      ? "You stop getting its messages, and the others see that you left. Someone in it can add you back."
-                     : "\(conversation?.title ?? "They") will see that you left. You can start a new chat later.")
+                     : "\(name ?? "They") will see that you left. You can start a new chat later.")
             }
         }
         #if os(macOS)
@@ -329,14 +331,14 @@ struct InfoHero: View {
                 .contentShape(Rectangle())
                 .onTapGesture { viewing = true }
                 .accessibilityAddTraits(.isButton)
-                .accessibilityLabel("Show \(conversation.title)'s picture")
+                .accessibilityLabel("Show \(model.name(of: conversation))'s picture")
                 .avatarViewer($viewing) {
-                    AvatarViewer(name: conversation.title, photo: photo) { side in
+                    AvatarViewer(name: model.name(of: conversation), photo: photo) { side in
                         Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: side, stamp: true)
                     }
                     .environment(model)
                 }
-            Text(conversation.title)
+            Text(conversation.kind == .direct ? model.bareName(conversation.title) : conversation.title)
                 .font(.display(28))
                 .tracking(-0.5)
                 .foregroundStyle(Palette.text)
@@ -344,6 +346,7 @@ struct InfoHero: View {
             Text(conversation.kind == .group ? "Group · \(memberCount) members" : "@\(conversation.title)")
                 .font(.system(size: 14.5))
                 .foregroundStyle(Palette.secondary)
+            if conversation.kind == .direct { PersonDetails(username: conversation.title) }
             // A plain row, not a Label: in a form a Label takes the list's
             // icon column and the line under it.
             HStack(spacing: 6) {

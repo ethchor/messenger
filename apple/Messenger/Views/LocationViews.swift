@@ -75,7 +75,7 @@ struct ChatLocationSection: View {
                 } label: {
                     Label(
                         theirs.count == 1
-                            ? "\(theirs[0].username) is sharing their location"
+                            ? "\(model.name(theirs[0].username)) is sharing their location"
                             : "\(theirs.count) people are sharing their location",
                         systemImage: "map"
                     )
@@ -159,7 +159,7 @@ struct PeopleMapView: View {
                     MapCircle(center: person.coordinate, radius: CLLocationDistance(max(person.accuracyM, 5)))
                         .foregroundStyle(model.ink(for: person.username).color.opacity(0.12))
                         .stroke(model.ink(for: person.username).color.opacity(0.4), lineWidth: 1)
-                    Annotation(person.username, coordinate: person.coordinate, anchor: .bottom) {
+                    Annotation(model.name(person.username), coordinate: person.coordinate, anchor: .bottom) {
                         PersonPin(person: person, me: lastKnownLocation(model.location), selected: selection == person.username)
                     }
                     .annotationTitles(.hidden)
@@ -273,7 +273,7 @@ struct PeopleMapView: View {
                         .frame(width: 36, height: 36)
                         .background(Palette.marigold, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("You're sharing with \(share.title)")
+                        Text("You're sharing with \(model.chatName(share.conversationId) ?? share.title)")
                             .font(.system(size: 15, weight: .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
@@ -342,7 +342,7 @@ struct PeopleMapView: View {
 
     private func openDirections(to person: SharedLocation) {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: person.coordinate))
-        item.name = person.username
+        item.name = model.name(person.username)
         item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeDefault])
     }
 }
@@ -357,10 +357,10 @@ private struct PersonPin: View {
     let selected: Bool
 
     private var label: String {
-        guard let me else { return person.username }
+        guard let me else { return model.name(person.username) }
         let metres = me.distance(from: CLLocation(latitude: person.latitude, longitude: person.longitude))
         let away = metres < 1000 ? "\(Int((metres / 10).rounded()) * 10) m" : String(format: "%.1f km", metres / 1000)
-        return "\(person.username) · \(away)"
+        return "\(model.name(person.username)) · \(away)"
     }
 
     var body: some View {
@@ -373,11 +373,12 @@ private struct PersonPin: View {
             .opacity(stale ? 0.75 : 1)
             .animation(.spring(duration: 0.25), value: selected)
         }
-        .accessibilityLabel("\(person.username)'s location")
+        .accessibilityLabel("\(model.name(person.username))'s location")
     }
 }
 
 private struct PersonRow: View {
+    @Environment(AppModel.self) private var model
     let person: SharedLocation
     let me: CLLocation?
     let focus: () -> Void
@@ -387,7 +388,7 @@ private struct PersonRow: View {
         HStack(spacing: 12) {
             Avatar(title: person.username, size: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(person.username).font(.headline)
+                Text(model.name(person.username)).font(.headline)
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     Text(detail(now: context.date))
                         .font(.caption)
@@ -406,7 +407,7 @@ private struct PersonRow: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.tint)
-            .accessibilityLabel("Directions to \(person.username)")
+            .accessibilityLabel("Directions to \(model.name(person.username))")
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: focus)
@@ -473,7 +474,7 @@ struct LiveLocationSetup: View {
     @State private var working = false
     @State private var error: String?
 
-    private var name: String { model.conversations.first { $0.id == conversationId }?.title ?? "them" }
+    private var name: String { model.chatName(conversationId) ?? "them" }
 
     private var choices: [(String, String, Date?)] {
         let hour = Date().addingTimeInterval(3600)

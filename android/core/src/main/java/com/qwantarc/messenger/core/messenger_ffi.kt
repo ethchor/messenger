@@ -679,6 +679,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_is_connector_code(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_mark_selection(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_connector_chats(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_connectors(
@@ -793,6 +795,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_new_recovery_key(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_note_time_zone(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_privacy_settings(
@@ -843,6 +847,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_server_info(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_about(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_archived(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_blocked(
@@ -869,9 +875,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_push_target(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_status(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_typing(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_vanish_mode(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_share_time_zone(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations(
     ): Int
@@ -1027,6 +1037,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_new_recovery_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_note_time_zone(`ptr`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_pending_recovery_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_privacy_settings(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1077,6 +1089,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_server_info(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_about(`ptr`: Long,`name`: RustBuffer.ByValue,`pronouns`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_archived(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`archived`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_blocked(`ptr`: Long,`username`: RustBuffer.ByValue,`blocked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1103,9 +1117,13 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_push_target(`ptr`: Long,`target`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_status(`ptr`: Long,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_typing(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`typing`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_vanish_mode(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_share_time_zone(`ptr`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_shared_locations(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1137,6 +1155,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_is_connector_code(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_messenger_ffi_fn_func_mark_selection(`text`: RustBuffer.ByValue,`start`: Int,`end`: Int,`mark`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_max_connector_chats(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_messenger_ffi_fn_func_max_connectors(uniffi_out_err: UniffiRustCallStatus, 
@@ -1274,6 +1294,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_is_connector_code() and 0xFFFF) != 37933) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_mark_selection() and 0xFFFF) != 25745) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_max_connector_chats() and 0xFFFF) != 4249) {
@@ -1447,19 +1470,22 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_new_recovery_key() and 0xFFFF) != 25346) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_note_time_zone() and 0xFFFF) != 22158) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key() and 0xFFFF) != 39315) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_privacy_settings() and 0xFFFF) != 33763) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_profile() and 0xFFFF) != 49488) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_profile() and 0xFFFF) != 15823) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_profile_photo() and 0xFFFF) != 6980) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_profiles() and 0xFFFF) != 14309) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_profiles() and 0xFFFF) != 11319) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_push_info() and 0xFFFF) != 60149) {
@@ -1522,6 +1548,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_server_info() and 0xFFFF) != 38423) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_about() and 0xFFFF) != 20282) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_archived() and 0xFFFF) != 16237) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1561,10 +1590,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_push_target() and 0xFFFF) != 58387) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_status() and 0xFFFF) != 30321) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_typing() and 0xFFFF) != 15428) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_vanish_mode() and 0xFFFF) != 59718) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_share_time_zone() and 0xFFFF) != 17414) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations() and 0xFFFF) != 25299) {
@@ -2345,12 +2380,18 @@ public interface MessengerClientInterface {
      */
     fun `newRecoveryKey`(): kotlin.String
     
+    /**
+     * This device's time zone. Call it when the app opens and when the zone
+     * changes: if we show the others ours, they hear where we are now.
+     */
+    fun `noteTimeZone`(`zone`: kotlin.String)
+    
     fun `pendingRecoveryKey`(): kotlin.String?
     
     fun `privacySettings`(): PrivacySettings
     
     /**
-     * Our avatar and ink, if we've chosen them.
+     * How we appear to the others, if we ever said.
      */
     fun `profile`(): Profile?
     
@@ -2361,7 +2402,7 @@ public interface MessengerClientInterface {
     fun `profilePhoto`(`username`: kotlin.String): kotlin.String?
     
     /**
-     * Everyone's avatar and ink that we know of, ours included.
+     * How everyone we know of appears, ourselves included.
      */
     fun `profiles`(): List<PersonProfile>
     
@@ -2458,6 +2499,12 @@ public interface MessengerClientInterface {
      */
     fun `serverInfo`(): ServerInfo
     
+    /**
+     * Sets what we say about ourselves: a name (up to 64 characters, no @),
+     * our pronouns (32) and what we do (64). Empty takes it back.
+     */
+    fun `setAbout`(`name`: kotlin.String, `pronouns`: kotlin.String, `title`: kotlin.String)
+    
     fun `setArchived`(`conversationId`: kotlin.String, `archived`: kotlin.Boolean)
     
     /**
@@ -2524,6 +2571,11 @@ public interface MessengerClientInterface {
     fun `setPushTarget`(`target`: PushTarget)
     
     /**
+     * Sets our status (an emoji, and up to 100 characters), or clears it.
+     */
+    fun `setStatus`(`status`: PersonStatus?)
+    
+    /**
      * Call as the draft changes: true while there's text, false when it's
      * cleared. Throttled; sending a message also ends it.
      */
@@ -2533,6 +2585,12 @@ public interface MessengerClientInterface {
      * Turns vanish mode on or off in a 1:1 chat, for both people.
      */
     fun `setVanishMode`(`conversationId`: kotlin.String, `on`: kotlin.Boolean)
+    
+    /**
+     * Shows the others where our clock is (this device's time zone, by its
+     * IANA name), or no longer.
+     */
+    fun `shareTimeZone`(`zone`: kotlin.String?)
     
     /**
      * The latest position of everyone sharing their location with us.
@@ -3597,6 +3655,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    /**
+     * This device's time zone. Call it when the app opens and when the zone
+     * changes: if we show the others ours, they hear where we are now.
+     */
+    @Throws(MessengerException::class)override fun `noteTimeZone`(`zone`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_note_time_zone(
+        it,
+        
+        FfiConverterString.lower(`zone`),_status)
+}
+    }
+    
+    
+
+    
     @Throws(MessengerException::class)override fun `pendingRecoveryKey`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
     callWithHandle {
@@ -3626,7 +3702,7 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Our avatar and ink, if we've chosen them.
+     * How we appear to the others, if we ever said.
      */
     @Throws(MessengerException::class)override fun `profile`(): Profile? {
             return FfiConverterOptionalTypeProfile.lift(
@@ -3662,7 +3738,7 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Everyone's avatar and ink that we know of, ours included.
+     * How everyone we know of appears, ourselves included.
      */
     @Throws(MessengerException::class)override fun `profiles`(): List<PersonProfile> {
             return FfiConverterSequenceTypePersonProfile.lift(
@@ -4029,6 +4105,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    /**
+     * Sets what we say about ourselves: a name (up to 64 characters, no @),
+     * our pronouns (32) and what we do (64). Empty takes it back.
+     */
+    @Throws(MessengerException::class)override fun `setAbout`(`name`: kotlin.String, `pronouns`: kotlin.String, `title`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_about(
+        it,
+        
+        FfiConverterString.lower(`name`),
+        FfiConverterString.lower(`pronouns`),
+        FfiConverterString.lower(`title`),_status)
+}
+    }
+    
+    
+
+    
     @Throws(MessengerException::class)override fun `setArchived`(`conversationId`: kotlin.String, `archived`: kotlin.Boolean)
         = 
     callWithHandle {
@@ -4264,6 +4360,23 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Sets our status (an emoji, and up to 100 characters), or clears it.
+     */
+    @Throws(MessengerException::class)override fun `setStatus`(`status`: PersonStatus?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_status(
+        it,
+        
+        FfiConverterOptionalTypePersonStatus.lower(`status`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Call as the draft changes: true while there's text, false when it's
      * cleared. Throttled; sending a message also ends it.
      */
@@ -4294,6 +4407,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         
         FfiConverterString.lower(`conversationId`),
         FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Shows the others where our clock is (this device's time zone, by its
+     * IANA name), or no longer.
+     */
+    @Throws(MessengerException::class)override fun `shareTimeZone`(`zone`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_share_time_zone(
+        it,
+        
+        FfiConverterOptionalString.lower(`zone`),_status)
 }
     }
     
@@ -5639,13 +5770,19 @@ data class MessageNotification (
     var `conversationId`: kotlin.String
     , 
     /**
-     * The other person in a 1:1 chat, or the group's name.
+     * The other person in a 1:1 chat, by the name they go by, or the
+     * group's name.
      */
     var `title`: kotlin.String
     , 
     var `isGroup`: kotlin.Boolean
     , 
+    /**
+     * Their username, and the name they go by.
+     */
     var `sender`: kotlin.String
+    , 
+    var `senderName`: kotlin.String
     , 
     var `text`: kotlin.String
     , 
@@ -5677,6 +5814,7 @@ public object FfiConverterTypeMessageNotification: FfiConverterRustBuffer<Messag
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterOptionalString.read(buf),
         )
@@ -5688,6 +5826,7 @@ public object FfiConverterTypeMessageNotification: FfiConverterRustBuffer<Messag
             FfiConverterString.allocationSize(value.`title`) +
             FfiConverterBoolean.allocationSize(value.`isGroup`) +
             FfiConverterString.allocationSize(value.`sender`) +
+            FfiConverterString.allocationSize(value.`senderName`) +
             FfiConverterString.allocationSize(value.`text`) +
             FfiConverterLong.allocationSize(value.`sentAtMs`) +
             FfiConverterOptionalString.allocationSize(value.`threadRoot`)
@@ -5699,6 +5838,7 @@ public object FfiConverterTypeMessageNotification: FfiConverterRustBuffer<Messag
             FfiConverterString.write(value.`title`, buf)
             FfiConverterBoolean.write(value.`isGroup`, buf)
             FfiConverterString.write(value.`sender`, buf)
+            FfiConverterString.write(value.`senderName`, buf)
             FfiConverterString.write(value.`text`, buf)
             FfiConverterLong.write(value.`sentAtMs`, buf)
             FfiConverterOptionalString.write(value.`threadRoot`, buf)
@@ -5716,13 +5856,16 @@ data class MessageView (
     , 
     var `system`: kotlin.Boolean
     , 
+    /**
+     * As it was typed: for copying and editing.
+     */
     var `text`: kotlin.String
     , 
     /**
-     * The text in pieces, when it mentions someone, uses one of our keywords
-     * or has a link in it: draw these instead. Otherwise empty.
+     * The text in parts, when there's more to draw than that: something
+     * bold, a list, a mention, a link. Draw these instead. Otherwise empty.
      */
-    var `runs`: List<TextRun>
+    var `blocks`: List<TextBlock>
     , 
     var `sentAtMs`: kotlin.Long
     , 
@@ -5787,7 +5930,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
-            FfiConverterSequenceTypeTextRun.read(buf),
+            FfiConverterSequenceTypeTextBlock.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterTypeMessageStatus.read(buf),
             FfiConverterOptionalTypeReplyPreview.read(buf),
@@ -5809,7 +5952,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.allocationSize(value.`outgoing`) +
             FfiConverterBoolean.allocationSize(value.`system`) +
             FfiConverterString.allocationSize(value.`text`) +
-            FfiConverterSequenceTypeTextRun.allocationSize(value.`runs`) +
+            FfiConverterSequenceTypeTextBlock.allocationSize(value.`blocks`) +
             FfiConverterLong.allocationSize(value.`sentAtMs`) +
             FfiConverterTypeMessageStatus.allocationSize(value.`status`) +
             FfiConverterOptionalTypeReplyPreview.allocationSize(value.`replyTo`) +
@@ -5830,7 +5973,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.write(value.`outgoing`, buf)
             FfiConverterBoolean.write(value.`system`, buf)
             FfiConverterString.write(value.`text`, buf)
-            FfiConverterSequenceTypeTextRun.write(value.`runs`, buf)
+            FfiConverterSequenceTypeTextBlock.write(value.`blocks`, buf)
             FfiConverterLong.write(value.`sentAtMs`, buf)
             FfiConverterTypeMessageStatus.write(value.`status`, buf)
             FfiConverterOptionalTypeReplyPreview.write(value.`replyTo`, buf)
@@ -5936,10 +6079,16 @@ public object FfiConverterTypeNewAttachment: FfiConverterRustBuffer<NewAttachmen
 
 
 /**
- * Someone's avatar and ink, as they last shared them.
+ * How someone appears, as they last shared it. What's empty they didn't say.
  */
 data class PersonProfile (
     var `username`: kotlin.String
+    , 
+    /**
+     * What to show for them: the name they go by, or their username; both
+     * where the name could be someone else we know.
+     */
+    var `shown`: kotlin.String
     , 
     var `avatar`: kotlin.String
     , 
@@ -5949,6 +6098,16 @@ data class PersonProfile (
      * They have a profile photo: `profile_photo` fetches it.
      */
     var `hasPhoto`: kotlin.Boolean
+    , 
+    var `name`: kotlin.String
+    , 
+    var `pronouns`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `timeZone`: kotlin.String
+    , 
+    var `status`: PersonStatus?
     
 ){
     
@@ -5968,22 +6127,92 @@ public object FfiConverterTypePersonProfile: FfiConverterRustBuffer<PersonProfil
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypePersonStatus.read(buf),
         )
     }
 
     override fun allocationSize(value: PersonProfile) = (
             FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterString.allocationSize(value.`shown`) +
             FfiConverterString.allocationSize(value.`avatar`) +
             FfiConverterString.allocationSize(value.`ink`) +
-            FfiConverterBoolean.allocationSize(value.`hasPhoto`)
+            FfiConverterBoolean.allocationSize(value.`hasPhoto`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`pronouns`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`timeZone`) +
+            FfiConverterOptionalTypePersonStatus.allocationSize(value.`status`)
     )
 
     override fun write(value: PersonProfile, buf: ByteBuffer) {
             FfiConverterString.write(value.`username`, buf)
+            FfiConverterString.write(value.`shown`, buf)
             FfiConverterString.write(value.`avatar`, buf)
             FfiConverterString.write(value.`ink`, buf)
             FfiConverterBoolean.write(value.`hasPhoto`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`pronouns`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`timeZone`, buf)
+            FfiConverterOptionalTypePersonStatus.write(value.`status`, buf)
+    }
+}
+
+
+
+/**
+ * What someone's up to.
+ */
+data class PersonStatus (
+    /**
+     * Either of the two may be empty.
+     */
+    var `emoji`: kotlin.String
+    , 
+    var `text`: kotlin.String
+    , 
+    /**
+     * When it goes by itself. None: when it's cleared.
+     */
+    var `untilMs`: kotlin.Long?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePersonStatus: FfiConverterRustBuffer<PersonStatus> {
+    override fun read(buf: ByteBuffer): PersonStatus {
+        return PersonStatus(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PersonStatus) = (
+            FfiConverterString.allocationSize(value.`emoji`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterOptionalLong.allocationSize(value.`untilMs`)
+    )
+
+    override fun write(value: PersonStatus, buf: ByteBuffer) {
+            FfiConverterString.write(value.`emoji`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterOptionalLong.write(value.`untilMs`, buf)
     }
 }
 
@@ -6032,13 +6261,34 @@ public object FfiConverterTypePrivacySettings: FfiConverterRustBuffer<PrivacySet
 
 
 /**
- * How we appear to the others: a line drawing and an ink, by name. Empty
- * names mean the app's defaults.
+ * How we appear to the others. What's empty we didn't say.
  */
 data class Profile (
+    /**
+     * A line drawing and an ink, by name. Empty means the app's default.
+     */
     var `avatar`: kotlin.String
     , 
     var `ink`: kotlin.String
+    , 
+    /**
+     * What we call ourselves.
+     */
+    var `name`: kotlin.String
+    , 
+    var `pronouns`: kotlin.String
+    , 
+    /**
+     * What we do.
+     */
+    var `title`: kotlin.String
+    , 
+    /**
+     * Where our clock is, by its IANA name ("Asia/Kolkata"), if we show it.
+     */
+    var `timeZone`: kotlin.String
+    , 
+    var `status`: PersonStatus?
     
 ){
     
@@ -6057,17 +6307,32 @@ public object FfiConverterTypeProfile: FfiConverterRustBuffer<Profile> {
         return Profile(
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypePersonStatus.read(buf),
         )
     }
 
     override fun allocationSize(value: Profile) = (
             FfiConverterString.allocationSize(value.`avatar`) +
-            FfiConverterString.allocationSize(value.`ink`)
+            FfiConverterString.allocationSize(value.`ink`) +
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`pronouns`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterString.allocationSize(value.`timeZone`) +
+            FfiConverterOptionalTypePersonStatus.allocationSize(value.`status`)
     )
 
     override fun write(value: Profile, buf: ByteBuffer) {
             FfiConverterString.write(value.`avatar`, buf)
             FfiConverterString.write(value.`ink`, buf)
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`pronouns`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterString.write(value.`timeZone`, buf)
+            FfiConverterOptionalTypePersonStatus.write(value.`status`, buf)
     }
 }
 
@@ -6444,7 +6709,7 @@ data class SyncReport (
     var `locationsChanged`: List<kotlin.String>
     , 
     /**
-     * Someone's avatar or ink changed: call `profiles` again.
+     * Someone's profile changed: call `profiles` again.
      */
     var `profilesChanged`: kotlin.Boolean
     , 
@@ -6513,7 +6778,133 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
 
 
 /**
- * A piece of a message's text; the pieces in a row are the whole text.
+ * A part of a message's text. The parts are drawn one below the other.
+ */
+data class TextBlock (
+    var `kind`: BlockKind
+    , 
+    /**
+     * What stands before an item: "•" or "2.". Otherwise empty.
+     */
+    var `marker`: kotlin.String
+    , 
+    /**
+     * How far in an item is: 0 to 3.
+     */
+    var `indent`: kotlin.UByte
+    , 
+    /**
+     * An empty line came before it.
+     */
+    var `gap`: kotlin.Boolean
+    , 
+    /**
+     * What it says: these in a row.
+     */
+    var `runs`: List<TextRun>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTextBlock: FfiConverterRustBuffer<TextBlock> {
+    override fun read(buf: ByteBuffer): TextBlock {
+        return TextBlock(
+            FfiConverterTypeBlockKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeTextRun.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TextBlock) = (
+            FfiConverterTypeBlockKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`marker`) +
+            FfiConverterUByte.allocationSize(value.`indent`) +
+            FfiConverterBoolean.allocationSize(value.`gap`) +
+            FfiConverterSequenceTypeTextRun.allocationSize(value.`runs`)
+    )
+
+    override fun write(value: TextBlock, buf: ByteBuffer) {
+            FfiConverterTypeBlockKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`marker`, buf)
+            FfiConverterUByte.write(value.`indent`, buf)
+            FfiConverterBoolean.write(value.`gap`, buf)
+            FfiConverterSequenceTypeTextRun.write(value.`runs`, buf)
+    }
+}
+
+
+
+/**
+ * A change to a text being typed: `text` takes the place of what's from
+ * `start` to `end`, and then what's from `select_start` to `select_end` is
+ * selected. In UTF-16 units, as text fields count.
+ */
+data class TextChange (
+    var `start`: kotlin.UInt
+    , 
+    var `end`: kotlin.UInt
+    , 
+    var `text`: kotlin.String
+    , 
+    var `selectStart`: kotlin.UInt
+    , 
+    var `selectEnd`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTextChange: FfiConverterRustBuffer<TextChange> {
+    override fun read(buf: ByteBuffer): TextChange {
+        return TextChange(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TextChange) = (
+            FfiConverterUInt.allocationSize(value.`start`) +
+            FfiConverterUInt.allocationSize(value.`end`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterUInt.allocationSize(value.`selectStart`) +
+            FfiConverterUInt.allocationSize(value.`selectEnd`)
+    )
+
+    override fun write(value: TextChange, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`start`, buf)
+            FfiConverterUInt.write(value.`end`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterUInt.write(value.`selectStart`, buf)
+            FfiConverterUInt.write(value.`selectEnd`, buf)
+    }
+}
+
+
+
+/**
+ * A piece of a message's text.
  */
 data class TextRun (
     var `text`: kotlin.String
@@ -6534,6 +6925,17 @@ data class TextRun (
      * opens when tapped.
      */
     var `link`: kotlin.String?
+    , 
+    /**
+     * How it looks.
+     */
+    var `bold`: kotlin.Boolean
+    , 
+    var `italic`: kotlin.Boolean
+    , 
+    var `strike`: kotlin.Boolean
+    , 
+    var `code`: kotlin.Boolean
     
 ){
     
@@ -6554,6 +6956,10 @@ public object FfiConverterTypeTextRun: FfiConverterRustBuffer<TextRun> {
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -6561,7 +6967,11 @@ public object FfiConverterTypeTextRun: FfiConverterRustBuffer<TextRun> {
             FfiConverterString.allocationSize(value.`text`) +
             FfiConverterOptionalString.allocationSize(value.`mention`) +
             FfiConverterBoolean.allocationSize(value.`forUs`) +
-            FfiConverterOptionalString.allocationSize(value.`link`)
+            FfiConverterOptionalString.allocationSize(value.`link`) +
+            FfiConverterBoolean.allocationSize(value.`bold`) +
+            FfiConverterBoolean.allocationSize(value.`italic`) +
+            FfiConverterBoolean.allocationSize(value.`strike`) +
+            FfiConverterBoolean.allocationSize(value.`code`)
     )
 
     override fun write(value: TextRun, buf: ByteBuffer) {
@@ -6569,6 +6979,10 @@ public object FfiConverterTypeTextRun: FfiConverterRustBuffer<TextRun> {
             FfiConverterOptionalString.write(value.`mention`, buf)
             FfiConverterBoolean.write(value.`forUs`, buf)
             FfiConverterOptionalString.write(value.`link`, buf)
+            FfiConverterBoolean.write(value.`bold`, buf)
+            FfiConverterBoolean.write(value.`italic`, buf)
+            FfiConverterBoolean.write(value.`strike`, buf)
+            FfiConverterBoolean.write(value.`code`, buf)
     }
 }
 
@@ -6713,6 +7127,54 @@ public object FfiConverterTypeAttachmentState: FfiConverterRustBuffer<Attachment
     override fun allocationSize(value: AttachmentState) = 4UL
 
     override fun write(value: AttachmentState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * What a part of a message's text is.
+ */
+
+enum class BlockKind {
+    
+    TEXT,
+    /**
+     * Someone's words: drawn with a bar beside them.
+     */
+    QUOTE,
+    /**
+     * An item of a list, behind its `marker`.
+     */
+    ITEM,
+    /**
+     * Lines of code, in letters of one width.
+     */
+    CODE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBlockKind: FfiConverterRustBuffer<BlockKind> {
+    override fun read(buf: ByteBuffer) = try {
+        BlockKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: BlockKind) = 4UL
+
+    override fun write(value: BlockKind, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -7223,6 +7685,45 @@ public object FfiConverterTypePushTarget : FfiConverterRustBuffer<PushTarget>{
 
 
 
+/**
+ * What can be done to the words selected in a text field.
+ */
+
+enum class TextMark {
+    
+    BOLD,
+    ITALIC,
+    STRIKE,
+    CODE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTextMark: FfiConverterRustBuffer<TextMark> {
+    override fun read(buf: ByteBuffer) = try {
+        TextMark.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: TextMark) = 4UL
+
+    override fun write(value: TextMark, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 /**
  * @suppress
@@ -7483,6 +7984,38 @@ public object FfiConverterOptionalTypeCallMedia: FfiConverterRustBuffer<CallMedi
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypePersonStatus: FfiConverterRustBuffer<PersonStatus?> {
+    override fun read(buf: ByteBuffer): PersonStatus? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypePersonStatus.read(buf)
+    }
+
+    override fun allocationSize(value: PersonStatus?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypePersonStatus.allocationSize(value)
+        }
+    }
+
+    override fun write(value: PersonStatus?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypePersonStatus.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeProfile: FfiConverterRustBuffer<Profile?> {
     override fun read(buf: ByteBuffer): Profile? {
         if (buf.get().toInt() == 0) {
@@ -7537,6 +8070,38 @@ public object FfiConverterOptionalTypeReplyPreview: FfiConverterRustBuffer<Reply
         } else {
             buf.put(1)
             FfiConverterTypeReplyPreview.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTextChange: FfiConverterRustBuffer<TextChange?> {
+    override fun read(buf: ByteBuffer): TextChange? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTextChange.read(buf)
+    }
+
+    override fun allocationSize(value: TextChange?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTextChange.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TextChange?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTextChange.write(value, buf)
         }
     }
 }
@@ -8063,6 +8628,34 @@ public object FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer<Lis
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeTextBlock: FfiConverterRustBuffer<List<TextBlock>> {
+    override fun read(buf: ByteBuffer): List<TextBlock> {
+        val len = buf.getInt()
+        return List<TextBlock>(len) {
+            FfiConverterTypeTextBlock.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TextBlock>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTextBlock.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TextBlock>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTextBlock.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextRun>> {
     override fun read(buf: ByteBuffer): List<TextRun> {
         val len = buf.getInt()
@@ -8104,6 +8697,24 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
     
         
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Makes the words from `start` to `end` bold (or italic, …), or takes that
+         * back if they are already. Nil when there are none.
+         */ fun `markSelection`(`text`: kotlin.String, `start`: kotlin.UInt, `end`: kotlin.UInt, `mark`: TextMark): TextChange? {
+            return FfiConverterOptionalTypeTextChange.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_mark_selection(
+    
+        
+        FfiConverterString.lower(`text`),
+        FfiConverterUInt.lower(`start`),
+        FfiConverterUInt.lower(`end`),
+        FfiConverterTypeTextMark.lower(`mark`),_status)
 }
     )
     }

@@ -891,12 +891,18 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func newRecoveryKey() throws  -> String
     
+    /**
+     * This device's time zone. Call it when the app opens and when the zone
+     * changes: if we show the others ours, they hear where we are now.
+     */
+    func noteTimeZone(zone: String) throws 
+    
     func pendingRecoveryKey() throws  -> String?
     
     func privacySettings() throws  -> PrivacySettings
     
     /**
-     * Our avatar and ink, if we've chosen them.
+     * How we appear to the others, if we ever said.
      */
     func profile() throws  -> Profile?
     
@@ -907,7 +913,7 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func profilePhoto(username: String) throws  -> String?
     
     /**
-     * Everyone's avatar and ink that we know of, ours included.
+     * How everyone we know of appears, ourselves included.
      */
     func profiles() throws  -> [PersonProfile]
     
@@ -1004,6 +1010,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func serverInfo() throws  -> ServerInfo
     
+    /**
+     * Sets what we say about ourselves: a name (up to 64 characters, no @),
+     * our pronouns (32) and what we do (64). Empty takes it back.
+     */
+    func setAbout(name: String, pronouns: String, title: String) throws 
+    
     func setArchived(conversationId: String, archived: Bool) throws 
     
     /**
@@ -1070,6 +1082,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func setPushTarget(target: PushTarget) throws 
     
     /**
+     * Sets our status (an emoji, and up to 100 characters), or clears it.
+     */
+    func setStatus(status: PersonStatus?) throws 
+    
+    /**
      * Call as the draft changes: true while there's text, false when it's
      * cleared. Throttled; sending a message also ends it.
      */
@@ -1079,6 +1096,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Turns vanish mode on or off in a 1:1 chat, for both people.
      */
     func setVanishMode(conversationId: String, on: Bool) throws 
+    
+    /**
+     * Shows the others where our clock is (this device's time zone, by its
+     * IANA name), or no longer.
+     */
+    func shareTimeZone(zone: String?) throws 
     
     /**
      * The latest position of everyone sharing their location with us.
@@ -1842,6 +1865,19 @@ open func newRecoveryKey()throws  -> String  {
 })
 }
     
+    /**
+     * This device's time zone. Call it when the app opens and when the zone
+     * changes: if we show the others ours, they hear where we are now.
+     */
+open func noteTimeZone(zone: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_note_time_zone(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(zone),uniffiCallStatus
+    )
+}
+}
+    
 open func pendingRecoveryKey()throws  -> String?  {
     return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
@@ -1861,7 +1897,7 @@ open func privacySettings()throws  -> PrivacySettings  {
 }
     
     /**
-     * Our avatar and ink, if we've chosen them.
+     * How we appear to the others, if we ever said.
      */
 open func profile()throws  -> Profile?  {
     return try  FfiConverterOptionTypeProfile.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -1887,7 +1923,7 @@ open func profilePhoto(username: String)throws  -> String?  {
 }
     
     /**
-     * Everyone's avatar and ink that we know of, ours included.
+     * How everyone we know of appears, ourselves included.
      */
 open func profiles()throws  -> [PersonProfile]  {
     return try  FfiConverterSequenceTypePersonProfile.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -2149,6 +2185,21 @@ open func serverInfo()throws  -> ServerInfo  {
 })
 }
     
+    /**
+     * Sets what we say about ourselves: a name (up to 64 characters, no @),
+     * our pronouns (32) and what we do (64). Empty takes it back.
+     */
+open func setAbout(name: String, pronouns: String, title: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_about(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterString.lower(pronouns),
+        FfiConverterString.lower(title),uniffiCallStatus
+    )
+}
+}
+    
 open func setArchived(conversationId: String, archived: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_set_archived(
@@ -2319,6 +2370,18 @@ open func setPushTarget(target: PushTarget)throws   {try rustCallWithError(FfiCo
 }
     
     /**
+     * Sets our status (an emoji, and up to 100 characters), or clears it.
+     */
+open func setStatus(status: PersonStatus?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_status(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionTypePersonStatus.lower(status),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Call as the draft changes: true while there's text, false when it's
      * cleared. Throttled; sending a message also ends it.
      */
@@ -2341,6 +2404,19 @@ open func setVanishMode(conversationId: String, on: Bool)throws   {try rustCallW
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),
         FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Shows the others where our clock is (this device's time zone, by its
+     * IANA name), or no longer.
+     */
+open func shareTimeZone(zone: String?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_share_time_zone(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(zone),uniffiCallStatus
     )
 }
 }
@@ -3926,11 +4002,16 @@ public struct MessageNotification: Equatable, Hashable {
     public var messageId: String
     public var conversationId: String
     /**
-     * The other person in a 1:1 chat, or the group's name.
+     * The other person in a 1:1 chat, by the name they go by, or the
+     * group's name.
      */
     public var title: String
     public var isGroup: Bool
+    /**
+     * Their username, and the name they go by.
+     */
     public var sender: String
+    public var senderName: String
     public var text: String
     public var sentAtMs: Int64
     /**
@@ -3942,8 +4023,12 @@ public struct MessageNotification: Equatable, Hashable {
     // declare one manually.
     public init(messageId: String, conversationId: String, 
         /**
-         * The other person in a 1:1 chat, or the group's name.
-         */title: String, isGroup: Bool, sender: String, text: String, sentAtMs: Int64, 
+         * The other person in a 1:1 chat, by the name they go by, or the
+         * group's name.
+         */title: String, isGroup: Bool, 
+        /**
+         * Their username, and the name they go by.
+         */sender: String, senderName: String, text: String, sentAtMs: Int64, 
         /**
          * A reply in a thread: the thread's first message, to open it at.
          */threadRoot: String?) {
@@ -3952,6 +4037,7 @@ public struct MessageNotification: Equatable, Hashable {
         self.title = title
         self.isGroup = isGroup
         self.sender = sender
+        self.senderName = senderName
         self.text = text
         self.sentAtMs = sentAtMs
         self.threadRoot = threadRoot
@@ -3978,6 +4064,7 @@ public struct FfiConverterTypeMessageNotification: FfiConverterRustBuffer {
                 title: FfiConverterString.read(from: &buf), 
                 isGroup: FfiConverterBool.read(from: &buf), 
                 sender: FfiConverterString.read(from: &buf), 
+                senderName: FfiConverterString.read(from: &buf), 
                 text: FfiConverterString.read(from: &buf), 
                 sentAtMs: FfiConverterInt64.read(from: &buf), 
                 threadRoot: FfiConverterOptionString.read(from: &buf)
@@ -3990,6 +4077,7 @@ public struct FfiConverterTypeMessageNotification: FfiConverterRustBuffer {
         FfiConverterString.write(value.title, into: &buf)
         FfiConverterBool.write(value.isGroup, into: &buf)
         FfiConverterString.write(value.sender, into: &buf)
+        FfiConverterString.write(value.senderName, into: &buf)
         FfiConverterString.write(value.text, into: &buf)
         FfiConverterInt64.write(value.sentAtMs, into: &buf)
         FfiConverterOptionString.write(value.threadRoot, into: &buf)
@@ -4017,12 +4105,15 @@ public struct MessageView: Equatable, Hashable {
     public var sender: String
     public var outgoing: Bool
     public var system: Bool
+    /**
+     * As it was typed: for copying and editing.
+     */
     public var text: String
     /**
-     * The text in pieces, when it mentions someone, uses one of our keywords
-     * or has a link in it: draw these instead. Otherwise empty.
+     * The text in parts, when there's more to draw than that: something
+     * bold, a list, a mention, a link. Draw these instead. Otherwise empty.
      */
-    public var runs: [TextRun]
+    public var blocks: [TextBlock]
     public var sentAtMs: Int64
     public var status: MessageStatus
     public var replyTo: ReplyPreview?
@@ -4057,11 +4148,14 @@ public struct MessageView: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, sender: String, outgoing: Bool, system: Bool, text: String, 
+    public init(id: String, sender: String, outgoing: Bool, system: Bool, 
         /**
-         * The text in pieces, when it mentions someone, uses one of our keywords
-         * or has a link in it: draw these instead. Otherwise empty.
-         */runs: [TextRun], sentAtMs: Int64, status: MessageStatus, replyTo: ReplyPreview?, edited: Bool, deleted: Bool, reactions: [ReactionSummary], 
+         * As it was typed: for copying and editing.
+         */text: String, 
+        /**
+         * The text in parts, when there's more to draw than that: something
+         * bold, a list, a mention, a link. Draw these instead. Otherwise empty.
+         */blocks: [TextBlock], sentAtMs: Int64, status: MessageStatus, replyTo: ReplyPreview?, edited: Bool, deleted: Bool, reactions: [ReactionSummary], 
         /**
          * Our own messages: who has read them.
          */readBy: [String], 
@@ -4086,7 +4180,7 @@ public struct MessageView: Equatable, Hashable {
         self.outgoing = outgoing
         self.system = system
         self.text = text
-        self.runs = runs
+        self.blocks = blocks
         self.sentAtMs = sentAtMs
         self.status = status
         self.replyTo = replyTo
@@ -4122,7 +4216,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 outgoing: FfiConverterBool.read(from: &buf), 
                 system: FfiConverterBool.read(from: &buf), 
                 text: FfiConverterString.read(from: &buf), 
-                runs: FfiConverterSequenceTypeTextRun.read(from: &buf), 
+                blocks: FfiConverterSequenceTypeTextBlock.read(from: &buf), 
                 sentAtMs: FfiConverterInt64.read(from: &buf), 
                 status: FfiConverterTypeMessageStatus.read(from: &buf), 
                 replyTo: FfiConverterOptionTypeReplyPreview.read(from: &buf), 
@@ -4144,7 +4238,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.outgoing, into: &buf)
         FfiConverterBool.write(value.system, into: &buf)
         FfiConverterString.write(value.text, into: &buf)
-        FfiConverterSequenceTypeTextRun.write(value.runs, into: &buf)
+        FfiConverterSequenceTypeTextBlock.write(value.blocks, into: &buf)
         FfiConverterInt64.write(value.sentAtMs, into: &buf)
         FfiConverterTypeMessageStatus.write(value.status, into: &buf)
         FfiConverterOptionTypeReplyPreview.write(value.replyTo, into: &buf)
@@ -4283,27 +4377,47 @@ public func FfiConverterTypeNewAttachment_lower(_ value: NewAttachment) -> RustB
 
 
 /**
- * Someone's avatar and ink, as they last shared them.
+ * How someone appears, as they last shared it. What's empty they didn't say.
  */
 public struct PersonProfile: Equatable, Hashable {
     public var username: String
+    /**
+     * What to show for them: the name they go by, or their username; both
+     * where the name could be someone else we know.
+     */
+    public var shown: String
     public var avatar: String
     public var ink: String
     /**
      * They have a profile photo: `profile_photo` fetches it.
      */
     public var hasPhoto: Bool
+    public var name: String
+    public var pronouns: String
+    public var title: String
+    public var timeZone: String
+    public var status: PersonStatus?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(username: String, avatar: String, ink: String, 
+    public init(username: String, 
+        /**
+         * What to show for them: the name they go by, or their username; both
+         * where the name could be someone else we know.
+         */shown: String, avatar: String, ink: String, 
         /**
          * They have a profile photo: `profile_photo` fetches it.
-         */hasPhoto: Bool) {
+         */hasPhoto: Bool, name: String, pronouns: String, title: String, timeZone: String, status: PersonStatus?) {
         self.username = username
+        self.shown = shown
         self.avatar = avatar
         self.ink = ink
         self.hasPhoto = hasPhoto
+        self.name = name
+        self.pronouns = pronouns
+        self.title = title
+        self.timeZone = timeZone
+        self.status = status
     }
 
     
@@ -4323,17 +4437,29 @@ public struct FfiConverterTypePersonProfile: FfiConverterRustBuffer {
         return
             try PersonProfile(
                 username: FfiConverterString.read(from: &buf), 
+                shown: FfiConverterString.read(from: &buf), 
                 avatar: FfiConverterString.read(from: &buf), 
                 ink: FfiConverterString.read(from: &buf), 
-                hasPhoto: FfiConverterBool.read(from: &buf)
+                hasPhoto: FfiConverterBool.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                pronouns: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                timeZone: FfiConverterString.read(from: &buf), 
+                status: FfiConverterOptionTypePersonStatus.read(from: &buf)
         )
     }
 
     public static func write(_ value: PersonProfile, into buf: inout [UInt8]) {
         FfiConverterString.write(value.username, into: &buf)
+        FfiConverterString.write(value.shown, into: &buf)
         FfiConverterString.write(value.avatar, into: &buf)
         FfiConverterString.write(value.ink, into: &buf)
         FfiConverterBool.write(value.hasPhoto, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.pronouns, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.timeZone, into: &buf)
+        FfiConverterOptionTypePersonStatus.write(value.status, into: &buf)
     }
 }
 
@@ -4350,6 +4476,79 @@ public func FfiConverterTypePersonProfile_lift(_ buf: RustBuffer) throws -> Pers
 #endif
 public func FfiConverterTypePersonProfile_lower(_ value: PersonProfile) -> RustBuffer {
     return FfiConverterTypePersonProfile.lower(value)
+}
+
+
+/**
+ * What someone's up to.
+ */
+public struct PersonStatus: Equatable, Hashable {
+    /**
+     * Either of the two may be empty.
+     */
+    public var emoji: String
+    public var text: String
+    /**
+     * When it goes by itself. None: when it's cleared.
+     */
+    public var untilMs: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Either of the two may be empty.
+         */emoji: String, text: String, 
+        /**
+         * When it goes by itself. None: when it's cleared.
+         */untilMs: Int64?) {
+        self.emoji = emoji
+        self.text = text
+        self.untilMs = untilMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PersonStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePersonStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PersonStatus {
+        return
+            try PersonStatus(
+                emoji: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                untilMs: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PersonStatus, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.emoji, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterOptionInt64.write(value.untilMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePersonStatus_lift(_ buf: RustBuffer) throws -> PersonStatus {
+    return try FfiConverterTypePersonStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePersonStatus_lower(_ value: PersonStatus) -> RustBuffer {
+    return FfiConverterTypePersonStatus.lower(value)
 }
 
 
@@ -4412,18 +4611,51 @@ public func FfiConverterTypePrivacySettings_lower(_ value: PrivacySettings) -> R
 
 
 /**
- * How we appear to the others: a line drawing and an ink, by name. Empty
- * names mean the app's defaults.
+ * How we appear to the others. What's empty we didn't say.
  */
 public struct Profile: Equatable, Hashable {
+    /**
+     * A line drawing and an ink, by name. Empty means the app's default.
+     */
     public var avatar: String
     public var ink: String
+    /**
+     * What we call ourselves.
+     */
+    public var name: String
+    public var pronouns: String
+    /**
+     * What we do.
+     */
+    public var title: String
+    /**
+     * Where our clock is, by its IANA name ("Asia/Kolkata"), if we show it.
+     */
+    public var timeZone: String
+    public var status: PersonStatus?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(avatar: String, ink: String) {
+    public init(
+        /**
+         * A line drawing and an ink, by name. Empty means the app's default.
+         */avatar: String, ink: String, 
+        /**
+         * What we call ourselves.
+         */name: String, pronouns: String, 
+        /**
+         * What we do.
+         */title: String, 
+        /**
+         * Where our clock is, by its IANA name ("Asia/Kolkata"), if we show it.
+         */timeZone: String, status: PersonStatus?) {
         self.avatar = avatar
         self.ink = ink
+        self.name = name
+        self.pronouns = pronouns
+        self.title = title
+        self.timeZone = timeZone
+        self.status = status
     }
 
     
@@ -4443,13 +4675,23 @@ public struct FfiConverterTypeProfile: FfiConverterRustBuffer {
         return
             try Profile(
                 avatar: FfiConverterString.read(from: &buf), 
-                ink: FfiConverterString.read(from: &buf)
+                ink: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                pronouns: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                timeZone: FfiConverterString.read(from: &buf), 
+                status: FfiConverterOptionTypePersonStatus.read(from: &buf)
         )
     }
 
     public static func write(_ value: Profile, into buf: inout [UInt8]) {
         FfiConverterString.write(value.avatar, into: &buf)
         FfiConverterString.write(value.ink, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.pronouns, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.timeZone, into: &buf)
+        FfiConverterOptionTypePersonStatus.write(value.status, into: &buf)
     }
 }
 
@@ -4953,7 +5195,7 @@ public struct SyncReport: Equatable, Hashable {
      */
     public var locationsChanged: [String]
     /**
-     * Someone's avatar or ink changed: call `profiles` again.
+     * Someone's profile changed: call `profiles` again.
      */
     public var profilesChanged: Bool
     /**
@@ -4975,7 +5217,7 @@ public struct SyncReport: Equatable, Hashable {
          * Conversations where someone's shared location changed.
          */locationsChanged: [String], 
         /**
-         * Someone's avatar or ink changed: call `profiles` again.
+         * Someone's profile changed: call `profiles` again.
          */profilesChanged: Bool, 
         /**
          * Our messages whose files haven't gone up yet: call `send_pending`.
@@ -5052,7 +5294,171 @@ public func FfiConverterTypeSyncReport_lower(_ value: SyncReport) -> RustBuffer 
 
 
 /**
- * A piece of a message's text; the pieces in a row are the whole text.
+ * A part of a message's text. The parts are drawn one below the other.
+ */
+public struct TextBlock: Equatable, Hashable {
+    public var kind: BlockKind
+    /**
+     * What stands before an item: "•" or "2.". Otherwise empty.
+     */
+    public var marker: String
+    /**
+     * How far in an item is: 0 to 3.
+     */
+    public var indent: UInt8
+    /**
+     * An empty line came before it.
+     */
+    public var gap: Bool
+    /**
+     * What it says: these in a row.
+     */
+    public var runs: [TextRun]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: BlockKind, 
+        /**
+         * What stands before an item: "•" or "2.". Otherwise empty.
+         */marker: String, 
+        /**
+         * How far in an item is: 0 to 3.
+         */indent: UInt8, 
+        /**
+         * An empty line came before it.
+         */gap: Bool, 
+        /**
+         * What it says: these in a row.
+         */runs: [TextRun]) {
+        self.kind = kind
+        self.marker = marker
+        self.indent = indent
+        self.gap = gap
+        self.runs = runs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TextBlock: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextBlock: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextBlock {
+        return
+            try TextBlock(
+                kind: FfiConverterTypeBlockKind.read(from: &buf), 
+                marker: FfiConverterString.read(from: &buf), 
+                indent: FfiConverterUInt8.read(from: &buf), 
+                gap: FfiConverterBool.read(from: &buf), 
+                runs: FfiConverterSequenceTypeTextRun.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TextBlock, into buf: inout [UInt8]) {
+        FfiConverterTypeBlockKind.write(value.kind, into: &buf)
+        FfiConverterString.write(value.marker, into: &buf)
+        FfiConverterUInt8.write(value.indent, into: &buf)
+        FfiConverterBool.write(value.gap, into: &buf)
+        FfiConverterSequenceTypeTextRun.write(value.runs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextBlock_lift(_ buf: RustBuffer) throws -> TextBlock {
+    return try FfiConverterTypeTextBlock.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextBlock_lower(_ value: TextBlock) -> RustBuffer {
+    return FfiConverterTypeTextBlock.lower(value)
+}
+
+
+/**
+ * A change to a text being typed: `text` takes the place of what's from
+ * `start` to `end`, and then what's from `select_start` to `select_end` is
+ * selected. In UTF-16 units, as text fields count.
+ */
+public struct TextChange: Equatable, Hashable {
+    public var start: UInt32
+    public var end: UInt32
+    public var text: String
+    public var selectStart: UInt32
+    public var selectEnd: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(start: UInt32, end: UInt32, text: String, selectStart: UInt32, selectEnd: UInt32) {
+        self.start = start
+        self.end = end
+        self.text = text
+        self.selectStart = selectStart
+        self.selectEnd = selectEnd
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TextChange: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextChange: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextChange {
+        return
+            try TextChange(
+                start: FfiConverterUInt32.read(from: &buf), 
+                end: FfiConverterUInt32.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                selectStart: FfiConverterUInt32.read(from: &buf), 
+                selectEnd: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TextChange, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.start, into: &buf)
+        FfiConverterUInt32.write(value.end, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterUInt32.write(value.selectStart, into: &buf)
+        FfiConverterUInt32.write(value.selectEnd, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextChange_lift(_ buf: RustBuffer) throws -> TextChange {
+    return try FfiConverterTypeTextChange.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextChange_lower(_ value: TextChange) -> RustBuffer {
+    return FfiConverterTypeTextChange.lower(value)
+}
+
+
+/**
+ * A piece of a message's text.
  */
 public struct TextRun: Equatable, Hashable {
     public var text: String
@@ -5070,6 +5476,13 @@ public struct TextRun: Equatable, Hashable {
      * opens when tapped.
      */
     public var link: String?
+    /**
+     * How it looks.
+     */
+    public var bold: Bool
+    public var italic: Bool
+    public var strike: Bool
+    public var code: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5084,11 +5497,18 @@ public struct TextRun: Equatable, Hashable {
         /**
          * A web address: where it goes, always http or https. Underlined, and
          * opens when tapped.
-         */link: String?) {
+         */link: String?, 
+        /**
+         * How it looks.
+         */bold: Bool, italic: Bool, strike: Bool, code: Bool) {
         self.text = text
         self.mention = mention
         self.forUs = forUs
         self.link = link
+        self.bold = bold
+        self.italic = italic
+        self.strike = strike
+        self.code = code
     }
 
     
@@ -5110,7 +5530,11 @@ public struct FfiConverterTypeTextRun: FfiConverterRustBuffer {
                 text: FfiConverterString.read(from: &buf), 
                 mention: FfiConverterOptionString.read(from: &buf), 
                 forUs: FfiConverterBool.read(from: &buf), 
-                link: FfiConverterOptionString.read(from: &buf)
+                link: FfiConverterOptionString.read(from: &buf), 
+                bold: FfiConverterBool.read(from: &buf), 
+                italic: FfiConverterBool.read(from: &buf), 
+                strike: FfiConverterBool.read(from: &buf), 
+                code: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5119,6 +5543,10 @@ public struct FfiConverterTypeTextRun: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.mention, into: &buf)
         FfiConverterBool.write(value.forUs, into: &buf)
         FfiConverterOptionString.write(value.link, into: &buf)
+        FfiConverterBool.write(value.bold, into: &buf)
+        FfiConverterBool.write(value.italic, into: &buf)
+        FfiConverterBool.write(value.strike, into: &buf)
+        FfiConverterBool.write(value.code, into: &buf)
     }
 }
 
@@ -5389,6 +5817,98 @@ public func FfiConverterTypeAttachmentState_lift(_ buf: RustBuffer) throws -> At
 #endif
 public func FfiConverterTypeAttachmentState_lower(_ value: AttachmentState) -> RustBuffer {
     return FfiConverterTypeAttachmentState.lower(value)
+}
+
+
+
+/**
+ * What a part of a message's text is.
+ */
+
+public enum BlockKind: Equatable, Hashable {
+    
+    case text
+    /**
+     * Someone's words: drawn with a bar beside them.
+     */
+    case quote
+    /**
+     * An item of a list, behind its `marker`.
+     */
+    case item
+    /**
+     * Lines of code, in letters of one width.
+     */
+    case code
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension BlockKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBlockKind: FfiConverterRustBuffer {
+    typealias SwiftType = BlockKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BlockKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .text
+        
+        case 2: return .quote
+        
+        case 3: return .item
+        
+        case 4: return .code
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: BlockKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .text:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .quote:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .item:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .code:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBlockKind_lift(_ buf: RustBuffer) throws -> BlockKind {
+    return try FfiConverterTypeBlockKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBlockKind_lower(_ value: BlockKind) -> RustBuffer {
+    return FfiConverterTypeBlockKind.lower(value)
 }
 
 
@@ -6141,6 +6661,89 @@ public func FfiConverterTypePushTarget_lower(_ value: PushTarget) -> RustBuffer 
 }
 
 
+
+/**
+ * What can be done to the words selected in a text field.
+ */
+
+public enum TextMark: Equatable, Hashable {
+    
+    case bold
+    case italic
+    case strike
+    case code
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension TextMark: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextMark: FfiConverterRustBuffer {
+    typealias SwiftType = TextMark
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextMark {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .bold
+        
+        case 2: return .italic
+        
+        case 3: return .strike
+        
+        case 4: return .code
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: TextMark, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .bold:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .italic:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .strike:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .code:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextMark_lift(_ buf: RustBuffer) throws -> TextMark {
+    return try FfiConverterTypeTextMark.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextMark_lower(_ value: TextMark) -> RustBuffer {
+    return FfiConverterTypeTextMark.lower(value)
+}
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -6336,6 +6939,30 @@ fileprivate struct FfiConverterOptionTypeCallMedia: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePersonStatus: FfiConverterRustBuffer {
+    typealias SwiftType = PersonStatus?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePersonStatus.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePersonStatus.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeProfile: FfiConverterRustBuffer {
     typealias SwiftType = Profile?
 
@@ -6376,6 +7003,30 @@ fileprivate struct FfiConverterOptionTypeReplyPreview: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeReplyPreview.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeTextChange: FfiConverterRustBuffer {
+    typealias SwiftType = TextChange?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeTextChange.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeTextChange.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -6831,6 +7482,31 @@ fileprivate struct FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeTextBlock: FfiConverterRustBuffer {
+    typealias SwiftType = [TextBlock]
+
+    public static func write(_ value: [TextBlock], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTextBlock.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TextBlock] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TextBlock]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTextBlock.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer {
     typealias SwiftType = [TextRun]
 
@@ -6868,6 +7544,21 @@ public func isConnectorCode(text: String) -> Bool  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_func_is_connector_code(
         FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * Makes the words from `start` to `end` bold (or italic, …), or takes that
+ * back if they are already. Nil when there are none.
+ */
+public func markSelection(text: String, start: UInt32, end: UInt32, mark: TextMark) -> TextChange?  {
+    return try!  FfiConverterOptionTypeTextChange.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_mark_selection(
+        FfiConverterString.lower(text),
+        FfiConverterUInt32.lower(start),
+        FfiConverterUInt32.lower(end),
+        FfiConverterTypeTextMark_lower(mark),uniffiCallStatus
     )
 })
 }
@@ -6965,6 +7656,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_is_connector_code() != 37933) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_mark_selection() != 25745) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_max_connector_chats() != 4249) {
@@ -7138,19 +7832,22 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_new_recovery_key() != 25346) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_note_time_zone() != 22158) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key() != 39315) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_privacy_settings() != 33763) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_profile() != 49488) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_profile() != 15823) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_profile_photo() != 6980) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_profiles() != 14309) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_profiles() != 11319) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_push_info() != 60149) {
@@ -7213,6 +7910,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_server_info() != 38423) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_about() != 20282) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_archived() != 16237) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7252,10 +7952,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_push_target() != 58387) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_status() != 30321) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_typing() != 15428) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_vanish_mode() != 59718) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_share_time_zone() != 17414) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations() != 25299) {

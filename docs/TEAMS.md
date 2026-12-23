@@ -122,6 +122,7 @@ message Profile {
   Status status = 7;
   string sends_to = 8;    // bots only (see Bots)
   string pronouns = 9;    // "they/them"
+  int64 changed_at_ms = 10;  // when it last changed, by its owner's clock
 }
 
 message Status {
@@ -131,11 +132,15 @@ message Status {
 }
 ```
 
-- Every field is optional. The time zone stays off until you turn it on, since it says roughly where you are.
-- Writing to someone shows their status and local time above the composer: "Maya is away until 3 Jan · 11:40 pm there".
-- A status goes out like any profile change: to every chat, replacing a profile message that hasn't gone yet.
+- Every field is optional.
+- **Names are for show.** A person's name takes the place of their username in lists, chats, notices and notifications. Adding, finding and mentioning someone still goes by the username, which is theirs alone, and their page and the member list show both.
+- **Nobody passes for someone else.** Anyone can call themselves anything. So a name that's also somebody else's, or somebody's username, or a word the app uses itself ("You", "Everyone"), shows with the username behind it: "Maya Rao (@maya)". A name can't have an @ in it. Of someone you have a 1:1 chat with, only what their own account key vouches for counts. Letters that only look alike (a Cyrillic "а") aren't caught; the safety number is what tells people apart for certain.
+- **A status** is an emoji, a few words or both, until you clear it, or for half an hour, an hour, four hours, today, this week, or up to a day and time you pick. Then it goes by itself on every device. It goes out like any profile change: to every chat, replacing a profile message that hasn't gone yet.
+- **Local time** is off until you turn it on, since it says roughly where you are. From then on it follows the device you travel with; one that stayed where it was says nothing, so the Mac at home doesn't undo what the phone said on the road.
+- Writing to someone shows their status above the composer, and their local time when it isn't the same as yours: "🌴 Away until 3 Jan · 11:40 pm there".
+- **Your devices keep one profile between them,** as settings, each part on its own: the picture, name, pronouns, title, time zone and status. A title set on the phone and a status set on the Mac at the same time both count. A profile says when it was last changed, and of two from the same person the later one counts, whichever arrived last.
 - **A work profile for each space.** You keep a personal profile and one per space. Each chat already gets its own `Profile` message, so chats in a space get that space's profile and the rest get your personal one. Coworkers see your full name, title and work photo; friends keep your nickname.
-- So receivers keep the newest profile **for each account in each chat**, where today they keep one per account. A chat shows what was sent to it, a space's directory what was sent to the space group, and anywhere else the newest one from a chat outside any space.
+- So receivers keep the newest profile **of each person in each space**, and one for everywhere else. A space's chats and its directory show the first, and all other chats the second. (Until there are spaces, there is only the second.)
 
 ### Pins, polls, formatting and links
 
@@ -165,7 +170,7 @@ message Status {
   ```
 
   Each person's latest vote counts, from whichever of their devices. A poll has 2 to 10 options and can't be edited, since the votes would then be for something else; deleting it takes the votes along. Votes show who cast them: every MLS message proves its sender, so an anonymous poll would need a scheme of its own.
-- **Formatting** stays plain text with markers: `*bold*`, `_italic_`, `~strike~`, `` `code` ``, code blocks between ` ``` ` lines, `>` quotes, and `-` or `1.` lists, as in WhatsApp and Slack. The core parses it into spans the apps draw, so all three platforms agree, and older apps show the markers. The Mac takes ⌘B and ⌘I; phones offer them for selected text.
+- **Formatting** stays plain text with marks: `*bold*`, `_italic_`, `~struck out~`, `` `code` ``, code blocks, quotes and lists, as in WhatsApp and Slack (built: [ARCHITECTURE.md](ARCHITECTURE.md#formatting)).
 - **Links** can be tapped (built: [ARCHITECTURE.md](ARCHITECTURE.md#links)). The parser for formatting leaves them whole.
 - **Link previews** are off by default and made by the sender. Their device fetches the page and puts its title, description and a small picture in the message (`Text.preview = 9`), as Signal does. The site sees the sender's address; the people reading never contact it.
 
@@ -466,6 +471,17 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | A device was away longer than the server keeps messages (30 days) | It has fallen behind in chats that changed meanwhile, as today. New: anyone in the group can bring it back in one step, whatever the rules, since it's the same person; an admin is still an admin. The rules, pins and description come with it. The messages in between are gone, unless someone hands over recent ones. |
 | You lost every device and used the recovery key | You have a new account key, so to your chats you're someone new, and no longer an admin. In a chat with rules an admin has to swap the old you for the new one, which is one step. |
 
+**Names and statuses**
+
+| When | What happens |
+|---|---|
+| Two people go by the same name | Both show with their username: "Maya Rao (@maya)". So does someone who takes another's username as their name. |
+| Two of your devices change your profile at once | Both count if they changed different parts, and the later one if it was the same part. The others hear the two put together. |
+| One of your devices has an older app | It shows, and sends, the picture it knew. That undoes nothing newer. Once updated, it takes your profile from your other devices, and tells them of a picture you changed on it after they last did. |
+| You used the recovery key, or Reset identity | Recovery brings back the account, not the profile: you fill it in again, and until then people see what they had. Reset identity keeps it. |
+| A status runs out while a device is off | It isn't shown when the device is back: each looks at its own clock. |
+| Someone in a group brings in a device that says it's a friend of yours | If you have a 1:1 chat with that friend, you know their key, and the name and picture from the other device are dropped. Without one there's nothing to compare, until chats have rules (every member then checks every device). |
+
 **Admins**
 
 | When | What happens |
@@ -585,6 +601,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | Messages Claude sends for you | marked "with Claude" |
 | The directory connector | answered by one of your devices, never by a device kept on the server, so the server holds no keys |
 | The connector's log | every read and send, kept on the device that answered |
+| Names, pronouns, titles, statuses | up to 64, 32, 64 and 100 characters; everyone in your chats sees them, the server never |
 | Time zone | off until turned on |
 | Link previews | off; made by the sender |
 
@@ -596,18 +613,18 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 ## Building it, in order
 
-Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)) and 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)).
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)) and formatting.
 
 | Step | What |
 |---|---|
 | 1 | Mentions, notification levels, keywords, the wake cap, following a thread by being mentioned |
 | 1b | Claude: the connector on your computer, and its desktop extension (search joins it after step 4) |
-| 2 | Names, pronouns, titles, time zones and statuses; profiles kept for each chat |
+| 2 | Names, pronouns, titles, time zones and statuses; one profile for all your devices |
 | 3 | Formatting and links in one parser, polls, link previews, thread replies that show in the chat too |
 | 4 | Search, a chat's files page, drafts, sending later and without a sound, saved messages, reminders |
 | 5 | Chat rules: admins; who adds, edits, posts, starts calls and hands over messages; quiet; pins; descriptions; timers; bringing someone back in one step |
 | 6 | Invite links and QR codes, the limit on posts, recent messages for someone new |
-| 7 | Spaces: the space group, directory, channels, joining, guests, Personal and Work, working and quiet hours, removal |
+| 7 | Spaces: the space group, directory, channels, joining, guests, Personal and Work, a profile for each space, working and quiet hours, removal |
 | 8 | Activity, following threads by hand, the Mac's shortcuts |
 | 9 | Bots: posting in, answering mentions, the bot flag and label |
 | 10 | Claude: the program that lets a bot ask Claude |

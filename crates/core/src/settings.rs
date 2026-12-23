@@ -12,7 +12,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{
     client::{meta_key, Client, Ctx},
-    connector, store, sync, Result,
+    connector, profile, store, sync, Result,
 };
 
 /// Most settings told in one message.
@@ -27,6 +27,15 @@ pub(crate) fn get(conn: &Connection, kind: Kind, item: &[u8]) -> Result<Vec<u8>>
         .query_row(params![kind as i32, item], |r| r.get(0))
         .optional()?
         .unwrap_or_default())
+}
+
+/// When a setting was last changed; 0 if it never was.
+pub(crate) fn changed_at(conn: &Connection, kind: Kind, item: &[u8]) -> Result<i64> {
+    Ok(conn
+        .prepare_cached("SELECT changed_at FROM settings WHERE kind = ?1 AND item = ?2")?
+        .query_row(params![kind as i32, item], |r| r.get(0))
+        .optional()?
+        .unwrap_or(0))
 }
 
 /// Whether a setting is, or ever was, set.
@@ -59,19 +68,12 @@ pub(crate) fn set_all(ctx: &Ctx<'_>, changes: &[(Kind, Vec<u8>, Vec<u8>)]) -> Re
             continue;
         }
         // Later than the change it replaces, whatever our clocks say.
-        let last: Option<i64> = ctx
-            .conn
-            .query_row(
-                "SELECT changed_at FROM settings WHERE kind = ?1 AND item = ?2",
-                params![*kind as i32, item],
-                |r| r.get(0),
-            )
-            .optional()?;
+        let last = changed_at(ctx.conn, *kind, item)?;
         let setting = Setting {
             kind: (*kind).into(),
             item: item.clone(),
             value: value.clone(),
-            changed_at_ms: ctx.now.max(last.unwrap_or(0).saturating_add(1)),
+            changed_at_ms: ctx.now.max(last.saturating_add(1)),
         };
         keep(ctx.conn, &setting)?;
         settings.push(setting);
@@ -85,7 +87,7 @@ pub(crate) fn set_all(ctx: &Ctx<'_>, changes: &[(Kind, Vec<u8>, Vec<u8>)]) -> Re
 
 /// Keeps a setting, unless we have a later one. Two changed in the same
 /// moment go by their values, so every device picks the same one.
-fn keep(conn: &Connection, s: &Setting) -> Result<()> {
+pub(crate) fn keep(conn: &Connection, s: &Setting) -> Result<()> {
     conn.prepare_cached(
         "INSERT INTO settings (kind, item, value, changed_at) VALUES (?1, ?2, ?3, ?4) \
          ON CONFLICT (kind, item) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at \
@@ -97,6 +99,8 @@ fn keep(conn: &Connection, s: &Setting) -> Result<()> {
 
 /// Takes in what another of our devices says.
 pub(crate) fn apply(ctx: &Ctx<'_>, sync: &DeviceSync) -> Result<()> {
+    let profile = profile::own(ctx.conn)?;
+    let mut both = false;
     for setting in sync.settings.iter().filter(|s| s.item.len() + s.value.len() <= MAX_BYTES) {
         if setting.kind == Kind::Connector as i32 {
             let was = get(ctx.conn, Kind::Connector, &setting.item)?;
@@ -105,6 +109,12 @@ pub(crate) fn apply(ctx: &Ctx<'_>, sync: &DeviceSync) -> Result<()> {
         } else {
             keep(ctx.conn, setting)?;
         }
+        both |= setting.kind == Kind::Profile as i32 && setting.changed_at_ms <= profile.changed_at_ms;
+    }
+    // Something here is newer than what the other device changed, so it told
+    // our chats without knowing of it: they hear both from us.
+    if both && profile::own(ctx.conn)? != profile {
+        profile::share_everywhere(ctx)?;
     }
     if sync.wants_settings {
         tell_all(ctx)?;
@@ -119,9 +129,20 @@ fn tell_all(ctx: &Ctx<'_>) -> Result<()> {
     if !blocked.is_empty() {
         sync::queue_sync(ctx, DeviceSync { blocked, ..Default::default() })?;
     }
-    let mut stmt = ctx.conn.prepare("SELECT kind, item, value, changed_at FROM settings ORDER BY kind, item")?;
+    tell_those(ctx, None)
+}
+
+/// Tells our other devices every setting of one kind.
+pub(crate) fn tell(ctx: &Ctx<'_>, kind: Kind) -> Result<()> {
+    tell_those(ctx, Some(kind))
+}
+
+fn tell_those(ctx: &Ctx<'_>, only: Option<Kind>) -> Result<()> {
+    let mut stmt = ctx.conn.prepare(
+        "SELECT kind, item, value, changed_at FROM settings WHERE ?1 IS NULL OR kind = ?1 ORDER BY kind, item",
+    )?;
     let settings = stmt
-        .query_map([], |r| {
+        .query_map(params![only.map(|kind| kind as i32)], |r| {
             Ok(Setting { kind: r.get(0)?, item: r.get(1)?, value: r.get(2)?, changed_at_ms: r.get(3)? })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -135,7 +156,17 @@ impl Client {
     /// A device whose app was just updated, or that was just linked, asks
     /// the others once for the settings it hasn't heard of.
     pub(crate) fn ask_for_settings(&self) -> Result<()> {
-        if store::meta_get_bool(&self.lock()?.conn, meta_key::SETTINGS_ASKED, false)? {
+        let (asked, untold) = {
+            let conn = &self.lock()?.conn;
+            (
+                store::meta_get_bool(conn, meta_key::SETTINGS_ASKED, false)?,
+                store::meta_get_bool(conn, meta_key::PROFILE_UNTOLD, false)?,
+            )
+        };
+        if untold {
+            self.with_tx(profile::tell_adopted)?;
+        }
+        if asked {
             return Ok(());
         }
         self.with_tx(|ctx| {

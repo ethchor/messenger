@@ -31,7 +31,7 @@ If your account isn't on `qchat.qwantarc.com`, add `--server https://…` at the
 
 | It can | It can't |
 |---|---|
-| list the chats you picked, and who's in them | see any other chat, a locked one, or vanish messages |
+| list the chats you picked, who's in them, and what those say about themselves (name, title, status) | see any other chat, a locked one, or vanish messages |
 | read them, with their threads and reactions | open photos and files: it sees their names |
 | if you let it: send messages, reply in threads, react | edit or delete, call, or add and remove people |
 | | see what you've read, or mark anything as read |

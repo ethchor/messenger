@@ -18,9 +18,11 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    AttachmentKind, Client, Error, MessageView, NewAttachment, NotificationLevel, PushTarget, MUTED_FOREVER,
+    AttachmentKind, BlockKind, Client, Error, MessageView, NewAttachment, NotificationLevel, Profile, PushTarget,
+    Status, TextBlock, TextRun, MUTED_FOREVER,
 };
-use messenger_protocol::api::PostMessage;
+use messenger_protocol::{api::PostMessage, v1::Profile as ProfileMessage};
+use prost::Message as _;
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
 
@@ -199,14 +201,19 @@ fn message(client: &Client, group: &str, id: &str) -> MessageView {
     messages.into_iter().find(|m| m.id == id).unwrap()
 }
 
+/// The pieces a message's text is drawn in. None: just as it is.
+fn pieces(message: MessageView) -> Vec<TextRun> {
+    message.blocks.into_iter().flat_map(|b| b.runs).collect()
+}
+
 /// Who a message mentions, as `client` sees it.
 fn mentioned(client: &Client, group: &str, id: &str) -> Vec<String> {
-    message(client, group, id).runs.into_iter().filter_map(|r| r.mention).collect()
+    pieces(message(client, group, id)).into_iter().filter_map(|r| r.mention).collect()
 }
 
 /// What in a message makes it for `client`.
 fn marked(client: &Client, group: &str, id: &str) -> Vec<String> {
-    message(client, group, id).runs.into_iter().filter(|r| r.for_us).map(|r| r.text).collect()
+    pieces(message(client, group, id)).into_iter().filter(|r| r.for_us).map(|r| r.text).collect()
 }
 
 /// (unread, of those for us, on the app's icon)
@@ -245,7 +252,8 @@ fn a_mention_reaches_the_person_it_names() {
         assert_eq!(marked(client, &group, &id).concat(), own);
         let message = message(client, &group, &id);
         assert_eq!(message.text, text);
-        assert_eq!(message.runs.iter().map(|r| r.text.as_str()).collect::<String>(), text);
+        assert_eq!(message.for_us(), !own.is_empty());
+        assert_eq!(pieces(message).iter().map(|r| r.text.as_str()).collect::<String>(), text);
         let unread = u32::from(!std::ptr::eq(client, &alice));
         assert_eq!(counts(client, &group), (unread, u32::from(!own.is_empty()), unread));
     }
@@ -264,7 +272,7 @@ fn a_mention_reaches_the_person_it_names() {
     settle(&everyone);
     for client in [&alice, &bob, &dave] {
         assert_eq!(mentioned(client, &group, &id), ["alice"]);
-        assert!(message(client, &group, &plain).runs.is_empty());
+        assert!(message(client, &group, &plain).blocks.is_empty());
     }
 
     // In a 1:1 chat everything is for the other person, and nothing is marked.
@@ -272,8 +280,72 @@ fn a_mention_reaches_the_person_it_names() {
     settle(&everyone);
     let id = alice.send_text(&chat, "@bob hello", None).unwrap();
     settle(&everyone);
-    assert!(message(&bob, &chat, &id).runs.is_empty());
+    assert!(message(&bob, &chat, &id).blocks.is_empty());
     assert_eq!(counts(&bob, &chat), (1, 0, 1));
+}
+
+#[test]
+fn text_can_have_bold_words_lists_and_code() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    read(&everyone, &group);
+
+    // It goes out as it was typed, and everyone draws the same.
+    let text = "*Today*, @bob:\n- read _the notes_\n- run `make @carol`";
+    let id = alice.send_text(&group, text, None).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        let message = message(client, &group, &id);
+        assert_eq!(message.text, text);
+        let said = |b: &TextBlock| b.runs.iter().map(|r| r.text.as_str()).collect::<String>();
+        let parts: Vec<(BlockKind, &str, String)> =
+            message.blocks.iter().map(|b| (b.kind, b.marker.as_str(), said(b))).collect();
+        assert_eq!(
+            parts,
+            [
+                (BlockKind::Text, "", "Today, @bob:".to_string()),
+                (BlockKind::Item, "•", "read the notes".to_string()),
+                (BlockKind::Item, "•", "run make @carol".to_string()),
+            ]
+        );
+        let styled: Vec<TextRun> =
+            pieces(message).into_iter().filter(|r| r.bold || r.italic || r.strike || r.code).collect();
+        let run = |text: &str| TextRun { text: text.into(), ..Default::default() };
+        assert_eq!(
+            styled,
+            [
+                TextRun { bold: true, ..run("Today") },
+                TextRun { italic: true, ..run("the notes") },
+                TextRun { code: true, ..run("make @carol") },
+            ]
+        );
+        // A name in code is only code.
+        assert_eq!(mentioned(client, &group, &id), ["bob"]);
+    }
+    assert_eq!((counts(&bob, &group).1, counts(&carol, &group).1), (1, 0));
+
+    // In short it has no marks: in the list, a notification, an answer to it.
+    let short = "Today, @bob:\n- read the notes\n- run make @carol";
+    assert_eq!(notified(&bob), [short]);
+    assert_eq!(bob.conversation(&group).unwrap().last_message.as_deref(), Some(short));
+    let answer = bob.send_text(&group, "On it", Some(&id)).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(message(client, &group, &answer).reply_to.unwrap().text, short);
+    }
+
+    // Edited, and forwarded to a 1:1 chat.
+    alice.edit_message(&group, &id, "~Today~ tomorrow").unwrap();
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.forward_message(&group, &id, std::slice::from_ref(&chat)).unwrap();
+    settle(&everyone);
+    let copy = bob.messages(&chat, 5).unwrap().pop().unwrap();
+    for message in [message(&bob, &group, &id), copy] {
+        assert_eq!(message.text, "~Today~ tomorrow");
+        let looks: Vec<(String, bool)> = pieces(message).into_iter().map(|r| (r.text, r.strike)).collect();
+        assert_eq!(looks, [("Today".to_string(), true), (" tomorrow".to_string(), false)]);
+    }
 }
 
 #[test]
@@ -445,7 +517,7 @@ fn keywords_count_as_a_mention() {
     let own = bob.send_text(&group, "design review it is", None).unwrap();
     settle(&everyone);
     for client in [&bob, &mac] {
-        assert!(message(client, &group, &own).runs.is_empty());
+        assert!(message(client, &group, &own).blocks.is_empty());
     }
 
     // Taken out, it's a word like any other from then on.
@@ -454,7 +526,7 @@ fn keywords_count_as_a_mention() {
     let id = alice.send_text(&group, "Another design review", None).unwrap();
     settle(&everyone);
     assert_eq!(bob.keywords().unwrap(), ["robert"]);
-    assert!(message(&bob, &group, &id).runs.is_empty());
+    assert!(message(&bob, &group, &id).blocks.is_empty());
     assert!(notified(&bob).is_empty());
 
     for word in ["", "   ", "!?", &"long".repeat(20)] {
@@ -579,7 +651,7 @@ fn an_edit_changes_who_is_mentioned() {
     // Deleted, it's for nobody.
     alice.delete_message(&group, &id).unwrap();
     settle(&everyone);
-    assert!(message(&bob, &group, &id).runs.is_empty());
+    assert!(message(&bob, &group, &id).blocks.is_empty());
     assert_eq!(counts(&bob, &group).1, 0);
 }
 
@@ -621,7 +693,7 @@ fn captions_mention_and_forwarded_copies_dont() {
         settle(&everyone);
         for client in everyone {
             let copy = message(client, &group, &copy);
-            assert!(copy.forwarded && copy.runs.is_empty(), "{copy:?}");
+            assert!(copy.forwarded && copy.blocks.is_empty(), "{copy:?}");
         }
         assert_eq!(counts(&bob, &group).1, 0);
     }
@@ -768,4 +840,402 @@ fn whom_a_message_is_for_is_woken_even_when_not_everyone_can_be() {
     settle(&everyone);
     assert_eq!(woken(&net).1[0], ["dave"]);
     assert_eq!(dave.messages(&group, 1).unwrap()[0].text, "Still there, @dave?");
+}
+
+// ---- names, titles and statuses ----
+
+/// How `username` appears on a device: what's shown for them, and the rest.
+fn seen(client: &Client, username: &str) -> (String, Profile) {
+    let found = client.profiles().unwrap().into_iter().find(|p| p.username == username);
+    found.map_or_else(|| (username.to_string(), Profile::default()), |p| (p.shown, p.profile))
+}
+
+fn shown(client: &Client, username: &str) -> String {
+    seen(client, username).0
+}
+
+fn status(emoji: &str, text: &str, until_ms: Option<i64>) -> Status {
+    Status { emoji: emoji.into(), text: text.into(), until_ms }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+}
+
+#[test]
+fn what_people_say_about_themselves_reaches_everyone() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let carol = net.register("carol");
+    alice.set_profile("fox", "teal").unwrap();
+    alice.set_about("  Alice \n Rao ", "she/her", "Design lead").unwrap();
+    alice.set_status(Some(&status("📅", "In a meeting", None))).unwrap();
+    alice.share_time_zone(Some("Asia/Kolkata")).unwrap();
+    assert!(bob.sync(0).unwrap().profiles_changed);
+    let all = Profile {
+        avatar: "fox".into(),
+        ink: "teal".into(),
+        name: "Alice Rao".into(),
+        pronouns: "she/her".into(),
+        title: "Design lead".into(),
+        time_zone: "Asia/Kolkata".into(),
+        status: Some(status("📅", "In a meeting", None)),
+    };
+    assert_eq!(seen(&bob, "alice"), ("Alice Rao".into(), all.clone()));
+    assert_eq!(alice.profile().unwrap(), Some(all.clone()));
+
+    // Someone who joins later can't read what came before.
+    bob.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert_eq!(seen(&carol, "alice"), ("Alice Rao".into(), all));
+
+    // Taken back. Nothing's left of it anywhere.
+    alice.set_about("", "", "").unwrap();
+    alice.set_status(None).unwrap();
+    alice.share_time_zone(None).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    let look = Profile { avatar: "fox".into(), ink: "teal".into(), ..Default::default() };
+    for client in [&alice, &bob, &carol] {
+        assert_eq!(seen(client, "alice"), ("alice".into(), look.clone()));
+    }
+
+    // What wouldn't fit, or would mislead.
+    let refused = |result: Result<(), Error>| assert!(matches!(result, Err(Error::InvalidInput(_))), "{result:?}");
+    refused(alice.set_about(&"x".repeat(65), "", ""));
+    refused(alice.set_about("@bob", "", ""));
+    refused(alice.set_about("", &"x".repeat(33), ""));
+    refused(alice.set_about("", "", &"x".repeat(65)));
+    refused(alice.set_status(Some(&status("busy", "", None))));
+    refused(alice.set_status(Some(&status("", &"x".repeat(101), None))));
+    refused(alice.set_status(Some(&status("🌴", "", Some(now_ms() - 1)))));
+    refused(alice.share_time_zone(Some("in the garden")));
+    assert_eq!(seen(&alice, "alice"), ("alice".into(), look));
+}
+
+/// Each on its own: the phone, which hasn't heard of the Mac's change yet,
+/// makes one too.
+#[test]
+fn our_devices_keep_one_profile_between_them() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    alice.set_about("Alice", "", "").unwrap();
+    settle(&everyone);
+    assert_eq!(mac.profile().unwrap().unwrap().name, "Alice");
+
+    mac.set_status(Some(&status("🌴", "Away", None))).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    alice.set_about("Alice", "", "Design lead").unwrap();
+    settle(&everyone);
+    let all = Profile {
+        name: "Alice".into(),
+        title: "Design lead".into(),
+        status: Some(status("🌴", "Away", None)),
+        ..Default::default()
+    };
+    for client in everyone {
+        assert_eq!(seen(client, "alice").1, all);
+    }
+    // And the same the other way round.
+    alice.set_about("Alice", "", "Head of design").unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    mac.set_status(None).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(seen(client, "alice").1, Profile { title: "Head of design".into(), status: None, ..all.clone() });
+    }
+
+    // A device linked later has it all, and shares all of it with newcomers.
+    let ipad = net.link(&mac, "alice-ipad", false);
+    settle(&[&alice, &mac, &ipad, &bob]);
+    assert_eq!(ipad.profile().unwrap().unwrap().title, "Head of design");
+    let carol = net.register("carol");
+    ipad.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&ipad, &carol]);
+    assert_eq!(seen(&carol, "alice").1.title, "Head of design");
+}
+
+#[test]
+fn a_shared_time_zone_follows_whoever_travels() {
+    let net = Net::new();
+    let ([alice, bob], _) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let zone = || {
+        settle(&[&alice, &mac, &bob]);
+        let zones = [&alice, &mac, &bob].map(|c| seen(c, "alice").1.time_zone);
+        assert!(zones.iter().all(|z| *z == zones[0]), "{zones:?}");
+        zones[0].clone()
+    };
+    alice.note_time_zone("Asia/Kolkata").unwrap();
+    mac.note_time_zone("Asia/Kolkata").unwrap();
+    alice.note_time_zone("Asia/Dubai").unwrap();
+    assert_eq!(zone(), "", "nobody asked for it to be shown");
+    alice.share_time_zone(Some("Asia/Kolkata")).unwrap();
+    assert_eq!(zone(), "Asia/Kolkata");
+    alice.note_time_zone("Asia/Tokyo").unwrap();
+    assert_eq!(zone(), "Asia/Tokyo");
+    // The Mac stayed at home.
+    mac.note_time_zone("Asia/Kolkata").unwrap();
+    assert_eq!(zone(), "Asia/Tokyo");
+    alice.note_time_zone("Asia/Kolkata").unwrap();
+    assert_eq!(zone(), "Asia/Kolkata");
+    mac.share_time_zone(None).unwrap();
+    assert_eq!(zone(), "");
+    alice.note_time_zone("Asia/Tokyo").unwrap();
+    assert_eq!(zone(), "");
+}
+
+#[test]
+fn people_with_one_name_are_told_apart() {
+    let net = Net::new();
+    let ([alice, maya, mallory, dave], group) = net.group(["alice", "maya", "mallory", "dave"]);
+    let everyone = [&alice, &maya, &mallory, &dave];
+    maya.set_about("Maya Rao", "", "").unwrap();
+    settle(&everyone);
+    assert_eq!(shown(&alice, "maya"), "Maya Rao");
+    mallory.set_about("maya rao", "", "").unwrap();
+    settle(&everyone);
+    assert_eq!(
+        (shown(&alice, "maya"), shown(&alice, "mallory")),
+        ("Maya Rao (@maya)".into(), "maya rao (@mallory)".into())
+    );
+    // Someone's username, whether or not they have a name or a phone here;
+    // the reader's own too.
+    for taken in ["Dave", "alice", "Everyone"] {
+        mallory.set_about(taken, "", "").unwrap();
+        settle(&everyone);
+        assert_eq!(shown(&alice, "mallory"), format!("{taken} (@mallory)"));
+    }
+    mallory.set_about("Mallory", "", "").unwrap();
+    settle(&everyone);
+    assert_eq!((shown(&alice, "maya"), shown(&alice, "mallory")), ("Maya Rao".into(), "Mallory".into()));
+    // What's typed and kept is still the username.
+    let id = mallory.send_text(&group, "@maya hello", None).unwrap();
+    settle(&everyone);
+    assert_eq!(mentioned(&alice, &group, &id), ["maya"]);
+    assert_eq!(message(&alice, &group, &id).sender, "mallory");
+}
+
+#[test]
+fn notices_and_notifications_say_names() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    let notices = |client: &Client| -> Vec<String> {
+        client.messages(&group, 100).unwrap().into_iter().filter(|m| m.system).map(|m| m.text).collect()
+    };
+    assert_eq!(notices(&bob), ["alice added you"]);
+    alice.set_about("Alice Rao", "", "").unwrap();
+    carol.set_about("Carol", "", "").unwrap();
+    settle(&everyone);
+    bob.take_notifications(100).unwrap();
+    alice.rename_group(&group, "alice's design").unwrap();
+    settle(&everyone);
+    carol.send_text(&group, "Nice", None).unwrap();
+    settle(&everyone);
+    let news = bob.take_notifications(100).unwrap().pop().unwrap();
+    assert_eq!(
+        (news.title.as_str(), news.sender.as_str(), news.sender_name.as_str()),
+        ("alice's design", "carol", "Carol")
+    );
+    alice.remove_member(&group, "carol").unwrap();
+    settle(&[&alice, &bob]);
+    let said = ["Alice Rao added you", "Alice Rao renamed the group “alice's design”", "Alice Rao removed Carol"];
+    assert_eq!(notices(&bob), said);
+    assert_eq!(notices(&alice)[1..], ["You renamed the group “alice's design”", "You removed Carol"]);
+    let last = bob.conversation(&group).unwrap();
+    assert_eq!(last.last_message.as_deref(), Some("Alice Rao removed Carol"));
+
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "Hi", None).unwrap();
+    settle(&[&alice, &bob]);
+    let news = bob.take_notifications(100).unwrap().pop().unwrap();
+    assert_eq!((news.title.as_str(), news.sender.as_str(), news.is_group), ("Alice Rao", "alice", false));
+    // The chat itself is still found by the username.
+    assert_eq!(bob.conversation(&chat).unwrap().title, "alice");
+}
+
+#[test]
+fn a_status_goes_by_itself() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let until = now_ms() + 1500;
+    alice.set_status(Some(&status("☕", "Back soon", Some(until)))).unwrap();
+    bob.sync(0).unwrap();
+    assert_eq!(seen(&bob, "alice").1.status, Some(status("☕", "Back soon", Some(until))));
+    std::thread::sleep(Duration::from_millis((until - now_ms()).max(0) as u64 + 5));
+    for client in [&alice, &bob] {
+        assert_eq!(seen(client, "alice").1.status, None);
+    }
+    // Nor does it reach anyone after that.
+    let carol = net.register("carol");
+    alice.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    let kept: Vec<u8> =
+        net.db("carol").query_row("SELECT profile FROM people WHERE username = 'alice'", [], |r| r.get(0)).unwrap();
+    assert_eq!(ProfileMessage::decode(kept.as_slice()).unwrap().status, None);
+}
+
+fn a_photo(net: &Net, name: &str, seed: u8) -> (String, Vec<u8>) {
+    let bytes: Vec<u8> = (0..5000u32).map(|i| (i as u8).wrapping_mul(seed)).collect();
+    let path = net.dir.path().join(name);
+    std::fs::write(&path, &bytes).unwrap();
+    (path.to_string_lossy().into_owned(), bytes)
+}
+
+/// The profile photos in a device's folder.
+fn kept_photos(net: &Net, name: &str) -> Vec<String> {
+    let dir = std::fs::read_dir(net.dir.path().join(name).join("media"));
+    let files = dir.into_iter().flatten().map(|f| f.unwrap().file_name().to_string_lossy().into_owned());
+    files.filter(|f| f.starts_with("profile-")).collect()
+}
+
+#[test]
+fn a_photo_goes_up_again_before_the_server_lets_go_of_it() {
+    let net = Net::new();
+    let ([alice, bob], _) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    let (path, bytes) = a_photo(&net, "me.jpg", 3);
+    alice.set_profile_photo(Some(&path)).unwrap();
+    settle(&everyone);
+    let photo = |client: &Client| client.profile_photo("alice").unwrap().unwrap();
+    for client in everyone {
+        assert_eq!(std::fs::read(photo(client)).unwrap(), bytes);
+    }
+    let first = photo(&bob);
+    // Not yet.
+    mac.refresh_profile_photo().unwrap();
+    settle(&everyone);
+    assert_eq!(photo(&bob), first);
+
+    // Two weeks later the Mac is the one that's open. It didn't set the
+    // photo, and never looked at it.
+    for name in ["alice", "alice-mac"] {
+        let old = 15 * 24 * 3_600_000i64;
+        net.db(name).execute("UPDATE settings SET changed_at = changed_at - ?1 WHERE kind = 5", [old]).unwrap();
+        net.db("bob").execute("UPDATE people SET sent_at = sent_at - ?1", [old]).unwrap();
+    }
+    for file in kept_photos(&net, "alice-mac") {
+        std::fs::remove_file(net.dir.path().join("alice-mac/media").join(file)).unwrap();
+    }
+    mac.refresh_profile_photo().unwrap();
+    settle(&everyone);
+    let second = photo(&bob);
+    assert_ne!(second, first);
+    for client in everyone {
+        assert_eq!(std::fs::read(photo(client)).unwrap(), bytes);
+        // The phone hears it went up, and leaves it.
+        client.refresh_profile_photo().unwrap();
+    }
+    settle(&everyone);
+    assert_eq!(photo(&bob), second);
+    for name in ["alice", "alice-mac", "bob"] {
+        assert_eq!(kept_photos(&net, name).len(), 1, "{name}");
+    }
+
+    alice.set_profile_photo(None).unwrap();
+    settle(&everyone);
+    for (client, name) in [(&alice, "alice"), (&mac, "alice-mac"), (&bob, "bob")] {
+        assert_eq!(client.profile_photo("alice").unwrap(), None);
+        client.refresh_profile_photo().unwrap();
+        assert!(kept_photos(&net, name).is_empty(), "{name}");
+    }
+}
+
+/// A device's database, as the version before names left it.
+fn as_before_names(net: &Net, name: &str, photo_set_here: bool) {
+    let conn = net.db(name);
+    let part = |item: u8| -> ProfileMessage {
+        let sql = "SELECT value FROM settings WHERE kind = 5 AND item = ?1";
+        let value = conn.query_row(sql, [[item]], |r| r.get::<_, Vec<u8>>(0)).unwrap_or_default();
+        ProfileMessage::decode(value.as_slice()).unwrap()
+    };
+    let put =
+        "INSERT INTO profiles (account_id, username, avatar, ink, photo, sent_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+    let (look, photo) = (part(1), part(2).photo.map(|p| p.encode_to_vec()));
+    let me: Vec<u8> = conn.query_row("SELECT value FROM meta WHERE key = 'account_id'", [], |r| r.get(0)).unwrap();
+    if !look.avatar.is_empty() {
+        conn.execute(put, params![me, "alice", look.avatar, look.ink, photo, now_ms() - 1000]).unwrap();
+    }
+    let mut stmt = conn.prepare("SELECT account_id, username, profile, sent_at FROM people").unwrap();
+    let others = stmt
+        .query_map([], |r| {
+            Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?, r.get::<_, i64>(3)?))
+        })
+        .unwrap();
+    for (id, username, profile, sent_at) in others.map(Result::unwrap) {
+        let p = ProfileMessage::decode(profile.as_slice()).unwrap();
+        conn.execute(put, params![id, username, p.avatar, p.ink, p.photo.map(|p| p.encode_to_vec()), sent_at]).unwrap();
+    }
+    conn.execute_batch("DELETE FROM people; DELETE FROM settings WHERE kind = 5").unwrap();
+    if let (Some(photo), true) = (photo, photo_set_here) {
+        let media = net.dir.path().join(name).join("media");
+        let at = (now_ms() - 60_000).to_string();
+        for file in kept_photos(net, name) {
+            std::fs::rename(media.join(file), media.join("profile-me.jpg")).unwrap();
+        }
+        let path = media.join("profile-me.jpg").to_string_lossy().into_owned();
+        for (key, value) in [
+            ("profile", b"fox\nteal".to_vec()),
+            ("profile_photo", photo),
+            ("profile_photo_path", path.into_bytes()),
+            ("profile_photo_at", at.into_bytes()),
+        ] {
+            conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)", params![key, value]).unwrap();
+        }
+    }
+}
+
+#[test]
+fn profiles_from_before_names_move_over() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    let (path, bytes) = a_photo(&net, "me.jpg", 7);
+    alice.set_profile("fox", "teal").unwrap();
+    alice.set_profile_photo(Some(&path)).unwrap();
+    bob.set_profile("owl", "rust").unwrap();
+    settle(&everyone);
+    // Only the phone had it: the Mac's app didn't know its own profile.
+    drop((alice, mac, bob));
+    as_before_names(&net, "alice", true);
+    as_before_names(&net, "alice-mac", false);
+    net.db("alice-mac").execute("DELETE FROM profiles WHERE username = 'alice'", []).unwrap();
+    as_before_names(&net, "bob", false);
+
+    // Neither the look nor the photo needs the server.
+    let (alice, mac, bob) = (net.open("alice"), net.open("alice-mac"), net.open("bob"));
+    let look = |avatar: &str, ink: &str| Profile { avatar: avatar.into(), ink: ink.into(), ..Default::default() };
+    assert_eq!(alice.profile().unwrap(), Some(look("fox", "teal")));
+    assert_eq!(std::fs::read(alice.profile_photo("alice").unwrap().unwrap()).unwrap(), bytes);
+    assert_eq!(kept_photos(&net, "alice").len(), 1);
+    for client in [&alice, &mac, &bob] {
+        assert_eq!(seen(client, "bob").1, look("owl", "rust"));
+    }
+    assert_eq!(seen(&bob, "alice").1, look("fox", "teal"));
+    assert_eq!(mac.profile().unwrap(), None);
+    let left = |name: &str| -> i64 {
+        let sql = "SELECT (SELECT count(*) FROM profiles) + (SELECT count(*) FROM meta WHERE key LIKE 'profile%' \
+                   AND key != 'profile_untold')";
+        net.db(name).query_row(sql, [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!((left("alice"), left("alice-mac"), left("bob")), (0, 0, 0));
+
+    // The Mac hears of it, and both can change it from here on.
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    assert_eq!(mac.profile().unwrap(), Some(look("fox", "teal")));
+    mac.set_about("Alice", "", "").unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(seen(client, "alice"), ("Alice".into(), Profile { name: "Alice".into(), ..look("fox", "teal") }));
+        assert_eq!(std::fs::read(client.profile_photo("alice").unwrap().unwrap()).unwrap(), bytes);
+    }
+    assert!(bob.conversation(&group).unwrap().active);
 }

@@ -152,7 +152,7 @@ fun MediaViewer(
             ) {
                 ViewerCircle(Glyphs.Close, "Close", enabled = chrome, onClick = onDismiss)
                 Column(Modifier.weight(1f)) {
-                    Text(message?.let { if (it.outgoing) "You" else it.sender } ?: "", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(message?.let { if (it.outgoing) "You" else state.profiles.nameOf(it.sender) } ?: "", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     val whenText = message?.let { android.text.format.DateUtils.getRelativeTimeSpanString(it.sentAtMs, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString() }
                     Text(
                         listOfNotNull(whenText, if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else null).joinToString(" · "),
@@ -170,7 +170,7 @@ fun MediaViewer(
                     .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                message?.text?.takeIf { it.isNotEmpty() }?.let { Text(it, color = Color.White, fontSize = 15.sp, maxLines = 4) }
+                message?.takeIf { it.text.isNotEmpty() }?.let { Text(it.words(LocalProfiles.current, Color.White), color = Color.White, fontSize = 15.sp, maxLines = 4) }
                 if (items.size > 1) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ViewerCircleText("‹", "Previous", enabled = chrome) { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } }

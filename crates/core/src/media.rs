@@ -415,14 +415,6 @@ pub(crate) fn follow_files(conn: &mut Connection, data_dir: &Path) -> Result<()>
             )?;
         }
     }
-    for (account_id, path) in store::profile_photo_paths(&tx)? {
-        if let Some(path) = moved(&path) {
-            store::move_profile_photo(&tx, &account_id, &path)?;
-        }
-    }
-    if let Some(path) = store::meta_get_string(&tx, meta_key::PROFILE_PHOTO_PATH)?.and_then(|p| moved(&p)) {
-        store::meta_set(&tx, meta_key::PROFILE_PHOTO_PATH, path.as_bytes())?;
-    }
     store::meta_set(&tx, meta_key::MEDIA_FOLDER, here.as_bytes())?;
     tx.commit()?;
     Ok(())

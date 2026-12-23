@@ -7,21 +7,24 @@ import SwiftUI
 extension MessageView {
     /// Where the text's links go, in order.
     var links: [URL] {
-        runs.compactMap { $0.link.flatMap { URL(string: $0) } }
+        blocks.flatMap(\.runs).compactMap { $0.link.flatMap { URL(string: $0) } }
     }
 }
 
 /// A message's text in its bubble, with links that open.
 struct MessageWords: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     let message: MessageView
     /// The bubble's: a link is underlined, and as easy to read as the rest.
     let color: Color
 
     var body: some View {
-        message.words
+        MessageParts(message: message, color: color)
             .tint(color)
-            .accessibilityLabel(message.spokenWords)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityLabel(message.spokenWords(model))
             .accessibilityActions {
                 ForEach(Array(message.links.enumerated()), id: \.offset) { _, link in
                     Button("Open \(link.host() ?? "the link")") { openURL(link) }

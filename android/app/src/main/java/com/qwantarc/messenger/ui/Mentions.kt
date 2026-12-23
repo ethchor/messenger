@@ -41,30 +41,25 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.AppViewModel
-import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.core.NotificationLevel
 import com.qwantarc.messenger.core.maxKeywords
 import com.qwantarc.messenger.core.mentionBeingTyped
 import kotlinx.coroutines.launch
 
-// Mentions: picking someone after "@", how a mention looks in a message and
-// on a chat's row, what a group notifies for, and keywords. The core finds
-// the mentions in a text; these only draw what it says. The iPhone app has
-// the same (Mentions.swift).
+// Mentions: picking someone after "@", the mark on a chat's row, what a group
+// notifies for, and keywords. How one looks in a message is in Formatting.kt.
+// The core finds the mentions in a text; these only draw what it says. The
+// iPhone app has the same (Mentions.swift).
 
 // ---- while typing ----
 
@@ -87,6 +82,7 @@ internal fun MentionPicker(field: TextFieldValue, whoIsHere: suspend () -> Menti
     val name = remember(field.text, field.selection) {
         if (field.selection.collapsed) mentionBeingTyped(field.text.substring(0, field.selection.start)) else null
     }
+    val profiles = LocalProfiles.current
     var here by remember { mutableStateOf(Mentionable()) }
     // Picked: "maya" needs no list again because "mayank" is here too.
     var picked by remember { mutableStateOf<String?>(null) }
@@ -94,7 +90,7 @@ internal fun MentionPicker(field: TextFieldValue, whoIsHere: suspend () -> Menti
     if (name == null || field.text == picked) return
     val everyone = here.everyone
     // Everyone comes last, so it isn't picked by accident.
-    val matches = here.people.filter { it.startsWith(name) } +
+    val matches = here.people.filter { it.startsWith(name) || profiles.isNamed(it, name) } +
         listOfNotNull(EVERYONE.takeIf { everyone != null && it.startsWith(name) })
     // The whole name is there: nothing left to pick.
     if (matches.isEmpty() || matches == listOf(name)) return
@@ -133,15 +129,23 @@ internal fun MentionPicker(field: TextFieldValue, whoIsHere: suspend () -> Menti
                 } else {
                     Avatar(person, size = 28, stamp = true)
                 }
+                val called = if (person == EVERYONE) person else profiles.bareNameOf(person)
                 Text(
-                    person, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = t.text,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    called, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = t.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
-                if (person == EVERYONE) Text("Notifies all $everyone", fontSize = 13.sp, color = t.secondary)
+                if (called != person) Text("@$person", fontSize = 13.sp, color = t.secondary, maxLines = 1)
+                if (person == EVERYONE) {
+                    Text("Notifies all $everyone", fontSize = 13.sp, color = t.secondary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                }
             }
         }
     }
 }
+
+/** Whether one of the words in someone's name starts with what's typed. */
+private fun Profiles.isNamed(username: String, typed: String): Boolean =
+    typed.isNotEmpty() && this[username]?.name.orEmpty().split(' ').any { it.plain().startsWith(typed.plain()) }
 
 /** The text with [person] where a name was being typed, and the cursor behind it. */
 private fun TextFieldValue.withMention(person: String): TextFieldValue {
@@ -166,39 +170,6 @@ internal fun NotifyAllDialog(people: Int, onSend: () -> Unit, onDismiss: () -> U
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
-
-// ---- in a message ----
-
-/** The text, with its mentions bold, what's for us bolder and on marigold, and its links underlined. */
-internal fun MessageView.words(): AnnotatedString {
-    if (runs.isEmpty()) return AnnotatedString(text)
-    return buildAnnotatedString {
-        for (run in runs) {
-            val start = length
-            when {
-                run.forUs -> withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = Palette.Ink, background = Palette.Marigold)) { append(run.text) }
-                run.mention != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(run.text) }
-                else -> append(run.text)
-            }
-            run.link?.let { link ->
-                addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, length)
-                addStringAnnotation(LINK, link, start, length)
-            }
-        }
-    }
-}
-
-/** For TalkBack: a mention is read as the person's name, a link as the site it goes to. */
-internal fun Modifier.spokenWords(message: MessageView): Modifier =
-    if (message.runs.isEmpty()) {
-        this
-    } else {
-        semantics {
-            contentDescription = message.runs.joinToString("") { run ->
-                run.link?.let { "link to ${siteOf(it)}" } ?: run.mention ?: run.text
-            }
-        }
-    }
 
 // ---- on a chat ----
 

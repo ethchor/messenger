@@ -28,7 +28,7 @@ struct ChatActionsSheet: View {
             HStack(spacing: 12) {
                 Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: 52, stamp: true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(conversation.title).font(.display(21)).lineLimit(1)
+                    Text(model.name(of: conversation)).font(.display(21)).lineLimit(1)
                     Text(status).font(.system(size: 13.5)).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
             }
@@ -124,13 +124,13 @@ struct ChatActionsSheet: View {
                     KitSeparator()
                 }
             } else if conversation.blocked {
-                row("Unblock \(conversation.title)", "hand.raised.slash") {
+                row("Unblock \(model.name(of: conversation))", "hand.raised.slash") {
                     Task { await model.setBlocked(conversation.title, false) }
                     dismiss()
                 }
                 KitSeparator()
             } else {
-                row("Block \(conversation.title)", "hand.raised", danger: true) { confirm = .block(conversation) }
+                row("Block \(model.name(of: conversation))", "hand.raised", danger: true) { confirm = .block(conversation) }
                 KitSeparator()
             }
             row("Clear chat", "eraser", danger: true) { confirm = .clear(conversation) }
@@ -147,7 +147,7 @@ struct ChatActionsSheet: View {
 
     private func confirmStep(_ confirm: ChatConfirm) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(confirm.title).font(.display(24))
+            Text(confirm.title(model)).font(.display(24))
             Text(confirm.message)
                 .font(.system(size: 15))
                 .lineSpacing(3)

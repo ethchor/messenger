@@ -287,8 +287,9 @@ private fun NewChatContent(state: UiState, model: AppViewModel, onDismiss: () ->
     var inviteOnly by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) { inviteOnly = runCatching { model.serverInviteOnly() }.getOrNull() }
     val name = cleanName(query)
+    val profiles = state.profiles
     val people = state.conversations.filter { it.kind == ConversationKind.DIRECT && !it.blocked }
-    val matching = if (name.isEmpty()) people else people.filter { it.title.lowercase().contains(name) }
+    val matching = if (name.isEmpty()) people else people.filter { profiles.isCalled(it, name) }
 
     LaunchedEffect(name) {
         error = null
@@ -369,14 +370,14 @@ private fun NewChatContent(state: UiState, model: AppViewModel, onDismiss: () ->
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             LiftedAvatar(chat.title)
-                            Text(chat.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, softWrap = false)
+                            Text(profiles.nameOf(chat), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, softWrap = false)
                         }
                     }
                 }
                 Text("Everyone you chat with", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = t.secondary, modifier = Modifier.padding(start = 22.dp))
                 Box(Modifier.padding(horizontal = 16.dp)) {
                     KitCard(radius = 24.dp) {
-                        matching.sortedBy { it.title }.forEach { chat ->
+                        matching.sortedBy { profiles.nameOf(it).plain() }.forEach { chat ->
                             Row(
                                 Modifier.fillMaxWidth().clickable { open(chat) }.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -384,7 +385,7 @@ private fun NewChatContent(state: UiState, model: AppViewModel, onDismiss: () ->
                             ) {
                                 Avatar(chat.title, size = 42, stamp = true)
                                 Column(Modifier.weight(1f)) {
-                                    Text(chat.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1)
+                                    Text(profiles.bareNameOf(chat.title), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1)
                                     Text("@${chat.title}", fontSize = 13.sp, color = t.secondary)
                                 }
                                 Text(shortTime(chat.lastActivityMs), fontSize = 12.5.sp, color = t.secondary)
@@ -463,7 +464,8 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
     val me = state.account?.username ?: ""
     val typed = cleanName(query)
     val all = (state.conversations.filter { it.kind == ConversationKind.DIRECT && !it.blocked }.map { it.title } + picked).distinct()
-    val shown = if (typed.isEmpty()) all else all.filter { it.contains(typed) }
+    val profiles = state.profiles
+    val shown = if (typed.isEmpty()) all else all.filter { profiles.isCalled(it, typed) }
     val people = if (isUsername(typed) && typed != me && typed !in shown) shown + typed else shown
 
     fun toggle(name: String) {
@@ -506,7 +508,7 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
                     } else {
                         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             picked.forEach { name ->
-                                Box(Modifier.clickable(role = Role.Button) { toggle(name) }.semantics { contentDescription = "Remove $name" }) {
+                                Box(Modifier.clickable(role = Role.Button) { toggle(name) }.semantics { contentDescription = "Remove ${profiles.nameOf(name)}" }) {
                                     LiftedAvatar(name, size = 50)
                                     Box(
                                         Modifier.align(Alignment.TopEnd).offset(5.dp, (-5).dp).size(20.dp).clip(CircleShape).background(Palette.Ink)
@@ -535,7 +537,7 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
                         ) {
                             Avatar(name, size = 44, stamp = true)
                             Column(Modifier.weight(1f)) {
-                                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
+                                Text(profiles.bareNameOf(name), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
                                 Text("@$name", fontSize = 13.sp, color = t.secondary)
                             }
                             PickTick(on)
@@ -590,7 +592,7 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
                 picked.forEach { name ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Avatar(name, size = 48, stamp = true)
-                        Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, softWrap = false)
+                        Text(profiles.bareNameOf(name), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, softWrap = false)
                     }
                 }
             }

@@ -84,7 +84,7 @@ internal val AttachmentView.localPath: String?
 internal val MessageView.previewText: String
     get() {
         val first = attachments.firstOrNull()
-        if (text.isNotEmpty() || first == null) return text
+        if (text.isNotEmpty() || first == null) return textInShort
         val n = attachments.size
         if (attachments.any { it.kind != first.kind }) return "$n attachments"
         return when (first.kind) {

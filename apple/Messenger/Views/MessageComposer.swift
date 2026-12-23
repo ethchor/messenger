@@ -23,6 +23,8 @@ struct MessageComposer: View {
     @State private var hint: String?
     @State private var lineHeight: CGFloat = 46
     @State private var mentions = MentionTyping()
+    /// Words are selected in the text.
+    @State private var selecting = false
 
     private var hasText: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -56,7 +58,10 @@ struct MessageComposer: View {
                     .transition(.opacity)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                if let tray, !recorder.isRecording {
+                if selecting, !recorder.isRecording {
+                    FormatMenu()
+                        .frame(height: lineHeight)
+                } else if let tray, !recorder.isRecording {
                     AttachMenu(tray: tray, conversationId: conversationId)
                         .frame(height: lineHeight)
                 }
@@ -86,6 +91,7 @@ struct MessageComposer: View {
                                 .hidden()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineHeight = $0 }
                         }
+                        .selectsWords($selecting)
                         .onSubmit { if !pickSelected() { send() } }
                         // On a keyboard, the list of people is worked with
                         // the arrows, Return or Tab, and Escape.

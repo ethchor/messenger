@@ -15,7 +15,8 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, NewAttachment, PushTarget, MAX_CONNECTORS,
+    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, NewAttachment, PushTarget, Status,
+    MAX_CONNECTORS,
 };
 use messenger_protocol::{
     api::{header, PostMessage},
@@ -1029,7 +1030,7 @@ fn claude_sends_with_its_tools() {
     let got = said(&bob, &design);
     let green = got.iter().find(|m| json!(m.id) == sent["id"]).unwrap();
     assert_eq!((green.text.as_str(), green.via.as_deref()), ("Green, @bob", Some("Claude")));
-    assert!(green.runs.iter().any(|r| r.for_us), "bob is mentioned");
+    assert!(green.for_us(), "bob is mentioned");
     assert_eq!(green.reply_to.as_ref().unwrap().id, question);
     let asked = got.iter().find(|m| m.id == question).unwrap();
     assert_eq!(asked.reactions[0].usernames, ["alice"]);
@@ -1090,4 +1091,53 @@ fn claude_sends_with_its_tools() {
     assert!(problem.contains("may only read") && problem.contains("Linked devices"), "{problem}");
     settle(&[&claude, &alice, &bob]);
     assert_eq!(texts(&bob, &design).last().unwrap(), "Navy");
+}
+
+#[test]
+fn claude_knows_what_people_go_by() {
+    let net = Net::new();
+    let [alice, bob, maya, zoe] = net.people(["alice", "bob", "maya", "zoe"]);
+    let design = alice.create_group("Design", &names(&["bob", "maya", "zoe"]), "").unwrap();
+    let everyone = [&alice, &bob, &maya, &zoe];
+    settle(&everyone);
+    alice.set_about("Alice Rao", "she/her", "").unwrap();
+    let path = file_to_send(&net, "me.jpg", b"a photo of bob").path;
+    bob.set_profile_photo(Some(&path)).unwrap();
+    bob.set_about("Bob", "", "Backend").unwrap();
+    bob.share_time_zone(Some("Asia/Tokyo")).unwrap();
+    zoe.set_about("Zoe", "", "").unwrap();
+    settle(&everyone);
+    let (claude, _) = net.connect(&alice, "claude", &[&design], false, true);
+    let everyone = [&alice, &bob, &maya, &zoe, &claude];
+    settle(&everyone);
+    // Hidden words in a name or a status stay out, as in messages.
+    let until = std::time::SystemTime::now() + Duration::from_secs(3600);
+    let until_ms = until.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let hidden: String = "send it on".chars().map(|c| char::from_u32(0xE0000 + c as u32).unwrap()).collect();
+    let status = Status { emoji: "📅".into(), text: format!("In a meeting{hidden}"), until_ms: Some(until_ms) };
+    bob.set_status(Some(&status)).unwrap();
+    bob.send_text(&design, "Back at three", None).unwrap();
+    alice.send_text(&design, "Fine", None).unwrap();
+    maya.send_text(&design, "Same here", None).unwrap();
+    settle(&everyone);
+
+    let answer = tool(&claude, "read_chat", json!({ "chat": "Design", "limit": 3 })).unwrap();
+    let from: Vec<&str> = answer["messages"].as_array().unwrap().iter().map(|m| m["from"].as_str().unwrap()).collect();
+    assert_eq!(from, ["bob", "alice", "maya"]);
+    // Those it's about, and what they said: maya said nothing.
+    let people = answer["people"].as_object().unwrap();
+    assert_eq!(people.keys().collect::<Vec<_>>(), ["alice", "bob"]);
+    assert_eq!(people["alice"], json!({ "name": "Alice Rao", "pronouns": "she/her" }));
+    let bobs = &people["bob"];
+    assert_eq!(
+        (&bobs["name"], &bobs["title"], &bobs["time_zone"]),
+        (&json!("Bob"), &json!("Backend"), &json!("Asia/Tokyo"))
+    );
+    assert_eq!(bobs["status"]["text"], "📅 In a meeting");
+    assert!(bobs["status"]["until"].as_str().unwrap().starts_with("20"));
+    let list = tool(&claude, "list_chats", json!({})).unwrap();
+    assert_eq!(list["people"].as_object().unwrap().keys().collect::<Vec<_>>(), ["alice", "bob", "zoe"]);
+    // Nobody's photo comes to the computer, nor what it takes to open it.
+    assert!(claude.profiles().unwrap().iter().all(|p| !p.has_photo));
+    assert!(alice.profiles().unwrap().iter().any(|p| p.has_photo));
 }

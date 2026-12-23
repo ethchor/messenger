@@ -6,6 +6,8 @@
 //! screen are left out of it: they can carry words to a model that nobody
 //! reading along would ever see.
 
+use std::collections::HashSet;
+
 use messenger_protocol::mcp::{MOST_MESSAGES, USUAL_MESSAGES};
 use rusqlite::{params, Connection as Db};
 use serde::{de::DeserializeOwned, Deserialize};
@@ -16,6 +18,7 @@ use crate::{
     connector,
     media::AttachmentKind,
     mls as group_ops,
+    names::visible,
     provider::Provider,
     store::conversation_kind,
     views::{MessageStatus, MessageView, Page},
@@ -117,18 +120,6 @@ fn say(e: Error) -> String {
     }
 }
 
-/// `text` without the characters that don't show: Unicode's tags and spare
-/// variation selectors, invisible operators, and what turns text around.
-/// Joiners stay, since emoji and several scripts need them.
-pub(crate) fn visible(text: &str) -> String {
-    let hidden = |c: char| {
-        matches!(c as u32,
-            0x200B | 0x200E | 0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE0000..=0xE0FFF)
-            || (c.is_control() && c != '\n' && c != '\t')
-    };
-    text.chars().filter(|c| !hidden(*c)).collect()
-}
-
 /// The first `most` characters, and whether that left any out.
 fn shortened(text: &str, most: usize) -> (String, bool) {
     match text.char_indices().nth(most) {
@@ -228,7 +219,7 @@ fn message_json(conn: &Db, m: &MessageView, most: usize) -> Value {
     if let Some(thread) = &m.thread {
         put("thread", json!({ "replies": thread.reply_count, "last": written(conn, thread.last_reply_at_ms) }));
     }
-    if m.runs.iter().any(|r| r.for_us) {
+    if m.for_us() {
         put("mentions_owner", json!(true));
     }
     if m.edited {
@@ -263,6 +254,18 @@ fn that_fit(conn: &Db, messages: &[MessageView], mut room: usize) -> Vec<Value> 
     }
     out.reverse();
     out
+}
+
+/// Every text in an answer, usernames among them.
+fn texts_in<'a>(value: &'a Value, found: &mut HashSet<&'a str>) {
+    match value {
+        Value::String(text) => {
+            found.insert(text);
+        }
+        Value::Array(all) => all.iter().for_each(|v| texts_in(v, found)),
+        Value::Object(all) => all.values().for_each(|v| texts_in(v, found)),
+        _ => {}
+    }
 }
 
 fn no_such_message(id: &str) -> String {
@@ -314,6 +317,10 @@ impl Client {
             other => return Err(format!("Unknown tool: {other}")),
         };
         answer["account"] = json!(connection.username);
+        let people = self.people_for_claude(&answer)?;
+        if !people.is_empty() {
+            answer["people"] = json!(people);
+        }
         let from = match copy {
             Freshness::UpToDate => None,
             Freshness::CatchingUp => Some("Still fetching the latest messages; the newest may be missing.".to_string()),
@@ -329,6 +336,38 @@ impl Client {
             answer["freshness"] = json!(from);
         }
         Ok(answer.to_string())
+    }
+
+    /// What those named in an answer say about themselves, by username.
+    fn people_for_claude(&self, answer: &Value) -> Outcome<Map<String, Value>> {
+        let mut named = HashSet::new();
+        texts_in(answer, &mut named);
+        let mut people = Map::new();
+        for person in self.profiles().map_err(say)?.into_iter().filter(|p| named.contains(p.username.as_str())) {
+            let about = person.profile;
+            let mut entry = Map::new();
+            for (what, said) in [
+                ("name", about.name),
+                ("pronouns", about.pronouns),
+                ("title", about.title),
+                ("time_zone", about.time_zone),
+            ] {
+                if !said.is_empty() {
+                    entry.insert(what.into(), json!(said));
+                }
+            }
+            if let Some(status) = about.status {
+                let mut said = json!({ "text": format!("{} {}", status.emoji, status.text).trim() });
+                if let Some(until) = status.until_ms {
+                    said["until"] = json!(written(&self.lock().map_err(say)?.conn, until));
+                }
+                entry.insert("status".into(), said);
+            }
+            if !entry.is_empty() {
+                people.insert(person.username, Value::Object(entry));
+            }
+        }
+        Ok(people)
     }
 
     /// The chats Claude may see that are open to it now.

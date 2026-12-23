@@ -81,7 +81,7 @@ struct SafetyNumbersView: View {
             Avatar(title: chat.title, size: 44, stamp: true)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
-                    Text(chat.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    Text(model.name(of: chat)).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                     if let changed = chat.safetyChangedMs {
                         Text("Changed " + Date(timeIntervalSince1970: TimeInterval(changed) / 1000).formatted(.dateTime.day().month(.abbreviated)))
                             .font(.system(size: 11.5, weight: .bold))
@@ -144,7 +144,7 @@ struct SafetyNumberDetail: View {
                     ShapeSticker(kind: result == true ? .heart : .seal, size: 34, delay: 0.1)
                 }
                 .frame(width: 110, height: 64)
-                face(title, label: title)
+                face(title, label: model.name(title))
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 6)
@@ -192,7 +192,7 @@ struct SafetyNumberDetail: View {
                         .background(Palette.ink, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
                         Text("It's a match!").font(.display(19))
-                        Text("Just you and \(title) in this chat. Nobody in the middle.").font(.system(size: 13.5))
+                        Text("Just you and \(model.name(title)) in this chat. Nobody in the middle.").font(.system(size: 13.5))
                     }
                     Spacer(minLength: 0)
                 }
@@ -206,7 +206,7 @@ struct SafetyNumberDetail: View {
                 .accessibilityElement(children: .combine)
             } else if result == false {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("That's not \(title)'s code").font(.display(19))
+                    Text("That's not \(model.name(title))'s code").font(.display(19))
                     Text("Scan the code on their phone, in your chat with them. If it still doesn't match, keep anything sensitive for when you meet.")
                         .font(.system(size: 13.5))
                         .fixedSize(horizontal: false, vertical: true)
@@ -242,7 +242,7 @@ struct SafetyNumberDetail: View {
         }
         #if os(iOS)
         .fullScreenCover(isPresented: $scanning) {
-            SafetyScanner(name: title) { scanned in
+            SafetyScanner(name: model.name(title)) { scanned in
                 scanning = false
                 guard let number else { return }
                 let match = scanned.trimmingCharacters(in: .whitespacesAndNewlines) == number.qrPayload

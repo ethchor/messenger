@@ -18,11 +18,11 @@ struct ForwardSheet: View {
     private var chats: [ConversationSummary] {
         let all = model.conversations.filter { $0.active && !$0.blocked && $0.id != conversationId && !$0.vanishMode }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? all : all.filter { $0.title.lowercased().contains(q) }
+        return q.isEmpty ? all : all.filter { model.isCalled($0, q) }
     }
 
     private var quote: String {
-        if !message.text.isEmpty { return message.text }
+        if !message.text.isEmpty { return message.textInShort }
         let photos = message.attachments.filter { $0.kind == .photo }.count
         let videos = message.attachments.filter { $0.kind == .video }.count
         if photos + videos > 1 { return "Album · \(photos + videos) items" }
@@ -34,7 +34,7 @@ struct ForwardSheet: View {
     private var label: String {
         switch picked.count {
         case 0: "Pick a chat"
-        case 1: "Send to \(model.conversations.first { $0.id == picked[0] }?.title ?? "1 chat")"
+        case 1: "Send to \(model.chatName(picked[0]) ?? "1 chat")"
         default: "Send to \(picked.count) chats"
         }
     }
@@ -74,7 +74,7 @@ struct ForwardSheet: View {
                         Button { toggle(chat.id) } label: {
                             HStack(spacing: 14) {
                                 Avatar(title: chat.title, isGroup: chat.kind == .group, size: 40, stamp: true)
-                                Text(chat.title)
+                                Text(model.name(of: chat))
                                     .font(.system(size: 16, weight: .semibold))
                                     .lineLimit(1)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -138,7 +138,7 @@ struct ForwardSheet: View {
         working = true
         defer { working = false }
         do {
-            let names = picked.compactMap { id in model.conversations.first { $0.id == id }?.title }
+            let names = picked.compactMap { model.chatName($0) }
             try await model.forward(message.id, from: conversationId, to: picked)
             model.showToast("Forwarded to " + names.joined(separator: ", "))
             dismiss()

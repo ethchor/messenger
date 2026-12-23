@@ -162,7 +162,7 @@ struct MediaViewer: View {
             .buttonStyle(PressScale())
             .accessibilityLabel("Close")
             VStack(alignment: .leading, spacing: 1) {
-                Text(message.map { $0.outgoing ? "You" : $0.sender } ?? "")
+                Text(message.map { $0.outgoing ? "You" : model.name($0.sender) } ?? "")
                     .font(.system(size: 16, weight: .bold))
                 Text([message.map { Date(timeIntervalSince1970: TimeInterval($0.sentAtMs) / 1000).formatted(.relative(presentation: .named)) }, title.isEmpty ? nil : title]
                     .compactMap { $0 }.joined(separator: " · "))
@@ -189,8 +189,8 @@ struct MediaViewer: View {
     /// The caption, where we are in the album, and Reply, Love and Forward.
     private var bottomBar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let text = message?.text, !text.isEmpty {
-                Text(text).font(.system(size: 15)).lineLimit(4)
+            if let message, !message.text.isEmpty {
+                message.words(model, font: .system(size: 15), color: .white).font(.system(size: 15)).lineLimit(4)
             }
             if items.count > 1 {
                 HStack(spacing: 8) {

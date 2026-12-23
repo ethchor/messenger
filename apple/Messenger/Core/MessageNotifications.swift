@@ -172,8 +172,8 @@ final class MessageNotifications: NSObject {
             if previews {
                 content.title = note.title
                 switch (note.isGroup, note.threadRoot != nil) {
-                case (true, true): content.subtitle = "\(note.sender) in a thread"
-                case (true, false): content.subtitle = note.sender
+                case (true, true): content.subtitle = "\(note.senderName) in a thread"
+                case (true, false): content.subtitle = note.senderName
                 case (false, true): content.subtitle = "In a thread"
                 case (false, false): break
                 }

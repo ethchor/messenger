@@ -1,8 +1,9 @@
 import SwiftUI
 
-// Mentions: picking someone after "@", how a mention looks in a message and
-// on a chat's row, what a group notifies for, and keywords. The core finds
-// the mentions in a text; these screens only draw what it says.
+// Mentions: picking someone after "@", the mark on a chat's row, what a group
+// notifies for, and keywords. How one looks in a message is in
+// Formatting.swift. The core finds the mentions in a text; these screens only
+// draw what it says.
 
 // MARK: - While typing
 
@@ -10,6 +11,8 @@ import SwiftUI
 struct Mentionable: Equatable {
     /// Usernames, without ours.
     var people: [String] = []
+    /// What people go by, by username, for those who have a name.
+    var names: [String: String] = [:]
     /// How many people `@everyone` notifies. Nil where it isn't offered.
     var everyone: Int?
 }
@@ -89,7 +92,7 @@ final class MentionTyping {
     private func match() {
         var found: [String] = []
         if let typed, !closed {
-            found = here.people.filter { $0.hasPrefix(typed) }
+            found = here.people.filter { $0.hasPrefix(typed) || isNamed($0, typed) }
             // Last, so it isn't picked by accident.
             if here.everyone != nil, Self.everyone.hasPrefix(typed) { found.append(Self.everyone) }
             // The whole name is there: nothing left to pick.
@@ -103,6 +106,14 @@ final class MentionTyping {
         #endif
     }
 
+    /// Whether one of the words in someone's name starts with what's typed.
+    private func isNamed(_ username: String, _ typed: String) -> Bool {
+        guard !typed.isEmpty, let name = here.names[username] else { return false }
+        return name.split(separator: " ").contains {
+            $0.range(of: typed, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil
+        }
+    }
+
     /// Where typing left the cursor: behind what changed. SwiftUI says where
     /// it is only from iOS 18 and macOS 15 on.
     private static func cursor(from old: String, to new: String) -> Int {
@@ -114,6 +125,7 @@ final class MentionTyping {
 
 /// The people a name being typed could be: a card over the composer.
 struct MentionPicker: View {
+    @Environment(AppModel.self) private var model
     let typing: MentionTyping
     let pick: (String) -> Void
     @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 46
@@ -157,10 +169,13 @@ struct MentionPicker: View {
                 } else {
                     Avatar(title: name, size: 28, stamp: true)
                 }
-                Text(name)
+                Text(everyone ? name : model.bareName(name))
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(Palette.text)
                     .lineLimit(1)
+                if !everyone, model.bareName(name) != name {
+                    Text("@\(name)").font(.system(size: 13)).foregroundStyle(Palette.secondary).lineLimit(1)
+                }
                 Spacer(minLength: 8)
                 if everyone, let count = typing.here.everyone {
                     Text("Notifies all \(count)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
@@ -173,49 +188,6 @@ struct MentionPicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-// MARK: - In a message
-
-extension MessageView {
-    /// The text, with its mentions bold, what's for us bolder and on marigold,
-    /// and its links underlined.
-    var words: Text {
-        words(font: .body)
-    }
-
-    func words(font: Font, opensLinks: Bool = true) -> Text {
-        guard !runs.isEmpty else { return Text(text) }
-        var whole = AttributedString()
-        for run in runs {
-            var piece = AttributedString(run.text)
-            if run.forUs {
-                piece.font = font.weight(.heavy)
-                piece.foregroundColor = Palette.ink
-                piece.backgroundColor = Palette.marigold
-            } else if run.mention != nil {
-                piece.font = font.weight(.semibold)
-            }
-            if let link = run.link {
-                piece.underlineStyle = .single
-                // No language: the system would hyphenate a long address, and
-                // the hyphen looks like part of it.
-                piece.languageIdentifier = "zxx"
-                if opensLinks { piece.link = URL(string: link) }
-            }
-            whole.append(piece)
-        }
-        return Text(whole)
-    }
-
-    /// The text as it's read out: a mention is the person's name, a link the
-    /// site it goes to.
-    var spokenWords: String {
-        runs.isEmpty ? text : runs.map { run in
-            if let site = run.link.flatMap({ URL(string: $0)?.host() }) { return "link to \(site)" }
-            return run.mention ?? run.text
-        }.joined()
     }
 }
 

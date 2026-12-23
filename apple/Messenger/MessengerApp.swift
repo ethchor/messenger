@@ -66,6 +66,7 @@ struct MessengerApp: App {
             await model.backgroundRefresh()
         }
         #endif
+        .commands { FormatCommands() }
         #if os(macOS)
         .defaultSize(width: 960, height: 680)
         .commands {
@@ -204,6 +205,9 @@ struct RootView: View {
         // Read receipts only for what someone could have seen.
         .onChange(of: scenePhase == .active && !lock.locked, initial: true) { _, visible in
             model.setVisible(visible)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            Task { await model.noteTimeZone() }
         }
     }
 

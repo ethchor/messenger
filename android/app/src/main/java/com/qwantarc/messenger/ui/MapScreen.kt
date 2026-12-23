@@ -203,7 +203,7 @@ fun MapScreen(state: UiState, model: AppViewModel) {
                         inkFor(person.username, profiles).color(dark),
                         Modifier.offset { pinAt(point, 46.dp) }.alpha(if (stale) 0.75f else 1f)
                             .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { focus(m, person) },
-                        size = 46.dp, live = !stale, label = person.username + away,
+                        size = 46.dp, live = !stale, label = profiles.nameOf(person.username) + away,
                     ) { Avatar(person.username, size = 46) }
                 }
             }
@@ -218,7 +218,7 @@ fun MapScreen(state: UiState, model: AppViewModel) {
                 now = now,
                 onFocus = { person -> map?.let { focus(it, person) } },
                 onDirections = { person ->
-                    val label = Uri.encode(person.username)
+                    val label = Uri.encode(state.profiles.nameOf(person.username))
                     val uri = Uri.parse("geo:${person.latitude},${person.longitude}?q=${person.latitude},${person.longitude}($label)")
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
                 },
@@ -300,7 +300,7 @@ private fun PeoplePanel(
                     Avatar(person.username, size = 36)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(person.username, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(state.profiles.nameOf(person.username), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         val stale = now - person.measuredAtMs > STALE_MS
                         Text(
                             detail(person, me, now),
@@ -317,7 +317,7 @@ private fun PeoplePanel(
                         Spacer(Modifier.width(8.dp))
                     }
                     IconButton(onClick = { onDirections(person) }) {
-                        Icon(Glyphs.Directions, contentDescription = "Directions to ${person.username}", tint = MaterialTheme.colorScheme.primary)
+                        Icon(Glyphs.Directions, contentDescription = "Directions to ${state.profiles.nameOf(person.username)}", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -333,7 +333,8 @@ private fun PeoplePanel(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("You're sharing with ${share.title}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 2)
+                        val name = state.conversations.firstOrNull { it.id == share.conversationId }?.let { state.profiles.nameOf(it) } ?: share.title
+                        Text("You're sharing with $name", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 2)
                         Text(sharingUntilText(share.untilMs), fontSize = 13.sp, color = t.secondary)
                     }
                     Spacer(Modifier.width(8.dp))
