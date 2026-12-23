@@ -1,0 +1,771 @@
+//! Teams end to end (docs/TEAMS.md): real clients against a real server.
+//! A relay between them notes who each post wakes, and can pass the server
+//! off as the version from before all this.
+
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+
+use axum::{
+    body::{to_bytes, Body},
+    extract::{Request, State},
+    http::{Method, Response, StatusCode},
+    Router,
+};
+use messenger_core::{
+    AttachmentKind, Client, Error, MessageView, NewAttachment, NotificationLevel, PushTarget, MUTED_FOREVER,
+};
+use messenger_protocol::api::PostMessage;
+use rusqlite::{params, Connection};
+use tempfile::TempDir;
+
+const EVERYTHING: NotificationLevel = NotificationLevel::All;
+const FOR_US: NotificationLevel = NotificationLevel::ForUs;
+
+#[derive(Clone)]
+struct Relay {
+    server: String,
+    http: ureq::Agent,
+    /// The server is one from before mentions: it takes 100 wake tokens,
+    /// and doesn't say so.
+    old: Arc<AtomicBool>,
+    /// The wake tokens of each post that wakes someone.
+    wakes: Arc<Mutex<Vec<Vec<Vec<u8>>>>>,
+}
+
+impl Relay {
+    async fn pass(State(relay): State<Self>, request: Request) -> Response<Body> {
+        let answer = |status: StatusCode, body: Vec<u8>| {
+            let json = "application/json";
+            Response::builder().status(status).header("content-type", json).body(Body::from(body)).unwrap()
+        };
+        let old = relay.old.load(Ordering::Relaxed);
+        let (parts, body) = request.into_parts();
+        let body = to_bytes(body, usize::MAX).await.unwrap().to_vec();
+        if parts.method == Method::POST && parts.uri.path().ends_with("/messages") {
+            let post: PostMessage = serde_json::from_slice(&body).unwrap();
+            if old && post.wake.len() > 100 {
+                return answer(StatusCode::BAD_REQUEST, r#"{"error":"bad_request","message":"too many"}"#.into());
+            }
+            if !post.wake.is_empty() {
+                relay.wakes.lock().unwrap().push(post.wake);
+            }
+        }
+        if old && parts.uri.path() == "/v1/server" {
+            return answer(StatusCode::OK, r#"{"invite_only":false}"#.into());
+        }
+        let mut upstream = ureq::http::Request::builder().method(parts.method).uri(format!(
+            "{}{}",
+            relay.server,
+            parts.uri.path_and_query().unwrap()
+        ));
+        *upstream.headers_mut().unwrap() = parts.headers;
+        upstream.headers_mut().unwrap().remove("host");
+        let upstream = upstream.body(body).unwrap();
+        let (status, body) = tokio::task::spawn_blocking(move || {
+            let mut response = relay.http.run(upstream).unwrap();
+            (response.status(), response.body_mut().read_to_vec().unwrap())
+        })
+        .await
+        .unwrap();
+        answer(status, body)
+    }
+}
+
+struct Net {
+    url: String,
+    relay: Relay,
+    server_db: PathBuf,
+    dir: TempDir,
+    _runtime: tokio::runtime::Runtime,
+}
+
+impl Net {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let listen = || runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+        let server_db = dir.path().join("server.db");
+        let config = messenger_server::Config {
+            db_path: server_db.clone(),
+            retention: Duration::from_secs(3600),
+            push: Default::default(),
+            blobs: Default::default(),
+            rate_limits: false,
+            invite_only: false,
+            calls: None,
+        };
+        let listener = listen();
+        let relay = Relay {
+            server: format!("http://{}", listener.local_addr().unwrap()),
+            http: ureq::Agent::config_builder().http_status_as_error(false).build().into(),
+            old: Default::default(),
+            wakes: Default::default(),
+        };
+        runtime.spawn(messenger_server::serve(listener, config, std::future::pending()));
+        let listener = listen();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().fallback(Relay::pass).with_state(relay.clone());
+        runtime.spawn(async move { axum::serve(listener, app).await });
+        Self { url, relay, server_db, dir, _runtime: runtime }
+    }
+
+    fn open(&self, name: &str) -> Client {
+        Client::open(self.dir.path().join(name), &self.url).unwrap()
+    }
+
+    /// Someone new, with a phone that can be woken.
+    fn register(&self, name: &str) -> Client {
+        let client = self.open(name);
+        client.register(name).unwrap();
+        client.set_push_target(phone()).unwrap();
+        client
+    }
+
+    /// Links another device to `existing`'s account.
+    fn link(&self, existing: &Client, dir: &str, with_history: bool) -> Client {
+        let device = self.open(dir);
+        let code = device.begin_link(dir).unwrap();
+        existing.approve_link(&code, with_history).unwrap();
+        assert!(device.finish_link().unwrap());
+        device
+    }
+
+    /// These people in a group, with nothing unread.
+    fn group<const N: usize>(&self, names: [&str; N]) -> ([Client; N], String) {
+        let people = names.map(|name| self.register(name));
+        let others: Vec<String> = names[1..].iter().map(|n| n.to_string()).collect();
+        let group = people[0].create_group("Design", &others, "").unwrap();
+        settle(&people.each_ref());
+        read(&people.each_ref(), &group);
+        self.relay.wakes.lock().unwrap().clear();
+        (people, group)
+    }
+
+    /// A device's own database, for what only its owner can do.
+    fn db(&self, name: &str) -> Connection {
+        Connection::open(self.dir.path().join(name).join("messenger.db")).unwrap()
+    }
+
+    /// Who each post since the last look woke. Each person once, in an order
+    /// that says nothing about the message.
+    fn woken(&self) -> Vec<Vec<String>> {
+        let conn = Connection::open(&self.server_db).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT a.username FROM wake_tokens w JOIN accounts a USING (account_id) WHERE w.token = ?1")
+            .unwrap();
+        let posts = std::mem::take(&mut *self.relay.wakes.lock().unwrap());
+        posts
+            .into_iter()
+            .map(|tokens| {
+                assert!(tokens.windows(2).all(|pair| pair[0] < pair[1]), "in an order of their own: {tokens:?}");
+                let mut names: Vec<String> =
+                    tokens.iter().filter_map(|t| stmt.query_row(params![t], |r| r.get(0)).ok()).collect();
+                names.sort();
+                names
+            })
+            .collect()
+    }
+}
+
+fn phone() -> PushTarget {
+    PushTarget::Apns { token: (0..32).map(|_| rand_byte()).collect(), sandbox: true }
+}
+
+fn rand_byte() -> u8 {
+    use std::hash::{BuildHasher, Hasher};
+    std::collections::hash_map::RandomState::new().build_hasher().finish() as u8
+}
+
+/// Syncs every client a few times so all queued work and replies settle.
+fn settle(clients: &[&Client]) {
+    for _ in 0..4 {
+        for client in clients {
+            client.sync(0).unwrap();
+        }
+    }
+}
+
+fn message(client: &Client, group: &str, id: &str) -> MessageView {
+    let mut messages = client.messages(group, 100).unwrap();
+    for root in messages.clone().iter().filter(|m| m.thread.is_some()) {
+        messages.extend(client.thread_messages(group, &root.id, 100).unwrap().into_iter().skip(1));
+    }
+    messages.into_iter().find(|m| m.id == id).unwrap()
+}
+
+/// Who a message mentions, as `client` sees it.
+fn mentioned(client: &Client, group: &str, id: &str) -> Vec<String> {
+    message(client, group, id).runs.into_iter().filter_map(|r| r.mention).collect()
+}
+
+/// What in a message makes it for `client`.
+fn marked(client: &Client, group: &str, id: &str) -> Vec<String> {
+    message(client, group, id).runs.into_iter().filter(|r| r.for_us).map(|r| r.text).collect()
+}
+
+/// (unread, of those for us, on the app's icon)
+fn counts(client: &Client, group: &str) -> (u32, u32, u32) {
+    let chat = client.conversation(group).unwrap();
+    (chat.unread, chat.unread_for_us, chat.badge)
+}
+
+/// The texts it would notify for now.
+fn notified(client: &Client) -> Vec<String> {
+    client.take_notifications(100).unwrap().into_iter().map(|n| n.text).collect()
+}
+
+fn read(clients: &[&Client], group: &str) {
+    for client in clients {
+        client.mark_read(group).unwrap();
+        client.take_notifications(100).unwrap();
+    }
+}
+
+#[test]
+fn a_mention_reaches_the_person_it_names() {
+    let net = Net::new();
+    let ([alice, bob, carol, dave], group) = net.group(["alice", "bob", "carol", "dave"]);
+    let bobs_mac = net.link(&bob, "bob-mac", true);
+    let everyone = [&alice, &bob, &bobs_mac, &carol, &dave];
+    settle(&everyone);
+
+    let text = "Hi @Bob! Is @carol in? Not me@bob.com, nor @zoe.";
+    let id = alice.send_text(&group, text, None).unwrap();
+    settle(&everyone);
+    // Everyone sees the same names marked. Bob's stands out for bob, on both
+    // of his devices, and carol's for carol.
+    for (client, own) in [(&alice, ""), (&bob, "@Bob"), (&bobs_mac, "@Bob"), (&carol, "@carol"), (&dave, "")] {
+        assert_eq!(mentioned(client, &group, &id), ["bob", "carol"]);
+        assert_eq!(marked(client, &group, &id).concat(), own);
+        let message = message(client, &group, &id);
+        assert_eq!(message.text, text);
+        assert_eq!(message.runs.iter().map(|r| r.text.as_str()).collect::<String>(), text);
+        let unread = u32::from(!std::ptr::eq(client, &alice));
+        assert_eq!(counts(client, &group), (unread, u32::from(!own.is_empty()), unread));
+    }
+
+    // Read on one of bob's devices is read on the other.
+    bobs_mac.mark_read(&group).unwrap();
+    settle(&everyone);
+    assert_eq!(counts(&bob, &group), (0, 0, 0));
+
+    // Someone who has left isn't mentioned any more; a message without
+    // mentions has no pieces.
+    carol.leave_conversation(&group).unwrap();
+    settle(&everyone);
+    let id = bob.send_text(&group, "@carol isn't here, @alice", None).unwrap();
+    let plain = bob.send_text(&group, "Never mind", None).unwrap();
+    settle(&everyone);
+    for client in [&alice, &bob, &dave] {
+        assert_eq!(mentioned(client, &group, &id), ["alice"]);
+        assert!(message(client, &group, &plain).runs.is_empty());
+    }
+
+    // In a 1:1 chat everything is for the other person, and nothing is marked.
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    let id = alice.send_text(&chat, "@bob hello", None).unwrap();
+    settle(&everyone);
+    assert!(message(&bob, &chat, &id).runs.is_empty());
+    assert_eq!(counts(&bob, &chat), (1, 0, 1));
+}
+
+#[test]
+fn a_group_can_notify_only_for_mentions_and_replies() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let mac = net.link(&bob, "bob-mac", true);
+    let everyone = [&alice, &bob, &mac, &carol];
+    settle(&everyone);
+    bob.set_notification_level(&group, FOR_US).unwrap();
+    let ours = bob.send_text(&group, "Which blue?", None).unwrap();
+    settle(&everyone);
+    read(&everyone, &group);
+    for client in [&bob, &mac] {
+        assert_eq!(client.conversation(&group).unwrap().level, FOR_US);
+    }
+    assert_eq!(carol.conversation(&group).unwrap().level, EVERYTHING);
+
+    // What isn't for bob counts in the list, but not on the icon.
+    alice.send_text(&group, "Morning all", None).unwrap();
+    alice.send_text(&group, "@carol is back", None).unwrap();
+    alice.send_text(&group, "The darker one", Some(&ours)).unwrap();
+    alice.send_text(&group, "@bob, see?", None).unwrap();
+    alice.reply_in_thread(&group, &ours, "Or navy").unwrap();
+    alice.send_text(&group, "Lunch, @everyone", None).unwrap();
+    settle(&everyone);
+    for client in [&bob, &mac] {
+        assert_eq!(notified(client), ["The darker one", "@bob, see?", "Or navy", "Lunch, @everyone"]);
+        assert_eq!(counts(client, &group), (6, 4, 4));
+    }
+    // Carol hears everything but the reply in a thread she isn't in.
+    assert_eq!(notified(&carol).len(), 5);
+    assert_eq!(counts(&carol, &group), (5, 2, 5));
+
+    // Muted is silent whatever a message says, on the icon too; the list
+    // still shows that something's for him.
+    read(&everyone, &group);
+    bob.mute_conversation(&group, Some(MUTED_FOREVER)).unwrap();
+    settle(&everyone);
+    alice.send_text(&group, "@bob?", None).unwrap();
+    settle(&everyone);
+    for client in [&bob, &mac] {
+        assert!(notified(client).is_empty());
+        assert_eq!(counts(client, &group), (1, 1, 0));
+    }
+
+    // And back, from the other device.
+    bob.mute_conversation(&group, None).unwrap();
+    settle(&everyone);
+    mac.set_notification_level(&group, EVERYTHING).unwrap();
+    settle(&everyone);
+    alice.send_text(&group, "Anything new?", None).unwrap();
+    settle(&everyone);
+    for client in [&bob, &mac] {
+        assert_eq!(client.conversation(&group).unwrap().level, EVERYTHING);
+        assert_eq!(notified(client), ["Anything new?"]);
+    }
+
+    // A 1:1 chat has only the mute.
+    let chat = alice.start_direct_chat("bob").unwrap();
+    assert!(matches!(alice.set_notification_level(&chat, FOR_US), Err(Error::InvalidInput(_))));
+}
+
+/// What one device has read is read on the others, and nothing more: a
+/// device that slept shows what came after.
+#[test]
+fn a_device_that_slept_shows_what_nobody_read() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&bob, "bob-mac", true);
+    let everyone = [&alice, &bob, &mac];
+    settle(&everyone);
+    read(&everyone, &group);
+    settle(&everyone);
+    let root = alice.send_text(&group, "@bob, one", None).unwrap();
+    settle(&everyone);
+    // The Mac sleeps from here. Bob reads on the phone, and more comes.
+    bob.mark_read(&group).unwrap();
+    alice.send_text(&group, "two", None).unwrap();
+    bob.sync(0).unwrap();
+    bob.mark_read(&group).unwrap();
+    alice.send_text(&group, "@bob, three", None).unwrap();
+    alice.reply_in_thread(&group, &root, "@bob, four").unwrap();
+    alice.reply_in_thread(&group, &root, "@bob, five").unwrap();
+    settle(&[&mac]);
+    assert_eq!(counts(&mac, &group), (3, 3, 3));
+    assert_eq!(notified(&mac), ["@bob, three", "@bob, four", "@bob, five"]);
+
+    // Reading the thread takes what's in it off the chat's count too.
+    settle(&everyone);
+    assert_eq!(counts(&bob, &group), (3, 3, 3));
+    bob.mark_thread_read(&group, &root).unwrap();
+    alice.reply_in_thread(&group, &root, "@bob, six").unwrap();
+    settle(&everyone);
+    for client in [&bob, &mac] {
+        assert_eq!(counts(client, &group), (2, 2, 2));
+        assert_eq!(message(client, &group, &root).thread.unwrap().unread_count, 1);
+    }
+
+    // Deleted before it was read, there's nothing left to read.
+    let id = alice.send_text(&group, "@bob, oops", None).unwrap();
+    settle(&everyone);
+    assert_eq!(counts(&mac, &group), (3, 3, 3));
+    alice.delete_message(&group, &id).unwrap();
+    settle(&everyone);
+    for client in [&bob, &mac] {
+        assert_eq!(counts(client, &group), (2, 2, 2));
+    }
+}
+
+#[test]
+fn a_notification_goes_once_its_message_is_read_elsewhere_or_deleted() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let bobs_mac = net.link(&bob, "bob-mac", true);
+    let everyone = [&alice, &bob, &bobs_mac];
+    settle(&everyone);
+    read(&[&alice, &bob, &bobs_mac], &group);
+
+    let first = alice.send_text(&group, "one", None).unwrap();
+    let second = alice.send_text(&group, "two", None).unwrap();
+    let third = alice.send_text(&group, "three", None).unwrap();
+    settle(&everyone);
+    let shown: Vec<String> = bob.take_notifications(10).unwrap().into_iter().map(|n| n.message_id).collect();
+    assert_eq!(shown, [first.clone(), second.clone(), third.clone()]);
+    let mut still = bob.still_unread(&shown).unwrap();
+    still.sort();
+    let mut all = shown.clone();
+    all.sort();
+    assert_eq!(still, all, "nobody has read them");
+
+    alice.delete_message(&group, &second).unwrap();
+    settle(&everyone);
+    assert!(!bob.still_unread(&shown).unwrap().contains(&second), "it was deleted");
+    assert_eq!(bob.still_unread(&shown).unwrap().len(), 2);
+
+    bobs_mac.mark_read(&group).unwrap();
+    settle(&everyone);
+    assert!(bob.still_unread(&shown).unwrap().is_empty(), "read on the Mac");
+    // Anything else an app might ask about isn't a message.
+    assert!(bob.still_unread(&["call-1".into(), String::new()]).unwrap().is_empty());
+}
+
+#[test]
+fn keywords_count_as_a_mention() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&bob, "bob-mac", true);
+    let everyone = [&alice, &bob, &mac];
+    settle(&everyone);
+    bob.set_notification_level(&group, FOR_US).unwrap();
+    bob.add_keyword("Design  Review").unwrap();
+    mac.add_keyword("robert").unwrap();
+    settle(&everyone);
+    for client in [&bob, &mac] {
+        assert_eq!(client.keywords().unwrap(), ["design review", "robert"]);
+    }
+
+    let id = alice.send_text(&group, "The DESIGN review is at 3, @bob or Robert", None).unwrap();
+    alice.send_text(&group, "Redesign reviews are tomorrow", None).unwrap();
+    settle(&everyone);
+    for client in [&bob, &mac] {
+        assert_eq!(marked(client, &group, &id), ["DESIGN review", "@bob", "Robert"]);
+        assert_eq!(mentioned(client, &group, &id), ["bob"]);
+        assert_eq!(notified(client), ["The DESIGN review is at 3, @bob or Robert"]);
+    }
+    // They're bob's alone, and not for his own messages.
+    assert_eq!(marked(&alice, &group, &id), [""; 0]);
+    let own = bob.send_text(&group, "design review it is", None).unwrap();
+    settle(&everyone);
+    for client in [&bob, &mac] {
+        assert!(message(client, &group, &own).runs.is_empty());
+    }
+
+    // Taken out, it's a word like any other from then on.
+    mac.remove_keyword("DESIGN review").unwrap();
+    settle(&everyone);
+    let id = alice.send_text(&group, "Another design review", None).unwrap();
+    settle(&everyone);
+    assert_eq!(bob.keywords().unwrap(), ["robert"]);
+    assert!(message(&bob, &group, &id).runs.is_empty());
+    assert!(notified(&bob).is_empty());
+
+    for word in ["", "   ", "!?", &"long".repeat(20)] {
+        assert!(matches!(bob.add_keyword(word), Err(Error::InvalidInput(_))), "{word:?}");
+    }
+    for n in 0..messenger_core::MAX_KEYWORDS - 1 {
+        bob.add_keyword(&format!("word {n}")).unwrap();
+    }
+    assert!(matches!(bob.add_keyword("one more"), Err(Error::InvalidInput(_))));
+    bob.add_keyword("Robert").unwrap();
+}
+
+#[test]
+fn everyone_is_everyone() {
+    let net = Net::new();
+    let ([alice, bob, carol, dave, erin, frank], group) = net.group(["alice", "bob", "carol", "dave", "erin", "frank"]);
+    let everyone = [&alice, &bob, &carol, &dave, &erin, &frank];
+    for client in everyone {
+        client.set_notification_level(&group, FOR_US).unwrap();
+    }
+    let id = alice.send_text(&group, "@Everyone: lunch", None).unwrap();
+    settle(&everyone);
+    for client in &everyone[1..] {
+        assert_eq!(mentioned(client, &group, &id), ["everyone"]);
+        assert_eq!(marked(client, &group, &id), ["@Everyone"]);
+        assert_eq!(notified(client), ["@Everyone: lunch"]);
+    }
+    assert_eq!(marked(&alice, &group, &id), [""; 0]);
+
+    // In a thread, it's everyone in the thread.
+    let reply = bob.reply_in_thread(&group, &id, "Pizza, @everyone?").unwrap();
+    settle(&everyone);
+    assert_eq!(notified(&alice), ["Pizza, @everyone?"]);
+    assert_eq!(mentioned(&carol, &group, &reply), ["everyone"]);
+    for client in &everyone[2..] {
+        assert!(notified(client).is_empty());
+    }
+
+    // Six people is few enough to just send it; with a seventh it asks.
+    let text = "@everyone, look";
+    assert_eq!(alice.everyone_to_ask_about(&group, text).unwrap(), None);
+    net.register("grace");
+    alice.add_members(&group, &["grace".into()]).unwrap();
+    settle(&everyone);
+    assert_eq!(alice.everyone_to_ask_about(&group, text).unwrap(), Some(6));
+    assert_eq!(alice.everyone_to_ask_about(&group, "everyone, look").unwrap(), None);
+
+    // So nobody can have the name.
+    let taken = net.open("someone").register("Everyone");
+    assert!(matches!(taken, Err(Error::UsernameTaken)), "{taken:?}");
+}
+
+#[test]
+fn being_mentioned_in_a_thread_makes_you_follow_it() {
+    let net = Net::new();
+    let ([alice, bob, carol, dave], group) = net.group(["alice", "bob", "carol", "dave"]);
+    let everyone = [&alice, &bob, &carol, &dave];
+    let root = alice.send_text(&group, "Where shall we meet?", None).unwrap();
+    settle(&everyone);
+    read(&everyone, &group);
+    net.woken();
+
+    bob.reply_in_thread(&group, &root, "@carol knows a place").unwrap();
+    assert_eq!(net.woken(), [["alice", "carol"]]);
+    settle(&everyone);
+    assert_eq!(notified(&carol), ["@carol knows a place"]);
+    assert_eq!(counts(&carol, &group), (1, 1, 1));
+    // From then on the thread is hers too, though she hasn't said a word.
+    alice.reply_in_thread(&group, &root, "Does she?").unwrap();
+    assert_eq!(net.woken(), [["bob", "carol"]]);
+    settle(&everyone);
+    assert_eq!(notified(&carol), ["Does she?"]);
+    assert_eq!(counts(&carol, &group), (2, 2, 2));
+    assert!(notified(&dave).is_empty());
+    assert_eq!(counts(&dave, &group), (0, 0, 0));
+    // Reading the thread is enough to have seen them.
+    carol.mark_thread_read(&group, &root).unwrap();
+    assert_eq!(carol.conversation(&group).unwrap().unread_for_us, 0);
+
+    // Someone mentioned in the message a thread hangs off is in it too.
+    let root = alice.send_text(&group, "@dave, the lights?", None).unwrap();
+    settle(&everyone);
+    read(&everyone, &group);
+    net.woken();
+    bob.reply_in_thread(&group, &root, "Flickering again").unwrap();
+    assert_eq!(net.woken(), [["alice", "dave"]]);
+    settle(&everyone);
+    assert_eq!(notified(&dave), ["Flickering again"]);
+}
+
+#[test]
+fn an_edit_changes_who_is_mentioned() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    for client in everyone {
+        client.set_notification_level(&group, FOR_US).unwrap();
+    }
+    let id = alice.send_text(&group, "@bob, can you look?", None).unwrap();
+    settle(&everyone);
+    assert_eq!(counts(&bob, &group), (1, 1, 1));
+
+    // It wasn't for bob after all. Carol's name is marked, but an edit
+    // tells nobody.
+    alice.edit_message(&group, &id, "@carol, can you look?").unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(mentioned(client, &group, &id), ["carol"]);
+    }
+    assert_eq!(marked(&carol, &group, &id), ["@carol"]);
+    assert!(notified(&bob).is_empty() && notified(&carol).is_empty());
+    assert_eq!((counts(&bob, &group).1, counts(&carol, &group).1), (0, 0));
+
+    // A typo fixed leaves it for whom it was.
+    let id = alice.send_text(&group, "@bob, adn this?", None).unwrap();
+    settle(&everyone);
+    alice.edit_message(&group, &id, "And this, @bob?").unwrap();
+    settle(&everyone);
+    assert_eq!(notified(&bob), ["And this, @bob?"]);
+    assert_eq!(counts(&bob, &group).1, 1);
+
+    // Deleted, it's for nobody.
+    alice.delete_message(&group, &id).unwrap();
+    settle(&everyone);
+    assert!(message(&bob, &group, &id).runs.is_empty());
+    assert_eq!(counts(&bob, &group).1, 0);
+}
+
+#[test]
+fn captions_mention_and_forwarded_copies_dont() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let path = net.dir.path().join("plan.pdf");
+    std::fs::write(&path, vec![7; 5000]).unwrap();
+    let file = NewAttachment {
+        path: path.to_str().unwrap().into(),
+        kind: AttachmentKind::File,
+        content_type: "application/pdf".into(),
+        file_name: "plan.pdf".into(),
+        width: 0,
+        height: 0,
+        duration_ms: 0,
+        thumbnail: None,
+        waveform: Vec::new(),
+    };
+    let id = alice.send_media(&group, "@bob, the plan", vec![file], None, false).unwrap();
+    alice.send_pending().unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(mentioned(client, &group, &id), ["bob"]);
+    }
+    assert_eq!(counts(&bob, &group), (1, 1, 1));
+    read(&everyone, &group);
+
+    // Passed on, text and files keep what they say, but it wasn't written
+    // for the people there.
+    let text = alice.send_text(&group, "@bob, and a word", None).unwrap();
+    settle(&everyone);
+    read(&everyone, &group);
+    for original in [&id, &text] {
+        let copy = alice.forward_message(&group, original, std::slice::from_ref(&group)).unwrap().remove(0);
+        alice.send_pending().unwrap();
+        settle(&everyone);
+        for client in everyone {
+            let copy = message(client, &group, &copy);
+            assert!(copy.forwarded && copy.runs.is_empty(), "{copy:?}");
+        }
+        assert_eq!(counts(&bob, &group).1, 0);
+    }
+}
+
+#[test]
+fn someone_blocked_cant_get_through_with_a_mention() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    bob.set_blocked("alice", true).unwrap();
+    let id = alice.send_text(&group, "@bob @everyone", None).unwrap();
+    settle(&everyone);
+    assert_eq!(counts(&bob, &group), (0, 0, 0));
+    assert!(notified(&bob).is_empty());
+    assert_eq!(counts(&carol, &group), (1, 1, 1));
+    // Unblocked, what she said meanwhile stays unsaid.
+    bob.set_blocked("alice", false).unwrap();
+    settle(&everyone);
+    assert!(!bob.messages(&group, 100).unwrap().iter().any(|m| m.id == id));
+}
+
+#[test]
+fn another_device_knows_what_was_for_us_and_our_settings() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    bob.add_keyword("launch").unwrap();
+    bob.set_notification_level(&group, FOR_US).unwrap();
+    let ours = bob.send_text(&group, "Friday?", None).unwrap();
+    settle(&[&alice, &bob]);
+    alice.send_text(&group, "@bob, this one's old", None).unwrap();
+    settle(&[&alice, &bob]);
+    read(&[&bob], &group);
+    let launch = alice.send_text(&group, "It's the launch", None).unwrap();
+    alice.send_text(&group, "Friday it is", Some(&ours)).unwrap();
+    alice.send_text(&group, "Bye", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(counts(&bob, &group), (3, 2, 2));
+
+    // With the history: the marks, and which of the unread are for us.
+    let mac = net.link(&bob, "bob-mac", true);
+    assert_eq!(marked(&mac, &group, &launch), ["launch"]);
+    let chat = mac.conversation(&group).unwrap();
+    assert_eq!((chat.unread, chat.unread_for_us, chat.level), (3, 2, FOR_US));
+
+    // Started fresh: no messages, but the settings are ours all the same.
+    let tablet = net.link(&bob, "bob-tablet", false);
+    settle(&[&alice, &bob, &mac, &tablet]);
+    assert_eq!(tablet.keywords().unwrap(), ["launch"]);
+    assert_eq!(tablet.conversation(&group).unwrap().level, FOR_US);
+}
+
+#[test]
+fn a_device_updated_later_catches_up_with_the_settings() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&bob, "bob-mac", true);
+    settle(&[&alice, &bob, &mac]);
+    bob.add_keyword("launch").unwrap();
+    bob.add_keyword("party").unwrap();
+    bob.set_notification_level(&group, FOR_US).unwrap();
+    settle(&[&alice, &bob, &mac]);
+    bob.remove_keyword("party").unwrap();
+    settle(&[&alice, &bob, &mac]);
+    // As if the Mac's app had been an older one so far: it kept none of it.
+    let conn = net.db("bob-mac");
+    conn.execute_batch("DELETE FROM settings; DELETE FROM meta WHERE key = 'settings_asked'").unwrap();
+    assert!(mac.keywords().unwrap().is_empty());
+    settle(&[&alice, &bob, &mac]);
+    assert_eq!(mac.keywords().unwrap(), ["launch"]);
+    assert_eq!(mac.conversation(&group).unwrap().level, FOR_US);
+
+    // The Mac was off while the phone changed its mind. Whatever each says
+    // when, the last change is what both end up with.
+    bob.remove_keyword("launch").unwrap();
+    bob.set_notification_level(&group, EVERYTHING).unwrap();
+    bob.sync(0).unwrap();
+    conn.execute("DELETE FROM meta WHERE key = 'settings_asked'", []).unwrap();
+    net.db("bob").execute("DELETE FROM meta WHERE key = 'settings_asked'", []).unwrap();
+    settle(&[&mac, &bob, &alice]);
+    for client in [&bob, &mac] {
+        assert!(client.keywords().unwrap().is_empty());
+        assert_eq!(client.conversation(&group).unwrap().level, EVERYTHING);
+    }
+}
+
+#[test]
+fn a_message_wakes_each_person_once() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let ipad = net.link(&bob, "bob-ipad", true);
+    for device in [&mac, &ipad] {
+        device.set_push_target(phone()).unwrap();
+    }
+    settle(&[&alice, &mac, &bob, &ipad, &carol]);
+    net.woken();
+    alice.send_text(&group, "@carol first, or so it seems", None).unwrap();
+    // Alice's own Mac too, and bob once for his two devices.
+    assert_eq!(net.woken(), [["alice", "bob", "carol"]]);
+}
+
+/// A group with more people than a post could wake so far.
+#[test]
+fn whom_a_message_is_for_is_woken_even_when_not_everyone_can_be() {
+    let net = Net::new();
+    let ([alice, bob, carol, dave], group) = net.group(["alice", "bob", "carol", "dave"]);
+    let everyone = [&alice, &bob, &carol, &dave];
+    let from_carol = carol.send_text(&group, "Who has the key?", None).unwrap();
+    settle(&everyone);
+    // 150 more whose devices alice could wake, all ahead of the real ones.
+    let conn = net.db("alice");
+    for n in 0..150u8 {
+        let (account, token) = ([[0, n]; 8].concat(), [[0, n]; 16].concat());
+        conn.execute(
+            "INSERT INTO wake_tokens (conversation_id, account_id, device_id, username, token, updated_at) \
+             SELECT DISTINCT conversation_id, ?1, x'', 'extra', substr(?2, 1, length(token)), 0 FROM wake_tokens",
+            params![account, token],
+        )
+        .unwrap();
+    }
+    let woken = |net: &Net| {
+        let sent: Vec<usize> = net.relay.wakes.lock().unwrap().iter().map(Vec::len).collect();
+        (sent, net.woken())
+    };
+    woken(&net);
+
+    // A server from before: 100 at most, and those it's for are among them.
+    net.relay.old.store(true, Ordering::Relaxed);
+    alice.send_text(&group, "Ask @dave", Some(&from_carol)).unwrap();
+    assert_eq!(woken(&net), (vec![100], vec![vec!["carol".into(), "dave".into()]]));
+    // It's asked again only a day later, so it can be updated any time.
+    net.relay.old.store(false, Ordering::Relaxed);
+    alice.send_text(&group, "Or @bob", None).unwrap();
+    assert_eq!(woken(&net), (vec![100], vec![vec!["bob".into()]]));
+    alice.skip_time(25 * 3600 * 1000);
+    alice.send_text(&group, "Anyone?", None).unwrap();
+    assert_eq!(woken(&net), (vec![153], vec![vec!["bob".into(), "carol".into(), "dave".into()]]));
+
+    // Back to the older version: the first try fails, the next one fits.
+    net.relay.old.store(true, Ordering::Relaxed);
+    alice.send_text(&group, "Still there, @dave?", None).unwrap();
+    assert_eq!(woken(&net).0, [0; 0]);
+    settle(&everyone);
+    assert_eq!(woken(&net).1[0], ["dave"]);
+    assert_eq!(dave.messages(&group, 1).unwrap()[0].text, "Still there, @dave?");
+}

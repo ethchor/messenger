@@ -31,12 +31,13 @@ In each MLS group, an account has one member (a leaf) per device. A member's cre
 
 - **Sending:** a message is encrypted once for the group, so it reaches every device of everyone in the chat. Your own other devices see it as your message.
 - **Starting a chat with someone:** you claim one key package for each of their devices and add them all.
-- **Read marks:** opening a chat on one device sends a read mark that your other devices also apply.
+- **Read marks:** opening a chat or a thread on one device sends a read mark that your other devices also apply. It says how far you read, so a device that was asleep doesn't mark what came later as read; and if a device hasn't got that far yet, the mark waits until it has.
 
 ### A private group of your own devices
 
 All your devices share one extra MLS group, never shown as a chat. It carries what isn't a chat message:
 - pins, archive, mute, lock and blocks;
+- what each group notifies for, and your keywords ([TEAMS.md](TEAMS.md));
 - the chat paper and your profile;
 - vanish-mode clean-ups;
 - a new device's arrival.

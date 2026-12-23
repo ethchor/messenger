@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     api::RequestSigner,
     client::{active_conversation, meta_key, parse_id, queue_content, reply_target, Client},
-    keys,
+    keys, mentions,
     store::{self, attachment_state, message_status, AttachmentRow, NewMessage},
     Error, Result,
 };
@@ -537,6 +537,17 @@ impl Client {
         reply_to: Option<&str>,
         in_thread: bool,
     ) -> Result<String> {
+        self.keep_media(conversation_id, caption, attachments, (reply_to, in_thread), false)
+    }
+
+    fn keep_media(
+        &self,
+        conversation_id: &str,
+        caption: &str,
+        attachments: Vec<NewAttachment>,
+        (reply_to, in_thread): (Option<&str>, bool),
+        forwarded: bool,
+    ) -> Result<String> {
         let caption = caption.trim_end();
         if attachments.is_empty() {
             return Err(Error::InvalidInput("nothing to send".into()));
@@ -624,6 +635,13 @@ impl Client {
                 for row in &rows {
                     store::insert_attachment(ctx.conn, row)?;
                 }
+                if forwarded {
+                    store::mark_forwarded_message(ctx.conn, &conv.id, &content_id)?;
+                } else {
+                    // They go out with the message, once its files are up.
+                    let found = mentions::in_our_text(ctx, &conv, caption)?;
+                    mentions::keep(ctx.conn, &conv.id, &content_id, &found)?;
+                }
                 if store::is_vanish(ctx.conn, &conv.id)? {
                     store::mark_vanish_message(ctx.conn, &conv.id, &content_id)?;
                 }
@@ -707,6 +725,7 @@ impl Client {
                     attachments: rows.iter().map(to_proto).collect(),
                     vanish: store::is_vanish_message(ctx.conn, conversation, content_id)?,
                     forwarded: store::is_forwarded_message(ctx.conn, conversation, content_id)?,
+                    mentions: mentions::to_proto(&mentions::of_message(ctx.conn, conversation, content_id)?),
                 })),
             };
             let row = queue_content(ctx, &conv, &content, false)?;
@@ -795,12 +814,7 @@ impl Client {
                     waveform: row.waveform.clone().unwrap_or_default(),
                 });
             }
-            let id = self.send_media(target, &text, attachments, None, false)?;
-            {
-                let state = self.lock()?;
-                store::mark_forwarded_message(&state.conn, &parse_id(target)?, &parse_id(&id)?)?;
-            }
-            ids.push(id);
+            ids.push(self.keep_media(target, &text, attachments, (None, false), true)?);
         }
         Ok(ids)
     }

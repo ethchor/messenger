@@ -17,7 +17,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
     AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind, ConversationSummary, LocationFix,
-    MessageStatus, MessageView, NewAttachment, PrivacySettings, PushTarget,
+    MessageStatus, MessageView, NewAttachment, NotificationLevel, PrivacySettings, PushTarget,
 };
 
 #[derive(Debug, Parser)]
@@ -241,6 +241,12 @@ enum Command {
     Archive { conversation: String, state: Toggle },
     /// Mute a chat: for 8h, 1w or always; `off` unmutes.
     Mute { conversation: String, r#for: String },
+    /// Set what a group notifies for: everything, or only mentions and replies.
+    Notify { conversation: String, about: About },
+    /// Count a word as a mention of you, or stop.
+    Keyword { word: String, state: Toggle },
+    /// The words that count as a mention of you.
+    Keywords,
     /// Lock a chat behind the device's own unlock, or unlock it.
     Lock { conversation: String, state: Toggle },
     /// Show a chat as unread until it's opened.
@@ -292,6 +298,12 @@ enum Command {
 enum Toggle {
     On,
     Off,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum About {
+    All,
+    Mentions,
 }
 
 impl Toggle {
@@ -668,6 +680,20 @@ fn main() -> Result<()> {
             };
             client.mute_conversation(&id, until)?;
         }
+        Command::Notify { conversation, about } => {
+            let level = match about {
+                About::All => NotificationLevel::All,
+                About::Mentions => NotificationLevel::ForUs,
+            };
+            client.set_notification_level(&resolve(&client, &conversation)?, level)?;
+        }
+        Command::Keyword { word, state: Toggle::On } => client.add_keyword(&word)?,
+        Command::Keyword { word, state: Toggle::Off } => client.remove_keyword(&word)?,
+        Command::Keywords => {
+            for word in client.keywords()? {
+                println!("{word}");
+            }
+        }
         Command::Lock { conversation, state } => client.set_locked(&resolve(&client, &conversation)?, state.on())?,
         Command::Unread { conversation } => client.mark_unread(&resolve(&client, &conversation)?)?,
         Command::Block { username, state } => client.set_blocked(&username, state.on())?,
@@ -801,7 +827,11 @@ fn print_conversation(c: &ConversationSummary) {
         ConversationKind::Direct => "1:1".to_string(),
         ConversationKind::Group => format!("group of {}", c.member_count),
     };
-    let unread = if c.unread > 0 { format!(" [{} unread]", c.unread) } else { String::new() };
+    let unread = match (c.unread, c.unread_for_us) {
+        (0, _) => String::new(),
+        (unread, 0) => format!(" [{unread} unread]"),
+        (unread, for_us) => format!(" [{unread} unread, {for_us} for you]"),
+    };
     let state = if c.leaving {
         " (leaving)"
     } else if c.active {
@@ -826,12 +856,13 @@ fn print_message(m: &MessageView) {
         _ => "",
     };
     let edited = if m.edited { " (edited)" } else { "" };
+    let for_us = if m.runs.iter().any(|r| r.for_us) { " (mentions you)" } else { "" };
     let text = if m.deleted { "Message deleted".to_string() } else { m.text.clone() };
     if let Some(reply) = &m.reply_to {
         println!("          ↳ {}: {}", reply.sender, reply.text);
     }
     let reactions: String = m.reactions.iter().map(|r| format!(" {}{}", r.emoji, r.count)).collect();
-    println!("{}  {}: {text}{edited}{status}{reactions}", &m.id[..8], m.sender);
+    println!("{}  {}: {text}{for_us}{edited}{status}{reactions}", &m.id[..8], m.sender);
     for a in &m.attachments {
         let kind = match a.kind {
             AttachmentKind::Photo => "photo",

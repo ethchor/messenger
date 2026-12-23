@@ -309,12 +309,13 @@ struct ConversationListView: View {
 
 /// The chips over the chat list.
 enum ChatFilter: CaseIterable {
-    case all, unread, groups, archived
+    case all, unread, mentions, groups, archived
 
     var title: String {
         switch self {
         case .all: "All"
         case .unread: "Unread"
+        case .mentions: "Mentions"
         case .groups: "Groups"
         case .archived: "Archived"
         }
@@ -324,6 +325,7 @@ enum ChatFilter: CaseIterable {
         switch self {
         case .all: "Everyone"
         case .unread: "Unread"
+        case .mentions: "Mentions"
         case .groups: "Groups"
         case .archived: "Archived"
         }
@@ -333,6 +335,7 @@ enum ChatFilter: CaseIterable {
         switch self {
         case .all: "No chats here yet."
         case .unread: "All caught up. Go do something fun."
+        case .mentions: "Nobody needs you right now."
         case .groups: "No groups yet. Tap + to start one."
         case .archived: "Nothing archived. Swipe a chat left to tuck it away."
         }
@@ -342,6 +345,8 @@ enum ChatFilter: CaseIterable {
         switch self {
         case .all: !chat.archived
         case .unread: !chat.archived && (chat.unread > 0 || chat.markedUnread)
+        // Archived ones too: there's something for you in them.
+        case .mentions: chat.unreadForUs > 0
         case .groups: !chat.archived && chat.kind == .group
         case .archived: chat.archived
         }
@@ -440,10 +445,20 @@ extension ConversationListView {
     }
 
     private var filterChips: some View {
-        HStack(spacing: wide ? 6 : 8) {
+        HStack(spacing: wide ? 5 : 8) {
             ForEach(ChatFilter.allCases, id: \.self) { item in
-                FilterChip(title: item.title, count: count(for: item), selected: filter == item) { filter = item }
-                    .fixedSize()
+                let chats = count(for: item)
+                Group {
+                    if wide && item == .mentions {
+                        // Short, so all five fit in a sidebar; it lights up instead of counting.
+                        FilterChip(title: "@", lit: chats > 0, selected: filter == item) { filter = item }
+                            .help(item.title)
+                    } else {
+                        FilterChip(title: item.title, count: chats, selected: filter == item) { filter = item }
+                    }
+                }
+                .fixedSize()
+                .accessibilityLabel(chats > 0 ? "\(item.title), \(chats)" : item.title)
             }
         }
         .padding(.horizontal, wide ? 16 : 20)
@@ -501,7 +516,7 @@ extension ConversationListView {
     /// The number on a chip: unread chats, and archived ones.
     private func count(for item: ChatFilter) -> Int {
         switch item {
-        case .unread: model.conversations.filter { ChatFilter.unread.includes($0) }.count
+        case .unread, .mentions: model.conversations.filter { item.includes($0) }.count
         case .archived: model.conversations.filter(\.archived).count
         case .all, .groups: 0
         }
@@ -655,6 +670,10 @@ struct ConversationRow: View {
                     .font(.system(size: compact ? previewSize * 13.5 / 15 : previewSize, weight: hasUnread || hasCall ? .semibold : .regular))
                     .lineLimit(2)
                     Spacer(minLength: 0)
+                    // In a muted chat too: it's for you.
+                    if conversation.unreadForUs > 0 {
+                        MentionBadge(count: Int(conversation.unreadForUs))
+                    }
                     // Muted chats count in grey.
                     if hasUnread {
                         UnreadBadge(count: Int(conversation.unread), muted: conversation.mutedUntilMs != nil)
@@ -1163,8 +1182,9 @@ struct PinnedCard: View {
                 Avatar(title: chat.title, isGroup: chat.kind == .group, size: 52, stamp: true)
                     .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Palette.ink, lineWidth: 1.5))
                 if unread {
-                    Text("\(chat.unread)")
+                    Text(chat.unreadForUs > 0 ? "@ \(chat.unread)" : "\(chat.unread)")
                         .font(.system(size: 12.5, weight: .bold))
+                        .accessibilityLabel(chat.unreadForUs > 0 ? "\(chat.unread) unread, \(chat.unreadForUs) for you" : "\(chat.unread) unread")
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .frame(minWidth: 24, minHeight: 24)

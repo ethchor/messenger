@@ -1,5 +1,6 @@
 //! App tables next to OpenMLS's own tables in the same SQLite file.
 
+use messenger_protocol::v1::setting::Kind;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::{Error, Result};
@@ -382,25 +383,90 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE call_devices ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE call_devices ADD COLUMN camera INTEGER NOT NULL DEFAULT 0;
     "#,
+    // 18: mentions (see mentions.rs), and settings all our devices share
+    // (see settings.rs).
+    r#"
+    -- Who a message's text mentions, and where our keywords are in it.
+    CREATE TABLE mentions (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        start           INTEGER NOT NULL,      -- in the text's UTF-8 bytes
+        length          INTEGER NOT NULL,
+        kind            INTEGER NOT NULL,      -- see mentions::kind
+        account_id      BLOB NOT NULL,         -- empty unless it's a person
+        username        TEXT NOT NULL,
+        PRIMARY KEY (conversation_id, content_id, start)
+    );
+    -- Messages in groups that are for us, and why.
+    CREATE TABLE for_us (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        why             INTEGER NOT NULL,      -- see mentions::why
+        PRIMARY KEY (conversation_id, content_id)
+    );
+    CREATE TABLE settings (
+        kind       INTEGER NOT NULL,           -- the protocol's Setting.Kind
+        item       BLOB NOT NULL,              -- the chat or word it's about
+        value      BLOB NOT NULL,              -- empty: not set (any more)
+        changed_at INTEGER NOT NULL,
+        PRIMARY KEY (kind, item)
+    ) WITHOUT ROWID;
+    -- What came before: replies to our messages, and in threads we're in.
+    INSERT INTO for_us (conversation_id, content_id, why)
+        SELECT m.conversation_id, m.content_id, CASE WHEN r.outgoing = 1 THEN 4 ELSE 5 END
+        FROM messages m JOIN conversations c ON c.id = m.conversation_id AND c.kind = 2
+        LEFT JOIN messages r ON r.conversation_id = m.conversation_id AND r.content_id = m.reply_to
+        WHERE m.outgoing = 0 AND m.system = 0 AND m.deleted = 0 AND (r.outgoing = 1 OR EXISTS (
+            SELECT 1 FROM messages t WHERE t.conversation_id = m.conversation_id AND t.outgoing = 1
+            AND (t.thread_root = m.thread_root OR t.content_id = m.thread_root)));
+    -- Which messages are unread. Only how many was known: they're the latest
+    -- that count.
+    ALTER TABLE messages ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;
+    UPDATE messages SET unread = 1 WHERE deleted = 0 AND local_id IN (
+        SELECT n.local_id FROM (
+            SELECT m.local_id, c.unread, ROW_NUMBER() OVER (
+                PARTITION BY m.conversation_id ORDER BY m.system, m.local_id DESC) AS nth
+            FROM messages m JOIN conversations c ON c.id = m.conversation_id AND c.unread > 0
+            WHERE m.outgoing = 0 AND (c.kind != 2 OR m.thread_root IS NULL OR EXISTS (
+                SELECT 1 FROM for_us f WHERE f.conversation_id = m.conversation_id AND f.content_id = m.content_id))
+        ) n WHERE n.nth <= n.unread);
+    CREATE INDEX messages_unread ON messages(conversation_id) WHERE unread = 1;
+    UPDATE conversations SET unread = (
+        SELECT COUNT(*) FROM messages m WHERE m.conversation_id = conversations.id AND m.unread = 1);
+    -- Chats and threads another of our devices has read further than this one
+    -- has got yet.
+    CREATE TABLE read_ahead (
+        conversation_id BLOB NOT NULL,
+        thread          BLOB NOT NULL,         -- its first message; empty: the chat
+        epoch           INTEGER NOT NULL,
+        seq             INTEGER NOT NULL,
+        PRIMARY KEY (conversation_id, thread)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
-/// Where a note made on this device goes: just after the newest message
-/// that has its place, so things sent later still come after it.
+/// Where a note made on this device goes: after everything that has come in,
+/// so things sent later still come after it.
 pub fn latest_position(conn: &Connection, conversation_id: &[u8]) -> Result<(u64, u64)> {
-    let found: Option<(i64, i64)> = conn
-        .query_row(
-            "SELECT epoch, seq FROM messages WHERE conversation_id = ?1 AND seq IS NOT NULL \
-             ORDER BY epoch DESC, seq DESC, local_id DESC LIMIT 1",
-            params![conversation_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
-    Ok(found.map(|(e, s)| (e as u64, s as u64)).unwrap_or((0, 0)))
+    let mut latest = (0i64, 0i64);
+    for place in [
+        "SELECT epoch, seq FROM messages WHERE conversation_id = ?1 AND seq IS NOT NULL \
+         ORDER BY epoch DESC, seq DESC, local_id DESC LIMIT 1",
+        "SELECT epoch, cursor FROM conversations WHERE id = ?1",
+    ] {
+        let found = conn.query_row(place, params![conversation_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+        latest = latest.max(found.unwrap_or_default());
+    }
+    Ok((latest.0 as u64, latest.1 as u64))
 }
 
 fn migrate(conn: &mut Connection) -> Result<()> {
+    migrate_to(conn, MIGRATIONS.len())
+}
+
+fn migrate_to(conn: &mut Connection, target: usize) -> Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    for (index, sql) in MIGRATIONS.iter().enumerate().skip(version.max(0) as usize) {
+    for (index, sql) in MIGRATIONS.iter().enumerate().take(target).skip(version.max(0) as usize) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (index + 1) as i64)?;
@@ -750,6 +816,7 @@ pub fn delete_vanished(conn: &Connection, conversation_id: &[u8], seen_only: boo
             params![conversation_id, content_id],
         )?;
     }
+    count_unread(conn, conversation_id)?;
     Ok(paths)
 }
 
@@ -834,7 +901,7 @@ pub fn clear_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         let rows = stmt.query_map(params![id], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    for table in ["messages", "reactions", "read_receipts", "attachments"] {
+    for table in ["messages", "reactions", "read_receipts", "attachments", "mentions", "for_us"] {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
     conn.execute("UPDATE conversations SET unread = 0 WHERE id = ?1", params![id])?;
@@ -844,9 +911,19 @@ pub fn clear_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
 /// Removes an ended chat from this device altogether. Returns its files' paths.
 pub fn purge_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
     let paths = clear_conversation(conn, id)?;
-    for table in ["outbox", "ops", "locations", "location_shares", "wake_tokens", "conversation_prefs", "vanish_mode"] {
+    for table in [
+        "outbox",
+        "ops",
+        "locations",
+        "location_shares",
+        "wake_tokens",
+        "conversation_prefs",
+        "vanish_mode",
+        "read_ahead",
+    ] {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
+    conn.execute("DELETE FROM settings WHERE kind = ?1 AND item = ?2", params![Kind::Level as i32, id])?;
     conn.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
     Ok(paths)
 }
@@ -922,6 +999,9 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
         }
         conn.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
+    }
+    if !old.is_empty() {
+        count_unread(conn, into)?;
     }
     Ok(old.len())
 }
@@ -1109,11 +1189,12 @@ pub fn fold_merged(conn: &Connection) -> Result<(Vec<Vec<u8>>, Vec<String>)> {
         }
         if moved > 0 {
             conn.execute(
-                "UPDATE conversations SET unread = unread + (SELECT unread FROM conversations WHERE id = ?1), \
+                "UPDATE conversations SET \
                  updated_at = MAX(updated_at, (SELECT updated_at FROM conversations WHERE id = ?1)) WHERE id = ?2",
                 params![from, into],
             )?;
-            conn.execute("UPDATE conversations SET unread = 0 WHERE id = ?1", params![from])?;
+            count_unread(conn, &from)?;
+            count_unread(conn, &into)?;
             changed.push(into.clone());
         }
         if !active {
@@ -1145,19 +1226,126 @@ pub fn update_position(conn: &Connection, c: &ConversationRow) -> Result<()> {
     Ok(())
 }
 
-pub fn touch_conversation(conn: &Connection, id: &[u8], unread_delta: i64) -> Result<()> {
+/// Something happened in a chat: it moves up in the list. With `unread` 1,
+/// the message just added is unread.
+pub fn touch_conversation(conn: &Connection, id: &[u8], unread: i64) -> Result<()> {
+    conn.execute("UPDATE conversations SET updated_at = ?2 WHERE id = ?1", params![id, now_ms()])?;
+    if unread > 0 {
+        conn.execute(
+            "UPDATE messages SET unread = 1 \
+             WHERE local_id = (SELECT MAX(local_id) FROM messages) AND conversation_id = ?1",
+            params![id],
+        )?;
+        count_unread(conn, id)?;
+    }
+    Ok(())
+}
+
+/// Counts a chat's unread messages, after that changed for any of them.
+fn count_unread(conn: &Connection, id: &[u8]) -> Result<()> {
+    conn.prepare_cached(
+        "UPDATE conversations SET unread = \
+             (SELECT COUNT(*) FROM messages WHERE conversation_id = ?1 AND unread = 1) WHERE id = ?1",
+    )?
+    .execute(params![id])?;
+    Ok(())
+}
+
+/// A place in a chat, in the server's order: an epoch, and a number in that
+/// epoch's mailbox.
+pub type Place = (u64, u64);
+
+/// SQL condition: a message is at the place (`?2`, `?3`) or before it. Any
+/// message, without a place.
+const UP_TO: &str = "(?2 IS NULL OR (epoch, seq) <= (?2, ?3))";
+
+/// Marks what's in a chat read, up to a place in it if one is given.
+pub fn mark_read(conn: &Connection, id: &[u8], up_to: Option<Place>) -> Result<()> {
+    let (epoch, seq) = (up_to.map(|p| p.0 as i64), up_to.map(|p| p.1 as i64));
+    // Read messages need no notification any more.
+    for change in ["unread = 0 WHERE unread = 1", "notified = 1 WHERE notified = 0"] {
+        conn.execute(
+            &format!("UPDATE messages SET {change} AND conversation_id = ?1 AND {UP_TO}"),
+            params![id, epoch, seq],
+        )?;
+    }
+    conn.execute("UPDATE conversation_prefs SET marked_unread = 0 WHERE conversation_id = ?1", params![id])?;
+    count_unread(conn, id)
+}
+
+/// Marks what's in a thread read, up to a place if one is given. Returns
+/// whether anything was unread.
+pub fn mark_thread_read(conn: &Connection, id: &[u8], root: &[u8], up_to: Option<Place>) -> Result<bool> {
+    let changed = conn.execute(
+        &format!(
+            "UPDATE messages SET thread_unread = 0, unread = 0, notified = 1 WHERE conversation_id = ?1 \
+             AND thread_root = ?4 AND (thread_unread = 1 OR unread = 1 OR notified = 0) AND {UP_TO}"
+        ),
+        params![id, up_to.map(|p| p.0 as i64), up_to.map(|p| p.1 as i64), root],
+    )?;
+    if changed > 0 {
+        count_unread(conn, id)?;
+    }
+    Ok(changed > 0)
+}
+
+/// Another of our devices read a chat, or a thread in it, up to a place this
+/// device hasn't got to yet: what's on its way is read too.
+pub fn read_ahead(conn: &Connection, id: &[u8], thread: &[u8], place: Place) -> Result<()> {
     conn.execute(
-        "UPDATE conversations SET updated_at = ?2, unread = unread + ?3 WHERE id = ?1",
-        params![id, now_ms(), unread_delta],
+        "INSERT INTO read_ahead (conversation_id, thread, epoch, seq) VALUES (?1, ?2, ?3, ?4) \
+         ON CONFLICT DO UPDATE SET epoch = excluded.epoch, seq = excluded.seq \
+         WHERE (excluded.epoch, excluded.seq) > (epoch, seq)",
+        params![id, thread, place.0 as i64, place.1 as i64],
     )?;
     Ok(())
 }
 
-pub fn mark_read(conn: &Connection, id: &[u8]) -> Result<()> {
-    conn.execute("UPDATE conversations SET unread = 0 WHERE id = ?1", params![id])?;
-    conn.execute("UPDATE conversation_prefs SET marked_unread = 0 WHERE conversation_id = ?1", params![id])?;
-    // Read messages need no notification any more.
-    conn.execute("UPDATE messages SET notified = 1 WHERE conversation_id = ?1 AND notified = 0", params![id])?;
+/// Marks read what has come in since, of what our other devices had read.
+pub fn catch_up_read(conn: &Connection) -> Result<()> {
+    let ahead: Vec<(Vec<u8>, Vec<u8>, i64, i64)> = {
+        let mut stmt = conn.prepare_cached("SELECT conversation_id, thread, epoch, seq FROM read_ahead")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (id, thread, epoch, seq) in ahead {
+        let place = Some((epoch as u64, seq as u64));
+        if thread.is_empty() {
+            mark_read(conn, &id, place)?;
+        } else {
+            mark_thread_read(conn, &id, &thread, place)?;
+        }
+    }
+    // Done with those this device has got to, or never will.
+    conn.execute(
+        "DELETE FROM read_ahead WHERE NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = conversation_id \
+         AND c.active = 1 AND c.fell_behind = 0 AND (c.epoch, c.cursor) < (read_ahead.epoch, read_ahead.seq))",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Chats that came with a history archive say how many messages are unread,
+/// not which: they're the latest that count.
+pub fn find_unread(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "UPDATE messages SET unread = 1 WHERE deleted = 0 AND local_id IN ( \
+             SELECT n.local_id FROM ( \
+                 SELECT m.local_id, c.unread, ROW_NUMBER() OVER ( \
+                     PARTITION BY m.conversation_id ORDER BY m.system, m.local_id DESC) AS nth \
+                 FROM messages m JOIN conversations c ON c.id = m.conversation_id AND c.unread > ( \
+                     SELECT COUNT(*) FROM messages u WHERE u.conversation_id = c.id AND u.unread = 1) \
+                 WHERE m.outgoing = 0 AND (c.kind != ?1 OR m.thread_root IS NULL OR EXISTS ( \
+                     SELECT 1 FROM for_us f WHERE f.conversation_id = m.conversation_id AND f.content_id = m.content_id)) \
+             ) n WHERE n.nth <= n.unread)",
+        params![conversation_kind::GROUP],
+    )?;
+    conn.execute(
+        "UPDATE conversations SET unread = \
+             (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = conversations.id AND m.unread = 1) \
+         WHERE unread > 0",
+        [],
+    )?;
     Ok(())
 }
 
@@ -1322,11 +1510,20 @@ pub fn edit_message(
 /// Deletes for everyone if `sender` wrote the target message.
 pub fn delete_message(conn: &Connection, conversation_id: &[u8], target: &[u8], sender: &[u8]) -> Result<bool> {
     let changed = conn.execute(
-        "UPDATE messages SET text = '', deleted = 1 WHERE conversation_id = ?1 AND content_id = ?2 \
+        "UPDATE messages SET text = '', deleted = 1, unread = 0 WHERE conversation_id = ?1 AND content_id = ?2 \
          AND sender_account = ?3 AND system = 0",
         params![conversation_id, target, sender],
     )?;
     conn.execute("DELETE FROM reactions WHERE conversation_id = ?1 AND target = ?2", params![conversation_id, target])?;
+    if changed > 0 {
+        for table in ["mentions", "for_us"] {
+            conn.execute(
+                &format!("DELETE FROM {table} WHERE conversation_id = ?1 AND content_id = ?2"),
+                params![conversation_id, target],
+            )?;
+        }
+        count_unread(conn, conversation_id)?;
+    }
     Ok(changed > 0)
 }
 
@@ -1604,24 +1801,19 @@ pub fn thread_root_of(conn: &Connection, conversation_id: &[u8], target: &[u8]) 
         .optional()?)
 }
 
-/// Whether we follow a thread: we wrote its first message or replied in it.
-pub fn follows_thread(conn: &Connection, conversation_id: &[u8], root: &[u8]) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ?1 AND outgoing = 1 \
-         AND (content_id = ?2 OR thread_root = ?2))",
-        params![conversation_id, root],
-        |r| r.get(0),
-    )?)
-}
+/// The accounts following the thread that starts with message `?2` of chat
+/// `?1`: whoever wrote in it, or was mentioned in it.
+const THREAD_FOLLOWERS: &str = "SELECT sender_account FROM messages \
+     WHERE conversation_id = ?1 AND (content_id = ?2 OR thread_root = ?2) \
+     UNION SELECT x.account_id FROM messages t \
+     JOIN mentions x ON x.conversation_id = t.conversation_id AND x.content_id = t.content_id \
+     WHERE t.conversation_id = ?1 AND (t.content_id = ?2 OR t.thread_root = ?2)";
 
-/// Marks a thread's replies seen; they need no notification any more.
-pub fn mark_thread_read(conn: &Connection, conversation_id: &[u8], root: &[u8]) -> Result<()> {
-    conn.execute(
-        "UPDATE messages SET thread_unread = 0, notified = 1 WHERE conversation_id = ?1 AND thread_root = ?2 \
-         AND (thread_unread = 1 OR notified = 0)",
-        params![conversation_id, root],
-    )?;
-    Ok(())
+/// Whether we (`me`) follow a thread.
+pub fn follows_thread(conn: &Connection, conversation_id: &[u8], root: &[u8], me: &[u8]) -> Result<bool> {
+    Ok(conn
+        .prepare_cached(&format!("SELECT ?3 IN ({THREAD_FOLLOWERS})"))?
+        .query_row(params![conversation_id, root, me], |r| r.get(0))?)
 }
 
 /// Hands a message no notification, as if it had been seen.
@@ -2089,8 +2281,7 @@ pub fn delete_conversation_wake_tokens(conn: &Connection, conversation_id: &[u8]
 
 /// The other members' wake tokens in a conversation.
 pub fn wake_tokens(conn: &Connection, conversation_id: &[u8]) -> Result<Vec<Vec<u8>>> {
-    let mut stmt =
-        conn.prepare_cached("SELECT token FROM wake_tokens WHERE conversation_id = ?1 ORDER BY account_id")?;
+    let mut stmt = conn.prepare_cached("SELECT DISTINCT token FROM wake_tokens WHERE conversation_id = ?1")?;
     let rows = stmt.query_map(params![conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
@@ -2107,9 +2298,18 @@ pub fn ring_tokens(conn: &Connection, conversation_id: &[u8], our_account: &[u8]
 }
 
 /// The wake tokens to name when posting one of our messages: everyone's,
-/// except that a reply in a group thread wakes only the people following it
-/// (who wrote its first message or replied in it).
-pub fn wake_tokens_for_message(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<Vec<Vec<u8>>> {
+/// except that a reply in a group thread wakes only the people following it.
+/// Each person has one, for all their devices.
+///
+/// The server takes only so many, so they come in the order to keep them in:
+/// the people the message mentions, who it answers, the others, and last our
+/// own other devices. That order isn't for the server (see post_and_wake).
+pub fn wake_tokens_for_message(
+    conn: &Connection,
+    conversation_id: &[u8],
+    content_id: &[u8],
+    me: &[u8],
+) -> Result<Vec<Vec<u8>>> {
     let thread: Option<Vec<u8>> = conn
         .query_row(
             &format!(
@@ -2121,14 +2321,16 @@ pub fn wake_tokens_for_message(conn: &Connection, conversation_id: &[u8], conten
             |r| r.get(0),
         )
         .optional()?;
-    let Some(root) = thread else { return wake_tokens(conn, conversation_id) };
-    let mut stmt = conn.prepare_cached(
-        "SELECT token FROM wake_tokens WHERE conversation_id = ?1 AND account_id IN \
-         (SELECT sender_account FROM messages WHERE conversation_id = ?1 AND (content_id = ?2 OR thread_root = ?2)) \
-         ORDER BY account_id",
-    )?;
-    let rows = stmt.query_map(params![conversation_id, root], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT token FROM wake_tokens WHERE conversation_id = ?1 AND (?2 IS NULL OR account_id IN ({THREAD_FOLLOWERS})) \
+         GROUP BY token ORDER BY account_id = ?4, account_id NOT IN (SELECT account_id FROM mentions \
+             WHERE conversation_id = ?1 AND content_id = ?3), \
+         account_id IS NOT (SELECT r.sender_account FROM messages m JOIN messages r \
+             ON r.conversation_id = m.conversation_id AND r.content_id = m.reply_to \
+             WHERE m.conversation_id = ?1 AND m.content_id = ?3), account_id"
+    ))?;
+    let rows = stmt.query_map(params![conversation_id, thread, content_id, me], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// An incoming message to notify about.
@@ -2150,17 +2352,21 @@ pub struct NotificationRow {
 
 /// Incoming messages not handed out for a notification yet, oldest first,
 /// at most `limit`. Everything looked at is marked done, including messages
-/// that need none (ours, system notes, deleted, or already read).
+/// that need none (ours, system notes, deleted, already read, or not for us
+/// in a group that notifies only for those).
 pub fn take_notifications(conn: &Connection, limit: u32) -> Result<Vec<NotificationRow>> {
     let mut out = Vec::new();
     let mut select = conn.prepare_cached(&format!(
         "SELECT m.local_id, m.content_id, m.conversation_id, c.kind, c.title, c.peer_username, m.sender_username, \
-         m.text, m.sent_at, (m.outgoing = 0 AND m.system = 0 AND m.deleted = 0 AND c.unread > 0 AND c.active = 1 \
-           AND COALESCE(p.muted_until, 0) <= ?1 AND COALESCE(p.hidden, 0) = 0), \
+         m.text, m.sent_at, (m.unread = 1 AND m.system = 0 AND c.active = 1 \
+           AND COALESCE(p.muted_until, 0) <= ?1 AND COALESCE(p.hidden, 0) = 0 \
+           AND (NOT EXISTS (SELECT 1 FROM settings s WHERE s.kind = {level} AND s.item = c.id AND s.value = x'01') \
+             OR EXISTS (SELECT 1 FROM for_us f WHERE f.conversation_id = c.id AND f.content_id = m.content_id))), \
          CASE WHEN {IN_KNOWN_THREAD} THEN m.thread_root END, COALESCE(p.locked, 0) \
          FROM messages m JOIN conversations c ON c.id = m.conversation_id \
          LEFT JOIN conversation_prefs p ON p.conversation_id = c.id \
-         WHERE m.notified = 0 ORDER BY m.local_id LIMIT 200"
+         WHERE m.notified = 0 ORDER BY m.local_id LIMIT 200",
+        level = Kind::Level as i32
     ))?;
     let mut done = conn.prepare_cached("UPDATE messages SET notified = 1 WHERE local_id = ?1")?;
     while (out.len() as u32) < limit {
@@ -2198,6 +2404,13 @@ pub fn take_notifications(conn: &Connection, limit: u32) -> Result<Vec<Notificat
         }
     }
     Ok(out)
+}
+
+/// Which of these messages are unread still.
+pub fn still_unread(conn: &Connection, content_ids: &std::collections::HashSet<Vec<u8>>) -> Result<Vec<Vec<u8>>> {
+    let mut stmt = conn.prepare_cached("SELECT content_id FROM messages WHERE unread = 1")?;
+    let ids = stmt.query_map([], |r| r.get::<_, Vec<u8>>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids.into_iter().filter(|id| content_ids.contains(id)).collect())
 }
 
 /// Someone's position as last received.
@@ -2510,5 +2723,151 @@ mod tests {
         migrate(&mut conn).unwrap();
         assert!(add_read_receipt(&conn, b"c", b"t", b"r", "bob").is_ok());
         assert!(unreceipted_incoming(&conn, b"c", 10).unwrap().is_empty());
+    }
+
+    /// Another of our devices may have read less than this one has, or more.
+    #[test]
+    fn what_another_device_read_is_read_and_no_more() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        migrate(&mut conn).unwrap();
+        conn.execute_batch(
+            "INSERT INTO conversations (id, kind, title, mailbox, epoch, created_at, updated_at) \
+             VALUES (x'01', 2, '', x'', 3, 0, 0)",
+        )
+        .unwrap();
+        let chat: &[u8] = &[1];
+        let next_id = std::cell::Cell::new(0u64);
+        // What comes in is unread; a note made here goes after it.
+        let arrives = |place: Option<Place>, thread: Option<&[u8]>| {
+            if let Some((epoch, seq)) = place {
+                let mut row = conversation(&conn, chat).unwrap().unwrap();
+                (row.epoch, row.cursor) = (epoch, seq);
+                update_position(&conn, &row).unwrap();
+            }
+            let content_id = next_id.replace(next_id.get() + 1).to_be_bytes();
+            let message = NewMessage {
+                conversation_id: chat,
+                content_id: &content_id,
+                sender_account: b"bob",
+                sender_username: "bob",
+                outgoing: false,
+                system: place.is_none(),
+                sent_at: 0,
+                text: "",
+                reply_to: thread,
+                thread_root: thread,
+                status: message_status::RECEIVED,
+                position: Some(place.unwrap_or_else(|| latest_position(&conn, chat).unwrap())),
+            };
+            assert!(insert_message(&conn, &message).unwrap());
+            touch_conversation(&conn, chat, 1).unwrap();
+            content_id
+        };
+        let unread = || conversation(&conn, chat).unwrap().unwrap().unread;
+        let read_elsewhere = |thread: &[u8], place: Place| {
+            read_ahead(&conn, chat, thread, place).unwrap();
+            catch_up_read(&conn).unwrap();
+        };
+        let waiting = || conn.query_row("SELECT COUNT(*) FROM read_ahead", [], |r| r.get::<_, i64>(0)).unwrap();
+
+        let root = arrives(Some((3, 1)), None);
+        arrives(Some((3, 2)), None);
+        arrives(Some((3, 3)), None);
+        read_elsewhere(&[], (3, 2));
+        assert_eq!((unread(), waiting()), (1, 0));
+        // Ahead of what's here, so what comes next is read until it's there.
+        read_elsewhere(&[], (4, 2));
+        assert_eq!((unread(), waiting()), (0, 1));
+        arrives(Some((4, 1)), None);
+        arrives(Some((4, 2)), None);
+        catch_up_read(&conn).unwrap();
+        assert_eq!((unread(), waiting()), (0, 0));
+        // A missed call has no message of its own. It came after what was read.
+        let row = ConversationRow { cursor: 4, ..conversation(&conn, chat).unwrap().unwrap() };
+        update_position(&conn, &row).unwrap();
+        arrives(None, None);
+        read_elsewhere(&[], (4, 3));
+        assert_eq!(unread(), 1);
+        read_elsewhere(&[], (4, 4));
+        assert_eq!(unread(), 0);
+        // A thread is read on its own.
+        arrives(Some((4, 5)), Some(&root));
+        arrives(Some((4, 6)), None);
+        arrives(Some((4, 7)), Some(&root));
+        read_elsewhere(&root, (4, 6));
+        assert_eq!((unread(), waiting()), (2, 0));
+        assert!(mark_thread_read(&conn, chat, &root, None).unwrap());
+        assert!(!mark_thread_read(&conn, chat, &root, None).unwrap());
+        assert_eq!(unread(), 1);
+        // A chat that ended waits for nothing.
+        read_ahead(&conn, chat, &[], (9, 9)).unwrap();
+        set_conversation_active(&conn, chat, false).unwrap();
+        catch_up_read(&conn).unwrap();
+        assert_eq!((unread(), waiting()), (0, 0));
+    }
+
+    /// A database from before mentions: which older messages were for us,
+    /// and which of the unread ones are.
+    #[test]
+    fn older_messages_are_sorted_out_when_mentions_come_in() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        migrate_to(&mut conn, 16).unwrap();
+        let chat = |id: &str, kind: i64, unread: i64| {
+            conn.execute(
+                "INSERT INTO conversations (id, kind, title, mailbox, epoch, unread, created_at, updated_at) \
+                 VALUES (?1, ?2, '', x'', 1, ?3, 0, 0)",
+                params![id.as_bytes(), kind, unread],
+            )
+            .unwrap();
+        };
+        // Two unread in the group: the reply to us, and the last one. The
+        // reply in a thread we aren't in didn't count.
+        chat("group", conversation_kind::GROUP, 2);
+        chat("pair", conversation_kind::DIRECT, 1);
+        chat("empty", conversation_kind::GROUP, 0);
+        let say = |chat: &str, id: &str, ours: bool, reply_to: Option<&str>, thread: Option<&str>| {
+            conn.execute(
+                "INSERT INTO messages (conversation_id, content_id, sender_account, sender_username, outgoing, system, \
+                 sent_at, received_at, text, reply_to, status, thread_root) \
+                 VALUES (?1, ?2, x'', '', ?3, 0, 0, 0, '', ?4, 0, ?5)",
+                params![
+                    chat.as_bytes(),
+                    id.as_bytes(),
+                    ours,
+                    reply_to.map(str::as_bytes),
+                    thread.map(str::as_bytes)
+                ],
+            )
+            .unwrap();
+        };
+        say("group", "ours", true, None, None);
+        say("group", "theirs", false, None, None);
+        say("group", "in our thread", false, Some("ours"), Some("ours"));
+        say("group", "further in it", false, Some("in our thread"), Some("ours"));
+        say("group", "answers us", false, Some("ours"), None);
+        say("group", "in another thread", false, Some("theirs"), Some("theirs"));
+        say("group", "last", false, None, None);
+        say("pair", "read", false, None, None);
+        say("pair", "ours too", true, None, None);
+        say("pair", "answers us there", false, Some("ours too"), None);
+        migrate(&mut conn).unwrap();
+
+        let mut stmt = conn
+            .prepare("SELECT CAST(f.content_id AS TEXT), why FROM for_us f JOIN messages m USING (content_id) ORDER BY m.local_id")
+            .unwrap();
+        let for_us: Vec<(String, i64)> =
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(for_us, [("in our thread".into(), 4), ("further in it".into(), 5), ("answers us".into(), 4)]);
+        let unread: String = conn
+            .query_row(
+                "SELECT GROUP_CONCAT(CAST(content_id AS TEXT), ', ' ORDER BY local_id) FROM messages WHERE unread = 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(unread, "answers us, last, answers us there");
+        assert_eq!(crate::mentions::unread_for_us(&conn, b"group").unwrap(), 1);
     }
 }

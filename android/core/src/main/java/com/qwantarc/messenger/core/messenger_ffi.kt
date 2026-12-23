@@ -677,13 +677,19 @@ internal object IntegrityCheckingUniffiLib {
     internal fun ensureInitialized() = Unit
     external fun uniffi_messenger_ffi_checksum_func_core_version(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_max_keywords(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_pinned(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_func_mention_being_typed(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_muted_forever(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_normalize_invite(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_account(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_keyword(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_members(
     ): Int
@@ -741,11 +747,15 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_end_interrupted_calls(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_everyone_to_ask_about(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_finish_link(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_forward_message(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_join_call(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_keywords(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation(
     ): Int
@@ -795,6 +805,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_remove_from_device(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_remove_keyword(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_remove_member(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_rename_group(
@@ -827,6 +839,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_locked(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_pinned(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_privacy_settings(
@@ -850,6 +864,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_over(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_sharing_location(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_still_unread(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_stop_sharing_location(
     ): Int
@@ -895,6 +911,8 @@ internal object UniffiLib {
     ): Long
     external fun uniffi_messenger_ffi_fn_method_messengerclient_account(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_add_keyword(`ptr`: Long,`word`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_add_members(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`usernames`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_answer_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -951,12 +969,16 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_end_interrupted_calls(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_everyone_to_ask_about(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_finish_link(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_messenger_ffi_fn_method_messengerclient_forward_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_join_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_keywords(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_leave_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_link_request_name(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1005,6 +1027,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_from_device(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_keyword(`ptr`: Long,`word`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_member(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_rename_group(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1037,6 +1061,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_locked(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`locked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_notification_level(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`level`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_pinned(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`pinned`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_privacy_settings(`ptr`: Long,`settings`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1061,6 +1087,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_start_sharing_location(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`untilMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_still_unread(`ptr`: Long,`messageIds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_stop_sharing_location(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_sync(`ptr`: Long,`waitMs`: Int,uniffi_out_err: UniffiRustCallStatus, 
@@ -1077,8 +1105,12 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_max_keywords(uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     external fun uniffi_messenger_ffi_fn_func_max_pinned(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    external fun uniffi_messenger_ffi_fn_func_mention_being_typed(`beforeCursor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_muted_forever(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_messenger_ffi_fn_func_normalize_invite(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1205,7 +1237,13 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_func_core_version() and 0xFFFF) != 23338) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_func_max_keywords() and 0xFFFF) != 44829) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_func_max_pinned() and 0xFFFF) != 10875) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_mention_being_typed() and 0xFFFF) != 10319) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_muted_forever() and 0xFFFF) != 32854) {
@@ -1215,6 +1253,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_account() and 0xFFFF) != 22644) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_add_keyword() and 0xFFFF) != 27217) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_add_members() and 0xFFFF) != 38170) {
@@ -1301,6 +1342,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_end_interrupted_calls() and 0xFFFF) != 44959) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_everyone_to_ask_about() and 0xFFFF) != 5965) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_finish_link() and 0xFFFF) != 10364) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1308,6 +1352,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_join_call() and 0xFFFF) != 44671) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_keywords() and 0xFFFF) != 16947) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() and 0xFFFF) != 15632) {
@@ -1382,6 +1429,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_from_device() and 0xFFFF) != 22753) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_keyword() and 0xFFFF) != 64486) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_member() and 0xFFFF) != 38568) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1430,6 +1480,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() and 0xFFFF) != 18702) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level() and 0xFFFF) != 65332) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_pinned() and 0xFFFF) != 3755) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1464,6 +1517,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_start_sharing_location() and 0xFFFF) != 16641) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_still_unread() and 0xFFFF) != 38768) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_stop_sharing_location() and 0xFFFF) != 11808) {
@@ -1991,6 +2047,11 @@ public interface MessengerClientInterface {
     
     fun `account`(): AccountInfo?
     
+    /**
+     * Adds a word, or a few in a row; at most `max_keywords()`.
+     */
+    fun `addKeyword`(`word`: kotlin.String)
+    
     fun `addMembers`(`conversationId`: kotlin.String, `usernames`: List<kotlin.String>)
     
     /**
@@ -2124,6 +2185,12 @@ public interface MessengerClientInterface {
     fun `endInterruptedCalls`()
     
     /**
+     * How many people `@everyone` in `text` would notify, when that's
+     * enough to ask first ("Notify all 24?"); nil: just send it.
+     */
+    fun `everyoneToAskAbout`(`conversationId`: kotlin.String, `text`: kotlin.String): kotlin.UInt?
+    
+    /**
      * On the new device: true once the other device approved and this one
      * is signed in (its chats follow with the next syncs); false means not
      * yet.
@@ -2140,6 +2207,12 @@ public interface MessengerClientInterface {
      * Joins a group's call: we're in it once its state is `Active`.
      */
     fun `joinCall`(`callId`: kotlin.String)
+    
+    /**
+     * Words that count as a mention of us in a group. Only our own devices
+     * know them.
+     */
+    fun `keywords`(): List<kotlin.String>
     
     fun `leaveConversation`(`conversationId`: kotlin.String)
     
@@ -2245,6 +2318,8 @@ public interface MessengerClientInterface {
      */
     fun `removeFromDevice`()
     
+    fun `removeKeyword`(`word`: kotlin.String)
+    
     fun `removeMember`(`conversationId`: kotlin.String, `username`: kotlin.String)
     
     /**
@@ -2321,6 +2396,11 @@ public interface MessengerClientInterface {
     fun `setLocked`(`conversationId`: kotlin.String, `locked`: kotlin.Boolean)
     
     /**
+     * Sets what a group notifies for, here and on our other devices.
+     */
+    fun `setNotificationLevel`(`conversationId`: kotlin.String, `level`: NotificationLevel)
+    
+    /**
      * Pins a chat to the top, or unpins it; at most `max_pinned()` chats.
      */
     fun `setPinned`(`conversationId`: kotlin.String, `pinned`: kotlin.Boolean)
@@ -2382,6 +2462,13 @@ public interface MessengerClientInterface {
      * (`until_ms` None: until stopped). Positions go out with `update_location`.
      */
     fun `startSharingLocation`(`conversationId`: kotlin.String, `untilMs`: kotlin.Long?)
+    
+    /**
+     * Of the messages with a notification on screen, those still unread:
+     * take the others' down (read here or elsewhere, or deleted). Call
+     * after a sync.
+     */
+    fun `stillUnread`(`messageIds`: List<kotlin.String>): List<kotlin.String>
     
     /**
      * Stops sharing; the others forget our location as soon as they get this.
@@ -2558,6 +2645,23 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Adds a word, or a few in a row; at most `max_keywords()`.
+     */
+    @Throws(MessengerException::class)override fun `addKeyword`(`word`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_add_keyword(
+        it,
+        
+        FfiConverterString.lower(`word`),_status)
+}
+    }
+    
     
 
     
@@ -3043,6 +3147,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * How many people `@everyone` in `text` would notify, when that's
+     * enough to ask first ("Notify all 24?"); nil: just send it.
+     */
+    @Throws(MessengerException::class)override fun `everyoneToAskAbout`(`conversationId`: kotlin.String, `text`: kotlin.String): kotlin.UInt? {
+            return FfiConverterOptionalUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_everyone_to_ask_about(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * On the new device: true once the other device approved and this one
      * is signed in (its chats follow with the next syncs); false means not
      * yet.
@@ -3096,6 +3220,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 }
     }
     
+    
+
+    
+    /**
+     * Words that count as a mention of us in a group. Only our own devices
+     * know them.
+     */
+    @Throws(MessengerException::class)override fun `keywords`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_keywords(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     
@@ -3502,6 +3644,20 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    @Throws(MessengerException::class)override fun `removeKeyword`(`word`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_remove_keyword(
+        it,
+        
+        FfiConverterString.lower(`word`),_status)
+}
+    }
+    
+    
+
+    
     @Throws(MessengerException::class)override fun `removeMember`(`conversationId`: kotlin.String, `username`: kotlin.String)
         = 
     callWithHandle {
@@ -3791,6 +3947,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Sets what a group notifies for, here and on our other devices.
+     */
+    @Throws(MessengerException::class)override fun `setNotificationLevel`(`conversationId`: kotlin.String, `level`: NotificationLevel)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_notification_level(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterTypeNotificationLevel.lower(`level`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Pins a chat to the top, or unpins it; at most `max_pinned()` chats.
      */
     @Throws(MessengerException::class)override fun `setPinned`(`conversationId`: kotlin.String, `pinned`: kotlin.Boolean)
@@ -4003,6 +4177,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 }
     }
     
+    
+
+    
+    /**
+     * Of the messages with a notification on screen, those still unread:
+     * take the others' down (read here or elsewhere, or deleted). Call
+     * after a sync.
+     */
+    @Throws(MessengerException::class)override fun `stillUnread`(`messageIds`: List<kotlin.String>): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_still_unread(
+        it,
+        
+        FfiConverterSequenceString.lower(`messageIds`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -4642,6 +4836,22 @@ data class ConversationSummary (
     , 
     var `unread`: kotlin.UInt
     , 
+    /**
+     * Groups: how many of the unread messages are for us (they mention us,
+     * use one of our keywords, or answer us). More than none shows an @.
+     */
+    var `unreadForUs`: kotlin.UInt
+    , 
+    /**
+     * Groups: what they notify for, unless muted.
+     */
+    var `level`: NotificationLevel
+    , 
+    /**
+     * How many it adds to the number on the app's icon.
+     */
+    var `badge`: kotlin.UInt
+    , 
     var `memberCount`: kotlin.UInt
     , 
     /**
@@ -4733,6 +4943,9 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterLong.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterTypeNotificationLevel.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
@@ -4757,6 +4970,9 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.allocationSize(value.`lastInThread`) +
             FfiConverterLong.allocationSize(value.`lastActivityMs`) +
             FfiConverterUInt.allocationSize(value.`unread`) +
+            FfiConverterUInt.allocationSize(value.`unreadForUs`) +
+            FfiConverterTypeNotificationLevel.allocationSize(value.`level`) +
+            FfiConverterUInt.allocationSize(value.`badge`) +
             FfiConverterUInt.allocationSize(value.`memberCount`) +
             FfiConverterBoolean.allocationSize(value.`active`) +
             FfiConverterBoolean.allocationSize(value.`leaving`) +
@@ -4781,6 +4997,9 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.write(value.`lastInThread`, buf)
             FfiConverterLong.write(value.`lastActivityMs`, buf)
             FfiConverterUInt.write(value.`unread`, buf)
+            FfiConverterUInt.write(value.`unreadForUs`, buf)
+            FfiConverterTypeNotificationLevel.write(value.`level`, buf)
+            FfiConverterUInt.write(value.`badge`, buf)
             FfiConverterUInt.write(value.`memberCount`, buf)
             FfiConverterBoolean.write(value.`active`, buf)
             FfiConverterBoolean.write(value.`leaving`, buf)
@@ -5170,6 +5389,12 @@ data class MessageView (
     , 
     var `text`: kotlin.String
     , 
+    /**
+     * The text in pieces, when it mentions someone or uses one of our
+     * keywords: draw these instead. Otherwise empty.
+     */
+    var `runs`: List<TextRun>
+    , 
     var `sentAtMs`: kotlin.Long
     , 
     var `status`: MessageStatus
@@ -5227,6 +5452,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterSequenceTypeTextRun.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterTypeMessageStatus.read(buf),
             FfiConverterOptionalTypeReplyPreview.read(buf),
@@ -5247,6 +5473,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.allocationSize(value.`outgoing`) +
             FfiConverterBoolean.allocationSize(value.`system`) +
             FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterSequenceTypeTextRun.allocationSize(value.`runs`) +
             FfiConverterLong.allocationSize(value.`sentAtMs`) +
             FfiConverterTypeMessageStatus.allocationSize(value.`status`) +
             FfiConverterOptionalTypeReplyPreview.allocationSize(value.`replyTo`) +
@@ -5266,6 +5493,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.write(value.`outgoing`, buf)
             FfiConverterBoolean.write(value.`system`, buf)
             FfiConverterString.write(value.`text`, buf)
+            FfiConverterSequenceTypeTextRun.write(value.`runs`, buf)
             FfiConverterLong.write(value.`sentAtMs`, buf)
             FfiConverterTypeMessageStatus.write(value.`status`, buf)
             FfiConverterOptionalTypeReplyPreview.write(value.`replyTo`, buf)
@@ -5947,6 +6175,59 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
 
 
 /**
+ * A piece of a message's text; the pieces in a row are the whole text.
+ */
+data class TextRun (
+    var `text`: kotlin.String
+    , 
+    /**
+     * "@maya": the username it mentions; "everyone" for `@everyone`.
+     */
+    var `mention`: kotlin.String?
+    , 
+    /**
+     * It's what makes the message for us: our name, `@everyone`, or one of
+     * our keywords. Stands out more, and not by colour alone.
+     */
+    var `forUs`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTextRun: FfiConverterRustBuffer<TextRun> {
+    override fun read(buf: ByteBuffer): TextRun {
+        return TextRun(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TextRun) = (
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterOptionalString.allocationSize(value.`mention`) +
+            FfiConverterBoolean.allocationSize(value.`forUs`)
+    )
+
+    override fun write(value: TextRun, buf: ByteBuffer) {
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterOptionalString.write(value.`mention`, buf)
+            FfiConverterBoolean.write(value.`forUs`, buf)
+    }
+}
+
+
+
+/**
  * The replies under a message that starts a thread.
  */
 data class ThreadSummary (
@@ -6418,6 +6699,46 @@ public object FfiConverterTypeMessengerError : FfiConverterRustBuffer<MessengerE
 
 
 /**
+ * What a group notifies for, unless it's muted.
+ */
+
+enum class NotificationLevel {
+    
+    ALL,
+    /**
+     * "Mentions and replies": only what's for us.
+     */
+    FOR_US;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNotificationLevel: FfiConverterRustBuffer<NotificationLevel> {
+    override fun read(buf: ByteBuffer) = try {
+        NotificationLevel.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: NotificationLevel) = 4UL
+
+    override fun write(value: NotificationLevel, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * Where to push this device. Pushes carry no content; they only make the
  * app fetch.
  */
@@ -6581,6 +6902,38 @@ public object FfiConverterOptionalUByte: FfiConverterRustBuffer<kotlin.UByte?> {
         } else {
             buf.put(1)
             FfiConverterUByte.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
+    override fun read(buf: ByteBuffer): kotlin.UInt? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUInt.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UInt?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUInt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UInt?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUInt.write(value, buf)
         }
     }
 }
@@ -7327,10 +7680,51 @@ public object FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer<Lis
             FfiConverterTypeSharedLocation.write(it, buf)
         }
     }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextRun>> {
+    override fun read(buf: ByteBuffer): List<TextRun> {
+        val len = buf.getInt()
+        return List<TextRun>(len) {
+            FfiConverterTypeTextRun.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TextRun>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTextRun.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TextRun>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTextRun.write(it, buf)
+        }
+    }
 } fun `coreVersion`(): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_messenger_ffi_fn_func_core_version(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * How many keywords someone can have.
+         */ fun `maxKeywords`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_max_keywords(
     
         _status)
 }
@@ -7347,6 +7741,22 @@ public object FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer<Lis
     UniffiLib.uniffi_messenger_ffi_fn_func_max_pinned(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * The name being typed when the text before the cursor ends in a mention
+         * not finished yet: "ma" for "ask @ma", empty right after "@", nil when it
+         * doesn't. Offer the group's people whose names start with it.
+         */ fun `mentionBeingTyped`(`beforeCursor`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_mention_being_typed(
+    
+        
+        FfiConverterString.lower(`beforeCursor`),_status)
 }
     )
     }

@@ -656,6 +656,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     
     func account() throws  -> AccountInfo?
     
+    /**
+     * Adds a word, or a few in a row; at most `max_keywords()`.
+     */
+    func addKeyword(word: String) throws 
+    
     func addMembers(conversationId: String, usernames: [String]) throws 
     
     /**
@@ -789,6 +794,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func endInterruptedCalls() throws 
     
     /**
+     * How many people `@everyone` in `text` would notify, when that's
+     * enough to ask first ("Notify all 24?"); nil: just send it.
+     */
+    func everyoneToAskAbout(conversationId: String, text: String) throws  -> UInt32?
+    
+    /**
      * On the new device: true once the other device approved and this one
      * is signed in (its chats follow with the next syncs); false means not
      * yet.
@@ -805,6 +816,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Joins a group's call: we're in it once its state is `Active`.
      */
     func joinCall(callId: String) throws 
+    
+    /**
+     * Words that count as a mention of us in a group. Only our own devices
+     * know them.
+     */
+    func keywords() throws  -> [String]
     
     func leaveConversation(conversationId: String) throws 
     
@@ -910,6 +927,8 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func removeFromDevice() throws 
     
+    func removeKeyword(word: String) throws 
+    
     func removeMember(conversationId: String, username: String) throws 
     
     /**
@@ -986,6 +1005,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func setLocked(conversationId: String, locked: Bool) throws 
     
     /**
+     * Sets what a group notifies for, here and on our other devices.
+     */
+    func setNotificationLevel(conversationId: String, level: NotificationLevel) throws 
+    
+    /**
      * Pins a chat to the top, or unpins it; at most `max_pinned()` chats.
      */
     func setPinned(conversationId: String, pinned: Bool) throws 
@@ -1047,6 +1071,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * (`until_ms` None: until stopped). Positions go out with `update_location`.
      */
     func startSharingLocation(conversationId: String, untilMs: Int64?) throws 
+    
+    /**
+     * Of the messages with a notification on screen, those still unread:
+     * take the others' down (read here or elsewhere, or deleted). Call
+     * after a sync.
+     */
+    func stillUnread(messageIds: [String]) throws  -> [String]
     
     /**
      * Stops sharing; the others forget our location as soon as they get this.
@@ -1168,6 +1199,18 @@ open func account()throws  -> AccountInfo?  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Adds a word, or a few in a row; at most `max_keywords()`.
+     */
+open func addKeyword(word: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_add_keyword(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(word),uniffiCallStatus
+    )
+}
 }
     
 open func addMembers(conversationId: String, usernames: [String])throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -1512,6 +1555,21 @@ open func endInterruptedCalls()throws   {try rustCallWithError(FfiConverterTypeM
 }
     
     /**
+     * How many people `@everyone` in `text` would notify, when that's
+     * enough to ask first ("Notify all 24?"); nil: just send it.
+     */
+open func everyoneToAskAbout(conversationId: String, text: String)throws  -> UInt32?  {
+    return try  FfiConverterOptionUInt32.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_everyone_to_ask_about(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * On the new device: true once the other device approved and this one
      * is signed in (its chats follow with the next syncs); false means not
      * yet.
@@ -1551,6 +1609,19 @@ open func joinCall(callId: String)throws   {try rustCallWithError(FfiConverterTy
         FfiConverterString.lower(callId),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Words that count as a mention of us in a group. Only our own devices
+     * know them.
+     */
+open func keywords()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_keywords(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
 open func leaveConversation(conversationId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -1836,6 +1907,15 @@ open func removeFromDevice()throws   {try rustCallWithError(FfiConverterTypeMess
 }
 }
     
+open func removeKeyword(word: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_remove_keyword(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(word),uniffiCallStatus
+    )
+}
+}
+    
 open func removeMember(conversationId: String, username: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_remove_member(
@@ -2045,6 +2125,19 @@ open func setLocked(conversationId: String, locked: Bool)throws   {try rustCallW
 }
     
     /**
+     * Sets what a group notifies for, here and on our other devices.
+     */
+open func setNotificationLevel(conversationId: String, level: NotificationLevel)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_notification_level(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterTypeNotificationLevel_lower(level),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Pins a chat to the top, or unpins it; at most `max_pinned()` chats.
      */
 open func setPinned(conversationId: String, pinned: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -2198,6 +2291,21 @@ open func startSharingLocation(conversationId: String, untilMs: Int64?)throws   
         FfiConverterOptionInt64.lower(untilMs),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Of the messages with a notification on screen, those still unread:
+     * take the others' down (read here or elsewhere, or deleted). Call
+     * after a sync.
+     */
+open func stillUnread(messageIds: [String])throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_still_unread(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(messageIds),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -2922,6 +3030,19 @@ public struct ConversationSummary: Equatable, Hashable {
     public var lastInThread: Bool
     public var lastActivityMs: Int64
     public var unread: UInt32
+    /**
+     * Groups: how many of the unread messages are for us (they mention us,
+     * use one of our keywords, or answer us). More than none shows an @.
+     */
+    public var unreadForUs: UInt32
+    /**
+     * Groups: what they notify for, unless muted.
+     */
+    public var level: NotificationLevel
+    /**
+     * How many it adds to the number on the app's icon.
+     */
+    public var badge: UInt32
     public var memberCount: UInt32
     /**
      * False once we've left or been removed, or the other person in a 1:1
@@ -2982,7 +3103,17 @@ public struct ConversationSummary: Equatable, Hashable {
     public init(id: String, kind: ConversationKind, title: String, lastMessage: String?, lastSender: String?, 
         /**
          * The last message is a reply in a thread.
-         */lastInThread: Bool, lastActivityMs: Int64, unread: UInt32, memberCount: UInt32, 
+         */lastInThread: Bool, lastActivityMs: Int64, unread: UInt32, 
+        /**
+         * Groups: how many of the unread messages are for us (they mention us,
+         * use one of our keywords, or answer us). More than none shows an @.
+         */unreadForUs: UInt32, 
+        /**
+         * Groups: what they notify for, unless muted.
+         */level: NotificationLevel, 
+        /**
+         * How many it adds to the number on the app's icon.
+         */badge: UInt32, memberCount: UInt32, 
         /**
          * False once we've left or been removed, or the other person in a 1:1
          * chat has left.
@@ -3032,6 +3163,9 @@ public struct ConversationSummary: Equatable, Hashable {
         self.lastInThread = lastInThread
         self.lastActivityMs = lastActivityMs
         self.unread = unread
+        self.unreadForUs = unreadForUs
+        self.level = level
+        self.badge = badge
         self.memberCount = memberCount
         self.active = active
         self.leaving = leaving
@@ -3071,6 +3205,9 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 lastInThread: FfiConverterBool.read(from: &buf), 
                 lastActivityMs: FfiConverterInt64.read(from: &buf), 
                 unread: FfiConverterUInt32.read(from: &buf), 
+                unreadForUs: FfiConverterUInt32.read(from: &buf), 
+                level: FfiConverterTypeNotificationLevel.read(from: &buf), 
+                badge: FfiConverterUInt32.read(from: &buf), 
                 memberCount: FfiConverterUInt32.read(from: &buf), 
                 active: FfiConverterBool.read(from: &buf), 
                 leaving: FfiConverterBool.read(from: &buf), 
@@ -3096,6 +3233,9 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterBool.write(value.lastInThread, into: &buf)
         FfiConverterInt64.write(value.lastActivityMs, into: &buf)
         FfiConverterUInt32.write(value.unread, into: &buf)
+        FfiConverterUInt32.write(value.unreadForUs, into: &buf)
+        FfiConverterTypeNotificationLevel.write(value.level, into: &buf)
+        FfiConverterUInt32.write(value.badge, into: &buf)
         FfiConverterUInt32.write(value.memberCount, into: &buf)
         FfiConverterBool.write(value.active, into: &buf)
         FfiConverterBool.write(value.leaving, into: &buf)
@@ -3599,6 +3739,11 @@ public struct MessageView: Equatable, Hashable {
     public var outgoing: Bool
     public var system: Bool
     public var text: String
+    /**
+     * The text in pieces, when it mentions someone or uses one of our
+     * keywords: draw these instead. Otherwise empty.
+     */
+    public var runs: [TextRun]
     public var sentAtMs: Int64
     public var status: MessageStatus
     public var replyTo: ReplyPreview?
@@ -3628,7 +3773,11 @@ public struct MessageView: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, sender: String, outgoing: Bool, system: Bool, text: String, sentAtMs: Int64, status: MessageStatus, replyTo: ReplyPreview?, edited: Bool, deleted: Bool, reactions: [ReactionSummary], 
+    public init(id: String, sender: String, outgoing: Bool, system: Bool, text: String, 
+        /**
+         * The text in pieces, when it mentions someone or uses one of our
+         * keywords: draw these instead. Otherwise empty.
+         */runs: [TextRun], sentAtMs: Int64, status: MessageStatus, replyTo: ReplyPreview?, edited: Bool, deleted: Bool, reactions: [ReactionSummary], 
         /**
          * Our own messages: who has read them.
          */readBy: [String], 
@@ -3649,6 +3798,7 @@ public struct MessageView: Equatable, Hashable {
         self.outgoing = outgoing
         self.system = system
         self.text = text
+        self.runs = runs
         self.sentAtMs = sentAtMs
         self.status = status
         self.replyTo = replyTo
@@ -3683,6 +3833,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 outgoing: FfiConverterBool.read(from: &buf), 
                 system: FfiConverterBool.read(from: &buf), 
                 text: FfiConverterString.read(from: &buf), 
+                runs: FfiConverterSequenceTypeTextRun.read(from: &buf), 
                 sentAtMs: FfiConverterInt64.read(from: &buf), 
                 status: FfiConverterTypeMessageStatus.read(from: &buf), 
                 replyTo: FfiConverterOptionTypeReplyPreview.read(from: &buf), 
@@ -3703,6 +3854,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.outgoing, into: &buf)
         FfiConverterBool.write(value.system, into: &buf)
         FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceTypeTextRun.write(value.runs, into: &buf)
         FfiConverterInt64.write(value.sentAtMs, into: &buf)
         FfiConverterTypeMessageStatus.write(value.status, into: &buf)
         FfiConverterOptionTypeReplyPreview.write(value.replyTo, into: &buf)
@@ -4609,6 +4761,81 @@ public func FfiConverterTypeSyncReport_lower(_ value: SyncReport) -> RustBuffer 
 
 
 /**
+ * A piece of a message's text; the pieces in a row are the whole text.
+ */
+public struct TextRun: Equatable, Hashable {
+    public var text: String
+    /**
+     * "@maya": the username it mentions; "everyone" for `@everyone`.
+     */
+    public var mention: String?
+    /**
+     * It's what makes the message for us: our name, `@everyone`, or one of
+     * our keywords. Stands out more, and not by colour alone.
+     */
+    public var forUs: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, 
+        /**
+         * "@maya": the username it mentions; "everyone" for `@everyone`.
+         */mention: String?, 
+        /**
+         * It's what makes the message for us: our name, `@everyone`, or one of
+         * our keywords. Stands out more, and not by colour alone.
+         */forUs: Bool) {
+        self.text = text
+        self.mention = mention
+        self.forUs = forUs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TextRun: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTextRun: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TextRun {
+        return
+            try TextRun(
+                text: FfiConverterString.read(from: &buf), 
+                mention: FfiConverterOptionString.read(from: &buf), 
+                forUs: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TextRun, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterOptionString.write(value.mention, into: &buf)
+        FfiConverterBool.write(value.forUs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextRun_lift(_ buf: RustBuffer) throws -> TextRun {
+    return try FfiConverterTypeTextRun.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTextRun_lower(_ value: TextRun) -> RustBuffer {
+    return FfiConverterTypeTextRun.lower(value)
+}
+
+
+/**
  * The replies under a message that starts a thread.
  */
 public struct ThreadSummary: Equatable, Hashable {
@@ -5440,6 +5667,78 @@ public func FfiConverterTypeMessengerError_lower(_ value: MessengerError) -> Rus
 
 
 /**
+ * What a group notifies for, unless it's muted.
+ */
+
+public enum NotificationLevel: Equatable, Hashable {
+    
+    case all
+    /**
+     * "Mentions and replies": only what's for us.
+     */
+    case forUs
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension NotificationLevel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNotificationLevel: FfiConverterRustBuffer {
+    typealias SwiftType = NotificationLevel
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NotificationLevel {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .all
+        
+        case 2: return .forUs
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NotificationLevel, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .all:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .forUs:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNotificationLevel_lift(_ buf: RustBuffer) throws -> NotificationLevel {
+    return try FfiConverterTypeNotificationLevel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNotificationLevel_lower(_ value: NotificationLevel) -> RustBuffer {
+    return FfiConverterTypeNotificationLevel.lower(value)
+}
+
+
+
+/**
  * Where to push this device. Pushes carry no content; they only make the
  * app fetch.
  */
@@ -5558,6 +5857,30 @@ fileprivate struct FfiConverterOptionUInt8: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterUInt8.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -6176,10 +6499,45 @@ fileprivate struct FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffe
         return seq
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer {
+    typealias SwiftType = [TextRun]
+
+    public static func write(_ value: [TextRun], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTextRun.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TextRun] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TextRun]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTextRun.read(from: &buf))
+        }
+        return seq
+    }
+}
 public func coreVersion() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_func_core_version(uniffiCallStatus
+    )
+})
+}
+/**
+ * How many keywords someone can have.
+ */
+public func maxKeywords() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_max_keywords(uniffiCallStatus
     )
 })
 }
@@ -6191,6 +6549,19 @@ public func maxPinned() -> UInt32  {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_func_max_pinned(uniffiCallStatus
+    )
+})
+}
+/**
+ * The name being typed when the text before the cursor ends in a mention
+ * not finished yet: "ma" for "ask @ma", empty right after "@", nil when it
+ * doesn't. Offer the group's people whose names start with it.
+ */
+public func mentionBeingTyped(beforeCursor: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_mention_being_typed(
+        FfiConverterString.lower(beforeCursor),uniffiCallStatus
     )
 })
 }
@@ -6236,7 +6607,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_func_core_version() != 23338) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_func_max_keywords() != 44829) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_func_max_pinned() != 10875) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_mention_being_typed() != 10319) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_muted_forever() != 32854) {
@@ -6246,6 +6623,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_account() != 22644) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_add_keyword() != 27217) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_add_members() != 38170) {
@@ -6332,6 +6712,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_end_interrupted_calls() != 44959) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_everyone_to_ask_about() != 5965) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_finish_link() != 10364) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6339,6 +6722,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_join_call() != 44671) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_keywords() != 16947) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() != 15632) {
@@ -6413,6 +6799,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_from_device() != 22753) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_keyword() != 64486) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_member() != 38568) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6461,6 +6850,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() != 18702) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level() != 65332) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_pinned() != 3755) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6495,6 +6887,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_start_sharing_location() != 16641) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_still_unread() != 38768) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_stop_sharing_location() != 11808) {

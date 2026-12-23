@@ -2,7 +2,7 @@
 //!
 //! | Method | Path | Auth | Body → Response |
 //! |---|---|---|---|
-//! | GET | `/v1/server` | none | → [`ServerInfo`] (whether signing up needs an invite, and whether calls are on) |
+//! | GET | `/v1/server` | none | → [`ServerInfo`] (whether signing up needs an invite, whether calls are on, and how many devices a post can wake) |
 //! | POST | `/v1/accounts` | proof of key possession | [`RegisterRequest`] → [`RegisterResponse`] |
 //! | POST | `/v1/accounts/recover` | recovery key | [`RecoverRequest`] → [`RegisterResponse`] |
 //! | DELETE | `/v1/accounts/me` | signed | → [`Empty`] (frees the username) |
@@ -279,7 +279,11 @@ pub struct PostMessage {
 }
 
 /// Most wake tokens one post may carry.
-pub const MAX_WAKE_TOKENS: usize = 100;
+pub const MAX_WAKE_TOKENS: usize = 500;
+
+/// Most wake tokens a post to a server that doesn't say may carry (see
+/// [`ServerInfo::max_wake_tokens`]).
+pub const OLD_MAX_WAKE_TOKENS: u32 = 100;
 
 /// What the server can push to (`GET /v1/push`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -466,6 +470,20 @@ pub struct ServerInfo {
     /// People can call each other: the server has a media server for it.
     #[serde(default)]
     pub calls: bool,
+    /// Most wake tokens it takes with one post.
+    #[serde(default = "old_max_wake_tokens")]
+    pub max_wake_tokens: u32,
+}
+
+fn old_max_wake_tokens() -> u32 {
+    OLD_MAX_WAKE_TOKENS
+}
+
+impl Default for ServerInfo {
+    /// A server from before it said anything.
+    fn default() -> Self {
+        Self { invite_only: false, calls: false, max_wake_tokens: OLD_MAX_WAKE_TOKENS }
+    }
 }
 
 /// A room for a call. The id and the ticket go to the others inside MLS.
@@ -564,9 +582,9 @@ mod tests {
     }
 
     #[test]
-    fn a_server_from_before_calls_has_none() {
+    fn an_older_server_leaves_things_out() {
         let info: ServerInfo = serde_json::from_str(r#"{"invite_only":true}"#).unwrap();
-        assert!(info.invite_only && !info.calls);
+        assert_eq!(info, ServerInfo { invite_only: true, calls: false, max_wake_tokens: 100 });
     }
 
     #[test]

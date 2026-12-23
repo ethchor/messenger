@@ -24,6 +24,7 @@ import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.mutedForever
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
+import com.qwantarc.messenger.core.NotificationLevel
 import com.qwantarc.messenger.core.PersonProfile
 import com.qwantarc.messenger.core.PrivacySettings
 import com.qwantarc.messenger.core.SafetyNumber
@@ -40,6 +41,7 @@ import com.qwantarc.messenger.ui.Appearance
 import com.qwantarc.messenger.ui.AvatarDrawing
 import com.qwantarc.messenger.ui.EmojiCatalog
 import com.qwantarc.messenger.ui.Ink
+import com.qwantarc.messenger.ui.Mentionable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -531,6 +533,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.value.openConversationId?.let { loadMessages(it) }
         if (_state.value.openThread != null) loadThread()
         showNotifications()
+        clearReadNotifications()
         unsentMedia = report.unsentMedia
         if (report.unsentMedia > 0u) sendPendingMedia()
         if (report.newMessages > 0u) fetchNewMedia(report.updatedConversations.filter { it != _state.value.openConversationId })
@@ -554,6 +557,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             state.settingsOpen -> Notifier.show(app, notes)
             else -> Unit
         }
+    }
+
+    /** Takes down the notifications of messages read on another device, or deleted. */
+    private suspend fun clearReadNotifications() {
+        val app = getApplication<Application>()
+        runCatching { core { client -> Notifier.clearRead(app) { client.stillUnread(it) } } }
     }
 
     private suspend fun refreshConversations() {
@@ -819,6 +828,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun send(conversationId: String, text: String, replyTo: String?) = perform(conversationId) {
         it.sendText(conversationId, text, replyTo)
     }
+
+    /**
+     * Whom a message in a group can mention, for picking after "@". In a
+     * [thread], `@everyone` isn't offered.
+     */
+    suspend fun mentionable(conversationId: String, thread: Boolean = false): Mentionable {
+        val others = runCatching { members(conversationId) }.getOrDefault(emptyList()).filterNot { it.isMe }.map { it.username }.sorted()
+        return Mentionable(others, everyone = if (thread || others.isEmpty()) null else others.size)
+    }
+
+    /** How many people `@everyone` in [text] notifies, when that's enough to ask first. */
+    suspend fun everyoneToAskAbout(conversationId: String, text: String): Int? =
+        runCatching { core { it.everyoneToAskAbout(conversationId, text) } }.getOrNull()?.toInt()
 
     /** Replies in the thread under [rootId]; the reply shows there, not in the chat. */
     fun replyInThread(conversationId: String, rootId: String, text: String) = perform(conversationId) {
@@ -1207,6 +1229,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ) { it.muteConversation(id, durationMs?.let { d -> System.currentTimeMillis() + d } ?: mutedForever()) }
 
     fun unmute(id: String) = chatAction("Unmuted") { it.muteConversation(id, null) }
+
+    /** What a group notifies for, unless it's muted. */
+    fun setLevel(id: String, level: NotificationLevel) =
+        chatAction(if (level == NotificationLevel.ALL) "Notifying you about all messages" else "Notifying you about mentions and replies") {
+            it.setNotificationLevel(id, level)
+        }
+
+    /** Words that count as a mention of us in a group. */
+    suspend fun keywords(): List<String> = runCatching { core { it.keywords() } }.getOrDefault(emptyList())
+
+    /** Adds a keyword. Returns what's wrong with it, if anything is. */
+    suspend fun addKeyword(word: String): String? = runCatching { core { it.addKeyword(word) } }.exceptionOrNull()?.userMessage
+
+    suspend fun removeKeyword(word: String): String? = runCatching { core { it.removeKeyword(word) } }.exceptionOrNull()?.userMessage
 
     fun setLocked(id: String, locked: Boolean) = chatAction { it.setLocked(id, locked) }
 

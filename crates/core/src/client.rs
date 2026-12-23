@@ -20,8 +20,11 @@ use messenger_protocol::{
     auth::{new_recovery_key_payload, recover_payload, register_payload},
     invite::normalize_invite,
     normalize_username, padding,
-    v1::{content::Body, group_meta::Kind, receipt, Content, Delete, Edit, GroupMeta, Reaction, Receipt, Text, Typing},
-    CONTENT_ID_LEN, MAX_TEXT_BYTES,
+    v1::{
+        content::Body, group_meta::Kind, receipt, Content, Delete, Edit, GroupMeta, MemberIdentity, Reaction, Receipt,
+        Text, Typing,
+    },
+    CONTENT_ID_LEN, MAX_TEXT_BYTES, RESERVED_USERNAMES,
 };
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_libcrux_crypto::CryptoProvider;
@@ -34,6 +37,7 @@ use crate::{
     calls,
     error::mls,
     keys::{self, RecoveryKey, CIPHERSUITE},
+    mentions,
     mls::{self as group_ops},
     provider::Provider,
     store::{self, conversation_kind, message_status, outbox_state, ConversationRow, NewMessage, OutboxRow},
@@ -94,6 +98,11 @@ pub(crate) mod meta_key {
     pub const PENDING_LINK: &str = "pending_link";
     /// This app takes calls, and says so in every chat.
     pub const CALLS: &str = "calls";
+    /// How many wake tokens the server takes with a post, and when we asked.
+    pub const MAX_WAKE: &str = "max_wake";
+    pub const MAX_WAKE_AT: &str = "max_wake_at";
+    /// We asked our other devices for the settings they share (settings.rs).
+    pub const SETTINGS_ASKED: &str = "settings_asked";
 }
 
 #[derive(Debug, Clone)]
@@ -128,6 +137,21 @@ pub(crate) struct Ctx<'a> {
     pub fault: Option<&'a str>,
     /// The time for calls: they ring, and change keys, by the clock.
     pub now: i64,
+}
+
+impl Ctx<'_> {
+    /// Whether a member is one of our own devices. Anyone can write our
+    /// account's id in a credential; only our account key can vouch for a
+    /// device.
+    pub fn is_ours(&self, identity: &MemberIdentity, signature_key: &[u8]) -> bool {
+        let account_key = match &self.account.device {
+            Some(device) => device.account_key.as_slice(),
+            None => self.signer.public(),
+        };
+        identity.account_id == self.account.account_id
+            && keys::member_is_valid(identity, signature_key)
+            && keys::account_key_of(identity, signature_key) == account_key
+    }
 }
 
 /// A group change that is retried in the next epoch if another member's
@@ -378,6 +402,10 @@ impl Client {
     /// people in by invitation (see [`Self::server_info`]).
     pub fn register_with_invite(&self, username: &str, invite: Option<&str>) -> Result<Registration> {
         let username = normalize_username(username).map_err(|e| Error::InvalidInput(e.to_string()))?;
+        // An older server would take it.
+        if RESERVED_USERNAMES.contains(&username.as_str()) {
+            return Err(Error::UsernameTaken);
+        }
         // A typo is caught here, before any keys are made.
         let invite = match invite.map(str::trim).filter(|code| !code.is_empty()) {
             Some(code) => Some(normalize_invite(code).ok_or(Error::InviteInvalid)?),
@@ -1151,6 +1179,8 @@ impl Client {
             crate::chats::check_can_send(ctx.conn, &conv)?;
             let (reply_to, thread_root) = reply_target(ctx.conn, &conv.id, reply_to.clone(), in_thread)?;
             let vanish = store::is_vanish(ctx.conn, &conv.id)?;
+            // A forwarded copy mentions nobody: it wasn't written for them.
+            let found = if forwarded { Vec::new() } else { mentions::in_our_text(ctx, &conv, text)? };
             let content = Content {
                 id: content_id.clone(),
                 sent_at_ms,
@@ -1161,6 +1191,7 @@ impl Client {
                     attachments: Vec::new(),
                     vanish,
                     forwarded,
+                    mentions: mentions::to_proto(&found),
                 })),
             };
             if let Ok(mut typing) = self.typing.lock() {
@@ -1183,6 +1214,7 @@ impl Client {
                     position: None,
                 },
             )?;
+            mentions::keep(ctx.conn, &conv.id, &content_id, &found)?;
             if vanish {
                 store::mark_vanish_message(ctx.conn, &conv.id, &content_id)?;
             }
@@ -1223,10 +1255,19 @@ impl Client {
             return Err(Error::InvalidInput("message is empty or too long".into()));
         }
         let target = parse_id(message_id)?;
-        let body = Body::Edit(Edit { target: target.clone(), text: text.to_string() });
-        self.send_control(conversation_id, body, |ctx, conv| {
+        let body = Body::Edit(Edit { target: target.clone(), text: text.to_string(), mentions: Vec::new() });
+        self.send_changed(conversation_id, body, |ctx, conv, body| {
             if !store::edit_message(ctx.conn, &conv.id, &target, &ctx.account.account_id, text)? {
                 return Err(Error::InvalidInput("you can only edit your own messages".into()));
+            }
+            // The new text's mentions take the place of the old one's.
+            let found = match store::is_forwarded_message(ctx.conn, &conv.id, &target)? {
+                true => Vec::new(),
+                false => mentions::in_our_text(ctx, conv, text)?,
+            };
+            mentions::keep(ctx.conn, &conv.id, &target, &found)?;
+            if let Body::Edit(edit) = body {
+                edit.mentions = mentions::to_proto(&found);
             }
             Ok(())
         })
@@ -1255,15 +1296,23 @@ impl Client {
         body: Body,
         apply_locally: impl FnOnce(&Ctx<'_>, &ConversationRow) -> Result<()>,
     ) -> Result<()> {
+        self.send_changed(conversation_id, body, |ctx, conv, _| apply_locally(ctx, conv))
+    }
+
+    /// [`Self::send_control`], for a body that's finished with what's in the
+    /// chat as it's sent.
+    fn send_changed(
+        &self,
+        conversation_id: &str,
+        mut body: Body,
+        apply_locally: impl FnOnce(&Ctx<'_>, &ConversationRow, &mut Body) -> Result<()>,
+    ) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
-        let content = Content {
-            id: keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec(),
-            sent_at_ms: store::now_ms() as u64,
-            body: Some(body),
-        };
+        let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec();
         self.with_tx(|ctx| {
             let conv = active_conversation(ctx.conn, &id)?;
-            apply_locally(ctx, &conv)?;
+            apply_locally(ctx, &conv, &mut body)?;
+            let content = Content { id: content_id, sent_at_ms: store::now_ms() as u64, body: Some(body) };
             queue_content(ctx, &conv, &content, false)
         })?;
         self.flush_quietly();
@@ -1276,12 +1325,9 @@ impl Client {
     pub fn mark_read(&self, conversation_id: &str) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
         let queued = self.with_tx(|ctx| {
-            store::mark_read(ctx.conn, &id)?;
+            store::mark_read(ctx.conn, &id, None)?;
             // Read here is read on our other devices too.
-            let synced = crate::sync::queue_sync(
-                ctx,
-                messenger_protocol::v1::DeviceSync { read: vec![id.clone()], ..Default::default() },
-            )?;
+            let synced = crate::sync::queue_read_sync(ctx, &id, None)?;
             let targets = store::unreceipted_incoming(ctx.conn, &id, RECEIPT_BATCH)?;
             Ok(send_receipts(ctx, &id, targets)? || synced)
         })?;
@@ -1297,9 +1343,10 @@ impl Client {
         let id = self.chat_id(conversation_id)?;
         let root = parse_id(message_id)?;
         let queued = self.with_tx(|ctx| {
-            store::mark_thread_read(ctx.conn, &id, &root)?;
+            let synced = store::mark_thread_read(ctx.conn, &id, &root, None)?
+                && crate::sync::queue_read_sync(ctx, &id, Some(&root))?;
             let targets = store::unreceipted_in_thread(ctx.conn, &id, &root, RECEIPT_BATCH)?;
-            send_receipts(ctx, &id, targets)
+            Ok(send_receipts(ctx, &id, targets)? || synced)
         })?;
         if queued {
             self.flush_quietly();

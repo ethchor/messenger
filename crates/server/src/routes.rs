@@ -16,7 +16,8 @@ use messenger_protocol::{
         PushRegistration, RecoverRequest, RegisterRequest, RegisterResponse, UploadKeyPackagesRequest, MAX_WAKE_TOKENS,
     },
     auth::{new_recovery_key_payload, recover_payload, register_payload},
-    b64, normalize_username, ACCOUNT_ID_LEN, CLIENT_MSG_ID_LEN, MAILBOX_ID_LEN, MAX_PAYLOAD_BYTES, WAKE_TOKEN_LEN,
+    b64, normalize_username, ACCOUNT_ID_LEN, CLIENT_MSG_ID_LEN, MAILBOX_ID_LEN, MAX_PAYLOAD_BYTES, RESERVED_USERNAMES,
+    WAKE_TOKEN_LEN,
 };
 use tower_http::trace::TraceLayer;
 
@@ -108,6 +109,10 @@ async fn register(
     if username != req.username {
         return Err(ApiError::bad_request("send the username in normalized (lowercase) form"));
     }
+    let taken = || ApiError::new(StatusCode::CONFLICT, error_code::USERNAME_TAKEN, "username is taken");
+    if RESERVED_USERNAMES.contains(&username.as_str()) {
+        return Err(taken());
+    }
     check_len("identity_key", &req.identity_key, 32)?;
     check_len("recovery_key", &req.recovery_key, 32)?;
     check_len("intro_inbox", &req.intro_inbox, MAILBOX_ID_LEN)?;
@@ -131,9 +136,7 @@ async fn register(
     let account_id = account.account_id.clone();
     match state.with_db(move |conn, _| Ok(db::sign_up(conn, &account, invite.as_deref())?)).await? {
         db::SignUp::Done => {}
-        db::SignUp::UsernameTaken => {
-            return Err(ApiError::new(StatusCode::CONFLICT, error_code::USERNAME_TAKEN, "username is taken"));
-        }
+        db::SignUp::UsernameTaken => return Err(taken()),
         db::SignUp::BadInvite => return Err(invites::invalid()),
     }
     tracing::info!("account registered");
