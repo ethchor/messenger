@@ -154,7 +154,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
         LaunchedEffect(canGo) { if (canGo) gone = true }
         Box(Modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalShowToast provides model::showToast, LocalPreviewPicture provides model::previewPicture) {
-                Screens(state, model, lock, onTurnOnLock)
+                AsksBeforeLinks(model) { Screens(state, model, lock, onTurnOnLock) }
                 // Once, before the system asks: what notifications mean here.
                 val context = LocalContext.current
                 val prefs = remember { context.getSharedPreferences("messenger.ui", android.content.Context.MODE_PRIVATE) }

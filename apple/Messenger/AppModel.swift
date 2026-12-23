@@ -469,6 +469,33 @@ final class AppModel {
         return try? await core.run { try client.previewPicture(conversationId: conversationId, messageId: messageId) }
     }
 
+    // MARK: - Before a link opens
+
+    /// What to say about a link before it opens, and whether to ask at all.
+    func checkLink(_ url: String) async -> LinkCheck? {
+        do {
+            let client = try requireClient()
+            return try await core.run { try client.checkLink(url: url) }
+        } catch {
+            errorMessage = error.userMessage
+            return nil
+        }
+    }
+
+    /// Opens this link's site without asking from now on.
+    func trustSite(_ url: String) async {
+        _ = await perform { try $0.trustSite(url: url) }
+    }
+
+    func trustedSites() async -> [String] {
+        guard let client else { return [] }
+        return (try? await core.run { try client.trustedSites() }) ?? []
+    }
+
+    func askAboutAllSites() async {
+        _ = await perform { try $0.askAboutAllSites() }
+    }
+
     // MARK: - Sync
 
     /// Long-polls the server forever, refreshing what's on screen after each

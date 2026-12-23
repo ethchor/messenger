@@ -83,6 +83,7 @@ struct ThreadView: View {
                 )
                 .disabled(!canSend)
             }
+            .asksBeforeLinks()
             // On the chat's dark sheet, like the chat itself.
             .background {
                 PaperView(

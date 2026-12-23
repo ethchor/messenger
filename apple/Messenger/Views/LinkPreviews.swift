@@ -15,25 +15,24 @@ struct SiteTile: View {
     var size: CGFloat = 36
 
     var body: some View {
-        let mark = site.mark
-        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-        let colors = mark.tile.map { Color(rgb: $0) }
-        Canvas { context, canvas in
-            let scale = canvas.width / 24
-            let transform = CGAffineTransform(scaleX: scale, y: scale)
-            func draw(_ stroke: ArtworkStroke, _ color: Color) {
-                let path = stroke.path.applying(transform)
-                if stroke.kind != .stroke { context.fill(path, with: .color(color)) }
-                guard stroke.width > 0 else { return }
-                context.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: stroke.width * scale, lineCap: .round, lineJoin: .round))
+        // The shape the icons are made for.
+        let shape = RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
+        Group {
+            if let icon = site.icon {
+                Image(icon).resizable().interpolation(.high)
+            } else {
+                Image(systemName: "globe")
+                    .font(.system(size: size * 0.6))
+                    .foregroundStyle(Palette.ink)
+                    .frame(width: size, height: size)
+                    .background(Color(rgb: 0xB9D3FF))
             }
-            for stroke in mark.shapes { draw(stroke, stroke.kind == .knockout ? colors[0] : Color(rgb: mark.ink)) }
-            for stroke in mark.cuts { draw(stroke, colors[0]) }
         }
         .frame(width: size, height: size)
-        .background(LinearGradient(colors: colors.count > 1 ? colors : [colors[0], colors[0]], startPoint: .bottomLeading, endPoint: .topTrailing), in: shape)
-        // Keeps a black tile apart from a dark bubble.
-        .overlay(shape.strokeBorder(.white.opacity(0.18), lineWidth: 0.5))
+        .clipShape(shape)
+        // Keeps a white icon apart from a light card, and a black one from a
+        // dark bubble.
+        .overlay(shape.strokeBorder(.gray.opacity(0.35), lineWidth: 0.5))
         .accessibilityHidden(true)
     }
 }
@@ -83,7 +82,7 @@ struct LinkPreviewView: View {
                 PagePicture(messageId: messageId, conversationId: conversationId)
                     .frame(width: Self.width, height: Self.width / min(ratio, 2.2))
                     .clipped()
-                    .overlay { if preview.site == .youTube { PlayBadge() } }
+                    .overlay { if [.youTube, .youTubeMusic].contains(preview.site) { PlayBadge() } }
             }
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -125,7 +124,7 @@ struct LinkPreviewView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(preview.title.isEmpty ? preview.siteName : preview.title)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                    .lineLimit(2)
                 if !preview.title.isEmpty {
                     Text(preview.siteName)
                         .font(.caption)
@@ -133,6 +132,8 @@ struct LinkPreviewView: View {
                         .lineLimit(1)
                 }
             }
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "arrow.up.right")
                 .font(.caption.weight(.bold))
                 .opacity(0.55)
@@ -140,8 +141,7 @@ struct LinkPreviewView: View {
         .padding(.leading, 8)
         .padding(.trailing, 12)
         .padding(.vertical, 8)
-        .frame(maxWidth: Self.width, alignment: .leading)
-        .fixedSize(horizontal: true, vertical: true)
+        .frame(width: Self.width, alignment: .leading)
     }
 }
 

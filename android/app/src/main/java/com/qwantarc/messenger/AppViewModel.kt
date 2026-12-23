@@ -17,6 +17,7 @@ import com.qwantarc.messenger.core.ChatCheck
 import com.qwantarc.messenger.core.Connector
 import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.Invite
+import com.qwantarc.messenger.core.LinkCheck
 import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.core.LinkedDevice
 import com.qwantarc.messenger.core.LocationShare
@@ -1344,6 +1345,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setBlocked(username: String, blocked: Boolean) = chatAction(if (blocked) "Blocked" else "Unblocked. They aren’t told") { it.setBlocked(username, blocked) }
+
+    /** What to say about a link before it opens, and whether to ask at all. */
+    suspend fun checkLink(url: String): LinkCheck? = try {
+        core { it.checkLink(url) }
+    } catch (e: Exception) {
+        _state.update { it.copy(error = e.userMessage) }
+        null
+    }
+
+    /** Opens this link's site without asking from now on. */
+    fun trustSite(url: String) {
+        viewModelScope.launch { runCatching { core { it.trustSite(url) } } }
+    }
+
+    suspend fun trustedSites(): List<String> = runCatching { core { it.trustedSites() } }.getOrDefault(emptyList())
+
+    suspend fun askAboutAllSites() {
+        runCatching { core { it.askAboutAllSites() } }
+    }
 
     /** Everyone this account has blocked. */
     suspend fun blockedUsers(): List<String> = runCatching { core { it.blockedUsers() } }.getOrDefault(emptyList())

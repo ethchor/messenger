@@ -31,6 +31,7 @@ internal val MessageView.links: List<String>
 /** The site a link goes to: "youtube.com". */
 internal fun siteOf(link: String): String = Uri.parse(link).host ?: link
 
+/** Opens it at once: links in messages go through [LocalOpenLink], which asks first. */
 internal fun openLink(context: Context, link: String) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)
     if (runCatching { context.startActivity(intent) }.isFailure) {
@@ -85,12 +86,12 @@ private fun TextLayoutResult.linkAt(position: Offset): String? {
 }
 
 /** For TalkBack: opens a message's links from its actions. */
-internal fun Modifier.linkActions(message: MessageView, context: Context): Modifier {
+internal fun Modifier.linkActions(message: MessageView, open: (String) -> Unit): Modifier {
     val links = message.links
     if (links.isEmpty()) return this
     return semantics {
         customActions = links.map { link ->
-            CustomAccessibilityAction("Open ${siteOf(link)}") { openLink(context, link); true }
+            CustomAccessibilityAction("Open ${siteOf(link)}") { open(link); true }
         }
     }
 }

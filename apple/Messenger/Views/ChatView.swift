@@ -208,9 +208,19 @@ struct ChatView: View {
                     }
                 }
             }
-            .onChange(of: messages.last?.id) { _, last in
+            .onChange(of: messages.last?.id) { before, last in
                 guard let last else { return }
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
+                if before != nil {
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
+                    return
+                }
+                // The chat just opened: at its end at once, and again when
+                // what's in it has its real height.
+                proxy.scrollTo(last, anchor: .bottom)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    proxy.scrollTo(last, anchor: .bottom)
+                }
             }
         }
     }
@@ -220,7 +230,7 @@ struct ChatView: View {
         messageList
         // Letting go of a link after holding its message doesn't open it: the
         // message's own menu is there.
-        .environment(\.openURL, OpenURLAction { _ in held == nil ? .systemAction : .discarded })
+        .asksBeforeLinks(active: held == nil)
         .safeAreaInset(edge: .top, spacing: 0) {
             if inVanish {
                 VanishBanner { Task { await model.setVanishMode(conversationId, false) } }

@@ -235,6 +235,7 @@ private fun MainPage(
                 SwitchRow("Link previews", checked = state.linkPreviews) { model.setLinkPreviews(it) }
             }
             KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. Links you’re sent contact nobody until you tap them.")
+            TrustedSites(model)
             KitGap()
             KitCard {
                 KitRow("Blocked", hint = "People who can't message you", modifier = Modifier.clickable(role = Role.Button) { open(BLOCKED) }) { KitChevron() }

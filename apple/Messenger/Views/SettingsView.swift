@@ -202,6 +202,7 @@ struct SettingsView: View {
             }
             .padding(.top, 8)
             KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. Links you’re sent contact nobody until you tap them.")
+            TrustedSites()
             KitCard {
                 KitLink(label: "Blocked", hint: "People who can't message you") { BlockedView() }
             }

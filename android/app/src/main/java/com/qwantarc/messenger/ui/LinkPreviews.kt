@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -35,16 +34,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -77,34 +76,35 @@ import kotlinx.coroutines.withContext
 /** The picture that came with a message's link, by chat and message. */
 internal val LocalPreviewPicture = staticCompositionLocalOf<suspend (String, String) -> ByteArray?> { { _, _ -> null } }
 
-/** A site's mark on a tile in its colour. */
+/** A site's own icon, or a globe. */
 @Composable
 internal fun SiteTile(site: LinkSite, size: Dp = 36.dp) {
-    val mark = site.mark
-    val shape = RoundedCornerShape(size * 0.28f)
-    val colors = mark.tile.map { Color(it) }
-    val tile = if (colors.size > 1) {
-        Brush.linearGradient(colors, start = Offset(0f, Float.POSITIVE_INFINITY), end = Offset(Float.POSITIVE_INFINITY, 0f))
+    // The shape the icons are made for.
+    val shape = RoundedCornerShape(size * 0.225f)
+    // The line keeps a white icon apart from a light card, and a black one
+    // from a dark bubble.
+    val tile = Modifier.size(size).clip(shape).border(0.5.dp, Color.Gray.copy(alpha = 0.35f), shape)
+    val icon = site.icon
+    if (icon == null) {
+        Globe(tile.background(Color(0xFFB9D3FF)))
     } else {
-        SolidColor(colors[0])
-    }
-    Canvas(
-        Modifier
-            .size(size)
-            .background(tile, shape)
-            // Keeps a black tile apart from a dark bubble.
-            .border(0.5.dp, Color.White.copy(alpha = 0.18f), shape),
-    ) {
-        scale(this.size.width / 24f, pivot = Offset.Zero) {
-            mark.shapes.forEach { draw(it, if (it.kind == StrokeKind.Knockout) colors[0] else Color(mark.ink)) }
-            mark.cuts.forEach { draw(it, colors[0]) }
-        }
+        val picture = ImageBitmap.imageResource(icon)
+        // Smooth when it's drawn small.
+        remember(picture) { picture.asAndroidBitmap().setHasMipMap(true) }
+        Image(picture, contentDescription = null, modifier = tile, filterQuality = FilterQuality.Medium)
     }
 }
 
-private fun DrawScope.draw(stroke: ArtworkStroke, color: Color) {
-    if (stroke.kind != StrokeKind.Stroke) drawPath(stroke.path, color)
-    if (stroke.width > 0f) drawPath(stroke.path, color, style = Stroke(stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
+@Composable
+private fun Globe(modifier: Modifier) = Canvas(modifier) {
+    val unit = size.width / 24f
+    val line = Stroke(1.6f * unit)
+    for (width in listOf(15.2f, 6.6f)) {
+        drawOval(Palette.Ink, Offset((12f - width / 2) * unit, 4.4f * unit), Size(width * unit, 15.2f * unit), style = line)
+    }
+    for (y in listOf(9.6f, 14.4f)) {
+        drawLine(Palette.Ink, Offset(4.7f * unit, y * unit), Offset(19.3f * unit, y * unit), 1.6f * unit, StrokeCap.Round)
+    }
 }
 
 /**
@@ -128,7 +128,7 @@ private fun LinkCard(preview: LinkPreview, messageId: String, conversationId: St
         if (wide) {
             Box(Modifier.fillMaxWidth().height(MediaWidth / ratio.coerceAtMost(2.2f)), contentAlignment = Alignment.Center) {
                 PagePicture(messageId, conversationId, Modifier.matchParentSize())
-                if (preview.site == LinkSite.YOU_TUBE) PlayBadge()
+                if (preview.site == LinkSite.YOU_TUBE || preview.site == LinkSite.YOU_TUBE_MUSIC) PlayBadge()
             }
         }
         Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -161,13 +161,13 @@ private fun LinkCard(preview: LinkPreview, messageId: String, conversationId: St
 @Composable
 private fun LinkChip(preview: LinkPreview, color: Color) {
     Row(
-        Modifier.widthIn(max = MediaWidth).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        Modifier.width(MediaWidth).padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         SiteTile(preview.site)
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Words(preview.title.ifEmpty { preview.siteName }, color, 15, lines = 1, FontWeight.SemiBold)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Words(preview.title.ifEmpty { preview.siteName }, color, 15, lines = 2, FontWeight.SemiBold)
             if (preview.title.isNotEmpty()) Words(preview.siteName, color.copy(alpha = 0.75f), 12, lines = 1)
         }
         Icon(Glyphs.ArrowUpRight, contentDescription = null, tint = color.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))

@@ -633,6 +633,7 @@ internal fun MessageRow(
         ) { retrying = false }
     }
     val clipboard = LocalClipboardManager.current
+    val openLink = LocalOpenLink.current
     val showToast = LocalShowToast.current
     val context = LocalContext.current
     val pressed = remember { PressedLink() }
@@ -731,13 +732,13 @@ internal fun MessageRow(
                     border = if (message.deleted) androidx.compose.foundation.BorderStroke(1.dp, tones().secondary.copy(alpha = 0.6f)) else null,
                     modifier = Modifier
                         .widthIn(max = 300.dp)
-                        .linkActions(message, context)
+                        .linkActions(message, openLink)
                         .then(with(pressed) { Modifier.forgetsLink() })
                         .combinedClickable(
                             onClick = {
                                 val link = pressed.link
                                 if (link != null) {
-                                    openLink(context, link)
+                                    openLink(link)
                                 } else if (message.outgoing && message.status == MessageStatus.FAILED) {
                                     retrying = true
                                 }
