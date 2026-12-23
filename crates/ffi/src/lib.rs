@@ -215,11 +215,22 @@ pub struct CallPerson {
     /// provider. Empty for someone we blocked: don't subscribe to them.
     pub key: Vec<u8>,
     pub blocked: bool,
+    /// Its microphone is off, by its own word.
+    pub muted: bool,
+    /// Its camera is on, by its own word. Its picture may still be on the way.
+    pub camera: bool,
 }
 
 impl From<core::CallPerson> for CallPerson {
     fn from(p: core::CallPerson) -> Self {
-        Self { identity: p.identity, username: p.username, key: p.key, blocked: p.blocked }
+        Self {
+            identity: p.identity,
+            username: p.username,
+            key: p.key,
+            blocked: p.blocked,
+            muted: p.muted,
+            camera: p.camera,
+        }
     }
 }
 
@@ -244,6 +255,7 @@ pub struct CallView {
     pub id: String,
     pub conversation_id: String,
     pub is_group: bool,
+    /// It began with video, or someone's camera has been on since.
     pub video: bool,
     pub state: CallState,
     /// In a muted chat: show it, but don't ring.
@@ -1216,6 +1228,12 @@ impl MessengerClient {
     pub fn call_check(&self, call_id: String) -> Result<ChatCheck> {
         let check = self.inner.call_check(&call_id)?;
         Ok(ChatCheck { epoch: check.epoch, code: check.code })
+    }
+
+    /// Says whether this device's microphone is off and its camera on, for
+    /// the others to see. Call it each time either changes.
+    pub fn set_call_sending(&self, call_id: String, muted: bool, camera: bool) -> Result<()> {
+        Ok(self.inner.set_call_sending(&call_id, muted, camera)?)
     }
 
     /// LiveKit reported someone's device (by its `identity`) gone from the

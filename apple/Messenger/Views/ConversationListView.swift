@@ -607,6 +607,7 @@ extension ConversationListView {
 }
 
 struct ConversationRow: View {
+    @Environment(AppModel.self) private var model
     let conversation: ConversationSummary
     /// In a sidebar: smaller, as designed.
     var compact = false
@@ -625,6 +626,9 @@ struct ConversationRow: View {
     }
 
     private var hasUnread: Bool { conversation.unread > 0 }
+
+    /// A group's call we could join. A locked chat keeps this to itself too.
+    private var hasCall: Bool { !conversation.locked && model.calls.elsewhere[conversation.id]?.state == .open }
 
     // Large text, as designed: everything grows with the text size, names
     // and previews get two lines, and at the largest sizes the time drops
@@ -652,11 +656,19 @@ struct ConversationRow: View {
                     }
                 }
                 HStack(spacing: 8) {
-                    Text(preview)
-                        .font(.system(size: compact ? previewSize * 13.5 / 15 : previewSize, weight: hasUnread ? .semibold : .regular))
-                        .foregroundStyle(hasUnread ? Palette.text : Palette.secondary)
-                        .italic(conversation.lastMessage == nil)
-                        .lineLimit(2)
+                    Group {
+                        if hasCall {
+                            Label("Call going on: tap to join", systemImage: "phone.fill")
+                                .labelStyle(CallMark())
+                                .foregroundStyle(Palette.goingOn)
+                        } else {
+                            Text(preview)
+                                .foregroundStyle(hasUnread ? Palette.text : Palette.secondary)
+                                .italic(conversation.lastMessage == nil)
+                        }
+                    }
+                    .font(.system(size: compact ? previewSize * 13.5 / 15 : previewSize, weight: hasUnread || hasCall ? .semibold : .regular))
+                    .lineLimit(2)
                     Spacer(minLength: 0)
                     // In a muted chat too: it's for you.
                     if conversation.unreadForUs > 0 {
@@ -709,6 +721,16 @@ struct ConversationRow: View {
             .font(.system(size: metaSize, weight: hasUnread ? .semibold : .regular))
             .foregroundStyle(hasUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(Palette.secondary))
             .fixedSize()
+    }
+}
+
+/// The phone close to the words, and smaller than they are.
+private struct CallMark: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon.imageScale(.small)
+            configuration.title
+        }
     }
 }
 

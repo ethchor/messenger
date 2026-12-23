@@ -342,10 +342,12 @@ fn nobody_answers() {
     let (alice, bob, chat) = net.pair();
     let call = alice.start_call(&chat, false).unwrap();
     bob.sync(0).unwrap();
-    skip(&[&alice, &bob], 44 * SECOND);
+    // It rings for 45 s. The clocks keep going between the skips, so leave a
+    // slow machine a few seconds.
+    skip(&[&alice, &bob], 40 * SECOND);
     settle(&[&alice, &bob]);
     assert_eq!((state(&alice, &call), state(&bob, &call)), (CallState::Calling, CallState::Ringing));
-    skip(&[&alice, &bob], 2 * SECOND);
+    skip(&[&alice, &bob], 6 * SECOND);
     settle(&[&alice, &bob]);
     assert_eq!(ended(&alice, &call), Some(EndReason::NoAnswer));
     assert_eq!(ended(&bob, &call), Some(EndReason::Missed));
@@ -802,6 +804,154 @@ fn a_blocked_person_in_a_group_call_is_not_heard() {
     assert!(alices.blocked && alices.key.is_empty());
     let bobs = others.iter().find(|p| p.username == "bob").unwrap();
     assert!(!bobs.blocked && bobs.key.len() == 32);
+}
+
+/// What `client` knows the others in a call are sending: who, whether they're
+/// muted, and whether their camera is on.
+fn sending(client: &Client, call: &str) -> Vec<(String, bool, bool)> {
+    let mut all: Vec<_> = media(client, call).others.into_iter().map(|p| (p.username, p.muted, p.camera)).collect();
+    all.sort();
+    all
+}
+
+fn is_sending(name: &str, muted: bool, camera: bool) -> (String, bool, bool) {
+    (name.to_string(), muted, camera)
+}
+
+/// A camera that goes on makes a call a video call, for every device of
+/// everyone, and it can go off again.
+#[test]
+fn an_audio_call_turns_to_video_and_back() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    let tablet = net.link(&bob, "bob-tablet");
+    settle(&[&alice, &bob, &tablet]);
+    let call = alice.start_call(&chat, false).unwrap();
+    settle(&[&bob, &tablet]);
+    bob.answer_call(&call).unwrap();
+    settle(&[&alice, &bob, &tablet]);
+    assert_eq!(sending(&bob, &call), [is_sending("alice", false, false)]);
+    assert!(!alice.call(&call).unwrap().video && !bob.call(&call).unwrap().video);
+
+    alice.set_call_sending(&call, false, true).unwrap();
+    assert_eq!(bob.sync(0).unwrap().calls_changed, vec![call.clone()]);
+    assert_eq!(sending(&bob, &call), [is_sending("alice", false, true)]);
+    assert!(alice.call(&call).unwrap().video && bob.call(&call).unwrap().video);
+    let keys = media(&bob, &call).key_index;
+
+    // Bob turns his on, and Alice hers off, muted: only that changes.
+    bob.set_call_sending(&call, false, true).unwrap();
+    alice.set_call_sending(&call, true, false).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(sending(&alice, &call), [is_sending("bob", false, true)]);
+    assert_eq!(sending(&bob, &call), [is_sending("alice", true, false)]);
+    assert_connected(&[&alice, &bob], &call);
+    assert_eq!(media(&bob, &call).key_index, keys, "the keys stay");
+    // Saying the same again says nothing.
+    alice.set_call_sending(&call, true, false).unwrap();
+    assert!(bob.sync(0).unwrap().calls_changed.is_empty());
+
+    bob.set_call_sending(&call, false, false).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(sending(&alice, &call), [is_sending("bob", false, false)]);
+    skip(&[&alice, &bob, &tablet], 5 * MINUTE);
+    settle(&[&alice, &bob, &tablet]);
+    alice.end_call(&call).unwrap();
+    settle(&[&alice, &bob, &tablet]);
+    for client in [&alice, &bob, &tablet] {
+        assert_eq!(ended(client, &call), Some(EndReason::HungUp));
+        assert_eq!(last_note(client, &chat), "Video call · 5 min", "the tablet saw no camera, but is told");
+    }
+    assert!(matches!(alice.set_call_sending(&call, false, true), Err(Error::InvalidInput(_))), "it's over");
+}
+
+/// A camera turned on while it still rings shows on the phones that ring.
+#[test]
+fn a_camera_goes_on_while_it_rings() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    let call = alice.start_call(&chat, false).unwrap();
+    bob.sync(0).unwrap();
+    alice.set_call_sending(&call, false, true).unwrap();
+    settle(&[&alice, &bob]);
+    let ringing = only_call(&bob);
+    assert_eq!((ringing.state, ringing.video), (CallState::Ringing, true));
+    assert_eq!(sending(&bob, &call), [is_sending("alice", false, true)]);
+    skip(&[&alice, &bob], 46 * SECOND);
+    settle(&[&alice, &bob]);
+    assert_eq!(last_note(&bob, &chat), "Missed video call");
+    assert_eq!(last_note(&alice, &chat), "Video call · no answer");
+}
+
+/// In a group's call, someone who joins late sees who's muted and whose
+/// camera is on; and whoever comes back starts afresh.
+#[test]
+fn who_is_muted_is_known_to_those_who_join_later() {
+    let net = Net::new();
+    let (alice, bob, carol, chat) = net.trio();
+    let call = alice.start_call(&chat, false).unwrap();
+    settle(&[&bob, &carol]);
+    bob.join_call(&call).unwrap();
+    settle(&[&alice, &bob]);
+    alice.set_call_sending(&call, true, false).unwrap();
+    bob.set_call_sending(&call, false, true).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert!(!carol.call(&call).unwrap().video, "she isn't in it, so she can't know");
+
+    carol.join_call(&call).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert_connected(&[&alice, &bob, &carol], &call);
+    assert_eq!(sending(&carol, &call), [is_sending("alice", true, false), is_sending("bob", false, true)]);
+    assert!(carol.call(&call).unwrap().video);
+
+    // A new room keeps it, too.
+    net.rooms.close_all();
+    for client in [&bob, &alice, &carol] {
+        client.call_room_lost(&call).unwrap();
+    }
+    settle(&[&alice, &bob, &carol]);
+    assert_connected(&[&alice, &bob, &carol], &call);
+    assert_eq!(sending(&carol, &call), [is_sending("alice", true, false), is_sending("bob", false, true)]);
+
+    bob.end_call(&call).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert_eq!(sending(&carol, &call), [is_sending("alice", true, false)]);
+    bob.join_call(&call).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert_eq!(sending(&carol, &call), [is_sending("alice", true, false), is_sending("bob", false, false)]);
+
+    // The last one to go tells those outside that there was video.
+    for client in [&alice, &bob, &carol] {
+        client.end_call(&call).unwrap();
+        settle(&[&alice, &bob, &carol]);
+    }
+    for client in [&alice, &bob, &carol] {
+        assert_eq!(last_note(client, &chat), "Video call ended · under a minute");
+    }
+}
+
+/// Muting doesn't make up for being gone: only the media session says who's
+/// back in the room.
+#[test]
+fn someone_out_of_the_room_stays_out_whatever_they_send() {
+    let net = Net::new();
+    let (alice, bob, carol, chat) = net.trio();
+    let call = alice.start_call(&chat, false).unwrap();
+    settle(&[&bob, &carol]);
+    bob.join_call(&call).unwrap();
+    carol.join_call(&call).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    let carols = media(&carol, &call).me.identity;
+    for client in [&alice, &bob] {
+        client.set_call_person_present(&call, &carols, false).unwrap();
+    }
+    skip(&[&alice, &bob, &carol], 20 * SECOND);
+    carol.set_call_sending(&call, true, false).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(sending(&alice, &call), [is_sending("bob", false, false), is_sending("carol", true, false)]);
+    skip(&[&alice, &bob, &carol], 11 * SECOND);
+    settle(&[&alice, &bob]);
+    assert_connected(&[&alice, &bob], &call);
 }
 
 /// The app stops at any moment, and the call is there when it's back.

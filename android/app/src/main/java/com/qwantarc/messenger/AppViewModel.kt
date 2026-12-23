@@ -75,6 +75,9 @@ sealed interface Phase {
     data class Failed(val message: String) : Phase
 }
 
+/** Said on a video call that goes ahead without our camera. */
+const val NO_CAMERA = "Your camera is off: allow it for Messenger in Android settings"
+
 /** The tray key of the chat list's camera button: its shots wait for a chat. */
 const val CAMERA_TRAY = "camera"
 
@@ -218,6 +221,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { core { it.setTyping(conversationId, typing) } }
             }
         }
+        // What went wrong with a call, once its own screen is gone.
+        viewModelScope.launch { Calls.problems.collect { showToast(it) } }
         // Unlocking shows the open chat again, which reads it.
         viewModelScope.launch {
             lock.state.map { it.locked }.distinctUntilChanged().collect { locked ->
@@ -740,12 +745,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- calls ----
 
-    /** Calls the other person in a chat; the microphone is allowed already. */
-    fun startCall(conversationId: String) {
+    /** Calls the other person in a chat, or everyone in a group; the microphone is allowed already, and for video maybe the [camera]. */
+    fun startCall(conversationId: String, video: Boolean, camera: Boolean) {
         VoicePlayer.stop()
         viewModelScope.launch {
             try {
-                Calls.start(conversationId)
+                Calls.start(conversationId, video, camera)
+                if (video && !camera) Calls.note(NO_CAMERA)
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.userMessage) }
             }

@@ -61,24 +61,34 @@ class MainActivity : FragmentActivity() {
     /** Once allowed, they hold the button again. */
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    /** What to do once the microphone is allowed: call, or answer. */
-    private var withMicrophone: (() -> Unit)? = null
-    private val callMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        val go = withMicrophone
-        withMicrophone = null
-        if (allowed) go?.invoke() else model.showToast("Calls need the microphone: allow it in Android settings")
+    /** What to do once a call has been allowed what it needs; told whether that includes the camera. */
+    private var onceAllowed: ((camera: Boolean) -> Unit)? = null
+    private val callPermissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        val go = onceAllowed
+        onceAllowed = null
+        if (Calls.hasMicrophone(this)) go?.invoke(Calls.hasCamera(this)) else model.showToast("Calls need the microphone: allow it in Android settings")
     }
 
     private val callActions = object : CallActions {
-        override fun call(conversationId: String) = needingMicrophone { model.startCall(conversationId) }
+        override fun call(conversationId: String, video: Boolean) = needing(video) { camera -> model.startCall(conversationId, video, camera) }
 
-        override fun answer(callId: String) = needingMicrophone { Calls.answer(callId) }
+        override fun answer(callId: String, video: Boolean) = needing(video) { camera ->
+            Calls.answer(callId, video && camera)
+            if (video && !camera) Calls.note(NO_CAMERA)
+        }
+
+        override fun turnCameraOn() = needing(video = true) { camera -> if (camera) Calls.setCamera(true) else Calls.note(NO_CAMERA) }
     }
 
-    private fun needingMicrophone(go: () -> Unit) {
-        if (Calls.hasMicrophone(this)) return go()
-        withMicrophone = go
-        callMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+    /** Asks for the microphone, and for video the camera, unless they're allowed. A call goes ahead without the camera. */
+    private fun needing(video: Boolean, go: (camera: Boolean) -> Unit) {
+        val missing = buildList {
+            if (!Calls.hasMicrophone(this@MainActivity)) add(Manifest.permission.RECORD_AUDIO)
+            if (video && !Calls.hasCamera(this@MainActivity)) add(Manifest.permission.CAMERA)
+        }
+        if (missing.isEmpty()) return go(true)
+        onceAllowed = go
+        callPermissions.launch(missing.toTypedArray())
     }
 
     private val pickers = object : Pickers {
@@ -210,7 +220,7 @@ class MainActivity : FragmentActivity() {
     private fun answerFromNotification(intent: Intent?) {
         val call = intent?.getStringExtra(CallNotifications.EXTRA_ANSWER) ?: return
         intent.removeExtra(CallNotifications.EXTRA_ANSWER)
-        callActions.answer(call)
+        callActions.answer(call, intent.getBooleanExtra(CallNotifications.EXTRA_VIDEO, false))
     }
 
     private fun openFromNotification(intent: Intent?) {

@@ -13,12 +13,14 @@ import com.qwantarc.messenger.AppVisibility
 import com.qwantarc.messenger.MainActivity
 import com.qwantarc.messenger.R
 import com.qwantarc.messenger.core.CallState
+import com.qwantarc.messenger.core.CallView
 import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.push.Push
 
 /** The notifications of a call: someone's calling, and one going on. */
 internal object CallNotifications {
     const val EXTRA_ANSWER = "com.qwantarc.messenger.ANSWER_CALL"
+    const val EXTRA_VIDEO = "com.qwantarc.messenger.ANSWER_WITH_VIDEO"
     const val ONGOING_ID = 9
     private const val RINGING_ID = 10
     private const val CHANNEL_RINGING = "calls-ringing"
@@ -42,15 +44,21 @@ internal object CallNotifications {
         val builder = NotificationCompat.Builder(context, CHANNEL_RINGING)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (Push.showsPreviews(context)) ongoing.name else "Messenger")
-            .setContentText("Incoming call")
+            .setContentText(incoming(context, ongoing.call))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setTimeoutAfter(RINGS_FOR_MS)
             .setContentIntent(open(context, 2))
             .addAction(0, "Decline", CallService.hangUpIntent(context))
-            .addAction(0, "Answer", open(context, 3, ongoing.call.id))
+            .addAction(0, if (ongoing.call.isGroup) "Join" else "Answer", open(context, 3, ongoing.call))
         manager.notify(RINGING_ID, builder.build())
+    }
+
+    /** What's calling: in a group also who, unless previews are off. */
+    private fun incoming(context: Context, call: CallView): String {
+        val what = if (call.video) "video call" else "call"
+        return if (call.isGroup && Push.showsPreviews(context)) "${call.startedBy} started a $what" else "Incoming $what"
     }
 
     fun cancelRinging(context: Context) = NotificationManagerCompat.from(context).cancel(RINGING_ID)
@@ -67,10 +75,16 @@ internal object CallNotifications {
         val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(if (ongoing != null && Push.showsPreviews(context)) ongoing.name else "Messenger")
-            .setContentText(if (active) "On a call" else "Calling…")
+            .setContentText(
+                when {
+                    !active -> if (ongoing?.call?.state == CallState.JOINING) "Joining…" else "Calling…"
+                    ongoing?.call?.video == true -> "On a video call"
+                    else -> "On a call"
+                },
+            )
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setContentIntent(open(context, 2))
-            .addAction(0, "Hang up", CallService.hangUpIntent(context))
+            .addAction(0, if (ongoing?.call?.isGroup == true) "Leave" else "Hang up", CallService.hangUpIntent(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -79,10 +93,10 @@ internal object CallNotifications {
         return builder.build()
     }
 
-    private fun open(context: Context, request: Int, answer: String? = null): PendingIntent {
+    private fun open(context: Context, request: Int, answer: CallView? = null): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        if (answer != null) intent.putExtra(EXTRA_ANSWER, answer)
+        if (answer != null) intent.putExtra(EXTRA_ANSWER, answer.id).putExtra(EXTRA_VIDEO, answer.video)
         return PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 }

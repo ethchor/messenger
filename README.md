@@ -24,6 +24,7 @@ This is Phase 0 plus the v0.1 apps. Working today:
 - vanish mode in 1:1 chats, as on Instagram: swipe up at the end of a chat; messages go once seen and the chat is closed, everything sent in it goes when it's turned off, and screenshots are announced;
 - per-chat actions on each device: mark read or unread, pin (up to 5), archive, mute (8 hours, a week, always), lock behind Face ID or fingerprint, block, clear and delete; none of it leaves the device;
 - read receipts and typing indicators, each of which can be turned off (both ways);
+- calls between two people or in a group, with voice or video, turning the camera on and off as you go; end-to-end encrypted, with a code to compare. They need a media server (the live one has none yet), and ring only while the app is running;
 - live location sharing with a map, for an hour, the day, or until stopped; end-to-end encrypted like messages;
 - photos, videos, voice messages and files, encrypted end to end and kept on the server, or in a bucket such as Cloudflare R2, as blobs nobody but the chat can read; photos and videos lose where, when and on what they were taken before they go;
 - notifications from pushes that carry nothing readable: UnifiedPush on Android, Apple's push service on iPhone and Mac with a paid developer account, and local notifications while the app runs;
@@ -39,7 +40,7 @@ This is Phase 0 plus the v0.1 apps. Working today:
 Not done yet, in roughly this order:
 
 - Message text in notifications on an iPhone where Messenger isn't running: the notification extension has to open the database through an App Group, with the key shared through the Keychain. Until then such a push shows "New message".
-- Calls.
+- Calls: ringing while the app is closed, the phone's own call screen, and trying them on real phones.
 - Key transparency, Privacy Pass rate limiting, an OHTTP relay, and an external audit.
 
 ## How it fits together
@@ -287,7 +288,7 @@ JSON over HTTPS, with binary fields as base64url. Calls that act for an account 
 | `POST /v1/directory/{username}/device-key-packages` | Claim a key package for each of someone's devices |
 | `GET`, `POST /v1/devices`, `DELETE /v1/devices/{id}` | List, link (with the account key's certificate) and remove our devices; at most 5 |
 | `PUT`, `GET /v1/links/{id}` | Leave and collect the sealed bundle that links a new device (once, within 10 minutes) |
-| `POST /v1/calls` | Open a room for a call on the media server (no app makes calls yet) |
+| `POST /v1/calls` | Open a room for a call on the media server |
 | `POST /v1/calls/{room}/join`, `GET /v1/calls/{room}` | With the room's ticket: a token to connect with, and whether the call is still going |
 
 ## Run it
