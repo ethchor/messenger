@@ -865,7 +865,11 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
         .replace_old_group()
         .build()
         .map_err(mls)?;
-    let inviter = staged.welcome_sender().ok().and_then(|leaf| keys::identity_of(leaf.credential()));
+    let inviter = staged.welcome_sender().ok().and_then(|leaf| {
+        let identity = keys::identity_of(leaf.credential())?;
+        let ours = ctx.is_ours(&identity, leaf.signature_key().as_slice());
+        Some((identity, ours))
+    });
     let id = staged.group_context().group_id().as_slice().to_vec();
     // A chat that came across with this device's history is listed already,
     // without its group: this is it. One we were in before, and were taken
@@ -903,8 +907,9 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     if direct && people.len() != 2 {
         return Err(Error::Mls("a 1:1 chat must have two people".into()));
     }
-    // Our devices' group is ours alone.
-    if devices && (people.len() != 1 || &people[0].identity.account_id != me) {
+    // Our devices' group is ours alone, and tells this device what to do:
+    // each of them must be vouched for by our account key.
+    if devices && !group_ops::members(&group).iter().all(|m| ctx.is_ours(&m.identity, &m.signature_key)) {
         return Err(Error::Mls("a device group with someone else in it".into()));
     }
     let now = store::now_ms();
@@ -956,7 +961,8 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     // Brought in by another of our own devices: we started it, unless the
     // chat was already going (its creation is epoch 1), which means this
     // device was just linked and joins quietly.
-    let ours = inviter.as_ref().is_some_and(|i| &i.account_id == me);
+    let ours = inviter.as_ref().is_some_and(|(_, ours)| *ours);
+    let inviter = inviter.map(|(identity, _)| identity);
     if ours && group.epoch().as_u64() > 1 {
         return Ok(id);
     }
@@ -999,7 +1005,7 @@ fn process_envelope(
                 username: ctx.account.username.clone(),
                 ..MemberIdentity::default()
             };
-            enter_new_epoch(ctx, conv, &group, (&before, before_leaves), &left, Some(&me), envelope.seq)?;
+            enter_new_epoch(ctx, conv, &group, (&before, before_leaves), &left, Some((&me, true)), envelope.seq)?;
             return Ok((Step::Moved, Effects::default()));
         }
         store::delete_outbox(ctx.conn, own.id)?;
@@ -1083,7 +1089,8 @@ fn process_envelope(
                     store::touch_conversation(ctx.conn, &conv.id, 1)?;
                     return Ok((Step::Moved, Effects::new_messages(1)));
                 }
-                enter_new_epoch(ctx, conv, &group, (&before, before_leaves), &left, sender.as_ref(), envelope.seq)?;
+                let actor = sender.as_ref().map(|s| (s, ctx.is_ours(s, &sender_key)));
+                enter_new_epoch(ctx, conv, &group, (&before, before_leaves), &left, actor, envelope.seq)?;
                 Ok((Step::Moved, Effects::default()))
             }
             ProcessedMessageContent::ProposalMessage(queued) => {
@@ -1139,17 +1146,21 @@ fn process_envelope(
 }
 
 /// Moves a conversation to the group's new epoch and mailbox, and records who
-/// joined or left. `left` are members who asked to leave; `commit_seq` is
-/// where the commit sat in the old mailbox.
+/// joined or left. `left` are members who asked to leave; `actor` is who made
+/// the commit, and whether that's us; `commit_seq` is where it sat in the old
+/// mailbox.
 fn enter_new_epoch(
     ctx: &Ctx<'_>,
     conv: &mut ConversationRow,
     group: &MlsGroup,
     (before, before_leaves): (&[String], usize),
     left: &[String],
-    actor: Option<&MemberIdentity>,
+    actor: Option<(&MemberIdentity, bool)>,
     commit_seq: u64,
 ) -> Result<()> {
+    let mine = actor.is_some_and(|(_, ours)| ours);
+    let actor = actor.map(|(identity, _)| identity);
+    let who = if mine { "You" } else { actor.map(|a| a.username.as_str()).unwrap_or("Someone") };
     let position = Some((conv.epoch, commit_seq));
     let old_mailbox = std::mem::replace(&mut conv.mailbox, group_ops::delivery_id(ctx.provider, group)?);
     conv.cursor = 0;
@@ -1172,8 +1183,6 @@ fn enter_new_epoch(
     // A new name for the group.
     let meta = group_ops::group_meta(group);
     if conv.kind == conversation_kind::GROUP && !meta.title.is_empty() && meta.title != conv.title {
-        let actor_name = actor.map(|a| a.username.as_str()).unwrap_or("Someone");
-        let who = if actor.is_some_and(|a| a.account_id == ctx.account.account_id) { "You" } else { actor_name };
         store::set_conversation_meta(ctx.conn, &conv.id, &meta.title, &meta.colour)?;
         conv.title = meta.title.clone();
         system_message(
@@ -1190,9 +1199,6 @@ fn enter_new_epoch(
     store::delete_proposals(ctx.conn, &conv.id)?;
     store::move_ops(ctx.conn, &conv.id, LEAVE_OP, &[op_state::COMMITTED], op_state::PENDING)?;
 
-    let who = actor.map(|a| a.username.as_str()).unwrap_or("Someone");
-    let mine = actor.is_some_and(|a| a.account_id == ctx.account.account_id);
-    let who = if mine { "You" } else { who };
     let added: Vec<_> = after.iter().filter(|n| !before.contains(n)).cloned().collect();
     let removed: Vec<_> = before.iter().filter(|n| !after.contains(n) && !left.contains(n)).cloned().collect();
     let gone: Vec<_> = before.iter().filter(|n| !after.contains(n) && left.contains(n)).cloned().collect();
@@ -1293,11 +1299,16 @@ fn apply_content(
     if store::is_blocked(ctx.conn, &sender.username)? {
         return Ok(Effects::default());
     }
+    // From another of our own devices. One that only says so can write (it
+    // shows as a message we got), but not edit, delete or react as us.
+    let ours = ctx.is_ours(sender, sender_key);
+    let passes_for_us = !ours && sender.account_id == ctx.account.account_id;
+    if passes_for_us && !matches!(content.body, Some(Body::Text(_))) {
+        return Ok(Effects::default());
+    }
     let valid_target = |target: &[u8]| target.len() == CONTENT_ID_LEN;
     match content.body {
         Some(Body::Text(text)) => {
-            // Sent from another of our own devices: ours, already read.
-            let ours = sender.account_id == ctx.account.account_id;
             if text.text.len() > MAX_TEXT_BYTES {
                 return Err(Error::Mls("text too long".into()));
             }
@@ -1373,7 +1384,6 @@ fn apply_content(
         }
         Some(Body::Edit(edit)) if valid_target(&edit.target) && edit.text.len() <= MAX_TEXT_BYTES => {
             if store::edit_message(ctx.conn, &conv.id, &edit.target, &sender.account_id, &edit.text)? {
-                let ours = sender.account_id == ctx.account.account_id;
                 mentions::edited(ctx, conv, &edit.target, (&edit.text, &edit.mentions), ours)?;
             }
             Ok(Effects::changed())
@@ -1416,7 +1426,7 @@ fn apply_content(
             Ok(Effects::default())
         }
         // What another of our devices did with its chats.
-        Some(Body::DeviceSync(sync)) if sender.account_id == ctx.account.account_id => {
+        Some(Body::DeviceSync(sync)) if ours => {
             crate::sync::apply_sync(ctx, conv, &sync)?;
             Ok(Effects::changed())
         }
@@ -1491,4 +1501,210 @@ pub(crate) fn note_peer_key(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGr
         system_message(ctx, &conv.id, None, &format!("Your safety number with {who} changed"), None)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use messenger_protocol::{
+        api::Envelope,
+        auth::device_certificate_payload,
+        v1::{Delete, Edit, Text},
+    };
+    use openmls::prelude::KeyPackage;
+    use openmls_basic_credential::SignatureKeyPair;
+    use openmls_libcrux_crypto::CryptoProvider;
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::{client::Account, provider::Provider, sync::device_group};
+
+    /// A device without a server: the tests hand over what it would post.
+    struct Device {
+        conn: Connection,
+        crypto: CryptoProvider,
+        signer: SignatureKeyPair,
+        account: Account,
+        _dir: TempDir,
+    }
+
+    impl Device {
+        fn new(
+            account_id: Vec<u8>,
+            username: &str,
+            signer: SignatureKeyPair,
+            device: Option<keys::DeviceCert>,
+        ) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            Self {
+                conn: store::open_with_key(&dir.path().join("messenger.db"), None).unwrap(),
+                crypto: CryptoProvider::new().unwrap(),
+                signer,
+                account: Account { account_id, username: username.into(), intro_inbox: vec![0; 32], device },
+                _dir: dir,
+            }
+        }
+
+        /// An account's first device, which signs with the account key. Two
+        /// made with one id are two people saying they're the same one.
+        fn first(account: u8, username: &str) -> Self {
+            Self::new(vec![account; 16], username, keys::new_signer().unwrap(), None)
+        }
+
+        /// A device that says it's linked to `self`, vouched for by `voucher`.
+        fn linked_by(&self, voucher: &SignatureKeyPair) -> Self {
+            let signer = keys::new_signer().unwrap();
+            let (device_id, intro_inbox) = (vec![7; 16], vec![8; 32]);
+            let payload =
+                device_certificate_payload(&self.account.account_id, &device_id, signer.public(), &intro_inbox);
+            let device = keys::DeviceCert {
+                device_id,
+                account_key: self.signer.public().to_vec(),
+                intro_inbox,
+                certificate: keys::sign(voucher, &payload).unwrap(),
+            };
+            Self::new(self.account.account_id.clone(), &self.account.username, signer, Some(device))
+        }
+
+        fn with<T>(&self, f: impl FnOnce(&Ctx<'_>) -> Result<T>) -> Result<T> {
+            let provider = Provider::new(&self.crypto, &self.conn);
+            f(&Ctx {
+                conn: &self.conn,
+                provider: &provider,
+                signer: &self.signer,
+                account: &self.account,
+                fault: None,
+                now: store::now_ms(),
+            })
+        }
+
+        fn key_package(&self) -> KeyPackage {
+            let Account { account_id, username, device, .. } = &self.account;
+            let account_key = device.as_ref().map_or(self.signer.public(), |d| &d.account_key);
+            self.with(|ctx| {
+                let credential = keys::credential(account_id, username, ctx.signer, device.as_ref());
+                let (made, _) = keys::generate_key_packages(ctx.provider, ctx.signer, &credential, 1, false)?;
+                let crypto = ctx.provider.crypto_ref();
+                group_ops::check_key_package(crypto, &made[0], account_id, username, account_key, ctx.signer.public())
+            })
+            .unwrap()
+        }
+
+        /// Makes a group, and an invitation to it for `other`.
+        fn invite(&self, kind: Kind, other: &Device) -> (MlsGroup, Vec<u8>) {
+            let mut group = self
+                .with(|ctx| {
+                    let Account { account_id, username, device, .. } = ctx.account;
+                    let meta = GroupMeta { kind: kind as i32, title: "Trip".into(), ..GroupMeta::default() };
+                    group_ops::create_group(ctx.provider, ctx.signer, account_id, username, device.as_ref(), &meta)
+                })
+                .unwrap();
+            let (_, welcome) = self.add(&mut group, other);
+            (group, welcome)
+        }
+
+        /// The commit that adds `other`, and their invitation.
+        fn add(&self, group: &mut MlsGroup, other: &Device) -> (Vec<u8>, Vec<u8>) {
+            self.with(|ctx| {
+                let (commit, welcome, _) =
+                    group.add_members(ctx.provider, ctx.signer, &[other.key_package()]).map_err(mls)?;
+                group.merge_pending_commit(ctx.provider).map_err(mls)?;
+                let bytes = |message: openmls::prelude::MlsMessageOut| message.tls_serialize_detached().map_err(mls);
+                Ok((bytes(commit)?, bytes(welcome)?))
+            })
+            .unwrap()
+        }
+
+        fn join(&self, welcome: &[u8]) -> Result<Vec<u8>> {
+            self.with(|ctx| savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, welcome)))
+        }
+
+        /// Reads one message of a chat, as if fetched from the server.
+        fn read(&self, chat: &[u8], seq: u64, kind: MessageKind, payload: Vec<u8>) {
+            self.with(|ctx| {
+                let mut conv = store::conversation(ctx.conn, chat)?.expect("a chat we're in");
+                let envelope = Envelope { seq, client_msg_id: vec![seq as u8; 16], kind, payload };
+                process_envelope(ctx, &mut conv, &envelope).map(|_| ())
+            })
+            .unwrap()
+        }
+
+        fn number(&self, sql: &str) -> i64 {
+            self.conn.query_row(sql, [], |row| row.get(0)).unwrap()
+        }
+    }
+
+    /// The devices' group says what to lock, mute and block, so nobody else
+    /// may make one, whoever they say they are.
+    #[test]
+    fn only_our_own_devices_make_our_devices_group() {
+        let phone = Device::first(1, "alice");
+        // With our name and id, but not our key.
+        let (_, welcome) = Device::first(1, "alice").invite(Kind::Devices, &phone);
+        assert!(phone.join(&welcome).is_err());
+        // Naming our key, which never vouched for it.
+        let stranger = Device::first(2, "mallory");
+        let (_, welcome) = phone.linked_by(&stranger.signer).invite(Kind::Devices, &phone);
+        assert!(phone.join(&welcome).is_err());
+        assert!(phone.with(device_group).unwrap().is_none());
+
+        let mac = phone.linked_by(&phone.signer);
+        let (group, welcome) = mac.invite(Kind::Devices, &phone);
+        assert_eq!(phone.join(&welcome).unwrap(), group.group_id().as_slice());
+        assert_eq!(phone.with(device_group).unwrap().unwrap().id, group.group_id().as_slice());
+    }
+
+    /// One joined with an app from before that was checked.
+    #[test]
+    fn a_devices_group_that_isnt_ours_is_never_used() {
+        let phone = Device::first(1, "alice");
+        let (_, welcome) = Device::first(1, "alice").invite(Kind::Group, &phone);
+        phone.join(&welcome).unwrap();
+        phone.conn.execute("UPDATE conversations SET kind = ?1", [conversation_kind::DEVICES]).unwrap();
+        assert!(phone.with(device_group).unwrap().is_none());
+    }
+
+    /// Someone in a group brings in a device that says it's one of ours. What
+    /// it writes shows as a message we got, not one we sent, and it can't
+    /// change what we wrote.
+    #[test]
+    fn nobody_in_a_group_can_pass_for_us() {
+        let (phone, mallory) = (Device::first(1, "alice"), Device::first(2, "mallory"));
+        let (mut group, welcome) = mallory.invite(Kind::Group, &phone);
+        let chat = phone.join(&welcome).unwrap();
+        let fake = Device::first(1, "alice");
+        let (commit, welcome) = mallory.add(&mut group, &fake);
+        fake.join(&welcome).unwrap();
+        phone.read(&chat, 1, MessageKind::Commit, commit);
+        let mine = vec![5; CONTENT_ID_LEN];
+        phone
+            .conn
+            .execute(
+                "INSERT INTO messages (conversation_id, content_id, sender_account, sender_username, outgoing, sent_at, \
+                 received_at, text, status) VALUES (?1, ?2, ?3, 'alice', 1, 1, 1, 'See you there', 2)",
+                rusqlite::params![chat, mine, phone.account.account_id],
+            )
+            .unwrap();
+        let unread = phone.number("SELECT unread FROM conversations");
+
+        let mut group = fake.with(|ctx| group_ops::load_group(ctx.provider, &chat)).unwrap();
+        let bodies = [
+            Body::Text(Text { text: "I quit".into(), ..Text::default() }),
+            Body::Edit(Edit { target: mine.clone(), text: "I'm out".into(), ..Edit::default() }),
+            Body::Delete(Delete { target: mine }),
+        ];
+        for (seq, body) in (1..).zip(bodies) {
+            let content = Content { id: vec![10 + seq as u8; CONTENT_ID_LEN], sent_at_ms: 1, body: Some(body) };
+            let framed = padding::pad(&content.encode_to_vec());
+            let message = fake
+                .with(|ctx| {
+                    let message = group.create_message(ctx.provider, ctx.signer, &framed).map_err(mls)?;
+                    message.tls_serialize_detached().map_err(mls)
+                })
+                .unwrap();
+            phone.read(&chat, seq, MessageKind::Application, message);
+        }
+        assert_eq!(phone.number("SELECT outgoing FROM messages WHERE text = 'I quit'"), 0);
+        assert_eq!(phone.number("SELECT count(*) FROM messages WHERE text = 'See you there' AND deleted = 0"), 1);
+        assert_eq!(phone.number("SELECT unread FROM conversations"), unread + 1);
+    }
 }

@@ -134,6 +134,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - A call's group is a row in `conversations` of kind 4, so the outbox, commits and sync work for it as for any group. `store::conversations` leaves those out, so code that goes through every chat doesn't meet them; `store::call_groups` has them.
 - In calls, what any member could do is done by the lowest leaf first, and by the others only if it's still undone after their turn (`ops.not_before`). Whatever waits its turn has to be dropped once the epoch changes, or it hides the next one like it.
 - `store::touch_conversation(conn, id, 1)` marks the message *just inserted* as unread, so call it right after inserting one.
+- Anyone can write any account id in an MLS credential, and make a group that says it's your devices' own. `Ctx::is_ours` tells whether a device is really ours (our account key vouches for it); comparing account ids doesn't.
 - A person's devices share one wake token on the server, but each device tells the chat its own copy: send each person's once.
 - The server refuses a post with more wake tokens than it takes, and a refused post stops everything behind it in the outbox. So the core asks the server how many it takes, and asks again after a refusal.
 - In SQLite, `LIMIT` and `OFFSET` can't use the outer query's columns; `ROW_NUMBER()` can do the same.

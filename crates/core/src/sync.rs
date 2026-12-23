@@ -24,6 +24,7 @@ use crate::{
     client::{queue_content, Client, Ctx},
     keys,
     media::{decrypt_to_vec, encrypt_bytes, encrypted_len},
+    mls::{self as group_ops},
     settings,
     store::{self, attachment_state, conversation_kind, ConversationRow},
     Error, Result,
@@ -31,9 +32,19 @@ use crate::{
 
 // ---- the device group ----
 
-/// Our devices' group, once there is one.
-pub(crate) fn device_group(conn: &Connection) -> Result<Option<ConversationRow>> {
-    Ok(store::conversations(conn)?.into_iter().find(|c| c.kind == conversation_kind::DEVICES && c.active))
+/// Our devices' group, once there is one: the one where our account key
+/// vouches for every device. Someone else can make a group that only says
+/// it's ours.
+pub(crate) fn device_group(ctx: &Ctx<'_>) -> Result<Option<ConversationRow>> {
+    for conv in store::conversations(ctx.conn)? {
+        if conv.kind == conversation_kind::DEVICES && conv.active {
+            let group = group_ops::load_group(ctx.provider, &conv.id)?;
+            if group_ops::members(&group).iter().all(|m| ctx.is_ours(&m.identity, &m.signature_key)) {
+                return Ok(Some(conv));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn prefs_message(conn: &Connection, conversation_id: &[u8]) -> Result<ChatPrefs> {
@@ -51,7 +62,7 @@ fn prefs_message(conn: &Connection, conversation_id: &[u8]) -> Result<ChatPrefs>
 /// Tells our other devices, if we have any. Queued in the same transaction
 /// as the change itself.
 pub(crate) fn queue_sync(ctx: &Ctx<'_>, sync: DeviceSync) -> Result<bool> {
-    let Some(group) = device_group(ctx.conn)? else {
+    let Some(group) = device_group(ctx)? else {
         return Ok(false);
     };
     let content = Content {
@@ -131,7 +142,7 @@ impl Client {
     /// Makes our devices' group if we have none yet; the devices we link are
     /// then added to it like to any chat.
     pub(crate) fn ensure_device_group(&self) -> Result<()> {
-        if device_group(&self.lock()?.conn)?.is_some() {
+        if self.with_tx(|ctx| Ok(device_group(ctx)?.is_some()))? {
             return Ok(());
         }
         self.create_conversation(Kind::Devices, "", "", None, Vec::new())?;
