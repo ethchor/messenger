@@ -78,6 +78,9 @@ pub(crate) mod meta_key {
     pub const TYPING_INDICATORS: &str = "typing_indicators";
     /// Show and make previews of links. Off unless it's there and true.
     pub const LINK_PREVIEWS: &str = "link_previews";
+    /// Sites whose links open without asking, one on each line (see
+    /// opening.rs).
+    pub const TRUSTED_SITES: &str = "trusted_sites";
     /// The folder this device's files were in when the app last opened (see
     /// media::follow_files).
     pub const MEDIA_FOLDER: &str = "media_folder";

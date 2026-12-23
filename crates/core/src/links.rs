@@ -33,7 +33,7 @@ const WITH_A_PAGE: &[&str] = &[
     "vip", "fyi",
 ];
 /// What comes before a country's ending, as in "co.in".
-const BEFORE_A_COUNTRY: &[&str] = &["co", "com", "org", "net", "gov", "edu", "ac", "nic", "res"];
+pub(crate) const BEFORE_A_COUNTRY: &[&str] = &["co", "com", "org", "net", "gov", "edu", "ac", "nic", "res"];
 
 /// An address at its place in a text.
 #[derive(Debug, Clone, PartialEq, Eq)]

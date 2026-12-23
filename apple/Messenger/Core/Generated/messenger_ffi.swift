@@ -683,6 +683,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func approveLink(code: String, withHistory: Bool) throws 
     
     /**
+     * Asks about every site again.
+     */
+    func askAboutAllSites() throws 
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -728,6 +733,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * locked ones, nor ones in vanish mode.
      */
     func chatsForConnector() throws  -> [ConversationSummary]
+    
+    /**
+     * What to say before opening a link from a message, and whether to ask
+     * at all. Every link goes through this first; when it fails, don't open
+     * it.
+     */
+    func checkLink(url: String) throws  -> LinkCheck
     
     /**
      * Deletes the chat's messages and files on this device; the chat stays.
@@ -1184,6 +1196,18 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func threadMessages(conversationId: String, messageId: String, limit: UInt32) throws  -> [MessageView]
     
     /**
+     * "Don't ask again": this link's site opens without asking from now on,
+     * on this device. Not for a link with warnings; those are always asked
+     * about.
+     */
+    func trustSite(url: String) throws 
+    
+    /**
+     * The sites that open without asking, by name.
+     */
+    func trustedSites() throws  -> [String]
+    
+    /**
      * Who is typing in a conversation right now.
      */
     func typingUsers(conversationId: String) throws  -> [String]
@@ -1351,6 +1375,17 @@ open func approveLink(code: String, withHistory: Bool)throws   {try rustCallWith
 }
     
     /**
+     * Asks about every site again.
+     */
+open func askAboutAllSites()throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_ask_about_all_sites(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -1461,6 +1496,21 @@ open func chatsForConnector()throws  -> [ConversationSummary]  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What to say before opening a link from a message, and whether to ask
+     * at all. Every link goes through this first; when it fails, don't open
+     * it.
+     */
+open func checkLink(url: String)throws  -> LinkCheck  {
+    return try  FfiConverterTypeLinkCheck_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_check_link(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(url),uniffiCallStatus
     )
 })
 }
@@ -2641,6 +2691,32 @@ open func threadMessages(conversationId: String, messageId: String, limit: UInt3
 }
     
     /**
+     * "Don't ask again": this link's site opens without asking from now on,
+     * on this device. Not for a link with warnings; those are always asked
+     * about.
+     */
+open func trustSite(url: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_trust_site(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(url),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The sites that open without asking, by name.
+     */
+open func trustedSites()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_trusted_sites(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Who is typing in a conversation right now.
      */
 open func typingUsers(conversationId: String)throws  -> [String]  {
@@ -3766,6 +3842,125 @@ public func FfiConverterTypeInvite_lift(_ buf: RustBuffer) throws -> Invite {
 #endif
 public func FfiConverterTypeInvite_lower(_ value: Invite) -> RustBuffer {
     return FfiConverterTypeInvite.lower(value)
+}
+
+
+/**
+ * What to show before a link opens.
+ */
+public struct LinkCheck: Equatable, Hashable {
+    public var url: String
+    /**
+     * The address in three parts, so its site can stand out: "https://",
+     * "www.youtube.com" and "/watch?v=…".
+     */
+    public var scheme: String
+    public var host: String
+    public var page: String
+    public var site: LinkSite
+    /**
+     * "YouTube", or the site's address: "example.com".
+     */
+    public var siteName: String
+    /**
+     * What's odd about it, in whole sentences to show. Without any it can
+     * still be unsafe: never call one safe.
+     */
+    public var warnings: [String]
+    /**
+     * Whether not opening it is the better choice.
+     */
+    public var risky: Bool
+    /**
+     * Whether to ask before opening it.
+     */
+    public var ask: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(url: String, 
+        /**
+         * The address in three parts, so its site can stand out: "https://",
+         * "www.youtube.com" and "/watch?v=…".
+         */scheme: String, host: String, page: String, site: LinkSite, 
+        /**
+         * "YouTube", or the site's address: "example.com".
+         */siteName: String, 
+        /**
+         * What's odd about it, in whole sentences to show. Without any it can
+         * still be unsafe: never call one safe.
+         */warnings: [String], 
+        /**
+         * Whether not opening it is the better choice.
+         */risky: Bool, 
+        /**
+         * Whether to ask before opening it.
+         */ask: Bool) {
+        self.url = url
+        self.scheme = scheme
+        self.host = host
+        self.page = page
+        self.site = site
+        self.siteName = siteName
+        self.warnings = warnings
+        self.risky = risky
+        self.ask = ask
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LinkCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkCheck: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkCheck {
+        return
+            try LinkCheck(
+                url: FfiConverterString.read(from: &buf), 
+                scheme: FfiConverterString.read(from: &buf), 
+                host: FfiConverterString.read(from: &buf), 
+                page: FfiConverterString.read(from: &buf), 
+                site: FfiConverterTypeLinkSite.read(from: &buf), 
+                siteName: FfiConverterString.read(from: &buf), 
+                warnings: FfiConverterSequenceString.read(from: &buf), 
+                risky: FfiConverterBool.read(from: &buf), 
+                ask: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LinkCheck, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterString.write(value.scheme, into: &buf)
+        FfiConverterString.write(value.host, into: &buf)
+        FfiConverterString.write(value.page, into: &buf)
+        FfiConverterTypeLinkSite.write(value.site, into: &buf)
+        FfiConverterString.write(value.siteName, into: &buf)
+        FfiConverterSequenceString.write(value.warnings, into: &buf)
+        FfiConverterBool.write(value.risky, into: &buf)
+        FfiConverterBool.write(value.ask, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkCheck_lift(_ buf: RustBuffer) throws -> LinkCheck {
+    return try FfiConverterTypeLinkCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkCheck_lower(_ value: LinkCheck) -> RustBuffer {
+    return FfiConverterTypeLinkCheck.lower(value)
 }
 
 
@@ -6316,6 +6511,34 @@ public enum LinkSite: Equatable, Hashable {
     case linkedIn
     case telegram
     case maps
+    case discord
+    case threads
+    case snapchat
+    case pinterest
+    case twitch
+    case netflix
+    case primeVideo
+    case hotstar
+    case imdb
+    case amazon
+    case flipkart
+    case zomato
+    case swiggy
+    case wikipedia
+    /**
+     * Docs, Sheets, Slides and Forms too.
+     */
+    case googleDrive
+    case googleMeet
+    case zoom
+    case teams
+    case googlePlay
+    case appStore
+    case appleMusic
+    case soundCloud
+    case medium
+    case quora
+    case stackOverflow
 
 
 
@@ -6362,6 +6585,56 @@ public struct FfiConverterTypeLinkSite: FfiConverterRustBuffer {
         case 12: return .telegram
         
         case 13: return .maps
+        
+        case 14: return .discord
+        
+        case 15: return .threads
+        
+        case 16: return .snapchat
+        
+        case 17: return .pinterest
+        
+        case 18: return .twitch
+        
+        case 19: return .netflix
+        
+        case 20: return .primeVideo
+        
+        case 21: return .hotstar
+        
+        case 22: return .imdb
+        
+        case 23: return .amazon
+        
+        case 24: return .flipkart
+        
+        case 25: return .zomato
+        
+        case 26: return .swiggy
+        
+        case 27: return .wikipedia
+        
+        case 28: return .googleDrive
+        
+        case 29: return .googleMeet
+        
+        case 30: return .zoom
+        
+        case 31: return .teams
+        
+        case 32: return .googlePlay
+        
+        case 33: return .appStore
+        
+        case 34: return .appleMusic
+        
+        case 35: return .soundCloud
+        
+        case 36: return .medium
+        
+        case 37: return .quora
+        
+        case 38: return .stackOverflow
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -6421,6 +6694,106 @@ public struct FfiConverterTypeLinkSite: FfiConverterRustBuffer {
         
         case .maps:
             writeInt(&buf, Int32(13))
+        
+        
+        case .discord:
+            writeInt(&buf, Int32(14))
+        
+        
+        case .threads:
+            writeInt(&buf, Int32(15))
+        
+        
+        case .snapchat:
+            writeInt(&buf, Int32(16))
+        
+        
+        case .pinterest:
+            writeInt(&buf, Int32(17))
+        
+        
+        case .twitch:
+            writeInt(&buf, Int32(18))
+        
+        
+        case .netflix:
+            writeInt(&buf, Int32(19))
+        
+        
+        case .primeVideo:
+            writeInt(&buf, Int32(20))
+        
+        
+        case .hotstar:
+            writeInt(&buf, Int32(21))
+        
+        
+        case .imdb:
+            writeInt(&buf, Int32(22))
+        
+        
+        case .amazon:
+            writeInt(&buf, Int32(23))
+        
+        
+        case .flipkart:
+            writeInt(&buf, Int32(24))
+        
+        
+        case .zomato:
+            writeInt(&buf, Int32(25))
+        
+        
+        case .swiggy:
+            writeInt(&buf, Int32(26))
+        
+        
+        case .wikipedia:
+            writeInt(&buf, Int32(27))
+        
+        
+        case .googleDrive:
+            writeInt(&buf, Int32(28))
+        
+        
+        case .googleMeet:
+            writeInt(&buf, Int32(29))
+        
+        
+        case .zoom:
+            writeInt(&buf, Int32(30))
+        
+        
+        case .teams:
+            writeInt(&buf, Int32(31))
+        
+        
+        case .googlePlay:
+            writeInt(&buf, Int32(32))
+        
+        
+        case .appStore:
+            writeInt(&buf, Int32(33))
+        
+        
+        case .appleMusic:
+            writeInt(&buf, Int32(34))
+        
+        
+        case .soundCloud:
+            writeInt(&buf, Int32(35))
+        
+        
+        case .medium:
+            writeInt(&buf, Int32(36))
+        
+        
+        case .quora:
+            writeInt(&buf, Int32(37))
+        
+        
+        case .stackOverflow:
+            writeInt(&buf, Int32(38))
         
         }
     }
@@ -7858,6 +8231,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_approve_link() != 36267) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites() != 24370) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_begin_link() != 11320) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7883,6 +8259,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector() != 21522) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_check_link() != 35855) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() != 55970) {
@@ -8162,6 +8541,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_thread_messages() != 62925) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_trust_site() != 2814) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites() != 61951) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() != 37456) {

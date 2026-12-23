@@ -711,6 +711,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_approve_link(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_begin_link(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users(
@@ -728,6 +730,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_chat_check(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_check_link(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation(
     ): Int
@@ -915,6 +919,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_thread_messages(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_trust_site(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_typing_users(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_update_location(
@@ -961,6 +969,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_approve_link(`ptr`: Long,`code`: RustBuffer.ByValue,`withHistory`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_ask_about_all_sites(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_link(`ptr`: Long,`deviceName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -978,6 +988,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_chat_check(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_check_link(`ptr`: Long,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_clear_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1164,6 +1176,10 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_take_notifications(`ptr`: Long,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_thread_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_trust_site(`ptr`: Long,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_trusted_sites(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_typing_users(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1368,6 +1384,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_approve_link() and 0xFFFF) != 36267) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites() and 0xFFFF) != 24370) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_begin_link() and 0xFFFF) != 11320) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1393,6 +1412,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector() and 0xFFFF) != 21522) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_check_link() and 0xFFFF) != 35855) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() and 0xFFFF) != 55970) {
@@ -1672,6 +1694,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_thread_messages() and 0xFFFF) != 62925) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_trust_site() and 0xFFFF) != 2814) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites() and 0xFFFF) != 61951) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() and 0xFFFF) != 37456) {
@@ -2214,6 +2242,11 @@ public interface MessengerClientInterface {
     fun `approveLink`(`code`: kotlin.String, `withHistory`: kotlin.Boolean)
     
     /**
+     * Asks about every site again.
+     */
+    fun `askAboutAllSites`()
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -2259,6 +2292,13 @@ public interface MessengerClientInterface {
      * locked ones, nor ones in vanish mode.
      */
     fun `chatsForConnector`(): List<ConversationSummary>
+    
+    /**
+     * What to say before opening a link from a message, and whether to ask
+     * at all. Every link goes through this first; when it fails, don't open
+     * it.
+     */
+    fun `checkLink`(`url`: kotlin.String): LinkCheck
     
     /**
      * Deletes the chat's messages and files on this device; the chat stays.
@@ -2715,6 +2755,18 @@ public interface MessengerClientInterface {
     fun `threadMessages`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `limit`: kotlin.UInt): List<MessageView>
     
     /**
+     * "Don't ask again": this link's site opens without asking from now on,
+     * on this device. Not for a link with warnings; those are always asked
+     * about.
+     */
+    fun `trustSite`(`url`: kotlin.String)
+    
+    /**
+     * The sites that open without asking, by name.
+     */
+    fun `trustedSites`(): List<kotlin.String>
+    
+    /**
      * Who is typing in a conversation right now.
      */
     fun `typingUsers`(`conversationId`: kotlin.String): List<kotlin.String>
@@ -2963,6 +3015,22 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Asks about every site again.
+     */
+    @Throws(MessengerException::class)override fun `askAboutAllSites`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_ask_about_all_sites(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -3115,6 +3183,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * What to say before opening a link from a message, and whether to ask
+     * at all. Every link goes through this first; when it fails, don't open
+     * it.
+     */
+    @Throws(MessengerException::class)override fun `checkLink`(`url`: kotlin.String): LinkCheck {
+            return FfiConverterTypeLinkCheck.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_check_link(
+        it,
+        
+        FfiConverterString.lower(`url`),_status)
 }
     }
     )
@@ -4763,6 +4851,42 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * "Don't ask again": this link's site opens without asking from now on,
+     * on this device. Not for a link with warnings; those are always asked
+     * about.
+     */
+    @Throws(MessengerException::class)override fun `trustSite`(`url`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_trust_site(
+        it,
+        
+        FfiConverterString.lower(`url`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The sites that open without asking, by name.
+     */
+    @Throws(MessengerException::class)override fun `trustedSites`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_trusted_sites(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Who is typing in a conversation right now.
      */
     @Throws(MessengerException::class)override fun `typingUsers`(`conversationId`: kotlin.String): List<kotlin.String> {
@@ -5662,6 +5786,99 @@ public object FfiConverterTypeInvite: FfiConverterRustBuffer<Invite> {
     override fun write(value: Invite, buf: ByteBuffer) {
             FfiConverterString.write(value.`code`, buf)
             FfiConverterULong.write(value.`expiresAtMs`, buf)
+    }
+}
+
+
+
+/**
+ * What to show before a link opens.
+ */
+data class LinkCheck (
+    var `url`: kotlin.String
+    , 
+    /**
+     * The address in three parts, so its site can stand out: "https://",
+     * "www.youtube.com" and "/watch?v=…".
+     */
+    var `scheme`: kotlin.String
+    , 
+    var `host`: kotlin.String
+    , 
+    var `page`: kotlin.String
+    , 
+    var `site`: LinkSite
+    , 
+    /**
+     * "YouTube", or the site's address: "example.com".
+     */
+    var `siteName`: kotlin.String
+    , 
+    /**
+     * What's odd about it, in whole sentences to show. Without any it can
+     * still be unsafe: never call one safe.
+     */
+    var `warnings`: List<kotlin.String>
+    , 
+    /**
+     * Whether not opening it is the better choice.
+     */
+    var `risky`: kotlin.Boolean
+    , 
+    /**
+     * Whether to ask before opening it.
+     */
+    var `ask`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLinkCheck: FfiConverterRustBuffer<LinkCheck> {
+    override fun read(buf: ByteBuffer): LinkCheck {
+        return LinkCheck(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterTypeLinkSite.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LinkCheck) = (
+            FfiConverterString.allocationSize(value.`url`) +
+            FfiConverterString.allocationSize(value.`scheme`) +
+            FfiConverterString.allocationSize(value.`host`) +
+            FfiConverterString.allocationSize(value.`page`) +
+            FfiConverterTypeLinkSite.allocationSize(value.`site`) +
+            FfiConverterString.allocationSize(value.`siteName`) +
+            FfiConverterSequenceString.allocationSize(value.`warnings`) +
+            FfiConverterBoolean.allocationSize(value.`risky`) +
+            FfiConverterBoolean.allocationSize(value.`ask`)
+    )
+
+    override fun write(value: LinkCheck, buf: ByteBuffer) {
+            FfiConverterString.write(value.`url`, buf)
+            FfiConverterString.write(value.`scheme`, buf)
+            FfiConverterString.write(value.`host`, buf)
+            FfiConverterString.write(value.`page`, buf)
+            FfiConverterTypeLinkSite.write(value.`site`, buf)
+            FfiConverterString.write(value.`siteName`, buf)
+            FfiConverterSequenceString.write(value.`warnings`, buf)
+            FfiConverterBoolean.write(value.`risky`, buf)
+            FfiConverterBoolean.write(value.`ask`, buf)
     }
 }
 
@@ -7502,7 +7719,35 @@ enum class LinkSite {
     REDDIT,
     LINKED_IN,
     TELEGRAM,
-    MAPS;
+    MAPS,
+    DISCORD,
+    THREADS,
+    SNAPCHAT,
+    PINTEREST,
+    TWITCH,
+    NETFLIX,
+    PRIME_VIDEO,
+    HOTSTAR,
+    IMDB,
+    AMAZON,
+    FLIPKART,
+    ZOMATO,
+    SWIGGY,
+    WIKIPEDIA,
+    /**
+     * Docs, Sheets, Slides and Forms too.
+     */
+    GOOGLE_DRIVE,
+    GOOGLE_MEET,
+    ZOOM,
+    TEAMS,
+    GOOGLE_PLAY,
+    APP_STORE,
+    APPLE_MUSIC,
+    SOUND_CLOUD,
+    MEDIUM,
+    QUORA,
+    STACK_OVERFLOW;
 
     
 

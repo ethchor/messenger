@@ -694,6 +694,32 @@ pub enum LinkSite {
     LinkedIn,
     Telegram,
     Maps,
+    Discord,
+    Threads,
+    Snapchat,
+    Pinterest,
+    Twitch,
+    Netflix,
+    PrimeVideo,
+    Hotstar,
+    Imdb,
+    Amazon,
+    Flipkart,
+    Zomato,
+    Swiggy,
+    Wikipedia,
+    /// Docs, Sheets, Slides and Forms too.
+    GoogleDrive,
+    GoogleMeet,
+    Zoom,
+    Teams,
+    GooglePlay,
+    AppStore,
+    AppleMusic,
+    SoundCloud,
+    Medium,
+    Quora,
+    StackOverflow,
 }
 
 /// What's shown with a link in a message.
@@ -714,6 +740,27 @@ pub struct LinkPreview {
     pub height: u32,
     /// Whether the sender's device read the page: a card. If not, a chip.
     pub from_page: bool,
+}
+
+/// What to show before a link opens.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LinkCheck {
+    pub url: String,
+    /// The address in three parts, so its site can stand out: "https://",
+    /// "www.youtube.com" and "/watch?v=…".
+    pub scheme: String,
+    pub host: String,
+    pub page: String,
+    pub site: LinkSite,
+    /// "YouTube", or the site's address: "example.com".
+    pub site_name: String,
+    /// What's odd about it, in whole sentences to show. Without any it can
+    /// still be unsafe: never call one safe.
+    pub warnings: Vec<String>,
+    /// Whether not opening it is the better choice.
+    pub risky: bool,
+    /// Whether to ask before opening it.
+    pub ask: bool,
 }
 
 /// What reading a link found, for whoever is writing it.
@@ -941,27 +988,74 @@ impl From<core::LinkPreview> for LinkPreview {
     fn from(p: core::LinkPreview) -> Self {
         Self {
             url: p.url,
-            site: match p.site {
-                core::Site::Web => LinkSite::Web,
-                core::Site::YouTube => LinkSite::YouTube,
-                core::Site::X => LinkSite::X,
-                core::Site::WhatsApp => LinkSite::WhatsApp,
-                core::Site::Instagram => LinkSite::Instagram,
-                core::Site::Facebook => LinkSite::Facebook,
-                core::Site::TikTok => LinkSite::TikTok,
-                core::Site::Spotify => LinkSite::Spotify,
-                core::Site::GitHub => LinkSite::GitHub,
-                core::Site::Reddit => LinkSite::Reddit,
-                core::Site::LinkedIn => LinkSite::LinkedIn,
-                core::Site::Telegram => LinkSite::Telegram,
-                core::Site::Maps => LinkSite::Maps,
-            },
+            site: p.site.into(),
             site_name: p.site_name,
             title: p.title,
             description: p.description,
             width: p.width,
             height: p.height,
             from_page: p.from_page,
+        }
+    }
+}
+
+impl From<core::Site> for LinkSite {
+    fn from(site: core::Site) -> Self {
+        match site {
+            core::Site::Web => Self::Web,
+            core::Site::YouTube => Self::YouTube,
+            core::Site::X => Self::X,
+            core::Site::WhatsApp => Self::WhatsApp,
+            core::Site::Instagram => Self::Instagram,
+            core::Site::Facebook => Self::Facebook,
+            core::Site::TikTok => Self::TikTok,
+            core::Site::Spotify => Self::Spotify,
+            core::Site::GitHub => Self::GitHub,
+            core::Site::Reddit => Self::Reddit,
+            core::Site::LinkedIn => Self::LinkedIn,
+            core::Site::Telegram => Self::Telegram,
+            core::Site::Maps => Self::Maps,
+            core::Site::Discord => Self::Discord,
+            core::Site::Threads => Self::Threads,
+            core::Site::Snapchat => Self::Snapchat,
+            core::Site::Pinterest => Self::Pinterest,
+            core::Site::Twitch => Self::Twitch,
+            core::Site::Netflix => Self::Netflix,
+            core::Site::PrimeVideo => Self::PrimeVideo,
+            core::Site::Hotstar => Self::Hotstar,
+            core::Site::Imdb => Self::Imdb,
+            core::Site::Amazon => Self::Amazon,
+            core::Site::Flipkart => Self::Flipkart,
+            core::Site::Zomato => Self::Zomato,
+            core::Site::Swiggy => Self::Swiggy,
+            core::Site::Wikipedia => Self::Wikipedia,
+            core::Site::GoogleDrive => Self::GoogleDrive,
+            core::Site::GoogleMeet => Self::GoogleMeet,
+            core::Site::Zoom => Self::Zoom,
+            core::Site::Teams => Self::Teams,
+            core::Site::GooglePlay => Self::GooglePlay,
+            core::Site::AppStore => Self::AppStore,
+            core::Site::AppleMusic => Self::AppleMusic,
+            core::Site::SoundCloud => Self::SoundCloud,
+            core::Site::Medium => Self::Medium,
+            core::Site::Quora => Self::Quora,
+            core::Site::StackOverflow => Self::StackOverflow,
+        }
+    }
+}
+
+impl From<core::LinkCheck> for LinkCheck {
+    fn from(c: core::LinkCheck) -> Self {
+        Self {
+            url: c.url,
+            scheme: c.scheme,
+            host: c.host,
+            page: c.page,
+            site: c.site.into(),
+            site_name: c.site_name,
+            warnings: c.warnings,
+            risky: c.risky,
+            ask: c.ask,
         }
     }
 }
@@ -1300,6 +1394,30 @@ impl MessengerClient {
     /// The picture of a message's preview: a small JPEG from whoever sent it.
     pub fn preview_picture(&self, conversation_id: String, message_id: String) -> Result<Option<Vec<u8>>> {
         Ok(self.inner.preview_picture(&conversation_id, &message_id)?)
+    }
+
+    /// What to say before opening a link from a message, and whether to ask
+    /// at all. Every link goes through this first; when it fails, don't open
+    /// it.
+    pub fn check_link(&self, url: String) -> Result<LinkCheck> {
+        Ok(self.inner.check_link(&url)?.into())
+    }
+
+    /// "Don't ask again": this link's site opens without asking from now on,
+    /// on this device. Not for a link with warnings; those are always asked
+    /// about.
+    pub fn trust_site(&self, url: String) -> Result<()> {
+        Ok(self.inner.trust_site(&url)?)
+    }
+
+    /// The sites that open without asking, by name.
+    pub fn trusted_sites(&self) -> Result<Vec<String>> {
+        Ok(self.inner.trusted_sites()?)
+    }
+
+    /// Asks about every site again.
+    pub fn ask_about_all_sites(&self) -> Result<()> {
+        Ok(self.inner.ask_about_all_sites()?)
     }
 
     /// Call as the draft changes: true while there's text, false when it's

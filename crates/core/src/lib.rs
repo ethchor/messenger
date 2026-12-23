@@ -31,6 +31,7 @@ mod media;
 mod mentions;
 mod mls;
 mod names;
+mod opening;
 mod pages;
 mod previews;
 mod profile;
@@ -56,6 +57,7 @@ pub use media::{AttachmentKind, NewAttachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_B
 pub use mentions::{mention_being_typed, NotificationLevel, TextRun, MAX_KEYWORDS};
 pub use messenger_protocol::api::{PushInfo, PushTarget, ServerInfo};
 pub use messenger_protocol::invite::normalize_invite;
+pub use opening::LinkCheck;
 pub use previews::{link_from_address, link_to_preview, LinkDraft, LinkPreview, NewPreview, MAX_PREVIEW_PICTURE};
 pub use profile::{PersonProfile, Profile, Status};
 pub use sites::Site;

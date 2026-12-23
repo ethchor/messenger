@@ -21,7 +21,85 @@ pub enum Site {
     LinkedIn,
     Telegram,
     Maps,
+    Discord,
+    Threads,
+    Snapchat,
+    Pinterest,
+    Twitch,
+    Netflix,
+    PrimeVideo,
+    Hotstar,
+    Imdb,
+    Amazon,
+    Flipkart,
+    Zomato,
+    Swiggy,
+    Wikipedia,
+    /// Docs, Sheets, Slides and Forms too.
+    GoogleDrive,
+    GoogleMeet,
+    Zoom,
+    Teams,
+    GooglePlay,
+    AppStore,
+    AppleMusic,
+    SoundCloud,
+    Medium,
+    Quora,
+    StackOverflow,
 }
+
+impl Site {
+    /// Nothing for any other site: it goes by its address.
+    pub(crate) fn called(self) -> &'static str {
+        match self {
+            Site::Web => "",
+            Site::YouTube => "YouTube",
+            Site::X => "X",
+            Site::WhatsApp => "WhatsApp",
+            Site::Instagram => "Instagram",
+            Site::Facebook => "Facebook",
+            Site::TikTok => "TikTok",
+            Site::Spotify => "Spotify",
+            Site::GitHub => "GitHub",
+            Site::Reddit => "Reddit",
+            Site::LinkedIn => "LinkedIn",
+            Site::Telegram => "Telegram",
+            Site::Maps => "Google Maps",
+            Site::Discord => "Discord",
+            Site::Threads => "Threads",
+            Site::Snapchat => "Snapchat",
+            Site::Pinterest => "Pinterest",
+            Site::Twitch => "Twitch",
+            Site::Netflix => "Netflix",
+            Site::PrimeVideo => "Prime Video",
+            Site::Hotstar => "JioHotstar",
+            Site::Imdb => "IMDb",
+            Site::Amazon => "Amazon",
+            Site::Flipkart => "Flipkart",
+            Site::Zomato => "Zomato",
+            Site::Swiggy => "Swiggy",
+            Site::Wikipedia => "Wikipedia",
+            Site::GoogleDrive => "Google Drive",
+            Site::GoogleMeet => "Google Meet",
+            Site::Zoom => "Zoom",
+            Site::Teams => "Microsoft Teams",
+            Site::GooglePlay => "Google Play",
+            Site::AppStore => "App Store",
+            Site::AppleMusic => "Apple Music",
+            Site::SoundCloud => "SoundCloud",
+            Site::Medium => "Medium",
+            Site::Quora => "Quora",
+            Site::StackOverflow => "Stack Overflow",
+        }
+    }
+}
+
+/// Where Amazon has a shop.
+const AMAZON: &[&str] = &[
+    "com", "in", "co.uk", "de", "fr", "it", "es", "nl", "se", "pl", "ie", "com.be", "ca", "com.mx", "com.br", "co.jp",
+    "ae", "sa", "eg", "sg", "com.au", "com.tr", "co.za",
+];
 
 /// An address, taken apart. They come from `links::find`, so they're whole
 /// and in plain ASCII.
@@ -71,29 +149,71 @@ impl<'a> Address<'a> {
             "t.me" | "telegram.me" => Site::Telegram,
             "maps.apple.com" | "maps.google.com" | "maps.google.co.in" | "maps.app.goo.gl" => Site::Maps,
             "google.com" | "google.co.in" | "goo.gl" if first == "maps" => Site::Maps,
-            _ => Site::Web,
+            // What people upload is under others of its names, and is anyone's.
+            "discord.com" | "discord.gg" | "discord.gift" | "discordapp.com" | "ptb.discord.com"
+            | "canary.discord.com" => Site::Discord,
+            "threads.com" | "threads.net" => Site::Threads,
+            "snapchat.com" | "t.snapchat.com" | "story.snapchat.com" | "web.snapchat.com" => Site::Snapchat,
+            "pin.it" | "pinterest.com" | "pinterest.co.uk" | "pinterest.de" | "pinterest.fr" | "pinterest.ca" => {
+                Site::Pinterest
+            }
+            "twitch.tv" | "m.twitch.tv" | "clips.twitch.tv" => Site::Twitch,
+            "netflix.com" => Site::Netflix,
+            "primevideo.com" | "app.primevideo.com" => Site::PrimeVideo,
+            "hotstar.com" | "jiohotstar.com" => Site::Hotstar,
+            "imdb.com" | "m.imdb.com" => Site::Imdb,
+            "amzn.in" | "amzn.to" | "amzn.eu" | "a.co" => Site::Amazon,
+            "flipkart.com" | "dl.flipkart.com" => Site::Flipkart,
+            "zomato.com" | "link.zomato.com" | "zoma.to" => Site::Zomato,
+            "swiggy.com" => Site::Swiggy,
+            "wikipedia.org" => Site::Wikipedia,
+            "drive.google.com" | "docs.google.com" | "forms.gle" => Site::GoogleDrive,
+            "meet.google.com" => Site::GoogleMeet,
+            "zoom.us" | "zoom.com" => Site::Zoom,
+            "teams.microsoft.com" | "teams.live.com" => Site::Teams,
+            "play.google.com" => Site::GooglePlay,
+            "apps.apple.com" => Site::AppStore,
+            "music.apple.com" => Site::AppleMusic,
+            "soundcloud.com" | "m.soundcloud.com" | "on.soundcloud.com" => Site::SoundCloud,
+            "medium.com" => Site::Medium,
+            "quora.com" => Site::Quora,
+            "stackoverflow.com" => Site::StackOverflow,
+            host => match host.split_once('.') {
+                // A country or a language in front, or a meeting's own.
+                Some((_, "pinterest.com")) => Site::Pinterest,
+                Some((_, "wikipedia.org" | "m.wikipedia.org")) => Site::Wikipedia,
+                Some((_, "zoom.us")) => Site::Zoom,
+                Some((_, "quora.com")) => Site::Quora,
+                Some(("amazon", ending)) if AMAZON.contains(&ending) => {
+                    if self.path.starts_with(&["gp", "video"]) {
+                        Site::PrimeVideo
+                    } else {
+                        Site::Amazon
+                    }
+                }
+                _ => Site::Web,
+            },
         }
     }
 
     /// What it's called: "YouTube", or for any other site its address.
     pub fn name(&self) -> String {
-        match self.site() {
-            Site::Web => self.host.to_string(),
-            Site::YouTube if self.host == "music.youtube.com" => "YouTube Music".into(),
-            Site::YouTube => "YouTube".into(),
-            Site::X => "X".into(),
-            Site::WhatsApp => "WhatsApp".into(),
-            Site::Instagram => "Instagram".into(),
-            Site::Facebook => "Facebook".into(),
-            Site::TikTok => "TikTok".into(),
-            Site::Spotify => "Spotify".into(),
-            Site::GitHub => "GitHub".into(),
-            Site::Reddit => "Reddit".into(),
-            Site::LinkedIn => "LinkedIn".into(),
-            Site::Telegram => "Telegram".into(),
-            Site::Maps if self.host.ends_with("apple.com") => "Apple Maps".into(),
-            Site::Maps => "Google Maps".into(),
-        }
+        let first = self.path.first().copied().unwrap_or_default();
+        let name = match self.site() {
+            Site::Web => self.host,
+            Site::YouTube if self.host == "music.youtube.com" => "YouTube Music",
+            Site::Maps if self.host.ends_with("apple.com") => "Apple Maps",
+            Site::GoogleDrive => match first {
+                "document" => "Google Docs",
+                "spreadsheets" => "Google Sheets",
+                "presentation" => "Google Slides",
+                "forms" => "Google Forms",
+                _ if self.host == "forms.gle" => "Google Forms",
+                _ => Site::GoogleDrive.called(),
+            },
+            site => site.called(),
+        };
+        name.to_string()
     }
 
     /// What's there, as far as the address tells: "Video", "Post by @jack".
@@ -227,6 +347,157 @@ impl<'a> Address<'a> {
                     _ => "Map".into(),
                 }
             }
+            Site::Discord => match path {
+                [_] if self.host == "discord.gg" => "Server invite".into(),
+                ["invite", _] => "Server invite".into(),
+                [_] if self.host == "discord.gift" => "Gift".into(),
+                ["gifts", _] => "Gift".into(),
+                ["events", ..] => "Event".into(),
+                ["channels", _, _, _] => "Message".into(),
+                ["users", _] => "Profile".into(),
+                _ => String::new(),
+            },
+            Site::Threads => match path {
+                [name, "post", _] => {
+                    handle(name.trim_start_matches('@')).map_or("Post".into(), |name| format!("Post by {name}"))
+                }
+                ["t", _] => "Post".into(),
+                [name] if name.starts_with('@') => handle(&name[1..]).unwrap_or_default(),
+                _ => String::new(),
+            },
+            Site::Snapchat => match path {
+                ["add", name, ..] => handle(name).unwrap_or_default(),
+                [_, "spotlight", ..] | ["spotlight", ..] => "Spotlight".into(),
+                ["lens", ..] | ["unlock", ..] => "Lens".into(),
+                [name, ..] if name.starts_with('@') => handle(&name[1..]).unwrap_or_default(),
+                _ => String::new(),
+            },
+            Site::Pinterest => match path {
+                [_] if self.host == "pin.it" => "Pin".into(),
+                ["pin", _, ..] => "Pin".into(),
+                ["ideas" | "search" | "today" | "business", ..] => String::new(),
+                [name] => handle(name).unwrap_or_default(),
+                [_, _] => "Board".into(),
+                _ => String::new(),
+            },
+            Site::Twitch => match path {
+                [_] if self.host == "clips.twitch.tv" => "Clip".into(),
+                [_, "clip", _] => "Clip".into(),
+                ["videos", _] => "Video".into(),
+                ["directory" | "downloads" | "search" | "settings" | "p", ..] => String::new(),
+                [name] => handle(name).unwrap_or_default(),
+                _ => String::new(),
+            },
+            // Some have a country in front: "/in/title/…".
+            Site::Netflix if path.contains(&"title") || first == "watch" => "Film or series".into(),
+            Site::PrimeVideo if path.contains(&"detail") => "Film or series".into(),
+            Site::Hotstar if path.contains(&"movies") => "Film".into(),
+            Site::Hotstar if path.contains(&"shows") || path.contains(&"tv") => "Series".into(),
+            Site::Hotstar if path.contains(&"sports") => "Sport".into(),
+            Site::Imdb if path.contains(&"title") => "Film or series".into(),
+            Site::Imdb if path.contains(&"name") => "Person".into(),
+            Site::Amazon if path.contains(&"dp") || path.contains(&"product") || first == "d" => "Product".into(),
+            Site::Amazon if path.contains(&"wishlist") => "Wish list".into(),
+            Site::Flipkart if path.contains(&"p") || (first == "s" && self.host == "dl.flipkart.com") => {
+                "Product".into()
+            }
+            Site::Zomato => match path {
+                ["r", _] if self.host == "zoma.to" => "Restaurant".into(),
+                [_, _, "info" | "order" | "menu" | "reviews" | "photos" | "book", ..] => "Restaurant".into(),
+                _ => String::new(),
+            },
+            Site::Swiggy => match path {
+                ["restaurants", _, ..] | ["city", _, _, ..] => "Restaurant".into(),
+                ["instamart", ..] => "Instamart".into(),
+                _ => String::new(),
+            },
+            Site::Wikipedia if first == "wiki" => "Article".into(),
+            Site::GoogleDrive => match self.name().as_str() {
+                "Google Docs" => "Document".into(),
+                "Google Sheets" => "Spreadsheet".into(),
+                "Google Slides" => "Presentation".into(),
+                "Google Forms" => "Form".into(),
+                _ if path.contains(&"folders") => "Folder".into(),
+                _ if matches!(first, "file" | "open") => "File".into(),
+                _ => String::new(),
+            },
+            Site::GoogleMeet => match path {
+                [code] if code.len() == 12 && code.matches('-').count() == 2 => "Meeting".into(),
+                ["lookup", _] => "Meeting".into(),
+                _ => String::new(),
+            },
+            Site::Zoom => match path {
+                ["j" | "my" | "wc" | "s", _, ..] => "Meeting".into(),
+                ["w" | "webinar", _, ..] => "Webinar".into(),
+                ["rec", ..] => "Recording".into(),
+                _ => String::new(),
+            },
+            Site::Teams => match path {
+                ["meet", _, ..] | ["l", "meetup-join" | "meeting", ..] => "Meeting".into(),
+                ["l", "channel", ..] => "Channel".into(),
+                ["l", "chat" | "message", ..] => "Chat".into(),
+                ["l", "team", ..] => "Team".into(),
+                _ => String::new(),
+            },
+            Site::GooglePlay => match path {
+                ["store", "apps", "details"] | ["apps", _, _] => "App".into(),
+                ["store", "books", ..] => "Book".into(),
+                _ => String::new(),
+            },
+            Site::AppStore if path.contains(&"app") => "App".into(),
+            Site::AppleMusic => {
+                // The country is in front.
+                let kind = if first.len() == 2 { path.get(1).copied().unwrap_or_default() } else { first };
+                match kind {
+                    "album" if self.value("i").is_some() => "Song".into(),
+                    "album" => "Album".into(),
+                    "song" => "Song".into(),
+                    "playlist" => "Playlist".into(),
+                    "artist" => "Artist".into(),
+                    "music-video" => "Music video".into(),
+                    "station" => "Station".into(),
+                    _ => String::new(),
+                }
+            }
+            Site::SoundCloud => match path {
+                [_, "sets", _] => "Playlist".into(),
+                ["discover" | "charts" | "search" | "stream" | "you", ..] => String::new(),
+                [_] if self.host == "on.soundcloud.com" => String::new(),
+                [name] => handle(name).unwrap_or_default(),
+                [_, "tracks" | "albums" | "sets" | "reposts" | "likes" | "followers" | "following"] => String::new(),
+                [_, _] => "Track".into(),
+                _ => String::new(),
+            },
+            Site::Medium => match path {
+                [name, _] if name.starts_with('@') => {
+                    handle(&name[1..]).map_or("Article".into(), |name| format!("Article by {name}"))
+                }
+                [name] if name.starts_with('@') => handle(&name[1..]).unwrap_or_default(),
+                ["tag" | "m" | "me" | "search", ..] => String::new(),
+                [_, _] => "Article".into(),
+                _ => String::new(),
+            },
+            Site::Quora => match path {
+                ["profile", ..] => "Profile".into(),
+                ["topic" | "spaces" | "search" | "about" | "contact" | "answer" | "following", ..] => String::new(),
+                [_, "answer", _] => "Answer".into(),
+                [_] => "Question".into(),
+                _ => String::new(),
+            },
+            Site::StackOverflow => match path {
+                ["questions" | "q", number, ..] if number.bytes().all(|b| b.is_ascii_digit()) => "Question".into(),
+                ["a", _, ..] => "Answer".into(),
+                ["users", _, ..] => "Profile".into(),
+                _ => String::new(),
+            },
+            Site::Netflix
+            | Site::PrimeVideo
+            | Site::Hotstar
+            | Site::Imdb
+            | Site::Amazon
+            | Site::Flipkart
+            | Site::Wikipedia
+            | Site::AppStore => String::new(),
         }
     }
 }
@@ -309,9 +580,50 @@ mod tests {
             ("https://www.google.com/maps/place/India+Gate/@28.6,77.2,17z", Site::Maps, "Google Maps", "Place"),
             ("https://www.google.com/maps/dir/A/B", Site::Maps, "Google Maps", "Directions"),
             ("https://maps.apple.com/?ll=1,2", Site::Maps, "Apple Maps", "Map"),
+            ("https://discord.gg/python", Site::Discord, "Discord", "Server invite"),
+            ("https://discord.com/invite/python", Site::Discord, "Discord", "Server invite"),
+            ("https://discord.com/channels/1/2/3", Site::Discord, "Discord", "Message"),
+            ("https://discord.com/channels/1/2", Site::Discord, "Discord", ""),
+            ("https://discord.com/", Site::Discord, "Discord", ""),
+            ("https://www.threads.net/@zuck/post/C1", Site::Threads, "Threads", "Post by @zuck"),
+            ("https://www.threads.com/@zuck", Site::Threads, "Threads", "@zuck"),
+            ("https://www.snapchat.com/add/nasa", Site::Snapchat, "Snapchat", "@nasa"),
+            ("https://in.pinterest.com/pin/123/", Site::Pinterest, "Pinterest", "Pin"),
+            ("https://pin.it/abc", Site::Pinterest, "Pinterest", "Pin"),
+            ("https://www.pinterest.com/nasa/mars/", Site::Pinterest, "Pinterest", "Board"),
+            ("https://www.twitch.tv/shroud", Site::Twitch, "Twitch", "@shroud"),
+            ("https://clips.twitch.tv/Abc-1", Site::Twitch, "Twitch", "Clip"),
+            ("https://www.netflix.com/in/title/80057281", Site::Netflix, "Netflix", "Film or series"),
+            ("https://www.primevideo.com/detail/0ABC/", Site::PrimeVideo, "Prime Video", "Film or series"),
+            ("https://www.amazon.in/gp/video/detail/0ABC", Site::PrimeVideo, "Prime Video", "Film or series"),
+            ("https://www.hotstar.com/in/shows/a/1", Site::Hotstar, "JioHotstar", "Series"),
+            ("https://m.imdb.com/title/tt0111161/", Site::Imdb, "IMDb", "Film or series"),
+            ("https://www.amazon.in/Some-Thing/dp/B0ABC?ref=x", Site::Amazon, "Amazon", "Product"),
+            ("https://www.amazon.co.uk/gp/product/B0ABC", Site::Amazon, "Amazon", "Product"),
+            ("https://amzn.in/d/abc", Site::Amazon, "Amazon", "Product"),
+            ("https://www.flipkart.com/a-phone/p/itm1?pid=2", Site::Flipkart, "Flipkart", "Product"),
+            ("https://www.zomato.com/pune/a-place-baner/order", Site::Zomato, "Zomato", "Restaurant"),
+            ("https://www.swiggy.com/city/pune/a-place-rest1", Site::Swiggy, "Swiggy", "Restaurant"),
+            ("https://en.wikipedia.org/wiki/Rust", Site::Wikipedia, "Wikipedia", "Article"),
+            ("https://hi.m.wikipedia.org/wiki/A", Site::Wikipedia, "Wikipedia", "Article"),
+            ("https://docs.google.com/document/d/1/edit", Site::GoogleDrive, "Google Docs", "Document"),
+            ("https://docs.google.com/spreadsheets/d/1/edit#gid=0", Site::GoogleDrive, "Google Sheets", "Spreadsheet"),
+            ("https://forms.gle/abc", Site::GoogleDrive, "Google Forms", "Form"),
+            ("https://drive.google.com/drive/folders/1", Site::GoogleDrive, "Google Drive", "Folder"),
+            ("https://drive.google.com/file/d/1/view", Site::GoogleDrive, "Google Drive", "File"),
+            ("https://meet.google.com/abc-defg-hij", Site::GoogleMeet, "Google Meet", "Meeting"),
+            ("https://us05web.zoom.us/j/123?pwd=x", Site::Zoom, "Zoom", "Meeting"),
+            ("https://teams.microsoft.com/l/meetup-join/19%3a", Site::Teams, "Microsoft Teams", "Meeting"),
+            ("https://play.google.com/store/apps/details?id=a.b", Site::GooglePlay, "Google Play", "App"),
+            ("https://apps.apple.com/in/app/a-b/id1", Site::AppStore, "App Store", "App"),
+            ("https://music.apple.com/in/album/a/1?i=2", Site::AppleMusic, "Apple Music", "Song"),
+            ("https://music.apple.com/in/playlist/a/pl.1", Site::AppleMusic, "Apple Music", "Playlist"),
+            ("https://soundcloud.com/forss/flickermood", Site::SoundCloud, "SoundCloud", "Track"),
+            ("https://medium.com/@someone/a-story-1a2b", Site::Medium, "Medium", "Article by @someone"),
+            ("https://www.quora.com/What-is-Rust", Site::Quora, "Quora", "Question"),
+            ("https://stackoverflow.com/questions/1/a-b", Site::StackOverflow, "Stack Overflow", "Question"),
             ("https://www.google.com/search?q=maps", Site::Web, "google.com", ""),
             ("https://goo.gl/abc", Site::Web, "goo.gl", ""),
-            ("https://en.wikipedia.org/wiki/Rust", Site::Web, "en.wikipedia.org", ""),
             ("http://localhost:8080/x", Site::Web, "localhost", ""),
         ] {
             let at = Address::new(address);
@@ -330,6 +642,13 @@ mod tests {
             ("https://wa.me.example.org/919876543210", "wa.me.example.org"),
             ("https://evil.com/youtube.com/watch?v=1", "evil.com"),
             ("https://www.com/x", "www.com"),
+            // What anyone can put there isn't theirs.
+            ("https://cdn.discordapp.com/attachments/1/2/a.png", "cdn.discordapp.com"),
+            ("https://someone.medium.com/a", "someone.medium.com"),
+            ("https://discord.gg.evil.com/abc", "discord.gg.evil.com"),
+            ("https://amazon.xyz/dp/1", "amazon.xyz"),
+            ("https://netflix.com.in/title/1", "netflix.com.in"),
+            ("https://evil-zoom.us/j/1", "evil-zoom.us"),
         ] {
             let at = Address::new(address);
             assert_eq!((at.site(), at.name().as_str(), at.what().as_str()), (Site::Web, name, ""), "{address}");
