@@ -107,8 +107,6 @@ pub(crate) mod meta_key {
     /// once it has one (JSON; see connector.rs).
     pub const CONNECT_REQUEST: &str = "connect_request";
     pub const CONNECTION: &str = "connection";
-    /// The connector we last let in from here: its code and secret (JSON).
-    pub const CONNECTOR_LET_IN: &str = "connector_let_in";
     /// `connector_leaves` covers the chats from before there was such a table.
     pub const CONNECTOR_LEAVES_NOTED: &str = "connector_leaves_noted";
 }

@@ -55,7 +55,8 @@ use tls_codec::{DeserializeBytes, Serialize as _};
 use crate::{
     api::PostResult,
     client::{leaving, meta_key, parse_id, queue_leave, Account, Client, Ctx, Invitee, Op},
-    devices::same_server,
+    connector_tools::visible,
+    devices::{key_pair_bytes, same_server},
     engine::system_message,
     error::mls,
     keys::{self, DeviceCert, CIPHERSUITE},
@@ -226,6 +227,16 @@ fn answers(hash: &[u8]) -> Channel {
     Channel::new(hash, "answer")
 }
 
+/// The secret of the connection a code makes. Whichever of our devices lets a
+/// connector in, and however often, it's the same one, since the connector
+/// takes the first answer it sees.
+fn connection_secret(account_key: &SignatureKeyPair, hash: &[u8]) -> Result<Vec<u8>> {
+    let hk = Hkdf::<Sha256>::new(Some(b"messenger connector v1 secret"), &key_pair_bytes(account_key)?);
+    let mut secret = vec![0u8; 32];
+    hk.expand(hash, &mut secret).expect("32 bytes is a valid HKDF length");
+    Ok(secret)
+}
+
 /// The mailboxes of a connection, by its secret.
 fn hellos(secret: &[u8]) -> Channel {
     Channel::new(secret, "hello")
@@ -254,10 +265,10 @@ fn parse_code(text: &str) -> Result<(Vec<u8>, String)> {
     Ok((hash, server.to_string()))
 }
 
-/// A name to show, without line breaks and the like.
+/// A name to show, without line breaks and what nobody would see.
 fn clean_name(name: &str) -> String {
     let name: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = visible(&name).split_whitespace().collect::<Vec<_>>().join(" ");
     let name: String = name.chars().take(MAX_NAME_CHARS).collect();
     if name.is_empty() {
         "Claude".into()
@@ -365,17 +376,6 @@ struct State {
     /// It was removed on this device: its secret, to tell it so.
     #[serde(with = "b64")]
     farewell: Vec<u8>,
-}
-
-/// The connector we last let in from this device. If the answer didn't get
-/// through and we let it in again, it's with the same secret: it takes
-/// whichever answer it sees first.
-#[derive(Debug, Serialize, Deserialize)]
-struct LetIn {
-    #[serde(with = "b64")]
-    hash: Vec<u8>,
-    #[serde(with = "b64")]
-    secret: Vec<u8>,
 }
 
 /// A connector's mailbox, and where we are in it.
@@ -695,20 +695,11 @@ impl Client {
         let (account, _) = self.identity()?;
         let account_key = self.account_signer()?;
         let payload = device_certificate_payload(&account.account_id, &id, &request.device_key, &request.intro_inbox);
-        let secret = self.with_tx(|ctx| {
-            let last = store::meta_get(ctx.conn, meta_key::CONNECTOR_LET_IN)?;
-            if let Some(last) = last.and_then(|json| serde_json::from_slice::<LetIn>(&json).ok()) {
-                if last.hash == hash {
-                    return Ok(last.secret);
-                }
-            }
-            let secret = keys::random_bytes::<32>()?.to_vec();
-            let let_in = LetIn { hash: hash.clone(), secret: secret.clone() };
-            store::meta_set(ctx.conn, meta_key::CONNECTOR_LET_IN, &serde_json::to_vec(&let_in)?)?;
-            Ok(secret)
-        })?;
-        // It learns what it may do from the answer. A note follows, so it
-        // doesn't matter which answer it took if there were two.
+        let secret = connection_secret(&account_key, &hash)?;
+        // It learns what it may do from the answer. If there's one already,
+        // it may have taken that; then the note that follows tells it, and
+        // brings the earlier messages.
+        let answered = self.look_in(&answers(&hash).mailbox, 0)?.is_some_and(|b| !b.messages.is_empty());
         let mut note =
             Note { v: VERSION, chats: chats.iter().map(hex::encode).collect(), may_send, ..Default::default() };
         if with_earlier && !chats.is_empty() {
@@ -750,7 +741,9 @@ impl Client {
             let off = before.iter().flat_map(|b| b.chats.keys()).filter(|chat| !chats.contains(chat));
             changes.extend(off.map(|chat| (Kind::ConnectorChat, list_item(&id, chat), Vec::new())));
             changes.extend(chats.iter().map(|chat| (Kind::ConnectorChat, list_item(&id, chat), vec![how])));
-            save(ctx.conn, &id, &State::default())?;
+            let history =
+                if answered && with_earlier { chats.iter().map(hex::encode).collect() } else { BTreeSet::new() };
+            save(ctx.conn, &id, &State { history, ..Default::default() })?;
             settings::set_all(ctx, &changes)
         })?;
         self.settle();
@@ -1734,5 +1727,12 @@ mod tests {
         let found = |left: &[&[u8]]| request_among(&crypto, &hash, left.iter().copied());
         assert_eq!(found(&[&[7; 300], &theirs, &ours_left]).unwrap(), ours);
         assert!(found(&[&[7; 300], &theirs]).is_none());
+    }
+
+    #[test]
+    fn a_name_to_show() {
+        assert_eq!(clean_name(" Claude on\n\u{202E}Maya's\u{200B} Mac "), "Claude on Maya's Mac");
+        assert_eq!(clean_name("\u{2066}\n"), "Claude");
+        assert_eq!(clean_name(&"é".repeat(100)).chars().count(), MAX_NAME_CHARS);
     }
 }

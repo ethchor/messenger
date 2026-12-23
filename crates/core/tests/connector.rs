@@ -499,6 +499,38 @@ fn vanishing_messages_and_blocked_people_stay_away_from_claude() {
     assert!(!contains(&net.disk("claude"), b"listen to me"));
 }
 
+/// The code is scanned on two of our devices, the second before it has heard
+/// from the first. The connector took the first answer, and hears from both.
+#[test]
+fn a_code_scanned_on_two_devices_makes_one_connection() {
+    let net = Net::new();
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let mac = net.link(&alice, "mac");
+    let design = alice.create_group("Design", &names(&["bob"]), "").unwrap();
+    let lunch = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob, &mac]);
+    bob.send_text(&design, "Blue or green?", None).unwrap();
+    bob.send_text(&lunch, "At one?", None).unwrap();
+    settle(&[&bob, &alice, &mac]);
+
+    let claude = net.open("claude");
+    let code = claude.begin_connect("Claude").unwrap();
+    let id = alice.approve_connector(&code, &[design.clone()], false, true).unwrap();
+    assert!(claude.finish_connect().unwrap());
+    let both = [design.clone(), lunch.clone()];
+    assert_eq!(mac.approve_connector(&code, &both, true, true).unwrap(), id);
+    settle(&[&mac, &alice, &claude, &bob]);
+    assert_eq!(alice.connectors().unwrap().len(), 1);
+    assert!(claude.connection().unwrap().unwrap().may_send);
+    assert_eq!(texts(&claude, &design), ["Blue or green?"]);
+    assert_eq!(texts(&claude, &lunch), ["At one?"]);
+
+    mac.remove_connector(&id).unwrap();
+    settle(&[&mac, &claude]);
+    assert_eq!(claude.connection().unwrap(), None);
+    assert!(!contains(&net.disk("claude"), b"At one?"));
+}
+
 #[test]
 fn a_connection_ends_from_either_side() {
     let net = Net::new();

@@ -123,7 +123,7 @@ pub(crate) fn same_server(a: &str, b: &str) -> bool {
     a.trim_end_matches('/').eq_ignore_ascii_case(b.trim_end_matches('/'))
 }
 
-fn key_pair_bytes(signer: &SignatureKeyPair) -> Result<Vec<u8>> {
+pub(crate) fn key_pair_bytes(signer: &SignatureKeyPair) -> Result<Vec<u8>> {
     signer.tls_serialize_detached().map_err(mls)
 }
 

@@ -120,7 +120,7 @@ fn say(e: Error) -> String {
 /// `text` without the characters that don't show: Unicode's tags and spare
 /// variation selectors, invisible operators, and what turns text around.
 /// Joiners stay, since emoji and several scripts need them.
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     let hidden = |c: char| {
         matches!(c as u32,
             0x200B | 0x200E | 0x200F | 0x202A..=0x202E | 0x2060..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0xE0000..=0xE0FFF)
