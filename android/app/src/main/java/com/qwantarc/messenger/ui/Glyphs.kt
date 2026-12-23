@@ -91,6 +91,12 @@ internal object Glyphs {
         line("M16.5,4.6A2,2 0 0 0 14.6,3H6.5a2,2 0 0 0 -2,2v10.1A2,2 0 0 0 6,17")
     }
 
+    /** selection.pin.in.out */
+    val SelectText = glyph("SelectText") {
+        line("M7.5,6v13.5M16.5,4.5V18")
+        fill("M7.5,2.9a2,2 0 1 0 0.01,0zM16.5,17.1a2,2 0 1 0 0.01,0z")
+    }
+
     /** pencil */
     val Pencil = glyph("Pencil") { line("M16.2,4.3a2.1,2.1 0 0 1 3,3L8.4,18.1 4,19.6 5.5,15.2z M14.4,6.1 17.4,9.1") }
 

@@ -1,5 +1,14 @@
 package com.qwantarc.messenger.ui
 
+import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
+import android.util.TypedValue
+import android.widget.TextView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,10 +16,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +37,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -42,6 +55,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.qwantarc.messenger.core.BlockKind
 import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.core.TextBlock
@@ -168,6 +182,45 @@ internal val MessageView.textInShort: String
             (if (block.marker.isEmpty()) "" else block.marker + " ") + block.runs.joinToString("") { it.text }
         }
     }
+
+/**
+ * A message's words with the phone's own handles, all of them chosen at
+ * first, and its menu: Copy, Share, Translate. Compose has no way to choose
+ * them all from the start.
+ */
+@Composable
+internal fun SelectableWords(words: AnnotatedString, color: Color) {
+    val size = MaterialTheme.typography.bodyLarge.fontSize
+    AndroidView(
+        modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+        factory = { context ->
+            TextView(context).apply {
+                setTextIsSelectable(true)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, size.value)
+                setTextColor(color.toArgb())
+                highlightColor = color.copy(alpha = 0.28f).toArgb()
+                setText(words.spanned(), TextView.BufferType.SPANNABLE)
+                post {
+                    requestFocus()
+                    // Its first word, which brings the handles; then the rest.
+                    performLongClick()
+                    onTextContextMenuItem(android.R.id.selectAll)
+                }
+            }
+        },
+    )
+}
+
+private fun AnnotatedString.spanned(): Spanned = SpannableString(text).also { spanned ->
+    for ((style, start, end) in spanStyles) {
+        fun put(what: Any) = spanned.setSpan(what, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if ((style.fontWeight?.weight ?: 400) >= 600) put(StyleSpan(Typeface.BOLD))
+        if (style.fontStyle == FontStyle.Italic) put(StyleSpan(Typeface.ITALIC))
+        if (style.fontFamily == FontFamily.Monospace) put(TypefaceSpan("monospace"))
+        if (style.textDecoration?.contains(TextDecoration.Underline) == true) put(UnderlineSpan())
+        if (style.textDecoration?.contains(TextDecoration.LineThrough) == true) put(StrikethroughSpan())
+    }
+}
 
 /**
  * For TalkBack: a mention is read as the person's name, a link as the site it

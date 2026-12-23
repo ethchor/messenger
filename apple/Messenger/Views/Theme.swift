@@ -388,6 +388,10 @@ enum Palette {
     static let sheet = Color(light: 0x141414, dark: 0x1A1A1D)
     /// The chat's sheet: a light notepad in light mode, dark in dark mode.
     static let chatSheet = Color(light: 0xFBF9F3, dark: 0x1A1A1D)
+    /// The field a message is typed in, and the round button beside it: light
+    /// in both modes. On the light chat a hairline keeps them visible.
+    static let field = Color(light: 0xFFFFFF, dark: 0xF7F5EE)
+    static let fieldLine = Color(light: 0xE2DED2, dark: 0xF7F5EE)
     /// Behind the chat's header: dark in both modes.
     static let chatGround = Color(light: 0x141414, dark: 0x0F0F11)
     /// The sheet in vanish mode, and the ground around it.
@@ -504,6 +508,51 @@ struct Stamp<Content: View>: View {
 }
 
 /// A round 46 pt button: outlined, or filled marigold with an outline.
+/// What takes a title's place while something is looked for: a field and a
+/// way out.
+struct SearchBar: View {
+    let prompt: String
+    @Binding var query: String
+    let cancel: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
+                TextField(prompt, text: $query)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Palette.text)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .focused($focused)
+                    .submitLabel(.search)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Palette.secondary)
+                            .frame(width: 30, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, -8)
+                    .accessibilityLabel("Clear")
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 46)
+            .background(Palette.surface, in: Capsule())
+            .overlay(Capsule().stroke(Palette.text, lineWidth: 1.5))
+            Button("Cancel", action: cancel)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Palette.text)
+        }
+        .onAppear { focused = true }
+    }
+}
+
 struct RoundButton: View {
     let systemImage: String
     let label: String

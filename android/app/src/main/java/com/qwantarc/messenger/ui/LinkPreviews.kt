@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -52,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.core.LinkPreview
 import com.qwantarc.messenger.core.LinkSite
+import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.core.NewPreview
 import com.qwantarc.messenger.core.linkFromAddress
 import com.qwantarc.messenger.core.linkToPreview
@@ -72,6 +76,9 @@ import kotlinx.coroutines.withContext
 // iPhone app has the same (LinkPreviews.swift).
 
 // ---- in a message ----
+
+/** Gets the preview of a message that came without one. */
+internal val LocalFillPreview = staticCompositionLocalOf<(String, MessageView) -> Unit> { { _, _ -> } }
 
 /** The picture that came with a message's link, by chat and message. */
 internal val LocalPreviewPicture = staticCompositionLocalOf<suspend (String, String) -> ByteArray?> { { _, _ -> null } }
@@ -114,22 +121,45 @@ private fun Globe(modifier: Modifier) = Canvas(modifier) {
 @Composable
 internal fun LinkPreviewView(preview: LinkPreview, messageId: String, conversationId: String, color: Color, modifier: Modifier = Modifier) {
     Box(modifier.clip(RoundedCornerShape(16.dp)).background(color.copy(alpha = 0.08f))) {
-        if (preview.fromPage) LinkCard(preview, messageId, conversationId, color) else LinkChip(preview, color)
+        when {
+            !preview.fromPage -> LinkChip(preview, color)
+            preview.isWide && (preview.site == LinkSite.YOU_TUBE || preview.site == LinkSite.YOU_TUBE_MUSIC) ->
+                VideoCard(preview, messageId, conversationId, color)
+            else -> LinkCard(preview, messageId, conversationId, color)
+        }
+    }
+}
+
+private val LinkPreview.hasPicture: Boolean get() = width > 0u && height > 0u
+private val LinkPreview.ratio: Float get() = if (hasPicture) width.toFloat() / height.toFloat() else 1f
+
+/** Wide pictures go across the card; others are a square beside the words. */
+private val LinkPreview.isWide: Boolean get() = hasPicture && ratio >= 1.2f && width >= 240u
+
+/** A video: its picture with our play button, what it's called, and whose it is. */
+@Composable
+private fun VideoCard(preview: LinkPreview, messageId: String, conversationId: String, color: Color) {
+    Column(Modifier.width(MediaWidth).padding(6.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+            PagePicture(messageId, conversationId, Modifier.matchParentSize())
+            PlayButton()
+        }
+        Column(Modifier.padding(start = 5.dp, end = 5.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Words(preview.title, color, 15, lines = 2, FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SiteTile(preview.site, size = 18.dp)
+                Words(preview.description.ifEmpty { preview.siteName }, color.copy(alpha = 0.8f), 12, lines = 1, FontWeight.Medium)
+            }
+        }
     }
 }
 
 @Composable
 private fun LinkCard(preview: LinkPreview, messageId: String, conversationId: String, color: Color) {
-    val hasPicture = preview.width > 0u && preview.height > 0u
-    val ratio = if (hasPicture) preview.width.toFloat() / preview.height.toFloat() else 1f
-    // Wide pictures go across the card; others are a square beside the words.
-    val wide = hasPicture && ratio >= 1.2f && preview.width >= 240u
+    val wide = preview.isWide
     Column(Modifier.width(MediaWidth)) {
         if (wide) {
-            Box(Modifier.fillMaxWidth().height(MediaWidth / ratio.coerceAtMost(2.2f)), contentAlignment = Alignment.Center) {
-                PagePicture(messageId, conversationId, Modifier.matchParentSize())
-                if (preview.site == LinkSite.YOU_TUBE || preview.site == LinkSite.YOU_TUBE_MUSIC) PlayBadge()
-            }
+            PagePicture(messageId, conversationId, Modifier.fillMaxWidth().height(MediaWidth / preview.ratio.coerceAtMost(2.2f)))
         }
         Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -151,7 +181,7 @@ private fun LinkCard(preview: LinkPreview, messageId: String, conversationId: St
                     }
                 }
             }
-            if (hasPicture && !wide) {
+            if (preview.hasPicture && !wide) {
                 PagePicture(messageId, conversationId, Modifier.size(60.dp).clip(RoundedCornerShape(11.dp)))
             }
         }
@@ -187,13 +217,13 @@ private fun Words(text: String, color: Color, size: Int, lines: Int, weight: Fon
 
 /** On a video's picture. */
 @Composable
-private fun PlayBadge() {
-    val shape = RoundedCornerShape(11.dp)
+private fun PlayButton() {
     Box(
-        Modifier.shadow(3.dp, shape).size(width = 52.dp, height = 36.dp).background(Color(0xFFFF0033), shape),
+        Modifier.shadow(5.dp, CircleShape).size(48.dp).background(Palette.Marigold, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Glyphs.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+        // A triangle's middle is left of where it looks to be.
+        Icon(Glyphs.Play, contentDescription = null, tint = Palette.Ink, modifier = Modifier.offset(x = 1.dp).size(24.dp))
     }
 }
 

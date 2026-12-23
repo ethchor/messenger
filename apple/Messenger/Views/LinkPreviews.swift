@@ -3,9 +3,10 @@ import SwiftUI
 
 // What the links in messages lead to, for those who turned link previews on
 // (previews.rs in the core): a card with what a page says, or a chip when
-// there's only its address to go by. Whoever writes a link makes its card;
-// nothing here contacts a site for a message that's only being read. The
-// Android app has the same (LinkPreviews.kt).
+// there's only its address to go by. Whoever writes a link makes its card. A
+// message that came without one gets it from this device, for well-known
+// sites only (AppModel.fillPreview); no other site is contacted for a message
+// that's only being read. The Android app has the same (LinkPreviews.kt).
 
 // MARK: - In a message
 
@@ -40,6 +41,7 @@ struct SiteTile: View {
 /// What a message's link leads to, over its words. A tap opens it.
 struct LinkPreviewView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.linkInHand) private var hand
     let preview: LinkPreview
     let messageId: String
     let conversationId: String
@@ -53,15 +55,17 @@ struct LinkPreviewView: View {
     private var ratio: CGFloat { hasPicture ? CGFloat(preview.width) / CGFloat(preview.height) : 1 }
     /// Wide pictures go across the card; others are a square beside the words.
     private var wide: Bool { hasPicture && ratio >= 1.2 && preview.width >= 240 }
+    private var video: Bool { wide && [.youTube, .youTubeMusic].contains(preview.site) }
 
     var body: some View {
         Group {
-            if preview.fromPage { card } else { chip }
+            if !preview.fromPage { chip } else if video { videoCard } else { card }
         }
         .background(color.opacity(0.08), in: shape)
         .clipShape(shape)
         .contentShape(shape)
         .onTapGesture(perform: open)
+        .holdsLink(URL(string: preview.url), in: hand)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isLink)
@@ -82,7 +86,6 @@ struct LinkPreviewView: View {
                 PagePicture(messageId: messageId, conversationId: conversationId)
                     .frame(width: Self.width, height: Self.width / min(ratio, 2.2))
                     .clipped()
-                    .overlay { if [.youTube, .youTubeMusic].contains(preview.site) { PlayBadge() } }
             }
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -120,6 +123,37 @@ struct LinkPreviewView: View {
         .frame(width: Self.width, alignment: .leading)
     }
 
+    /// A video: its picture with our play button, what it's called, and whose
+    /// it is.
+    private var videoCard: some View {
+        let width = Self.width - 12
+        return VStack(alignment: .leading, spacing: 9) {
+            PagePicture(messageId: messageId, conversationId: conversationId)
+                .frame(width: width, height: width * 9 / 16)
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .overlay { PlayButton() }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(preview.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    SiteTile(site: preview.site, size: 18)
+                    Text(preview.description.isEmpty ? preview.siteName : preview.description)
+                        .font(.caption.weight(.medium))
+                        .opacity(0.8)
+                        .lineLimit(1)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 5)
+            .padding(.bottom, 4)
+        }
+        .padding(6)
+        .frame(width: Self.width, alignment: .leading)
+    }
+
     private var chip: some View {
         HStack(spacing: 10) {
             SiteTile(site: preview.site)
@@ -149,14 +183,16 @@ struct LinkPreviewView: View {
 }
 
 /// On a video's picture.
-private struct PlayBadge: View {
+private struct PlayButton: View {
     var body: some View {
         Image(systemName: "play.fill")
-            .font(.system(size: 17))
-            .foregroundStyle(.white)
-            .frame(width: 52, height: 36)
-            .background(Color(rgb: 0xFF0033), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+            .font(.system(size: 19))
+            .foregroundStyle(Palette.ink)
+            // A triangle's middle is left of where it looks to be.
+            .offset(x: 1.5)
+            .frame(width: 48, height: 48)
+            .background(Palette.marigold, in: Circle())
+            .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
     }
 }
 

@@ -18,11 +18,20 @@ struct SettingsView: View {
     @State private var showReset = false
     @State private var working = false
     @State private var error: String?
+    @State private var searching = false
+    @State private var query = ""
 
     var body: some View {
         Group {
             if let account = model.account, model.phase == .ready {
-                form(account)
+                if searching {
+                    SettingsResults(query: query, lock: lock.methodName, ask: ask) { page($0, account) }
+                        #if os(iOS)
+                        .contentMargins(.bottom, 90, for: .scrollContent)
+                        #endif
+                } else {
+                    form(account)
+                }
             } else {
                 ContentUnavailableView("No account on this device", systemImage: "person.crop.circle.badge.questionmark")
             }
@@ -31,27 +40,44 @@ struct SettingsView: View {
         #if os(iOS)
         // The design's title: "You", large, in the display face.
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                Text("You")
-                    .font(.display(30))
-                    .displayTracking(30)
-                    .foregroundStyle(Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                // In a sheet; as the You tab there's nothing to close.
-                if isPresented {
-                    Button("Done") { dismiss() }
-                        .font(.system(size: 16, weight: .semibold))
+            HStack(spacing: 12) {
+                if searching {
+                    SearchBar(prompt: "Search settings", query: $query) {
+                        withAnimation(.easeOut(duration: 0.2)) { searching = false; query = "" }
+                    }
+                } else {
+                    Text("You")
+                        .font(.display(30))
+                        .displayTracking(30)
                         .foregroundStyle(Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    RoundButton(systemImage: "magnifyingglass", label: "Search settings") {
+                        withAnimation(.easeOut(duration: 0.2)) { searching = true }
+                    }
+                    // In a sheet; as the You tab there's nothing to close.
+                    if isPresented {
+                        Button("Done") { dismiss() }
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.text)
+                    }
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.leading, searching ? 16 : 20)
+            .padding(.trailing, 16)
             .padding(.top, 8)
             .padding(.bottom, 8)
             .background(Palette.home.opacity(0.92))
         }
         .toolbar(.hidden, for: .navigationBar)
+        #else
+        .searchable(text: $query, isPresented: $searching, prompt: "Search settings")
         #endif
+        .confirmationDialog("Remove your account from this device?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { Task { await removeFromDevice() } }
+        } message: {
+            Text("You'll leave all your chats on this device. To sign in again you need your recovery key, and old messages won't come back.")
+        }
         .sheet(item: newKeyItem) { item in
             NavigationStack {
                 RecoveryKeyView(recoveryKey: item.key, isReplacement: true) {
@@ -86,7 +112,7 @@ struct SettingsView: View {
                     HomeRow(title: "Notifications", hint: notificationsHint, systemImage: "bell.fill", tint: Palette.tilePeach) {
                         DesignPage("Notifications") { NotificationsSection() }
                     }
-                    HomeRow(title: "Privacy", hint: "Read receipts, typing", systemImage: "eye.fill", tint: Palette.tileLavender) {
+                    HomeRow(title: "Privacy", hint: "Read receipts, typing, links", systemImage: "eye.fill", tint: Palette.tileLavender) {
                         privacyPage
                     }
                     HomeRow(title: "Security", hint: "App lock, panic wipe", value: lock.enabled ? lock.methodName : "Off",
@@ -151,10 +177,37 @@ struct SettingsView: View {
         } message: {
             Text("Your current key stops working the moment you make a new one.")
         }
-        .confirmationDialog("Remove your account from this device?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { Task { await removeFromDevice() } }
-        } message: {
-            Text("You'll leave all your chats on this device. To sign in again you need your recovery key, and old messages won't come back.")
+    }
+
+    // MARK: - Finding a setting
+
+    @ViewBuilder
+    private func page(_ place: SettingsPlace, _ account: AccountInfo) -> some View {
+        switch place {
+        case .profile: profilePage
+        case .status: StatusPage()
+        case .look: lookPage
+        case .notifications: DesignPage("Notifications") { NotificationsSection() }
+        case .keywords: KeywordsView()
+        case .privacy: privacyPage
+        case .blocked: BlockedView()
+        case .security: securityPage
+        case .safetyNumbers: SafetyNumbersView()
+        case .devices: LinkedDevicesView()
+        case .account: accountPage(account)
+        case .recoveryKey: RecoveryKeyPage()
+        case .invite: InvitePage()
+        // Not pages: they're asked about (see `ask`).
+        case .resetIdentity, .remove, .delete: EmptyView()
+        }
+    }
+
+    private func ask(_ place: SettingsPlace) {
+        switch place {
+        case .resetIdentity: showReset = true
+        case .remove: confirmRemove = true
+        case .delete: showDelete = true
+        default: break
         }
     }
 
@@ -201,7 +254,7 @@ struct SettingsView: View {
                 KitToggle("Link previews", isOn: Binding(get: { model.linkPreviews }, set: { on in Task { await model.setLinkPreviews(on) } }))
             }
             .padding(.top, 8)
-            KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. Links you’re sent contact nobody until you tap them.")
+            KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. If a link you’re sent came without one, this device asks the site too, but only well-known ones like YouTube. Any other could be the sender’s, so it isn’t contacted until you open the link.")
             TrustedSites()
             KitCard {
                 KitLink(label: "Blocked", hint: "People who can't message you") { BlockedView() }

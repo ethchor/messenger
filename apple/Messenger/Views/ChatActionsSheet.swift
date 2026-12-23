@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Holding a chat in the list, as designed: a sheet with the chat's stamp,
 /// name and status, then three cards (read, pin, archive · mute, lock ·
-/// block or exit, clear, delete). Mute opens its choices in place, and the
-/// red ones ask first, in the sheet.
+/// block or exit, clear, delete). Mute opens its choices in place, the red
+/// ones ask first, in the sheet, and so does the icon of a pinned chat.
 struct ChatActionsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -11,6 +11,9 @@ struct ChatActionsSheet: View {
     @State private var muteOpen = false
     @State private var levelOpen = false
     @State private var confirm: ChatConfirm?
+    /// Picking the icon for its card.
+    @State private var iconsOpen = false
+    @State private var emojiOpen = false
 
     private var isUnread: Bool { conversation.unread > 0 || conversation.markedUnread }
 
@@ -37,6 +40,8 @@ struct ChatActionsSheet: View {
             .padding(.bottom, 4)
             if let confirm {
                 confirmStep(confirm)
+            } else if iconsOpen {
+                icons
             } else {
                 cards
             }
@@ -53,6 +58,10 @@ struct ChatActionsSheet: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: muteOpen)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: levelOpen)
         .animation(.easeOut(duration: 0.2), value: confirm?.id)
+        .animation(.easeOut(duration: 0.2), value: iconsOpen)
+        .sheet(isPresented: $emojiOpen) {
+            EmojiPicker(title: "Icon") { pick($0) }
+        }
         #if os(iOS)
         .presentationDetents([.height(contentHeight)])
         .presentationDragIndicator(.visible)
@@ -75,6 +84,10 @@ struct ChatActionsSheet: View {
                     Task { await model.setPinned(id, !conversation.pinned) }
                     dismiss()
                 }
+            }
+            if conversation.pinned && !conversation.archived {
+                KitSeparator()
+                row("Icon", "sparkles", value: conversation.icon == nil ? "Automatic" : "", icon: CardIcon(picked: conversation.icon)) { iconsOpen = true }
             }
             KitSeparator()
             row(conversation.archived ? "Unarchive" : "Archive", conversation.archived ? "tray.and.arrow.up" : "archivebox") {
@@ -139,6 +152,46 @@ struct ChatActionsSheet: View {
         }
     }
 
+    /// The drawings to pick from, then any emoji.
+    @ViewBuilder private var icons: some View {
+        let picked = CardIcon(picked: conversation.icon)
+        card {
+            row("Automatic", "wand.and.stars", detail: "Shows how the chat is doing: unread, muted, live", checked: picked == nil) { pick(nil) }
+        }
+        card {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
+                ForEach(ShapeKind.picks, id: \.self) { kind in
+                    let on = picked == .drawing(kind)
+                    Button { pick(kind.rawValue) } label: {
+                        // Only the picked one moves.
+                        CardSticker(icon: .drawing(kind), size: 38)
+                            .environment(\.holdStill, !on)
+                            .frame(maxWidth: .infinity, minHeight: 52)
+                            .background(on ? Palette.marigold.opacity(0.28) : .clear, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(on ? Palette.text : .clear, lineWidth: 1.5))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel(kind.title)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(10)
+        }
+        card {
+            if case .emoji = picked {
+                row("Any emoji", "face.smiling", icon: picked) { emojiOpen = true }
+            } else {
+                row("Any emoji", "face.smiling") { emojiOpen = true }
+            }
+        }
+    }
+
+    private func pick(_ icon: String?) {
+        Task { await model.setIcon(conversation.id, icon) }
+        dismiss()
+    }
+
     private var muteValue: String {
         guard let until = conversation.mutedUntilMs else { return "Off" }
         if until == mutedForever() { return "Always" }
@@ -195,22 +248,33 @@ struct ChatActionsSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func row(_ label: String, _ symbol: String, value: String = "", danger: Bool = false, action: @escaping () -> Void) -> some View {
+    private func row(_ label: String, _ symbol: String, detail: String? = nil, value: String = "", icon: CardIcon? = nil, checked: Bool = false, danger: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: symbol)
                     .font(.system(size: 17, weight: .medium))
                     .frame(width: 24)
-                Text(label)
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).font(.system(size: 16, weight: .medium))
+                    if let detail {
+                        Text(detail).font(.system(size: 13)).foregroundStyle(Palette.secondary).multilineTextAlignment(.leading)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if !value.isEmpty {
                     Text(value).font(.system(size: 14)).foregroundStyle(Palette.secondary)
+                }
+                if let icon {
+                    CardSticker(icon: icon, size: 28).environment(\.holdStill, true)
+                }
+                if checked {
+                    Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
                 }
             }
             .foregroundStyle(danger ? Palette.danger : Palette.text)
             .padding(.horizontal, 16)
-            .frame(height: 54)
+            .padding(.vertical, detail == nil ? 0 : 10)
+            .frame(minHeight: 54)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -239,6 +303,12 @@ struct HeldChat: Identifiable {
 }
 
 extension View {
+    /// A tap opens a pinned chat. Letting go after holding it counts as a tap
+    /// too, so not while its actions are up: that opened the chat behind them.
+    func opensUnlessHeld(_ held: HeldChat?, open: @escaping () -> Void) -> some View {
+        onTapGesture { if held == nil { open() } }
+    }
+
     /// Holding a chat: the actions sheet on iPhone and iPad, the menu on the Mac.
     func chatActions(_ conversation: ConversationSummary, confirm: Binding<ChatConfirm?>, held: Binding<HeldChat?>) -> some View {
         #if os(macOS)

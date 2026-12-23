@@ -19,12 +19,12 @@ import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.Invite
 import com.qwantarc.messenger.core.LinkCheck
 import com.qwantarc.messenger.core.LinkDraft
+import com.qwantarc.messenger.core.LinkSite
 import com.qwantarc.messenger.core.LinkedDevice
 import com.qwantarc.messenger.core.LocationShare
 import com.qwantarc.messenger.core.MemberView
 import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.core.MessengerClient
-import com.qwantarc.messenger.core.mutedForever
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
 import com.qwantarc.messenger.core.NewPreview
@@ -35,6 +35,7 @@ import com.qwantarc.messenger.core.PrivacySettings
 import com.qwantarc.messenger.core.SafetyNumber
 import com.qwantarc.messenger.core.SharedLocation
 import com.qwantarc.messenger.core.SyncReport
+import com.qwantarc.messenger.core.mutedForever
 import com.qwantarc.messenger.media.AttachmentTray
 import com.qwantarc.messenger.media.MediaFiles
 import com.qwantarc.messenger.media.Preparation
@@ -48,11 +49,13 @@ import com.qwantarc.messenger.ui.EmojiCatalog
 import com.qwantarc.messenger.ui.Ink
 import com.qwantarc.messenger.ui.Mentionable
 import com.qwantarc.messenger.ui.nameOf
+import java.io.File
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -64,9 +67,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.concurrent.Executors
 
 /** The Android emulator reaches a server running on the host machine here. */
 const val DEFAULT_SERVER_URL = "https://qchat.qwantarc.com"
@@ -531,6 +534,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun readLink(url: String): LinkDraft? {
         if (!_state.value.linkPreviews) return null
         return runCatching { core { it.readLink(url) } }.getOrNull()
+    }
+
+    /** Messages whose missing preview was looked for since the app started. */
+    private val previewsSought = mutableSetOf<String>()
+    private val seekingPreview = Mutex()
+
+    /**
+     * Gets the preview of a message that came without one: whoever wrote it
+     * has them off. Only for well-known sites (the core sees to that), as
+     * another could be the sender's own and tell them when it's read.
+     */
+    fun fillPreview(conversationId: String, message: MessageView) {
+        val preview = message.preview ?: return
+        if (!_state.value.linkPreviews || preview.fromPage || preview.site == LinkSite.WEB || message.vanish) return
+        if (!previewsSought.add(message.id)) return
+        viewModelScope.launch {
+            // One after the other: a chat can be full of links.
+            seekingPreview.withLock {
+                val draft = runCatching { core { it.readLinkOf(conversationId, message.id) } }.getOrNull() ?: return@launch
+                val picture = draft.picture?.let { bytes ->
+                    withContext(Dispatchers.Default) { Preparation.linkPicture(bytes, withoutBars = draft.preview.site == LinkSite.YOU_TUBE)?.first }
+                }
+                val found = NewPreview(draft.preview.url, draft.preview.title, draft.preview.description, picture)
+                runCatching { core { it.keepPreview(conversationId, message.id, found) } }.getOrElse { return@launch }
+            }
+            if (_state.value.openConversationId == conversationId) loadMessages(conversationId)
+            if (_state.value.openThread != null) loadThread()
+        }
     }
 
     /** The picture that came with a message's link. */
@@ -1297,6 +1328,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         chatAction(if (pinned) "Pinned to the top" else "Unpinned") { it.setPinned(id, pinned) }
     }
 
+    /** Picks what's drawn on its card while it's pinned. Null: the app picks. */
+    fun setIcon(id: String, icon: String?) = chatAction { it.setIcon(id, icon) }
+
     fun setArchived(id: String, archived: Boolean) =
         chatAction(if (archived) "Archived. It’s under the Archived filter" else "Back in your chats") { it.setArchived(id, archived) }
 
@@ -1370,6 +1404,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun members(conversationId: String): List<MemberView> = core { it.members(conversationId) }
+
+    /** Who's in a group, in one line: by name, then us. */
+    suspend fun people(conversationId: String): String? {
+        val members = runCatching { members(conversationId) }.getOrNull() ?: return null
+        val names = members.filter { !it.isMe }.map { _state.value.profiles.nameOf(it.username) }.sortedWith(String.CASE_INSENSITIVE_ORDER)
+        // More than fit on a line anyway.
+        return (names.take(20) + if (members.any { it.isMe }) listOf("You") else emptyList()).joinToString(", ")
+    }
 
     suspend fun safetyNumber(conversationId: String): SafetyNumber = core { it.safetyNumber(conversationId) }
 

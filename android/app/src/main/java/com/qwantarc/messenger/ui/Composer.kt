@@ -356,15 +356,17 @@ private fun AttachButton(enabled: Boolean, tray: AttachmentTray) {
     Box(
         Modifier
             .size(46.dp)
+            // Solid, like the field beside it.
             .clip(CircleShape)
-            .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), CircleShape)
+            .background(if (isDark()) Palette.Cream else Color.White)
+            .border(1.dp, if (isDark()) Color.Transparent else Color(0xFFE2DED2), CircleShape)
             .clickable(enabled = enabled, role = Role.Button) {
                 if (tray.panel == MediaSide.Choices) tray.backToText() else tray.panel = MediaSide.Choices
             }
             .semantics { contentDescription = "Attach" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Glyphs.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(20.dp))
+        Icon(Glyphs.Plus, contentDescription = null, tint = Palette.Ink.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(20.dp))
     }
 }
 

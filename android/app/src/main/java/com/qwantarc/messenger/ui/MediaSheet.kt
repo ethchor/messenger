@@ -713,7 +713,7 @@ private fun openAppSettings(context: Context) {
 private fun bottomRoom(): Dp = with(LocalDensity.current) { max(14.dp.toPx(), WindowInsets.navigationBars.getBottom(this) + 2.dp.toPx()).toDp() }
 
 /** See-through, with a light edge: the nearest there is to the iPhone's glass. */
-private fun Modifier.glass(shape: Shape, dark: Boolean): Modifier =
+internal fun Modifier.glass(shape: Shape, dark: Boolean): Modifier =
     shadow(if (dark) 0.dp else 3.dp, shape, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
         .clip(shape)
         .background(if (dark) Color(0xFF29292C).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.84f))

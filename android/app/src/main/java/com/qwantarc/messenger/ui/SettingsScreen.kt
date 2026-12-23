@@ -118,6 +118,26 @@ private const val RESET_IDENTITY = "reset-identity"
 private const val INVITE = "invite"
 private const val STATUS = "status:" // + the page it was opened from
 
+private fun pageOf(place: SettingsPlace): String = when (place) {
+    SettingsPlace.Profile -> PROFILE
+    SettingsPlace.Status -> STATUS + MAIN
+    SettingsPlace.Look -> CHATS
+    SettingsPlace.Notifications -> NOTIFICATIONS
+    SettingsPlace.Keywords -> KEYWORDS
+    SettingsPlace.Privacy -> PRIVACY
+    SettingsPlace.Blocked -> BLOCKED
+    SettingsPlace.Security -> SECURITY
+    SettingsPlace.SafetyNumbers -> SAFETY_NUMBERS
+    SettingsPlace.Devices -> LINKED_DEVICES
+    SettingsPlace.Account -> ACCOUNT
+    SettingsPlace.RecoveryKey -> RECOVERY
+    SettingsPlace.Invite -> INVITE
+    SettingsPlace.ResetIdentity -> RESET_IDENTITY
+    SettingsPlace.Delete -> DELETE_ACCOUNT
+    // Not a page: it's asked about.
+    SettingsPlace.Remove -> MAIN
+}
+
 /** The pages the first page's rows open. */
 private val CATEGORIES = setOf(PROFILE, ACCOUNT, PRIVACY, SECURITY, CHATS, NOTIFICATIONS)
 
@@ -129,6 +149,11 @@ private val CATEGORIES = setOf(PROFILE, ACCOUNT, PRIVACY, SECURITY, CHATS, NOTIF
 fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Unit) {
     val account = state.account ?: return
     var page by rememberSaveable { mutableStateOf(MAIN) }
+    // What's being looked for on the first page; it's there again on the way back.
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    var found by rememberSaveable { mutableStateOf<String?>(null) }
+    // A page that was found leads back to the results, not to the page above it.
+    fun above(parent: String): () -> Unit = { page = if (page == found) MAIN else parent }
 
     when {
         page == SAFETY_NUMBERS -> SafetyNumbersScreen(state, model, onBack = { page = MAIN }) { page = SAFETY_NUMBER + it }
@@ -138,8 +163,8 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
             SafetyNumberScreen(id, title, state, model) { page = SAFETY_NUMBERS }
         }
         page == RECOVERY -> RecoveryKeySettings(state, model) { page = MAIN }
-        page == BLOCKED -> BlockedScreen(model) { page = PRIVACY }
-        page == KEYWORDS -> KeywordsScreen(model) { page = NOTIFICATIONS }
+        page == BLOCKED -> BlockedScreen(model, above(PRIVACY))
+        page == KEYWORDS -> KeywordsScreen(model, back = if (page == found) "You" else "Notifications", onBack = above(NOTIFICATIONS))
         page == DELETE_ACCOUNT -> DeleteAccountPage(account.username, model) { page = MAIN }
         page == LINKED_DEVICES -> LinkedDevicesPage(
             model,
@@ -150,7 +175,7 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
         page == LINK_DEVICE -> LinkDevicePage(state, model) { page = LINKED_DEVICES }
         page == CONNECT_CLAUDE -> LinkDevicePage(state, model, claude = true) { page = LINKED_DEVICES }
         page.startsWith(CONNECTOR) -> ConnectorPage(page.removePrefix(CONNECTOR), state, model) { page = LINKED_DEVICES }
-        page == RESET_IDENTITY -> ResetIdentityPage(model) { page = ACCOUNT }
+        page == RESET_IDENTITY -> ResetIdentityPage(model, above(ACCOUNT))
         page == INVITE -> InvitePage(state, model) { page = MAIN }
         page.startsWith(STATUS) -> {
             val from = page.removePrefix(STATUS)
@@ -170,7 +195,12 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
                 )
             }
         }
-        else -> MainPage(state, account, model, lock, onTurnOnLock, page) { page = it }
+        else -> MainPage(
+            state, account, model, lock, onTurnOnLock, page,
+            query = query,
+            onQuery = { query = it },
+            onFound = { found = it; page = it },
+        ) { found = null; page = it }
     }
 }
 
@@ -183,6 +213,10 @@ private fun MainPage(
     lock: AppLock.State,
     onTurnOnLock: () -> Unit,
     category: String,
+    /** What's being looked for; null while nothing is. */
+    query: String?,
+    onQuery: (String?) -> Unit,
+    onFound: (String) -> Unit,
     open: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -206,7 +240,13 @@ private fun MainPage(
         }
     }
 
-    val back: () -> Unit = { if (category in CATEGORIES) open(MAIN) else model.closeSettings() }
+    val back: () -> Unit = {
+        when {
+            category in CATEGORIES -> open(MAIN)
+            query != null -> onQuery(null)
+            else -> model.closeSettings()
+        }
+    }
     BackHandler(onBack = back)
     val t = tones()
     val appearance = LocalAppearance.current
@@ -234,7 +274,7 @@ private fun MainPage(
             KitCard {
                 SwitchRow("Link previews", checked = state.linkPreviews) { model.setLinkPreviews(it) }
             }
-            KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. Links you’re sent contact nobody until you tap them.")
+            KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. If a link you’re sent came without one, this device asks the site too, but only well-known ones like YouTube. Any other could be the sender’s, so it isn’t contacted until you open the link.")
             TrustedSites(model)
             KitGap()
             KitCard {
@@ -294,20 +334,31 @@ private fun MainPage(
             }
             KitFoot("Only for a stolen device. Your contacts will see a new safety number afterwards.")
         }
-        else -> Box(Modifier.fillMaxSize()) {
+        else -> if (query != null) Box(Modifier.fillMaxSize()) {
+            HomeGround(Modifier.matchParentSize())
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                SearchBar("Search settings", query, onQuery, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) { onQuery(null) }
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp)) {
+                    SettingsResults(query) { place -> if (place == SettingsPlace.Remove) confirmRemove = true else onFound(pageOf(place)) }
+                }
+            }
+        } else Box(Modifier.fillMaxSize()) {
             HomeGround(Modifier.matchParentSize())
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("You", style = displayStyle(30.sp), color = t.text, modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 4.dp).semantics { heading() })
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("You", style = displayStyle(30.sp), color = t.text, modifier = Modifier.weight(1f).semantics { heading() })
+                    RoundButton(Glyphs.Search, "Search settings") { onQuery("") }
+                }
                 MeCard(account.username, state.online, onEdit = { open(PROFILE) }, onStatus = { open(STATUS + MAIN) })
                 KitLabel("Settings")
                 KitCard(radius = 24.dp, inset = 64.dp) {
                     CategoryRow("Chats and appearance", "Theme, ink, paper", appearance.ink.label, Glyphs.Palette, Palette.TileYellow) { open(CHATS) }
                     CategoryRow("Notifications", "Names and messages, delivery", "", Glyphs.Bell, Palette.TilePeach) { open(NOTIFICATIONS) }
-                    CategoryRow("Privacy", "Read receipts, typing", "", Glyphs.Eye, Palette.TileLavender) { open(PRIVACY) }
+                    CategoryRow("Privacy", "Read receipts, typing, links", "", Glyphs.Eye, Palette.TileLavender) { open(PRIVACY) }
                     CategoryRow("Security", "App lock, panic wipe", if (lock.enabled) "On" else "Off", Glyphs.Lock, Palette.TileMint) { open(SECURITY) }
                     CategoryRow("Linked devices", "Your phone, computer, and Claude", "", Glyphs.Devices, Palette.TileApricot) { open(LINKED_DEVICES) }
                     CategoryRow("Account", "Username, recovery key", "", Glyphs.Key, Palette.TileSky) { open(ACCOUNT) }

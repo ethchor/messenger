@@ -95,9 +95,9 @@ struct MessageComposer: View {
                         .tint(Color(rgb: 0x7A5600))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
-                        .background(Color(light: 0xFFFFFF, dark: 0xF7F5EE), in: RoundedRectangle(cornerRadius: 23, style: .continuous))
+                        .background(Palette.field, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
                         // On the light chat a hairline keeps the white field visible.
-                        .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(Color(light: 0xE2DED2, dark: 0xF7F5EE), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(Palette.fieldLine, lineWidth: 1))
                         .environment(\.colorScheme, .light)
                         .background {
                             // One line of the field, measured: the buttons
@@ -496,12 +496,9 @@ private struct AttachMenu: View {
         Button(action: tapped) {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .semibold))
-                .frame(width: 46, height: 46)
-                .overlay(Circle().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1.5))
-                .contentShape(Circle())
+                .besideField()
         }
         .buttonStyle(PressScale())
-        .foregroundStyle(.primary)
         .accessibilityLabel("Attach")
         #if os(macOS)
         .disabled(tray.room == 0)
@@ -881,5 +878,59 @@ extension AttachmentTray {
             guard room > 0 else { return }
             prepare { try await Task.detached(priority: .userInitiated) { try MediaPreparation.photo(data) }.value }
         }
+    }
+}
+
+extension View {
+    /// A round button beside the text field: solid like it, so the messages
+    /// going by behind don't show through.
+    func besideField() -> some View {
+        foregroundStyle(Palette.ink)
+            .frame(width: 46, height: 46)
+            .background(Palette.field, in: Circle())
+            .overlay(Circle().strokeBorder(Palette.fieldLine, lineWidth: 1))
+            .contentShape(Circle())
+    }
+
+    /// For what sits at the foot of a chat: the messages fade out on their way
+    /// under it, instead of showing between its buttons.
+    func messagesFadeBehind(into ground: Color) -> some View {
+        background {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [ground.opacity(0), ground.opacity(0.94)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 36)
+                ground.opacity(0.94)
+            }
+            .padding(.top, -16)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Behind a chat's header, as in WhatsApp: messages that go up under it blur
+/// and fade into the chat's ground, so the name and the buttons stay clear.
+struct MessagesFadeUnderHeader: View {
+    var ground: Color
+
+    var body: some View {
+        // As far down as the header, and what's under it, reach; then a fade.
+        Color.clear
+            .frame(height: 22)
+            .background {
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(ground.opacity(0.72))
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 40)
+                        }
+                    }
+                    .ignoresSafeArea(edges: .top)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }

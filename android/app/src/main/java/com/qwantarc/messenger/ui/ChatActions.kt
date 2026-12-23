@@ -2,6 +2,9 @@ package com.qwantarc.messenger.ui
 
 import com.qwantarc.messenger.core.mutedForever
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
@@ -103,7 +106,8 @@ fun ChatConfirmDialog(confirm: ChatConfirm, model: AppViewModel, onDismiss: () -
 /**
  * Holding a chat, as designed (and as on the iPhone, ChatActionsSheet): a
  * sheet with the chat's stamp, name and status, then three cards. Mute opens
- * its choices in place, and the red ones ask first, in the sheet.
+ * its choices in place, the red ones ask first, in the sheet, and the icon of
+ * a pinned chat is picked there too.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -121,12 +125,15 @@ fun ChatActionsMenu(
     var muteOpen by remember { mutableStateOf(false) }
     var levelOpen by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<ChatConfirm?>(null) }
+    var iconsOpen by remember { mutableStateOf(false) }
+    var emojiOpen by remember { mutableStateOf(false) }
     val id = conversation.id
     val unread = conversation.unread > 0u || conversation.markedUnread
     fun act(work: () -> Unit) {
         onDismiss()
         work()
     }
+    if (emojiOpen) EmojiPickerSheet(onPick = { emoji -> act { model.setIcon(id, emoji) } }, onDismiss = { emojiOpen = false })
     // Material's sheet: it keeps clear of the navigation bar and scrolls
     // when the text is large.
     androidx.compose.material3.ModalBottomSheet(
@@ -179,11 +186,17 @@ fun ChatActionsMenu(
                             ) { Text(c.button, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White) }
                         }
                     }
+                } else if (iconsOpen) {
+                    IconPicker(CardIcon.of(conversation.icon), onEmoji = { emojiOpen = true }) { act { model.setIcon(id, it) } }
                 } else {
                     KitCard(radius = 22.dp) {
                         ActionRow(if (unread) "Mark as read" else "Mark as unread", Glyphs.Envelope) { act { model.setRead(id, unread) } }
                         if (!conversation.archived) {
                             ActionRow(if (conversation.pinned) "Unpin" else "Pin", Glyphs.Pin) { act { model.setPinned(id, !conversation.pinned) } }
+                        }
+                        if (conversation.pinned && !conversation.archived) {
+                            val picked = CardIcon.of(conversation.icon)
+                            ActionRow("Icon", Glyphs.Sparkles, value = if (picked == null) "Automatic" else "", drawn = picked) { iconsOpen = true }
                         }
                         ActionRow(if (conversation.archived) "Unarchive" else "Archive", Glyphs.Archive) { act { model.setArchived(id, !conversation.archived) } }
                     }
@@ -246,17 +259,32 @@ fun ChatActionsMenu(
 }
 
 @Composable
-private fun ActionRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, value: String = "", danger: Boolean = false, onClick: () -> Unit) {
+internal fun ActionRow(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String = "",
+    danger: Boolean = false,
+    detail: String? = null,
+    drawn: CardIcon? = null,
+    checked: Boolean = false,
+    onClick: () -> Unit,
+) {
     val t = tones()
     val color = if (danger) t.danger else t.text
     Row(
-        Modifier.fillMaxWidth().height(54.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = if (detail == null) 0.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
-        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = color, modifier = Modifier.weight(1f))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = color)
+            if (detail != null) Text(detail, fontSize = 13.sp, lineHeight = 17.sp, color = t.secondary)
+        }
         if (value.isNotEmpty()) Text(value, fontSize = 14.sp, color = t.secondary)
+        if (drawn != null) CardSticker(drawn, size = 28.dp, still = true)
+        if (checked) Icon(Glyphs.Checked, contentDescription = "Chosen", tint = t.text, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -271,3 +299,39 @@ private fun MuteChip(label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 const val HOUR = 3_600_000L
+
+/** The drawings to pick from for a pinned chat's card, then any emoji. */
+@Composable
+private fun IconPicker(picked: CardIcon?, onEmoji: () -> Unit, onPick: (String?) -> Unit) {
+    val t = tones()
+    KitCard(radius = 22.dp) {
+        ActionRow("Automatic", Glyphs.Sparkles, detail = "Shows how the chat is doing: unread, muted, live", checked = picked == null) { onPick(null) }
+    }
+    KitCard(radius = 22.dp) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ShapeKind.picks.chunked(6).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    line.forEach { kind ->
+                        val on = picked == CardIcon.Drawing(kind)
+                        val shape = RoundedCornerShape(15.dp)
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.weight(1f).height(52.dp).clip(shape)
+                                .background(if (on) Palette.Marigold.copy(alpha = 0.28f) else androidx.compose.ui.graphics.Color.Transparent)
+                                .border(1.5.dp, if (on) t.text else androidx.compose.ui.graphics.Color.Transparent, shape)
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onPick(kind.id) }
+                                .semantics(mergeDescendants = true) { contentDescription = kind.title; selected = on },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // Only the picked one moves.
+                            CardSticker(CardIcon.Drawing(kind), size = 38.dp, still = !on)
+                        }
+                    }
+                    repeat(6 - line.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+    KitCard(radius = 22.dp) {
+        ActionRow("Any emoji", Glyphs.Smile, drawn = picked as? CardIcon.Emoji, onClick = onEmoji)
+    }
+}
