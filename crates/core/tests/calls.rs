@@ -342,10 +342,12 @@ fn nobody_answers() {
     let (alice, bob, chat) = net.pair();
     let call = alice.start_call(&chat, false).unwrap();
     bob.sync(0).unwrap();
-    skip(&[&alice, &bob], 44 * SECOND);
+    // It rings for 45 s. The clocks keep going between the skips, so leave a
+    // slow machine a few seconds.
+    skip(&[&alice, &bob], 40 * SECOND);
     settle(&[&alice, &bob]);
     assert_eq!((state(&alice, &call), state(&bob, &call)), (CallState::Calling, CallState::Ringing));
-    skip(&[&alice, &bob], 2 * SECOND);
+    skip(&[&alice, &bob], 6 * SECOND);
     settle(&[&alice, &bob]);
     assert_eq!(ended(&alice, &call), Some(EndReason::NoAnswer));
     assert_eq!(ended(&bob, &call), Some(EndReason::Missed));
