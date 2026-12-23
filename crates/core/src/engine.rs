@@ -830,7 +830,12 @@ fn merge_replaced(ctx: &Ctx<'_>, peer: &str, replaced: &[u8], into: &[u8]) -> Re
 /// device keeps the one with the smaller id, so they all agree without
 /// asking anyone. The others are merged into it, what's in them moving over
 /// now and as it arrives, and left; they go once they've ended.
-fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str) -> Result<()> {
+///
+/// Unless the other person has new keys, as on a new phone after losing the
+/// old one. Only the chats made with those reach them, `joined` first of all,
+/// so one of those is kept, and the ones from before end here at once: the
+/// old phone is still in them, in whoever's hands.
+fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str, joined: &[u8]) -> Result<()> {
     let mut chats = store::unmerged_directs_with(ctx.conn, peer)?;
     // One already being left (deleted) is going anyway.
     let mut going = Vec::new();
@@ -843,11 +848,30 @@ fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str) -> Result<()> {
     if chats.len() < 2 {
         return Ok(());
     }
-    let keep = chats.remove(0);
-    for other in &chats {
+    let their_key = |chat: &[u8]| -> Result<Option<Vec<u8>>> {
+        let members = group_ops::members(&group_ops::load_group(ctx.provider, chat)?);
+        Ok(members.iter().find(|m| m.identity.account_id != ctx.account.account_id).map(|m| m.account_key()))
+    };
+    let current = their_key(joined)?;
+    let (mut with_it, mut before) = (Vec::new(), Vec::new());
+    for chat in chats {
+        // They aren't in one we're only just starting, which is for the keys
+        // they have now.
+        let same = their_key(&chat.id)?.is_none_or(|key| Some(key) == current);
+        if same { &mut with_it } else { &mut before }.push(chat);
+    }
+    let mut with_it = with_it.into_iter();
+    let Some(keep) = with_it.next() else { return Ok(()) };
+    for old in &before {
+        store::set_merged_into(ctx.conn, &old.id, &keep.id)?;
+        // What wasn't sent yet was written for the old keys, so it doesn't go
+        // to the new ones by itself: it shows as not sent.
+        store::end_conversation_locally(ctx.conn, &old.id)?;
+    }
+    for other in with_it {
         store::set_merged_into(ctx.conn, &other.id, &keep.id)?;
         store::move_unsent(ctx.conn, &other.id, &keep.id)?;
-        queue_leave(ctx, other)?;
+        queue_leave(ctx, &other)?;
     }
     store::fold_merged(ctx.conn)?;
     Ok(())
@@ -949,7 +973,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
         if !meta.replaces.is_empty() {
             merge_replaced(ctx, peer, &meta.replaces, &id)?;
         }
-        merge_duplicate_directs(ctx, peer)?;
+        merge_duplicate_directs(ctx, peer, &id)?;
     }
     // So the others can wake us for their messages, and see our avatar.
     share_wake_token(ctx, &conv)?;
