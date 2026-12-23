@@ -219,7 +219,7 @@ fn message_json(conn: &Db, m: &MessageView, most: usize) -> Value {
     if let Some(thread) = &m.thread {
         put("thread", json!({ "replies": thread.reply_count, "last": written(conn, thread.last_reply_at_ms) }));
     }
-    if m.runs.iter().any(|r| r.for_us) {
+    if m.for_us() {
         put("mentions_owner", json!(true));
     }
     if m.edited {

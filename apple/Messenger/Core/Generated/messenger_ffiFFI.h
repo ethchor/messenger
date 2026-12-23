@@ -804,6 +804,11 @@ RustBuffer uniffi_messenger_ffi_fn_func_core_version(RustCallStatus *_Nonnull ou
 int8_t uniffi_messenger_ffi_fn_func_is_connector_code(RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MARK_SELECTION
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MARK_SELECTION
+RustBuffer uniffi_messenger_ffi_fn_func_mark_selection(RustBuffer text, uint32_t start, uint32_t end, RustBuffer mark, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_CONNECTOR_CHATS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_CONNECTOR_CHATS
 uint32_t uniffi_messenger_ffi_fn_func_max_connector_chats(RustCallStatus *_Nonnull out_status
@@ -1113,6 +1118,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_core_version(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_IS_CONNECTOR_CODE
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_IS_CONNECTOR_CODE
 uint16_t uniffi_messenger_ffi_checksum_func_is_connector_code(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MARK_SELECTION
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MARK_SELECTION
+uint16_t uniffi_messenger_ffi_checksum_func_mark_selection(void
     
 );
 #endif

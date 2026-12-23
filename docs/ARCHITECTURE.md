@@ -125,6 +125,13 @@ What people say about themselves (a picture, a name, pronouns, what they do, a s
 - A name takes the place of the username on screen and nowhere else. `names.rs` decides what shows, and adds the username where a name could be somebody else's. A notice in a chat ("maya added sam") keeps the usernames, marked, so it reads with whatever they're called now.
 - A photo is an encrypted file like any other. Those go after 30 days on the server, so a device of ours puts it up again every two weeks.
 
+## Formatting
+
+- A message goes as it was typed, marks and all: `*bold*`, `_italic_`, `~struck out~`, `` `code` ``, lines of code between ` ``` ` lines, `> ` for a quote, and `- ` or `1. ` for a list, as in WhatsApp and Slack. Each device works out how it looks when it shows it (`formatting.rs`): the core takes the text apart into blocks and pieces, and the apps draw those, so every device shows the same. Older apps show the marks.
+- What could be something else stays as typed: `2*3*4`, `snake_case`, `¯\_(ツ)_/¯`. Links and people's names are left whole. A name in code is part of the code, and notifies nobody.
+- Copying and editing give the text as it was typed. The chat list, notifications and the message over a reply show it without its marks.
+- While words are selected in a message being typed, "+" becomes "Aa", which puts the marks around them or takes them away. The Mac's Format menu does the same (⌘B, ⌘I, ⇧⌘X, ⇧⌘C), and so do those keys on an iPad.
+
 ## Links
 
 - Links aren't sent as anything special: each device finds them in the text it shows (`links.rs`). They open in the site's own app, or in the browser. Nothing is fetched before someone taps.

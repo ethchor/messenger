@@ -679,6 +679,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_is_connector_code(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_mark_selection(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_connector_chats(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_connectors(
@@ -1153,6 +1155,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_is_connector_code(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_messenger_ffi_fn_func_mark_selection(`text`: RustBuffer.ByValue,`start`: Int,`end`: Int,`mark`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_max_connector_chats(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_messenger_ffi_fn_func_max_connectors(uniffi_out_err: UniffiRustCallStatus, 
@@ -1290,6 +1294,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_is_connector_code() and 0xFFFF) != 37933) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_mark_selection() and 0xFFFF) != 25745) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_max_connector_chats() and 0xFFFF) != 4249) {
@@ -5849,13 +5856,16 @@ data class MessageView (
     , 
     var `system`: kotlin.Boolean
     , 
+    /**
+     * As it was typed: for copying and editing.
+     */
     var `text`: kotlin.String
     , 
     /**
-     * The text in pieces, when it mentions someone, uses one of our keywords
-     * or has a link in it: draw these instead. Otherwise empty.
+     * The text in parts, when there's more to draw than that: something
+     * bold, a list, a mention, a link. Draw these instead. Otherwise empty.
      */
-    var `runs`: List<TextRun>
+    var `blocks`: List<TextBlock>
     , 
     var `sentAtMs`: kotlin.Long
     , 
@@ -5920,7 +5930,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
-            FfiConverterSequenceTypeTextRun.read(buf),
+            FfiConverterSequenceTypeTextBlock.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterTypeMessageStatus.read(buf),
             FfiConverterOptionalTypeReplyPreview.read(buf),
@@ -5942,7 +5952,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.allocationSize(value.`outgoing`) +
             FfiConverterBoolean.allocationSize(value.`system`) +
             FfiConverterString.allocationSize(value.`text`) +
-            FfiConverterSequenceTypeTextRun.allocationSize(value.`runs`) +
+            FfiConverterSequenceTypeTextBlock.allocationSize(value.`blocks`) +
             FfiConverterLong.allocationSize(value.`sentAtMs`) +
             FfiConverterTypeMessageStatus.allocationSize(value.`status`) +
             FfiConverterOptionalTypeReplyPreview.allocationSize(value.`replyTo`) +
@@ -5963,7 +5973,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.write(value.`outgoing`, buf)
             FfiConverterBoolean.write(value.`system`, buf)
             FfiConverterString.write(value.`text`, buf)
-            FfiConverterSequenceTypeTextRun.write(value.`runs`, buf)
+            FfiConverterSequenceTypeTextBlock.write(value.`blocks`, buf)
             FfiConverterLong.write(value.`sentAtMs`, buf)
             FfiConverterTypeMessageStatus.write(value.`status`, buf)
             FfiConverterOptionalTypeReplyPreview.write(value.`replyTo`, buf)
@@ -6768,7 +6778,133 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
 
 
 /**
- * A piece of a message's text; the pieces in a row are the whole text.
+ * A part of a message's text. The parts are drawn one below the other.
+ */
+data class TextBlock (
+    var `kind`: BlockKind
+    , 
+    /**
+     * What stands before an item: "•" or "2.". Otherwise empty.
+     */
+    var `marker`: kotlin.String
+    , 
+    /**
+     * How far in an item is: 0 to 3.
+     */
+    var `indent`: kotlin.UByte
+    , 
+    /**
+     * An empty line came before it.
+     */
+    var `gap`: kotlin.Boolean
+    , 
+    /**
+     * What it says: these in a row.
+     */
+    var `runs`: List<TextRun>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTextBlock: FfiConverterRustBuffer<TextBlock> {
+    override fun read(buf: ByteBuffer): TextBlock {
+        return TextBlock(
+            FfiConverterTypeBlockKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUByte.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeTextRun.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TextBlock) = (
+            FfiConverterTypeBlockKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`marker`) +
+            FfiConverterUByte.allocationSize(value.`indent`) +
+            FfiConverterBoolean.allocationSize(value.`gap`) +
+            FfiConverterSequenceTypeTextRun.allocationSize(value.`runs`)
+    )
+
+    override fun write(value: TextBlock, buf: ByteBuffer) {
+            FfiConverterTypeBlockKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`marker`, buf)
+            FfiConverterUByte.write(value.`indent`, buf)
+            FfiConverterBoolean.write(value.`gap`, buf)
+            FfiConverterSequenceTypeTextRun.write(value.`runs`, buf)
+    }
+}
+
+
+
+/**
+ * A change to a text being typed: `text` takes the place of what's from
+ * `start` to `end`, and then what's from `select_start` to `select_end` is
+ * selected. In UTF-16 units, as text fields count.
+ */
+data class TextChange (
+    var `start`: kotlin.UInt
+    , 
+    var `end`: kotlin.UInt
+    , 
+    var `text`: kotlin.String
+    , 
+    var `selectStart`: kotlin.UInt
+    , 
+    var `selectEnd`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTextChange: FfiConverterRustBuffer<TextChange> {
+    override fun read(buf: ByteBuffer): TextChange {
+        return TextChange(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TextChange) = (
+            FfiConverterUInt.allocationSize(value.`start`) +
+            FfiConverterUInt.allocationSize(value.`end`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterUInt.allocationSize(value.`selectStart`) +
+            FfiConverterUInt.allocationSize(value.`selectEnd`)
+    )
+
+    override fun write(value: TextChange, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`start`, buf)
+            FfiConverterUInt.write(value.`end`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterUInt.write(value.`selectStart`, buf)
+            FfiConverterUInt.write(value.`selectEnd`, buf)
+    }
+}
+
+
+
+/**
+ * A piece of a message's text.
  */
 data class TextRun (
     var `text`: kotlin.String
@@ -6789,6 +6925,17 @@ data class TextRun (
      * opens when tapped.
      */
     var `link`: kotlin.String?
+    , 
+    /**
+     * How it looks.
+     */
+    var `bold`: kotlin.Boolean
+    , 
+    var `italic`: kotlin.Boolean
+    , 
+    var `strike`: kotlin.Boolean
+    , 
+    var `code`: kotlin.Boolean
     
 ){
     
@@ -6809,6 +6956,10 @@ public object FfiConverterTypeTextRun: FfiConverterRustBuffer<TextRun> {
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -6816,7 +6967,11 @@ public object FfiConverterTypeTextRun: FfiConverterRustBuffer<TextRun> {
             FfiConverterString.allocationSize(value.`text`) +
             FfiConverterOptionalString.allocationSize(value.`mention`) +
             FfiConverterBoolean.allocationSize(value.`forUs`) +
-            FfiConverterOptionalString.allocationSize(value.`link`)
+            FfiConverterOptionalString.allocationSize(value.`link`) +
+            FfiConverterBoolean.allocationSize(value.`bold`) +
+            FfiConverterBoolean.allocationSize(value.`italic`) +
+            FfiConverterBoolean.allocationSize(value.`strike`) +
+            FfiConverterBoolean.allocationSize(value.`code`)
     )
 
     override fun write(value: TextRun, buf: ByteBuffer) {
@@ -6824,6 +6979,10 @@ public object FfiConverterTypeTextRun: FfiConverterRustBuffer<TextRun> {
             FfiConverterOptionalString.write(value.`mention`, buf)
             FfiConverterBoolean.write(value.`forUs`, buf)
             FfiConverterOptionalString.write(value.`link`, buf)
+            FfiConverterBoolean.write(value.`bold`, buf)
+            FfiConverterBoolean.write(value.`italic`, buf)
+            FfiConverterBoolean.write(value.`strike`, buf)
+            FfiConverterBoolean.write(value.`code`, buf)
     }
 }
 
@@ -6968,6 +7127,54 @@ public object FfiConverterTypeAttachmentState: FfiConverterRustBuffer<Attachment
     override fun allocationSize(value: AttachmentState) = 4UL
 
     override fun write(value: AttachmentState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * What a part of a message's text is.
+ */
+
+enum class BlockKind {
+    
+    TEXT,
+    /**
+     * Someone's words: drawn with a bar beside them.
+     */
+    QUOTE,
+    /**
+     * An item of a list, behind its `marker`.
+     */
+    ITEM,
+    /**
+     * Lines of code, in letters of one width.
+     */
+    CODE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBlockKind: FfiConverterRustBuffer<BlockKind> {
+    override fun read(buf: ByteBuffer) = try {
+        BlockKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: BlockKind) = 4UL
+
+    override fun write(value: BlockKind, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -7478,6 +7685,45 @@ public object FfiConverterTypePushTarget : FfiConverterRustBuffer<PushTarget>{
 
 
 
+/**
+ * What can be done to the words selected in a text field.
+ */
+
+enum class TextMark {
+    
+    BOLD,
+    ITALIC,
+    STRIKE,
+    CODE;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTextMark: FfiConverterRustBuffer<TextMark> {
+    override fun read(buf: ByteBuffer) = try {
+        TextMark.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: TextMark) = 4UL
+
+    override fun write(value: TextMark, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 
 /**
  * @suppress
@@ -7824,6 +8070,38 @@ public object FfiConverterOptionalTypeReplyPreview: FfiConverterRustBuffer<Reply
         } else {
             buf.put(1)
             FfiConverterTypeReplyPreview.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeTextChange: FfiConverterRustBuffer<TextChange?> {
+    override fun read(buf: ByteBuffer): TextChange? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeTextChange.read(buf)
+    }
+
+    override fun allocationSize(value: TextChange?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeTextChange.allocationSize(value)
+        }
+    }
+
+    override fun write(value: TextChange?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeTextChange.write(value, buf)
         }
     }
 }
@@ -8350,6 +8628,34 @@ public object FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer<Lis
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeTextBlock: FfiConverterRustBuffer<List<TextBlock>> {
+    override fun read(buf: ByteBuffer): List<TextBlock> {
+        val len = buf.getInt()
+        return List<TextBlock>(len) {
+            FfiConverterTypeTextBlock.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TextBlock>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTextBlock.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TextBlock>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTextBlock.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextRun>> {
     override fun read(buf: ByteBuffer): List<TextRun> {
         val len = buf.getInt()
@@ -8391,6 +8697,24 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
     
         
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * Makes the words from `start` to `end` bold (or italic, …), or takes that
+         * back if they are already. Nil when there are none.
+         */ fun `markSelection`(`text`: kotlin.String, `start`: kotlin.UInt, `end`: kotlin.UInt, `mark`: TextMark): TextChange? {
+            return FfiConverterOptionalTypeTextChange.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_mark_selection(
+    
+        
+        FfiConverterString.lower(`text`),
+        FfiConverterUInt.lower(`start`),
+        FfiConverterUInt.lower(`end`),
+        FfiConverterTypeTextMark.lower(`mark`),_status)
 }
     )
     }

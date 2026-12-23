@@ -991,7 +991,7 @@ fn print_message(m: &MessageView) {
         _ => "",
     };
     let edited = if m.edited { " (edited)" } else { "" };
-    let for_us = if m.runs.iter().any(|r| r.for_us) { " (mentions you)" } else { "" };
+    let for_us = if m.for_us() { " (mentions you)" } else { "" };
     let text = if m.deleted { "Message deleted".to_string() } else { m.text.clone() };
     if let Some(reply) = &m.reply_to {
         println!("          ↳ {}: {}", reply.sender, reply.text);

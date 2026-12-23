@@ -1030,7 +1030,7 @@ fn claude_sends_with_its_tools() {
     let got = said(&bob, &design);
     let green = got.iter().find(|m| json!(m.id) == sent["id"]).unwrap();
     assert_eq!((green.text.as_str(), green.via.as_deref()), ("Green, @bob", Some("Claude")));
-    assert!(green.runs.iter().any(|r| r.for_us), "bob is mentioned");
+    assert!(green.for_us(), "bob is mentioned");
     assert_eq!(green.reply_to.as_ref().unwrap().id, question);
     let asked = got.iter().find(|m| m.id == question).unwrap();
     assert_eq!(asked.reactions[0].usernames, ["alice"]);

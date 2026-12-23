@@ -18,7 +18,6 @@ struct ThreadView: View {
 
     @State private var draft = ""
     @State private var editing: MessageView?
-    @State private var editText = ""
     @State private var reactingTo: MessageView?
     @State private var tray = AttachmentTray()
     @State private var opened = OpenedAttachment()
@@ -119,16 +118,10 @@ struct ThreadView: View {
             .onDisappear {
                 if model.openThread != ref { tray.clear() }
             }
-            .alert("Edit message", isPresented: editingShown) {
-                TextField("Message", text: $editText)
-                Button("Save") {
-                    if let message = editing {
-                        let text = editText
-                        Task { await model.edit(message, in: ref.conversationId, text: text) }
-                    }
-                    editing = nil
+            .sheet(item: $editing) { message in
+                EditMessageSheet(message: message) { text in
+                    Task { await model.edit(message, in: ref.conversationId, text: text) }
                 }
-                Button("Cancel", role: .cancel) { editing = nil }
             }
         }
         #if os(macOS)
@@ -144,18 +137,11 @@ struct ThreadView: View {
             run: run,
             onReact: { emoji in Task { await model.react(to: message, in: ref.conversationId, emoji: emoji) } },
             onMoreReactions: { reactingTo = message },
-            onEdit: {
-                editText = message.text
-                editing = message
-            },
+            onEdit: { editing = message },
             onDelete: { Task { await model.delete(message, in: ref.conversationId) } },
             onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) }
         )
         .id(message.id)
-    }
-
-    private var editingShown: Binding<Bool> {
-        Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })
     }
 
     private func send() {

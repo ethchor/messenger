@@ -1,0 +1,150 @@
+import SwiftUI
+
+// How a message's text is drawn: bold, italic, struck out and code, quotes
+// and lists, with its mentions and links. The core takes the text apart
+// (formatting.rs), so every device draws the same; these views only draw what
+// it says. The Android app has the same (Formatting.kt).
+
+/// The parts of a message's text, one below the other.
+struct MessageParts: View {
+    @Environment(AppModel.self) private var model
+    let message: MessageView
+    /// The bubble's: the bar beside a quote and the ground under code are a
+    /// lighter shade of it.
+    let color: Color
+    /// How far in each list in a list goes.
+    @ScaledMetric(relativeTo: .body) private var step: CGFloat = 16
+
+    var body: some View {
+        if message.blocks.isEmpty {
+            Text(message.text)
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
+                    part(block).padding(.top, block.gap ? 8 : 0)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func part(_ block: TextBlock) -> some View {
+        let words = Text(block.words(model, font: .body, color: color))
+        switch block.kind {
+        case .text:
+            words
+        case .quote:
+            words
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color.opacity(0.5)).frame(width: 3)
+                }
+        case .item:
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                // As wide as the widest, so "9." stands above "10.".
+                ZStack(alignment: .trailing) {
+                    Text(widestMarker).hidden()
+                    Text(block.marker)
+                }
+                .monospacedDigit()
+                words
+            }
+            .padding(.leading, CGFloat(block.indent) * step)
+        case .code:
+            words
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+
+    private var widestMarker: String {
+        message.blocks.map(\.marker).max { $0.count < $1.count } ?? ""
+    }
+}
+
+@MainActor
+extension TextBlock {
+    /// What it says: mentions bold and by the name we know the person by,
+    /// what's for us bolder and on marigold, links underlined.
+    fileprivate func words(_ model: AppModel, font: Font, color: Color, opensLinks: Bool = true) -> AttributedString {
+        var whole = AttributedString()
+        for run in runs {
+            var piece = AttributedString(run.mention.map { "@\(model.name($0))" } ?? run.text)
+            var look: Font?
+            if run.code { look = font.monospaced() }
+            if run.forUs {
+                look = (look ?? font).weight(.heavy)
+                piece.foregroundColor = Palette.ink
+                piece.backgroundColor = Palette.marigold
+            } else {
+                if run.bold {
+                    look = (look ?? font).bold()
+                } else if run.mention != nil {
+                    look = (look ?? font).weight(.semibold)
+                }
+                // A block of code has its own ground.
+                if run.code && kind != .code { piece.backgroundColor = color.opacity(0.12) }
+            }
+            if run.italic { look = (look ?? font).italic() }
+            if let look { piece.font = look }
+            if run.strike { piece.strikethroughStyle = .single }
+            if let link = run.link {
+                piece.underlineStyle = .single
+                if opensLinks { piece.link = URL(string: link) }
+            }
+            // No language: the system would hyphenate a long address or a
+            // command, and the hyphen looks like part of it.
+            if run.link != nil || run.code { piece.languageIdentifier = "zxx" }
+            whole.append(piece)
+        }
+        return whole
+    }
+}
+
+@MainActor
+extension MessageView {
+    /// The text in one piece, for where there's no room for its parts. Its
+    /// links don't open.
+    func words(_ model: AppModel, font: Font, color: Color) -> Text {
+        guard !blocks.isEmpty else { return Text(text) }
+        var whole = AttributedString()
+        for (i, block) in blocks.enumerated() {
+            if i > 0 { whole.append(AttributedString(block.gap ? "\n\n" : "\n")) }
+            if !block.marker.isEmpty {
+                whole.append(AttributedString(String(repeating: "    ", count: Int(block.indent)) + block.marker + " "))
+            }
+            whole.append(block.words(model, font: font, color: color, opensLinks: false))
+        }
+        return Text(whole)
+    }
+
+    /// The text as it's read out: a mention is the person's name, a link the
+    /// site it goes to, and what only shows is said.
+    func spokenWords(_ model: AppModel) -> String {
+        guard !blocks.isEmpty else { return text }
+        return blocks.map { block in
+            let says = block.runs.map { run in
+                if let site = run.link.flatMap({ URL(string: $0)?.host() }) { return "link to \(site)" }
+                let words = run.mention.map { model.name($0) } ?? run.text
+                return run.strike ? "\(words), crossed out," : words
+            }.joined()
+            switch block.kind {
+            case .text: return says
+            case .quote: return "Quote: \(says)"
+            case .item: return block.marker == "•" ? says : "\(block.marker) \(says)"
+            case .code: return "Code: \(says)"
+            }
+        }.joined(separator: "\n")
+    }
+}
+
+extension MessageView {
+    /// The text without its marks, for where it's shown in short.
+    var textInShort: String {
+        guard !blocks.isEmpty else { return text }
+        return blocks.map { block in
+            (block.marker.isEmpty ? "" : block.marker + " ") + block.runs.map(\.text).joined()
+        }.joined(separator: "\n")
+    }
+}

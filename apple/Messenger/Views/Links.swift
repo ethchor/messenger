@@ -7,7 +7,7 @@ import SwiftUI
 extension MessageView {
     /// Where the text's links go, in order.
     var links: [URL] {
-        runs.compactMap { $0.link.flatMap { URL(string: $0) } }
+        blocks.flatMap(\.runs).compactMap { $0.link.flatMap { URL(string: $0) } }
     }
 }
 
@@ -20,8 +20,10 @@ struct MessageWords: View {
     let color: Color
 
     var body: some View {
-        message.words(model)
+        MessageParts(message: message, color: color)
             .tint(color)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isStaticText)
             .accessibilityLabel(message.spokenWords(model))
             .accessibilityActions {
                 ForEach(Array(message.links.enumerated()), id: \.offset) { _, link in

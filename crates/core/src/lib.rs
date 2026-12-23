@@ -23,6 +23,7 @@ mod connector_tools;
 mod devices;
 mod engine;
 mod error;
+mod formatting;
 mod keys;
 mod links;
 mod location;
@@ -47,6 +48,7 @@ pub use connector::{is_connector_code, ConnectRequest, Connection, Connector, MA
 pub use connector_tools::Freshness;
 pub use devices::LinkedDevice;
 pub use error::{Error, Result};
+pub use formatting::{mark_selection, BlockKind, TextBlock, TextChange, TextMark};
 pub use location::{LocationFix, LocationShare, SharedLocation};
 pub use lock::FolderLock;
 pub use media::{AttachmentKind, NewAttachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};

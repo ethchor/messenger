@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 
 /**
  * A pop-up menu like the iPhone's: a rounded card, each choice's name on
@@ -30,6 +31,8 @@ fun PopMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     offset: DpOffset = DpOffset(0.dp, 6.dp),
+    /** Over a text field: the keyboard stays, and what's selected too. */
+    whileTyping: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     DropdownMenu(
@@ -37,6 +40,7 @@ fun PopMenu(
         onDismissRequest = onDismissRequest,
         offset = offset,
         modifier = Modifier.width(250.dp),
+        properties = PopupProperties(focusable = !whileTyping),
         shape = RoundedCornerShape(14.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,

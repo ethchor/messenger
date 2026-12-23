@@ -41,31 +41,25 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.AppViewModel
-import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.core.NotificationLevel
 import com.qwantarc.messenger.core.maxKeywords
 import com.qwantarc.messenger.core.mentionBeingTyped
 import kotlinx.coroutines.launch
 
-// Mentions: picking someone after "@", how a mention looks in a message and
-// on a chat's row, what a group notifies for, and keywords. The core finds
-// the mentions in a text; these only draw what it says. The iPhone app has
-// the same (Mentions.swift).
+// Mentions: picking someone after "@", the mark on a chat's row, what a group
+// notifies for, and keywords. How one looks in a message is in Formatting.kt.
+// The core finds the mentions in a text; these only draw what it says. The
+// iPhone app has the same (Mentions.swift).
 
 // ---- while typing ----
 
@@ -176,43 +170,6 @@ internal fun NotifyAllDialog(people: Int, onSend: () -> Unit, onDismiss: () -> U
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
-
-// ---- in a message ----
-
-/**
- * The text, with its mentions bold, what's for us bolder and on marigold, and
- * its links underlined. A mention shows the name we know the person by.
- */
-internal fun MessageView.words(profiles: Profiles): AnnotatedString {
-    if (runs.isEmpty()) return AnnotatedString(text)
-    return buildAnnotatedString {
-        for (run in runs) {
-            val start = length
-            val piece = run.mention?.let { "@" + profiles.nameOf(it) } ?: run.text
-            when {
-                run.forUs -> withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = Palette.Ink, background = Palette.Marigold)) { append(piece) }
-                run.mention != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(piece) }
-                else -> append(piece)
-            }
-            run.link?.let { link ->
-                addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, length)
-                addStringAnnotation(LINK, link, start, length)
-            }
-        }
-    }
-}
-
-/** For TalkBack: a mention is read as the person's name, a link as the site it goes to. */
-internal fun Modifier.spokenWords(message: MessageView, profiles: Profiles): Modifier =
-    if (message.runs.isEmpty()) {
-        this
-    } else {
-        semantics {
-            contentDescription = message.runs.joinToString("") { run ->
-                run.link?.let { "link to ${siteOf(it)}" } ?: run.mention?.let { profiles.nameOf(it) } ?: run.text
-            }
-        }
-    }
 
 // ---- on a chat ----
 

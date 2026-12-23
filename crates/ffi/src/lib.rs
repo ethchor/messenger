@@ -629,7 +629,33 @@ pub struct ThreadSummary {
     pub participants: Vec<String>,
 }
 
-/// A piece of a message's text; the pieces in a row are the whole text.
+/// What a part of a message's text is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BlockKind {
+    Text,
+    /// Someone's words: drawn with a bar beside them.
+    Quote,
+    /// An item of a list, behind its `marker`.
+    Item,
+    /// Lines of code, in letters of one width.
+    Code,
+}
+
+/// A part of a message's text. The parts are drawn one below the other.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TextBlock {
+    pub kind: BlockKind,
+    /// What stands before an item: "•" or "2.". Otherwise empty.
+    pub marker: String,
+    /// How far in an item is: 0 to 3.
+    pub indent: u8,
+    /// An empty line came before it.
+    pub gap: bool,
+    /// What it says: these in a row.
+    pub runs: Vec<TextRun>,
+}
+
+/// A piece of a message's text.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct TextRun {
     pub text: String,
@@ -641,6 +667,11 @@ pub struct TextRun {
     /// A web address: where it goes, always http or https. Underlined, and
     /// opens when tapped.
     pub link: Option<String>,
+    /// How it looks.
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+    pub code: bool,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -649,10 +680,11 @@ pub struct MessageView {
     pub sender: String,
     pub outgoing: bool,
     pub system: bool,
+    /// As it was typed: for copying and editing.
     pub text: String,
-    /// The text in pieces, when it mentions someone, uses one of our keywords
-    /// or has a link in it: draw these instead. Otherwise empty.
-    pub runs: Vec<TextRun>,
+    /// The text in parts, when there's more to draw than that: something
+    /// bold, a list, a mention, a link. Draw these instead. Otherwise empty.
+    pub blocks: Vec<TextBlock>,
     pub sent_at_ms: i64,
     pub status: MessageStatus,
     pub reply_to: Option<ReplyPreview>,
@@ -829,6 +861,36 @@ impl From<core::ConversationSummary> for ConversationSummary {
     }
 }
 
+impl From<core::TextBlock> for TextBlock {
+    fn from(b: core::TextBlock) -> Self {
+        Self {
+            kind: match b.kind {
+                core::BlockKind::Text => BlockKind::Text,
+                core::BlockKind::Quote => BlockKind::Quote,
+                core::BlockKind::Item => BlockKind::Item,
+                core::BlockKind::Code => BlockKind::Code,
+            },
+            marker: b.marker,
+            indent: b.indent,
+            gap: b.gap,
+            runs: b
+                .runs
+                .into_iter()
+                .map(|r| TextRun {
+                    text: r.text,
+                    mention: r.mention,
+                    for_us: r.for_us,
+                    link: r.link,
+                    bold: r.bold,
+                    italic: r.italic,
+                    strike: r.strike,
+                    code: r.code,
+                })
+                .collect(),
+        }
+    }
+}
+
 impl From<core::MessageView> for MessageView {
     fn from(m: core::MessageView) -> Self {
         Self {
@@ -837,11 +899,7 @@ impl From<core::MessageView> for MessageView {
             outgoing: m.outgoing,
             system: m.system,
             text: m.text,
-            runs: m
-                .runs
-                .into_iter()
-                .map(|r| TextRun { text: r.text, mention: r.mention, for_us: r.for_us, link: r.link })
-                .collect(),
+            blocks: m.blocks.into_iter().map(Into::into).collect(),
             sent_at_ms: m.sent_at_ms,
             status: match m.status {
                 core::MessageStatus::Sending => MessageStatus::Sending,
@@ -1631,6 +1689,42 @@ pub fn max_pinned() -> u32 {
 #[uniffi::export]
 pub fn mention_being_typed(before_cursor: String) -> Option<String> {
     core::mention_being_typed(&before_cursor)
+}
+
+/// What can be done to the words selected in a text field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TextMark {
+    Bold,
+    Italic,
+    Strike,
+    Code,
+}
+
+/// A change to a text being typed: `text` takes the place of what's from
+/// `start` to `end`, and then what's from `select_start` to `select_end` is
+/// selected. In UTF-16 units, as text fields count.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TextChange {
+    pub start: u32,
+    pub end: u32,
+    pub text: String,
+    pub select_start: u32,
+    pub select_end: u32,
+}
+
+/// Makes the words from `start` to `end` bold (or italic, …), or takes that
+/// back if they are already. Nil when there are none.
+#[uniffi::export]
+pub fn mark_selection(text: String, start: u32, end: u32, mark: TextMark) -> Option<TextChange> {
+    let mark = match mark {
+        TextMark::Bold => core::TextMark::Bold,
+        TextMark::Italic => core::TextMark::Italic,
+        TextMark::Strike => core::TextMark::Strike,
+        TextMark::Code => core::TextMark::Code,
+    };
+    let core::TextChange { start, end, text, select_start, select_end } =
+        core::mark_selection(&text, start, end, mark)?;
+    Some(TextChange { start, end, text, select_start, select_end })
 }
 
 /// How many keywords someone can have.

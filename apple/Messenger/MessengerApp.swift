@@ -66,6 +66,7 @@ struct MessengerApp: App {
             await model.backgroundRefresh()
         }
         #endif
+        .commands { FormatCommands() }
         #if os(macOS)
         .defaultSize(width: 960, height: 680)
         .commands {

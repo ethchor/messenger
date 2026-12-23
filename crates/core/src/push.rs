@@ -146,16 +146,17 @@ impl Client {
     pub fn take_notifications(&self, limit: u32) -> Result<Vec<MessageNotification>> {
         let mut rows = self.with_tx(|ctx| store::take_notifications(ctx.conn, limit))?;
         let names;
-        // A message that is only files is named by them: "Photo".
         {
             let state = self.lock()?;
             names = Names::of(&state.conn)?;
-            for row in rows.iter_mut().filter(|r| r.text.is_empty()) {
-                if let Some(summary) =
-                    crate::media::summary(&store::attachments(&state.conn, &row.conversation_id, &row.content_id)?)
-                {
-                    row.text = summary;
-                }
+            for row in rows.iter_mut() {
+                // A message that is only files is named by them: "Photo".
+                row.text = if row.text.is_empty() {
+                    let files = store::attachments(&state.conn, &row.conversation_id, &row.content_id)?;
+                    crate::media::summary(&files).unwrap_or_default()
+                } else {
+                    crate::formatting::plain(&row.text)
+                };
             }
         }
         Ok(rows

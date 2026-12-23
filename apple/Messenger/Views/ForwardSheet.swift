@@ -22,7 +22,7 @@ struct ForwardSheet: View {
     }
 
     private var quote: String {
-        if !message.text.isEmpty { return message.text }
+        if !message.text.isEmpty { return message.textInShort }
         let photos = message.attachments.filter { $0.kind == .photo }.count
         let videos = message.attachments.filter { $0.kind == .video }.count
         if photos + videos > 1 { return "Album · \(photos + videos) items" }

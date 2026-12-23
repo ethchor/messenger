@@ -189,8 +189,8 @@ struct MediaViewer: View {
     /// The caption, where we are in the album, and Reply, Love and Forward.
     private var bottomBar: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let text = message?.text, !text.isEmpty {
-                Text(text).font(.system(size: 15)).lineLimit(4)
+            if let message, !message.text.isEmpty {
+                message.words(model, font: .system(size: 15), color: .white).font(.system(size: 15)).lineLimit(4)
             }
             if items.count > 1 {
                 HStack(spacing: 8) {
