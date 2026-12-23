@@ -2,6 +2,8 @@ package com.qwantarc.messenger.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import android.content.Context
@@ -402,9 +404,30 @@ fun ScreenDialog(onDismiss: () -> Unit, lightTop: Boolean = false, lightBottom: 
     }
 }
 
+/**
+ * A black page over everything, for a photo or a video: black under the
+ * system's bars too, with what's on it between them.
+ */
+@Composable
+fun BlackScreenDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    if (android.os.Build.VERSION.SDK_INT >= 35) {
+        ScreenDialog(onDismiss, lightBottom = false) {
+            Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) { content() }
+        }
+    } else {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = onDismiss,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
+        ) {
+            BlackDialogWindow()
+            content()
+        }
+    }
+}
+
 /** Inside a dialog: a black window, bars included, with light bar icons. */
 @Composable
-fun BlackDialogWindow() {
+private fun BlackDialogWindow() {
     val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
     androidx.compose.runtime.SideEffect {
         window ?: return@SideEffect

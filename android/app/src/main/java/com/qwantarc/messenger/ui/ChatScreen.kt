@@ -512,13 +512,11 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 enabled = canSend,
                 onSend = ::askThenSend,
                 tray = tray,
-                trayKey = trayKey,
                 onVoiceNote = { note ->
                     val reply = replyTo?.id
                     replyTo = null
                     model.sendVoiceNote(conversationId, note, reply, inThread = false)
                 },
-                onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null,
                 whoIsHere = if (conversation?.kind == ConversationKind.GROUP) ({ model.mentionable(conversationId) }) else null,
                 links = links,
                 readLink = if (state.linkPreviews) model::readLink else null,
@@ -531,7 +529,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             }
             }
         }
-        ComposerMediaSheet(tray, trayKey)
+        ComposerMediaSheet(tray, trayKey, onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null)
     }
 
     notifyingAll?.let { people -> NotifyAllDialog(people, onSend = ::send) { notifyingAll = null } }

@@ -63,8 +63,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -119,11 +117,7 @@ fun MediaViewer(
     val chromeAlpha by androidx.compose.animation.core.animateFloatAsState(if (chrome) 1f else 0f, androidx.compose.animation.core.tween(250), label = "chrome")
     val loved = message?.reactions?.any { it.emoji == "❤️" && it.mine } == true
 
-    // The window fits inside the system bars, so Reply, Love and Forward
-    // can't end up under the navigation bar (a window drawn under the bars
-    // was laid out too low on some phones); its black runs under the bars.
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
-        BlackDialogWindow()
+    BlackScreenDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(
                 state = pager,

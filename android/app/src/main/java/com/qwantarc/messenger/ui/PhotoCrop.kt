@@ -51,8 +51,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import java.io.ByteArrayOutputStream
 
 // Profile photos, the same as on the iPhone: crop before setting (pinch and
@@ -95,8 +93,7 @@ private fun cropJpeg(bitmap: Bitmap, x: Int, y: Int, side: Int): ByteArray? = ru
  */
 @Composable
 fun PhotoCropScreen(bitmap: Bitmap, onDone: (ByteArray) -> Unit, onCancel: () -> Unit) {
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
-        BlackDialogWindow()
+    BlackScreenDialog(onCancel) {
         val image = remember(bitmap) { bitmap.asImageBitmap() }
         var zoom by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }
@@ -166,8 +163,7 @@ fun PhotoCropScreen(bitmap: Bitmap, onDone: (ByteArray) -> Unit, onCancel: () ->
  */
 @Composable
 fun AvatarViewer(name: String, photo: String?, onDismiss: () -> Unit, face: @Composable (androidx.compose.ui.unit.Dp) -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
-        BlackDialogWindow()
+    BlackScreenDialog(onDismiss) {
         var drag by remember { mutableFloatStateOf(0f) }
         BoxWithConstraints(
             Modifier.fillMaxSize().background(Color.Black)

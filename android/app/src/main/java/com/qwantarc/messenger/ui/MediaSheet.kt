@@ -3,6 +3,7 @@ package com.qwantarc.messenger.ui
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -47,8 +49,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,8 +73,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -115,7 +121,7 @@ import kotlin.math.roundToInt
 
 /** The card for a chat's or a thread's composer, which sits right above it. */
 @Composable
-internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, trayKey: String) {
+internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, trayKey: String, onLocation: (() -> Unit)? = null) {
     val pickers = LocalPickers.current
     DisposableEffect(tray) { onDispose { tray.panel = null } }
     MediaSheet(
@@ -129,14 +135,23 @@ internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, trayKey: String) 
             tray.panel = null
             pickers.pickPhotosAndVideos(trayKey)
         },
+        onClose = tray::backToText,
+        onFiles = { pickers.pickFiles(trayKey) },
+        onLocation = onLocation?.let { share ->
+            {
+                tray.panel = null
+                share()
+            }
+        },
         onHeight = { tray.cardHeight = it },
     )
 }
 
 /**
- * The camera, or the newest photos and videos, in a card at the bottom of
- * the screen: where the keyboard would be. Dragged up, it grows to the whole
- * screen. The iPhone app's MediaSheet.swift is the same.
+ * What there is to add, the camera, or the newest photos and videos, in a
+ * card at the bottom of the screen: where the keyboard would be. Its × brings
+ * the keyboard back. Dragged up, it grows to the whole screen. The iPhone
+ * app's MediaSheet.swift is the same.
  */
 @Composable
 internal fun BoxScope.MediaSheet(
@@ -151,6 +166,11 @@ internal fun BoxScope.MediaSheet(
     onTaken: (File, Boolean) -> Unit,
     /** The phone's own picker, with its albums and search. */
     onSearch: () -> Unit,
+    /** The ×. */
+    onClose: () -> Unit = { onSide(null) },
+    onFiles: () -> Unit = {},
+    /** Shares a live location from here. Null elsewhere. */
+    onLocation: (() -> Unit)? = null,
     /** Goes on with what's picked. Null where it's in the message at once. */
     onNext: (() -> Unit)? = null,
     /** How much of the screen the small card takes, in pixels. */
@@ -201,8 +221,8 @@ internal fun BoxScope.MediaSheet(
                 else -> go(large)
             }
         }
-        // Scrolling the photos up makes the card grow first; pulling them down from their top makes it shrink.
-        val withPhotos = remember(small, large) {
+        // Scrolling what's in it up makes the card grow first; pulling that down from its top makes it shrink.
+        val withCard = remember(small, large) {
             object : NestedScrollConnection {
                 private var moved = false
 
@@ -241,7 +261,6 @@ internal fun BoxScope.MediaSheet(
         }
         val edge = lerp(8.dp, 0.dp, grown)
         val bottomCorner = lerp(34.dp, 0.dp, grown)
-        val photos = shown == MediaSide.Photos
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -251,19 +270,19 @@ internal fun BoxScope.MediaSheet(
                 .height(with(density) { max(height.value, small).toDp() })
                 .padding(start = edge, end = edge, bottom = edge)
                 .clip(RoundedCornerShape(34.dp, 34.dp, bottomCorner, bottomCorner))
-                .background(if (photos) tones().surface else Color.Black)
+                .background(if (shown == MediaSide.Camera) Color.Black else tones().surface)
                 .draggable(
                     rememberDraggableState { by -> moveBy(-by) },
                     Orientation.Vertical,
                     onDragStopped = { settle(it) },
                 ),
         ) {
-            if (photos) {
-                PhotosSide(picked, free, onPicked, onClose = { onSide(null) }, onCamera = { onSide(MediaSide.Camera) }, onSearch, onNext, Modifier.nestedScroll(withPhotos))
-            } else {
-                CameraSide(
+            when (shown) {
+                MediaSide.Choices -> ChoicesSide(free, onClose, onSide, onFiles, onLocation, Modifier.nestedScroll(withCard))
+                MediaSide.Photos -> PhotosSide(picked, free, onPicked, onClose, onCamera = { onSide(MediaSide.Camera) }, onSearch, onNext, Modifier.nestedScroll(withCard))
+                MediaSide.Camera -> CameraSide(
                     free,
-                    onClose = { onSide(null) },
+                    onClose,
                     onPhotos = { onSide(MediaSide.Photos) },
                     onTaken = { file, video ->
                         // It lands above the composer: back to the small card, to see it there.
@@ -274,11 +293,64 @@ internal fun BoxScope.MediaSheet(
                     onRecording = { recording = it },
                 )
             }
-            Box(
-                Modifier.align(Alignment.TopCenter).padding(top = 8.dp).size(38.dp, 5.dp).clip(CircleShape)
-                    .background(if (photos) tones().secondary.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.95f)),
-            )
         }
+    }
+}
+
+/** What's dragged to make the card larger or smaller. */
+@Composable
+private fun BoxScope.Handle(color: Color = Color.White.copy(alpha = 0.95f), shadow: Dp = 0.dp) = Box(
+    Modifier.align(Alignment.TopCenter).padding(top = 7.dp).shadow(shadow, CircleShape).size(44.dp, 5.dp).clip(CircleShape).background(color),
+)
+
+private const val FULL = "${MediaLimits.FILES} is the most in one message"
+
+// ---- what there is to add ----
+
+@Composable
+private fun BoxScope.ChoicesSide(
+    free: Int,
+    onClose: () -> Unit,
+    onSide: (MediaSide?) -> Unit,
+    onFiles: () -> Unit,
+    onLocation: (() -> Unit)?,
+    scrolls: Modifier,
+) {
+    val context = LocalContext.current
+    val t = tones()
+    val showToast = LocalShowToast.current
+    val camera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    Column(
+        Modifier.fillMaxSize().then(scrolls).verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 84.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Photos", Glyphs.Photos, 0xFFFFD9E6) { onSide(MediaSide.Photos) }
+            if (camera) Choice("Camera", Glyphs.Camera, 0xFFFFE58A) { onSide(MediaSide.Camera) }
+            Choice("File", Glyphs.Doc, 0xFFD9D2FF) { if (free > 0) onFiles() else showToast(FULL) }
+            if (onLocation != null) Choice("Location", Glyphs.Location, 0xFFBDEBCB, onLocation)
+        }
+        Text(
+            "Up to ${MediaLimits.FILES} at once. Photos and videos lose where, when and on what they were taken.",
+            fontSize = 12.5.sp, color = t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+        )
+    }
+    RoundGlass(Glyphs.Cross, "Close", Modifier.padding(13.dp), dark = isDark(), onClick = onClose)
+    Handle(t.secondary.copy(alpha = 0.45f))
+}
+
+@Composable
+private fun RowScope.Choice(label: String, icon: ImageVector, color: Long, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Column(
+        Modifier.weight(1f).pressScale(source).clickable(interactionSource = source, indication = null, onClick = onClick).semantics { role = Role.Button },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(58.dp).clip(RoundedCornerShape(20.dp)).background(Color(color)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(24.dp))
+        }
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tones().text)
     }
 }
 
@@ -367,8 +439,8 @@ private fun BoxScope.CameraSide(
     }
 
     // Close, how long it's been recording, and the rest.
-    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (!camera.recording) RoundGlass(Glyphs.Close, "Close", onClick = onClose) else Spacer(Modifier.size(40.dp))
+    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!camera.recording) RoundGlass(Glyphs.Cross, "Close", onClick = onClose) else Spacer(Modifier.size(44.dp))
         Spacer(Modifier.weight(1f))
         if (camera.recording) {
             Text(
@@ -385,12 +457,13 @@ private fun BoxScope.CameraSide(
                 if (!Calls.hasMicrophone(context)) askForSound.launch(Manifest.permission.RECORD_AUDIO)
             }
         } else {
-            Spacer(Modifier.size(40.dp))
+            Spacer(Modifier.size(44.dp))
         }
     }
+    Handle()
 
     Column(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = bottomRoom()),
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 23.dp).padding(bottom = bottomRoom()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -401,11 +474,11 @@ private fun BoxScope.CameraSide(
             )
         }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (!camera.recording) RoundGlass(Glyphs.Photos, "Photos", 46.dp, modifier = Modifier.align(Alignment.CenterStart), onClick = onPhotos)
+            if (!camera.recording) RoundGlass(Glyphs.Photo, "Photos", Modifier.align(Alignment.CenterStart), 54.dp, onClick = onPhotos)
             if (ready) {
                 Shutter(films = camera.films, recording = camera.recording) {
                     if (free == 0) {
-                        problem = "${MediaLimits.FILES} is the most in one message."
+                        problem = "$FULL."
                         return@Shutter
                     }
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -431,7 +504,7 @@ private fun BoxScope.CameraSide(
 private fun CameraMenu(camera: SnapCamera, canFilm: Boolean, onFilm: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        RoundGlass(Glyphs.More, "Camera options") { open = true }
+        RoundGlass(Glyphs.More, "Camera options", icon = 20.dp) { open = true }
         PopMenu(expanded = open, onDismissRequest = { open = false }) {
             if (camera.hasFlash) {
                 val t = tones()
@@ -536,58 +609,62 @@ private fun BoxScope.PhotosSide(
     }
     val media by produceState<List<RecentMedia>?>(null, looks) { value = if (access == Recents.Access.None) emptyList() else Recents.load(context) }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundPlain(Glyphs.Close, "Close", onClose)
-            Spacer(Modifier.weight(1f))
-            if (access == Recents.Access.Some) {
+    val all = media
+    val nothing = access == Recents.Access.None && asked || all?.isEmpty() == true
+    if (nothing) {
+        Column(
+            Modifier.fillMaxSize().padding(start = 44.dp, end = 44.dp, bottom = 40.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        ) {
+            Text(
+                if (access == Recents.Access.None) "To see your photos here, allow Messenger to show them. They stay on your phone until you send one." else "No photos or videos yet.",
+                fontSize = 15.sp, color = t.secondary, textAlign = TextAlign.Center,
+            )
+            if (access == Recents.Access.None) {
+                MarigoldButton("Choose photos", onClick = onSearch)
                 Text(
-                    "Choose more", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = t.text,
-                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { ask.launch(Recents.permissions) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    "Open Settings", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = t.text,
+                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { openAppSettings(context) }.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }
-        val all = media
-        if (access == Recents.Access.None && asked || all?.isEmpty() == true) {
-            Column(
-                Modifier.fillMaxWidth().weight(1f).padding(start = 44.dp, end = 44.dp, bottom = 60.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-            ) {
-                Text(
-                    if (access == Recents.Access.None) "To see your photos here, allow Messenger to show them. They stay on your phone until you send one." else "No photos or videos yet.",
-                    fontSize = 15.sp, color = t.secondary, textAlign = TextAlign.Center,
-                )
-                if (access == Recents.Access.None) {
-                    MarigoldButton("Choose photos", onClick = onSearch)
-                    Text(
-                        "Open Settings", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = t.text,
-                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { openAppSettings(context) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
-                }
-            }
-        } else {
-            LazyVerticalGrid(
-                GridCells.Fixed(3),
-                Modifier.fillMaxWidth().weight(1f).then(scrolls),
-                contentPadding = PaddingValues(bottom = bottomRoom() + 60.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                items(all.orEmpty(), key = { it.id }) { one ->
-                    PhotoTile(one, picked.indexOf(one.uri) + 1) {
-                        if (free > 0 || one.uri in picked) onPicked(one.uri) else showToast("${MediaLimits.FILES} is the most in one message")
-                    }
+    } else {
+        LazyVerticalGrid(
+            GridCells.Fixed(3),
+            Modifier.fillMaxSize().then(scrolls),
+            contentPadding = PaddingValues(bottom = bottomRoom() + 78.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            items(all.orEmpty(), key = { it.id }) { one ->
+                PhotoTile(one, picked.indexOf(one.uri) + 1) {
+                    if (free > 0 || one.uri in picked) onPicked(one.uri) else showToast(FULL)
                 }
             }
         }
     }
-    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = bottomRoom())) {
-        RoundGlass(Glyphs.Camera, "Camera", 46.dp, onClick = onCamera)
+    // Over the photos, which go on to the card's edges.
+    val dark = isDark()
+    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        RoundGlass(Glyphs.Cross, "Close", dark = dark, onClick = onClose)
+        if (access == Recents.Access.Some) {
+            val source = remember { MutableInteractionSource() }
+            Box(
+                Modifier.pressScale(source).height(44.dp).glass(CircleShape, dark)
+                    .clickable(source, indication = null, role = Role.Button) { ask.launch(Recents.permissions) }.padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Choose more", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (dark) Color.White else Palette.Ink) }
+        }
+    }
+    if (nothing) Handle(t.secondary.copy(alpha = 0.45f)) else Handle(shadow = 3.dp)
+    // Level with the camera's own.
+    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 23.dp).padding(bottom = bottomRoom() + 12.dp)) {
+        RoundGlass(Glyphs.Camera, "Camera", size = 54.dp, dark = dark, onClick = onCamera)
         if (onNext != null && picked.isNotEmpty()) {
             Box(Modifier.align(Alignment.Center)) { MarigoldButton("Next · ${picked.size}", onClick = onNext) }
         }
-        RoundGlass(Glyphs.Search, "Search photos", 46.dp, Modifier.align(Alignment.CenterEnd), onSearch)
+        RoundGlass(Glyphs.Search, "Search photos", Modifier.align(Alignment.CenterEnd), 54.dp, dark = dark, onClick = onSearch)
     }
 }
 
@@ -635,25 +712,28 @@ private fun openAppSettings(context: Context) {
 @Composable
 private fun bottomRoom(): Dp = with(LocalDensity.current) { max(14.dp.toPx(), WindowInsets.navigationBars.getBottom(this) + 2.dp.toPx()).toDp() }
 
-/** A round see-through button, over a picture. */
-@Composable
-private fun RoundGlass(icon: ImageVector, label: String, size: Dp = 40.dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        modifier.pressScale(source).size(size).clip(CircleShape).background(Color(0xFF1C1C1E).copy(alpha = 0.55f))
-            .clickable(source, indication = null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.48f)) }
-}
+/** See-through, with a light edge: the nearest there is to the iPhone's glass. */
+private fun Modifier.glass(shape: Shape, dark: Boolean): Modifier =
+    shadow(if (dark) 0.dp else 3.dp, shape, ambientColor = Color.Black.copy(alpha = 0.35f), spotColor = Color.Black.copy(alpha = 0.35f))
+        .clip(shape)
+        .background(if (dark) Color(0xFF29292C).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.84f))
+        .border(1.dp, Color.White.copy(alpha = if (dark) 0.14f else 0.7f), shape)
 
-/** The same on a plain page. */
+/** A round glass button; [dark] over the camera, and in dark mode. */
 @Composable
-private fun RoundPlain(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun RoundGlass(
+    glyph: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    icon: Dp = size * 0.48f,
+    dark: Boolean = true,
+    onClick: () -> Unit,
+) {
     val source = remember { MutableInteractionSource() }
-    val t = tones()
     Box(
-        Modifier.pressScale(source).size(40.dp).clip(CircleShape).background(t.text.copy(alpha = 0.08f))
+        modifier.pressScale(source).size(size).glass(CircleShape, dark)
             .clickable(source, indication = null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, contentDescription = null, tint = t.text, modifier = Modifier.size(19.dp)) }
+    ) { Icon(glyph, contentDescription = null, tint = if (dark) Color.White else Palette.Ink, modifier = Modifier.size(icon)) }
 }

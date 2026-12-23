@@ -13,8 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** What to add photos and videos with: the camera, or those there are. */
-enum class MediaSide { Camera, Photos }
+/** What the card under the composer shows: what there is to add, the camera, or the photos and videos there are. */
+enum class MediaSide { Choices, Camera, Photos }
 
 /**
  * Files picked for the next message in a chat or a thread, made ready to
@@ -44,6 +44,15 @@ class AttachmentTray(private val context: Context, private val scope: CoroutineS
 
     /** How much of the screen that takes, in pixels. */
     var cardHeight by mutableFloatStateOf(0f)
+
+    /** The composer puts the cursor in the text, with the keyboard, and turns this off. */
+    var wantsText by mutableStateOf(false)
+
+    /** Back to the text: the keyboard takes the place of the card. */
+    fun backToText() {
+        panel = null
+        wantsText = true
+    }
 
     /** What's in it from the phone's photos, in order. */
     val picked: List<Uri> get() = items.mapNotNull { it.from }

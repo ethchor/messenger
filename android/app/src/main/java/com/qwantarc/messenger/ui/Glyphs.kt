@@ -52,6 +52,13 @@ internal object Glyphs {
         line("M3,8.5v9.5a2.5,2.5 0 0 0 2.5,2.5H17")
     }
 
+    /** photo */
+    val Photo = glyph("Photo") {
+        line("M5.2,4.8h13.6a2.2,2.2 0 0 1 2.2,2.2v10a2.2,2.2 0 0 1 -2.2,2.2H5.2a2.2,2.2 0 0 1 -2.2,-2.2V7a2.2,2.2 0 0 1 2.2,-2.2z")
+        line("M3,16.6 8.4,11.4 12.6,15.6 15.2,13.2 21,18")
+        fill(circle(15.6f, 9f, 1.5f))
+    }
+
     /** video */
     val Video = glyph("Video") {
         line("M4.5,6.5h9a2,2 0 0 1 2,2v7a2,2 0 0 1 -2,2h-9a2,2 0 0 1 -2,-2v-7a2,2 0 0 1 2,-2z")
@@ -205,6 +212,9 @@ internal object Glyphs {
 
     /** xmark */
     val Close = glyph("Close") { line("M6.5,6.5 17.5,17.5M17.5,6.5 6.5,17.5", width = 2f) }
+
+    /** xmark, large and light: closes a card */
+    val Cross = glyph("Cross") { line("M4.6,4.6 19.4,19.4M19.4,4.6 4.6,19.4", width = 2f) }
 
     /** plus */
     val Plus = glyph("Plus") { line("M12,5V19M5,12H19", width = 2.3f) }
