@@ -253,7 +253,29 @@ struct ChatView: View {
         .padding(.horizontal, wideChat ? 16 : 0)
     }
 
-    var body: some View {
+    /// Under the header: no connection, and a call going on here.
+    private var notices: some View {
+        VStack(spacing: 0) {
+            if !model.isOnline {
+                Label("No connection. Messages send when you're back", systemImage: "wifi.slash")
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Color(rgb: 0x5A3E00))
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .background(Color(rgb: 0xFFE3A3), in: Capsule())
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            if let going = callGoingOn {
+                CallGoingOn(call: going) { call(video: going.video) }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+    }
+
+    /// The sheet with the chat's header and details. Apart from `body`: both
+    /// together are more than Xcode 26 can work out in one go.
+    private var withHeader: some View {
         sheet
         .overlay {
             if let message = held {
@@ -280,24 +302,7 @@ struct ChatView: View {
         .sheet(item: $forwardingHeld) { message in
             ForwardSheet(conversationId: conversationId, message: message)
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                if !model.isOnline {
-                    Label("No connection. Messages send when you're back", systemImage: "wifi.slash")
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Color(rgb: 0x5A3E00))
-                        .frame(maxWidth: .infinity, minHeight: 40)
-                        .background(Color(rgb: 0xFFE3A3), in: Capsule())
-                        .padding(.horizontal, 14)
-                        .padding(.bottom, 4)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                if let going = callGoingOn {
-                    CallGoingOn(call: going) { call(video: going.video) }
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-        }
+        .safeAreaInset(edge: .top, spacing: 0) { notices }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.isOnline)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: callGoingOn == nil)
         // Behind the header: dark in both modes, with the chat's own paper.
@@ -354,6 +359,10 @@ struct ChatView: View {
             ConversationInfoView(conversationId: conversationId)
         }
         #endif
+    }
+
+    var body: some View {
+        withHeader
         .sheet(item: threadShown) { ref in
             ThreadView(ref: ref)
         }
