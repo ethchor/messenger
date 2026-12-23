@@ -179,13 +179,18 @@ struct ConversationListView: View {
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .background { HomeGround().ignoresSafeArea() }
+            // These two are for the list alone, so they come before the
+            // header: its filters scroll too, and the room kept for the
+            // floating tabs pushed them up over the title.
+            .modifier(ScrolledFlag(scrolled: $scrolled, far: $scrolledFar))
+            #if os(iOS)
+            .contentMargins(.bottom, 90, for: .scrollContent)
+            #endif
             // The header sits on top and the list starts right under it.
             .safeAreaInset(edge: .top, spacing: 0) {
                 listHeader
             }
-            .modifier(ScrolledFlag(scrolled: $scrolled, far: $scrolledFar))
             #if os(iOS)
-            .contentMargins(.bottom, 90, for: .scrollContent)
             .toolbar(.hidden, for: .navigationBar)
             #endif
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -414,12 +419,10 @@ extension ConversationListView {
             }
             #endif
             if !model.conversations.isEmpty {
-                // A plain row: a scroll view here would take the status bar's
-                // inset and shift the chips. It scrolls only if they don't fit.
+                // It scrolls only if the filters don't fit; on a phone they don't.
                 ViewThatFits(in: .horizontal) {
                     filterChips
                     ScrollView(.horizontal, showsIndicators: false) { filterChips }
-                        .ignoresSafeArea(.container, edges: .vertical)
                         .frame(height: 44)
                 }
             }
