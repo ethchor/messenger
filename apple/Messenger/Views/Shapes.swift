@@ -591,6 +591,30 @@ enum CardIcon: Hashable {
     }
 }
 
+/// The colours to pick from for a pinned chat's card: all light, as the words
+/// on it are dark. The core keeps the name.
+enum CardColour: String, CaseIterable {
+    case marigold, peach, coral, rose, lilac, blue, teal, green, lime, sand, graphite
+
+    var title: String { rawValue.capitalized }
+
+    var rgb: UInt32 {
+        switch self {
+        case .marigold: 0xFFD23F
+        case .peach: 0xFFB48A
+        case .coral: 0xFF8F80
+        case .rose: 0xF4A6D0
+        case .lilac: 0xC9BDFF
+        case .blue: 0xB9D3FF
+        case .teal: 0x86DCD2
+        case .green: 0x5DC584
+        case .lime: 0xCBE86B
+        case .sand: 0xEBDDC3
+        case .graphite: 0xD9DCE2
+        }
+    }
+}
+
 /// A `CardIcon` as a sticker: an emoji pops in and moves like our drawings.
 struct CardSticker: View {
     let icon: CardIcon

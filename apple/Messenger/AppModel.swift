@@ -1337,6 +1337,11 @@ extension AppModel {
         _ = await chatAction { try $0.setIcon(conversationId: id, icon: icon) }
     }
 
+    /// Picks the colour of that card. Nil: the app picks.
+    func setCardColour(_ id: String, _ colour: CardColour?) async {
+        _ = await chatAction { try $0.setCardColour(conversationId: id, colour: colour?.rawValue) }
+    }
+
     func setArchived(_ id: String, _ archived: Bool) async {
         if await chatAction({ try $0.setArchived(conversationId: id, archived: archived) }) {
             showToast(archived ? "Archived. It’s under the Archived filter" : "Back in your chats")

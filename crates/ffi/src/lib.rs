@@ -461,6 +461,9 @@ pub struct ConversationSummary {
     /// What we picked for its card while it's pinned: the name of one of the
     /// app's drawings, or an emoji. Nil: the app picks.
     pub icon: Option<String>,
+    /// The colour we picked for that card: the name of one of the app's
+    /// colours. Nil: the app picks.
+    pub card_colour: Option<String>,
     /// In Archived rather than the main list.
     pub archived: bool,
     /// Muted until this time (ms; `i64::MAX` for always), or not muted.
@@ -967,6 +970,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             leaving: c.leaving,
             pinned: c.pinned,
             icon: c.icon,
+            card_colour: c.card_colour,
             archived: c.archived,
             muted_until_ms: c.muted_until_ms,
             locked: c.locked,
@@ -1361,6 +1365,13 @@ impl MessengerClient {
     /// Nil leaves it to the app.
     pub fn set_icon(&self, conversation_id: String, icon: Option<String>) -> Result<()> {
         Ok(self.inner.set_icon(&conversation_id, icon.as_deref())?)
+    }
+
+    /// Picks the colour of a chat's card while it's pinned, here and on our
+    /// other devices: the name of one of the app's colours. Nil leaves it to
+    /// the app.
+    pub fn set_card_colour(&self, conversation_id: String, colour: Option<String>) -> Result<()> {
+        Ok(self.inner.set_card_colour(&conversation_id, colour.as_deref())?)
     }
 
     pub fn set_archived(&self, conversation_id: String, archived: bool) -> Result<()> {

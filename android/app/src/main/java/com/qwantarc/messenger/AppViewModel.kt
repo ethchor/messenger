@@ -1331,6 +1331,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Picks what's drawn on its card while it's pinned. Null: the app picks. */
     fun setIcon(id: String, icon: String?) = chatAction { it.setIcon(id, icon) }
 
+    /** Picks the colour of that card. Null: the app picks. */
+    fun setCardColour(id: String, colour: String?) = chatAction { it.setCardColour(id, colour) }
+
     fun setArchived(id: String, archived: Boolean) =
         chatAction(if (archived) "Archived. It’s under the Archived filter" else "Back in your chats") { it.setArchived(id, archived) }
 

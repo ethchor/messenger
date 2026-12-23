@@ -2221,10 +2221,11 @@ fn chat_settings_blocks_and_read_marks_reach_every_device() {
     phone.mute_conversation(&chat, Some(messenger_core::MUTED_FOREVER)).unwrap();
     phone.set_locked(&chat, true).unwrap();
     phone.set_icon(&chat, Some("bolt")).unwrap();
+    phone.set_card_colour(&chat, Some("lilac")).unwrap();
     settle(&[&phone, &mac]);
     let on_mac = mac.conversation(&chat).unwrap();
     assert!(on_mac.pinned && on_mac.locked && on_mac.muted_until_ms.is_some(), "{on_mac:?}");
-    assert_eq!(on_mac.icon.as_deref(), Some("bolt"));
+    assert_eq!((on_mac.icon.as_deref(), on_mac.card_colour.as_deref()), (Some("bolt"), Some("lilac")));
     // An emoji of many parts fits, a sentence doesn't, and there's a way back.
     mac.set_icon(&chat, Some("👨‍👩‍👧‍👦")).unwrap();
     mac.set_icon(&chat, Some(&"heart ".repeat(20))).unwrap_err();
@@ -2233,6 +2234,11 @@ fn chat_settings_blocks_and_read_marks_reach_every_device() {
     phone.set_icon(&chat, None).unwrap();
     settle(&[&phone, &mac]);
     assert_eq!(mac.conversation(&chat).unwrap().icon, None);
+    // The colour is a choice of its own.
+    assert_eq!(mac.conversation(&chat).unwrap().card_colour.as_deref(), Some("lilac"));
+    mac.set_card_colour(&chat, None).unwrap();
+    settle(&[&phone, &mac]);
+    assert_eq!(phone.conversation(&chat).unwrap().card_colour, None);
 
     mac.set_archived(&chat, true).unwrap();
     mac.set_blocked("bob", true).unwrap();

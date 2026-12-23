@@ -106,14 +106,16 @@ fun ChatConfirmDialog(confirm: ChatConfirm, model: AppViewModel, onDismiss: () -
 /**
  * Holding a chat, as designed (and as on the iPhone, ChatActionsSheet): a
  * sheet with the chat's stamp, name and status, then three cards. Mute opens
- * its choices in place, the red ones ask first, in the sheet, and the icon of
- * a pinned chat is picked there too.
+ * its choices in place, the red ones ask first, in the sheet, and a pinned
+ * chat's icon and colour are picked there too. [live]: someone in it shares
+ * where they are, which its card shows.
  */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ChatActionsMenu(
     conversation: ConversationSummary,
     expanded: Boolean,
+    live: Boolean,
     model: AppViewModel,
     @Suppress("UNUSED_PARAMETER") onConfirm: (ChatConfirm) -> Unit,
     onDismiss: () -> Unit,
@@ -133,7 +135,9 @@ fun ChatActionsMenu(
         onDismiss()
         work()
     }
-    if (emojiOpen) EmojiPickerSheet(onPick = { emoji -> act { model.setIcon(id, emoji) } }, onDismiss = { emojiOpen = false })
+    if (emojiOpen) EmojiPickerSheet(onPick = { emoji -> model.setIcon(id, emoji) }, onDismiss = { emojiOpen = false })
+    val automatic = automaticCardColour(conversation, profiles)
+    val cardColour = CardColour.of(conversation.cardColour)
     // Material's sheet: it keeps clear of the navigation bar and scrolls
     // when the text is large.
     androidx.compose.material3.ModalBottomSheet(
@@ -151,7 +155,8 @@ fun ChatActionsMenu(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 androidx.compose.foundation.layout.Box(Modifier.align(Alignment.CenterHorizontally).size(38.dp, 5.dp).clip(CircleShape).background(t.line))
-                Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (iconsOpen && confirm == null) CardPreview(conversation, name, cardIcon(conversation, live), cardColour?.color ?: automatic)
+                else Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Avatar(conversation.title, isGroup = conversation.kind == ConversationKind.GROUP, size = 52, stamp = true)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(name, style = displayStyle(21.sp), color = t.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -187,7 +192,9 @@ fun ChatActionsMenu(
                         }
                     }
                 } else if (iconsOpen) {
-                    IconPicker(CardIcon.of(conversation.icon), onEmoji = { emojiOpen = true }) { act { model.setIcon(id, it) } }
+                    // The sheet stays open: icon and colour go together, and the card is up there to see.
+                    ColourPicker(cardColour, automatic) { model.setCardColour(id, it?.id) }
+                    IconPicker(CardIcon.of(conversation.icon), onEmoji = { emojiOpen = true }) { model.setIcon(id, it) }
                 } else {
                     KitCard(radius = 22.dp) {
                         ActionRow(if (unread) "Mark as read" else "Mark as unread", Glyphs.Envelope) { act { model.setRead(id, unread) } }
@@ -195,8 +202,7 @@ fun ChatActionsMenu(
                             ActionRow(if (conversation.pinned) "Unpin" else "Pin", Glyphs.Pin) { act { model.setPinned(id, !conversation.pinned) } }
                         }
                         if (conversation.pinned && !conversation.archived) {
-                            val picked = CardIcon.of(conversation.icon)
-                            ActionRow("Icon", Glyphs.Sparkles, value = if (picked == null) "Automatic" else "", drawn = picked) { iconsOpen = true }
+                            ActionRow("Icon and colour", Glyphs.Sparkles, drawn = cardIcon(conversation, live), on = cardColour?.color ?: automatic) { iconsOpen = true }
                         }
                         ActionRow(if (conversation.archived) "Unarchive" else "Archive", Glyphs.Archive) { act { model.setArchived(id, !conversation.archived) } }
                     }
@@ -266,6 +272,7 @@ internal fun ActionRow(
     danger: Boolean = false,
     detail: String? = null,
     drawn: CardIcon? = null,
+    on: androidx.compose.ui.graphics.Color? = null,
     checked: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -283,7 +290,10 @@ internal fun ActionRow(
             if (detail != null) Text(detail, fontSize = 13.sp, lineHeight = 17.sp, color = t.secondary)
         }
         if (value.isNotEmpty()) Text(value, fontSize = 14.sp, color = t.secondary)
-        if (drawn != null) CardSticker(drawn, size = 28.dp, still = true)
+        if (drawn != null) {
+            if (on == null) CardSticker(drawn, size = 28.dp, still = true)
+            else CardSticker(drawn, Modifier.background(on, RoundedCornerShape(11.dp)).padding(5.dp), size = 24.dp, still = true)
+        }
         if (checked) Icon(Glyphs.Checked, contentDescription = "Chosen", tint = t.text, modifier = Modifier.size(18.dp))
     }
 }
@@ -299,6 +309,58 @@ private fun MuteChip(label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 const val HOUR = 3_600_000L
+
+/** A pinned chat's card, laid flat, over what's picked for it. */
+@Composable
+private fun CardPreview(chat: ConversationSummary, name: String, icon: CardIcon, colour: androidx.compose.ui.graphics.Color) {
+    val shown by androidx.compose.animation.animateColorAsState(colour, androidx.compose.animation.core.tween(200), label = "card")
+    val group = chat.kind == ConversationKind.GROUP
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(shown).padding(14.dp).semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        androidx.compose.foundation.layout.Box(Modifier.border(1.5.dp, Palette.Ink, RoundedCornerShape(17.dp))) {
+            Avatar(chat.title, isGroup = group, size = 52, stamp = true)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = displayStyle(21.sp), color = Palette.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(if (group) "Group · ${chat.memberCount} members" else "@${chat.title}", fontSize = 13.5.sp, color = Palette.Ink.copy(alpha = 0.82f), maxLines = 1)
+        }
+        androidx.compose.runtime.key(icon) { CardSticker(icon, size = 52.dp) }
+    }
+}
+
+/** The colours for a pinned chat's card, the app's own choice first. */
+@Composable
+private fun ColourPicker(picked: CardColour?, automatic: androidx.compose.ui.graphics.Color, onPick: (CardColour?) -> Unit) {
+    val t = tones()
+    KitCard(radius = 22.dp) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            (listOf<CardColour?>(null) + CardColour.entries).chunked(6).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    line.forEach { colour ->
+                        val on = picked == colour
+                        androidx.compose.foundation.layout.Box(
+                            Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(15.dp))
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onPick(colour) }
+                                .semantics(mergeDescendants = true) { contentDescription = colour?.name ?: "Automatic colour"; selected = on },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            androidx.compose.foundation.layout.Box(
+                                Modifier.size(44.dp).border(2.dp, if (on) t.text else androidx.compose.ui.graphics.Color.Transparent, CircleShape)
+                                    .padding(5.dp).background(colour?.color ?: automatic, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (colour == null) Icon(Glyphs.Sparkles, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /** The drawings to pick from for a pinned chat's card, then any emoji. */
 @Composable

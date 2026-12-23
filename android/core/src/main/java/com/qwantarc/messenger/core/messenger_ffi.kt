@@ -879,6 +879,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_card_colour(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_connector(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_icon(
@@ -1142,6 +1144,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_call_sending(`ptr`: Long,`callId`: RustBuffer.ByValue,`muted`: Byte,`camera`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_card_colour(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_connector(`ptr`: Long,`id`: RustBuffer.ByValue,`chats`: RustBuffer.ByValue,`maySend`: Byte,`withEarlier`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1650,6 +1654,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled() and 0xFFFF) != 51193) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_card_colour() and 0xFFFF) != 17228) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() and 0xFFFF) != 13900) {
@@ -2677,6 +2684,13 @@ public interface MessengerClientInterface {
      * offered to call us.
      */
     fun `setCallsEnabled`(`on`: kotlin.Boolean)
+    
+    /**
+     * Picks the colour of a chat's card while it's pinned, here and on our
+     * other devices: the name of one of the app's colours. Nil leaves it to
+     * the app.
+     */
+    fun `setCardColour`(`conversationId`: kotlin.String, `colour`: kotlin.String?)
     
     /**
      * Changes which chats a connector sees and whether it may write. A chat
@@ -4528,6 +4542,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Picks the colour of a chat's card while it's pinned, here and on our
+     * other devices: the name of one of the app's colours. Nil leaves it to
+     * the app.
+     */
+    @Throws(MessengerException::class)override fun `setCardColour`(`conversationId`: kotlin.String, `colour`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_card_colour(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterOptionalString.lower(`colour`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Changes which chats a connector sees and whether it may write. A chat
      * that's no longer in `chats` is erased from its computer.
      */
@@ -5717,6 +5751,12 @@ data class ConversationSummary (
     var `icon`: kotlin.String?
     , 
     /**
+     * The colour we picked for that card: the name of one of the app's
+     * colours. Nil: the app picks.
+     */
+    var `cardColour`: kotlin.String?
+    , 
+    /**
      * In Archived rather than the main list.
      */
     var `archived`: kotlin.Boolean
@@ -5796,6 +5836,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterBoolean.read(buf),
@@ -5825,6 +5866,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.allocationSize(value.`leaving`) +
             FfiConverterBoolean.allocationSize(value.`pinned`) +
             FfiConverterOptionalString.allocationSize(value.`icon`) +
+            FfiConverterOptionalString.allocationSize(value.`cardColour`) +
             FfiConverterBoolean.allocationSize(value.`archived`) +
             FfiConverterOptionalLong.allocationSize(value.`mutedUntilMs`) +
             FfiConverterBoolean.allocationSize(value.`locked`) +
@@ -5853,6 +5895,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.write(value.`leaving`, buf)
             FfiConverterBoolean.write(value.`pinned`, buf)
             FfiConverterOptionalString.write(value.`icon`, buf)
+            FfiConverterOptionalString.write(value.`cardColour`, buf)
             FfiConverterBoolean.write(value.`archived`, buf)
             FfiConverterOptionalLong.write(value.`mutedUntilMs`, buf)
             FfiConverterBoolean.write(value.`locked`, buf)

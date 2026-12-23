@@ -408,6 +408,29 @@ sealed interface CardIcon {
     }
 }
 
+/**
+ * The colours to pick from for a pinned chat's card: all light, as the words
+ * on it are dark. The core keeps the id.
+ */
+enum class CardColour(val id: String, val color: Color) {
+    Marigold("marigold", Color(0xFFFFD23F)),
+    Peach("peach", Color(0xFFFFB48A)),
+    Coral("coral", Color(0xFFFF8F80)),
+    Rose("rose", Color(0xFFF4A6D0)),
+    Lilac("lilac", Color(0xFFC9BDFF)),
+    Blue("blue", Color(0xFFB9D3FF)),
+    Teal("teal", Color(0xFF86DCD2)),
+    Green("green", Color(0xFF5DC584)),
+    Lime("lime", Color(0xFFCBE86B)),
+    Sand("sand", Color(0xFFEBDDC3)),
+    Graphite("graphite", Color(0xFFD9DCE2));
+
+    companion object {
+        /** Null when none was picked, or one from a newer version of the app that we don't have. */
+        fun of(id: String?): CardColour? = entries.firstOrNull { it.id == id }
+    }
+}
+
 /** A [CardIcon] as a sticker: an emoji pops in and moves like our drawings. [still]: neither. */
 @Composable
 fun CardSticker(icon: CardIcon, modifier: Modifier = Modifier, size: Dp = 58.dp, delayMs: Int = 0, phase: Float = 0f, still: Boolean = false) {

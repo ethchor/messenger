@@ -456,6 +456,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                                     chat,
                                     expanded = menuFor == "pin:" + chat.id,
                                     model = model,
+                                    live = state.sharedLocations.any { it.conversationId == chat.id },
                                     onConfirm = { confirm = it },
                                     onDismiss = { menuFor = null },
                                 )
@@ -484,6 +485,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                                 conversation,
                                 expanded = menuFor == conversation.id,
                                 model = model,
+                                live = state.sharedLocations.any { it.conversationId == conversation.id },
                                 onConfirm = { confirm = it },
                                 onDismiss = { menuFor = null },
                             )
@@ -875,6 +877,28 @@ private fun fnv1a(text: String): UInt {
 }
 
 /** Pinned chats as big coloured cards, each with the shape that says how it's doing, or the icon picked for it. */
+/**
+ * With no colour picked for a pinned chat's card: a group's colour; a
+ * person's ink, if they picked one; else one steady for the chat, not its
+ * place in the row (FNV-1a over the id, as on the iPhone).
+ */
+internal fun automaticCardColour(chat: ConversationSummary, profiles: Profiles): Color {
+    val colors = listOf(0xFFF4A6D0, 0xFF5DC584, 0xFFFFD23F, 0xFFC9BDFF, 0xFFFFB48A)
+    val ink = if (chat.kind == ConversationKind.DIRECT) Ink.byId(profiles[chat.title]?.ink) else null
+    return chat.groupColour?.card ?: ink?.card ?: Color(colors[(fnv1a(chat.id) % colors.size.toUInt()).toInt()])
+}
+
+/** What's on its card: what was picked for it, else the shape that says how it's doing. [live]: someone in it shares where they are. */
+internal fun cardIcon(chat: ConversationSummary, live: Boolean): CardIcon = CardIcon.of(chat.icon) ?: CardIcon.Drawing(
+    when {
+        live -> ShapeKind.Squiggle
+        chat.mutedUntilMs != null -> ShapeKind.Moon
+        chat.unread > 0u -> ShapeKind.Bolt
+        chat.kind == ConversationKind.GROUP -> ShapeKind.Clover
+        else -> ShapeKind.Heart
+    },
+)
+
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun PinnedCards(
@@ -884,7 +908,6 @@ private fun PinnedCards(
     onLongClick: (ConversationSummary) -> Unit,
     menu: @Composable (ConversationSummary) -> Unit,
 ) {
-    val colors = listOf(0xFFF4A6D0, 0xFF5DC584, 0xFFFFD23F, 0xFFC9BDFF, 0xFFFFB48A)
     val context = LocalContext.current
     val me = remember(state.sharedLocations) { lastKnownLocation(context) }
     Row(
@@ -892,25 +915,12 @@ private fun PinnedCards(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         chats.take(5).forEachIndexed { i, chat ->
-            // Steady for the chat, not its place in the row: FNV-1a over the id, as on the iPhone.
-            val ink = Ink.byId(state.profiles[chat.title]?.ink)
-            val bg = chat.groupColour?.card
-                ?: (if (chat.kind == ConversationKind.DIRECT && ink != null) ink.card else null)
-                ?: Color(colors[(fnv1a(chat.id) % colors.size.toUInt()).toInt()])
+            val bg = CardColour.of(chat.cardColour)?.color ?: automaticCardColour(chat, state.profiles)
             val sharing = state.sharedLocations.firstOrNull { it.conversationId == chat.id }
             val live = sharing != null
             val muted = chat.mutedUntilMs != null
             val unread = chat.unread > 0u
-            val picked = CardIcon.of(chat.icon)
-            val icon = picked ?: CardIcon.Drawing(
-                when {
-                    live -> ShapeKind.Squiggle
-                    muted -> ShapeKind.Moon
-                    unread -> ShapeKind.Bolt
-                    chat.kind == ConversationKind.GROUP -> ShapeKind.Clover
-                    else -> ShapeKind.Heart
-                },
-            )
+            val icon = cardIcon(chat, live)
             val last = chat.lastMessage
             val preview = when {
                 chat.locked -> "Locked chat"
@@ -956,7 +966,7 @@ private fun PinnedCards(
                                 Text(liveAwayText(sharing, me), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
                             }
                             // The moon says a chat is muted. With another icon, a small bell does.
-                            val bell = muted && picked != null
+                            val bell = muted && CardIcon.of(chat.icon) != null
                             Text(
                                 buildAnnotatedString {
                                     if (bell) { appendInlineContent("bell"); append(" ") }

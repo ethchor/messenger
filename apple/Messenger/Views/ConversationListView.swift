@@ -1188,11 +1188,16 @@ struct PinnedCard: View {
         return "Live · " + distanceAway(me.distance(from: CLLocation(latitude: person.latitude, longitude: person.longitude)))
     }
 
-    /// A group's colour; a person's ink, if they picked one; else steady
-    /// from the chat's id.
     private var cardColour: UInt32 { Self.colour(for: chat, model: model) }
 
+    /// Its card's colour: what was picked for it, else the app's choice.
     static func colour(for chat: ConversationSummary, model: AppModel) -> UInt32 {
+        chat.cardColour.flatMap(CardColour.init)?.rgb ?? automaticColour(for: chat, model: model)
+    }
+
+    /// With none picked: a group's colour; a person's ink, if they picked
+    /// one; else steady from the chat's id.
+    static func automaticColour(for chat: ConversationSummary, model: AppModel) -> UInt32 {
         if let colour = chat.groupColour { return colour.card }
         if chat.kind == .direct, let ink = Ink(named: model.profiles[chat.title]?.ink) { return ink.card }
         return colour(for: chat.id)
