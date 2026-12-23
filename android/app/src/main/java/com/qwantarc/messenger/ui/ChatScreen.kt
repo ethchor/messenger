@@ -351,8 +351,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                         size = size.copy(height = all),
                     )
                 }
-                .statusBarsPadding()
-                .onSizeChanged { headerHeight = it.height },
+                // With the status bar: the messages go up under that too.
+                .onSizeChanged { headerHeight = it.height }
+                .statusBarsPadding(),
         ) {
             ChatHeader(conversation, people, typing = typingNames.isNotEmpty(), online = state.online, onBack = model::closeConversation, onCall = onCall) { showInfo = true }
             androidx.compose.animation.AnimatedVisibility(goingOn != null && state.callsOffered) {
@@ -435,7 +436,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                         .pointerInput(Unit) {
                             detectTapGestures { keyboard?.hide(); focusManager.clearFocus(); tray.panel = null }
                         },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = underHeader + 8.dp, bottom = 8.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = underHeader + 14.dp, bottom = 8.dp),
+                    // A few messages are down by the text box.
+                    verticalArrangement = Arrangement.Bottom,
                 ) {
                     itemsIndexed(state.messages, key = { _, message -> message.id }) { index, message ->
                         val note = fold.notes[message.id]

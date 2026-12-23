@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
@@ -42,9 +43,11 @@ fun PopMenu(
         modifier = Modifier.width(250.dp),
         properties = PopupProperties(focusable = !whileTyping),
         shape = RoundedCornerShape(14.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = if (isDark()) Color(0xFF232328) else MaterialTheme.colorScheme.surface,
         tonalElevation = 0.dp,
         shadowElevation = 16.dp,
+        // A shadow doesn't show on black.
+        border = if (isDark()) BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)) else null,
         content = content,
     )
 }

@@ -230,7 +230,8 @@ private fun TabItem(item: MainTab, chosen: Boolean, badge: Int, modifier: Modifi
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .offset(x = 12.dp, y = (-8).dp)
+                        // Clear of the name, when that's beside it.
+                        .offset(x = if (chosen) 5.dp else 12.dp, y = (-8).dp)
                         .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                         .background(Palette.Marigold, CircleShape)
                         .border(2.dp, t.pill, CircleShape)

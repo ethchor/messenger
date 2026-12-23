@@ -371,7 +371,7 @@ struct ChatView: View {
                     // those is kept from the start: they come a moment later,
                     // and where a long name took it they'd be put away in a
                     // menu.
-                    AtMost(width: width - (conversation?.kind == .group ? 158 : 200)) {
+                    AtMost(width: width - (conversation?.kind == .group ? 180 : 212)) {
                         ChatHeader(conversation: conversation, typing: !typingNames.isEmpty, people: people, pill: true) { showInfo = true }
                     }
                 } else {

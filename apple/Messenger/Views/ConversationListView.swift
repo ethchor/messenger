@@ -1064,7 +1064,8 @@ struct FloatingTabBar: View {
                                     .frame(minWidth: 18, minHeight: 18)
                                     .background(Capsule().fill(Palette.marigold))
                                     .overlay(Capsule().strokeBorder(Palette.pill, lineWidth: 2))
-                                    .offset(x: 12, y: -8)
+                                    // Clear of the name, when that's beside it.
+                                    .offset(x: active ? 5 : 12, y: -8)
                             }
                         }
                         .frame(width: 28)

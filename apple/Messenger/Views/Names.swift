@@ -62,7 +62,12 @@ extension AppModel {
 extension PersonStatus {
     /// "🌴 On leave until 3 Jan"
     func line(now: Date = .now) -> String {
-        [emoji, text, untilMs.map { untilWhen($0, now: now) } ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
+        [emoji, words(now: now)].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// The same without its emoji: "On leave until 3 Jan".
+    func words(now: Date = .now) -> String {
+        [text, untilMs.map { untilWhen($0, now: now) } ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
 
@@ -191,36 +196,6 @@ struct WritingToThem: View {
 }
 
 // MARK: - About us
-
-/// Our status on the card at the top of You, or a way to set one.
-struct MyStatusStrip: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        NavigationLink { StatusPage(back: "You") } label: {
-            TimelineView(.everyMinute) { context in
-                let line = model.account.flatMap { model.status($0.username, at: context.date) }?.line(now: context.date)
-                HStack(spacing: 8) {
-                    Text(line ?? "🙂 What are you up to?")
-                        .font(.system(size: 14.5, weight: .semibold))
-                        .lineLimit(1)
-                        .opacity(line == nil ? 0.65 : 1)
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .bold))
-                        .opacity(0.5)
-                }
-            }
-            .foregroundStyle(Palette.ink)
-            .padding(.horizontal, 14)
-            .frame(minHeight: 42)
-            .background(.white.opacity(0.7), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressScale())
-        .accessibilityHint("Sets your status")
-    }
-}
 
 /// You → Profile: what others call you, and what you do.
 struct AboutYouCard: View {
