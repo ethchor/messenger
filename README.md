@@ -370,7 +370,7 @@ Every command explains itself with `--help`.
 | Chat actions | `pin`, `archive`, `mute`, `lock`, `unread`, `block`, `blocked`, `clear`, `delete-chat`, `vanish` |
 | Messages | `send` (with `--reply-to` or `--thread`), `send-file`, `download`, `react`, `edit`, `delete`, `forward`, `typing` |
 | Location | `share-location`, `stop-location`, `locate`, `locations` |
-| Notifications | `push-info`, `push`, `push-off`, `notifications` |
+| Notifications | `notify` (what a group notifies for), `keyword`, `keywords`, `push-info`, `push`, `push-off`, `notifications` |
 | Syncing | `sync`, `watch` |
 
 ### iPhone and Mac

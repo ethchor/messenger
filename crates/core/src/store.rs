@@ -375,7 +375,15 @@ const MIGRATIONS: &[&str] = &[
     -- A change someone else should make first: ours waits its turn.
     ALTER TABLE ops ADD COLUMN not_before INTEGER NOT NULL DEFAULT 0;
     "#,
-    // 17: mentions (see mentions.rs), and settings all our devices share
+    // 17: whose microphone is off and whose camera is on in a call: this
+    // device's in `calls`, everyone's in `call_devices`.
+    r#"
+    ALTER TABLE calls ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE calls ADD COLUMN camera INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE call_devices ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE call_devices ADD COLUMN camera INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // 18: mentions (see mentions.rs), and settings all our devices share
     // (see settings.rs).
     r#"
     -- Who a message's text mentions, and where our keywords are in it.

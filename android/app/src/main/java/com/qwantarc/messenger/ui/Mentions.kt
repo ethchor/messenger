@@ -87,8 +87,10 @@ internal fun MentionPicker(field: TextFieldValue, whoIsHere: suspend () -> Menti
         if (field.selection.collapsed) mentionBeingTyped(field.text.substring(0, field.selection.start)) else null
     }
     var here by remember { mutableStateOf(Mentionable()) }
+    // Picked: "maya" needs no list again because "mayank" is here too.
+    var picked by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(name != null) { if (name != null) here = whoIsHere() }
-    if (name == null) return
+    if (name == null || field.text == picked) return
     val everyone = here.everyone
     // Everyone comes last, so it isn't picked by accident.
     val matches = here.people.filter { it.startsWith(name) } +
@@ -113,7 +115,11 @@ internal fun MentionPicker(field: TextFieldValue, whoIsHere: suspend () -> Menti
         items(matches, key = { it }) { person ->
             Row(
                 Modifier.fillMaxWidth().height(rowHeight)
-                    .clickable(role = Role.Button) { onPick(field.withMention(person)) }
+                    .clickable(role = Role.Button) {
+                        val written = field.withMention(person)
+                        picked = written.text
+                        onPick(written)
+                    }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

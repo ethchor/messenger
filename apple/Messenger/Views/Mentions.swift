@@ -59,6 +59,8 @@ final class MentionTyping {
         // A space to go on typing after, unless there's something there.
         let space = rest.first.map { $0.isLetter || $0.isNumber || $0 == "@" } ?? true
         clear()
+        // Picked: "maya" needs no list again because "mayank" is here too.
+        closed = true
         return text[..<at] + "@" + name + (space ? " " : "") + rest
     }
 
