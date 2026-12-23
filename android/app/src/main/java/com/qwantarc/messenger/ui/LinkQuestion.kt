@@ -49,8 +49,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.core.LinkCheck
 import kotlinx.coroutines.launch
@@ -95,7 +93,7 @@ internal fun AsksBeforeLinks(model: AppViewModel, content: @Composable () -> Uni
 private fun LinkQuestion(check: LinkCheck, onOpen: (dontAsk: Boolean) -> Unit, onDismiss: () -> Unit) {
     val t = tones()
     var dontAsk by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onDismiss),

@@ -228,7 +228,7 @@ fun EmojiPickerGridSheet(onPick: (String) -> Unit, onDismiss: () -> Unit) {
         onDismiss()
     }
 
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
                 .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = onDismiss),

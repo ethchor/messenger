@@ -43,8 +43,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.AttachmentKind
@@ -84,7 +82,7 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
         else -> "Send to ${picked.size} chats"
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onDismiss),

@@ -8,8 +8,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -935,7 +933,7 @@ val LocalOnline = androidx.compose.runtime.compositionLocalOf { true }
 @Composable
 private fun RetrySheet(onRetry: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     val t = tones()
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
                 .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = onDismiss),
@@ -1039,7 +1037,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     LaunchedEffect(conversationId) { reload() }
 
     // One page, as in the design: who it is, three big actions, then cards.
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss, lightTop = !isDark()) {
         val t = tones()
         Box(Modifier.fillMaxSize()) {
             HomeGround(Modifier.matchParentSize())
@@ -1837,7 +1835,7 @@ private fun MessageMenu(
     onMore: () -> Unit,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss, lightBottom = false) {
         val t = tones()
         val dark = isDark()
         val surface = if (dark) Color(0xFF18181B) else Color.White
