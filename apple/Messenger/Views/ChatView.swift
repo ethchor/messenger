@@ -22,6 +22,7 @@ struct ChatView: View {
     @State private var showInfo = false
     @State private var reactingTo: MessageView?
     @State private var tray = AttachmentTray()
+    @State private var links = LinkTyping()
     @State private var opened = OpenedAttachment()
     /// How far a swipe up past the last message has gone, 0 to 1.
     @State private var vanishPull: CGFloat = 0
@@ -523,6 +524,7 @@ struct ChatView: View {
                 tray: tray,
                 conversationId: conversationId,
                 mentionable: conversation?.kind == .group ? { await model.mentionable(in: conversationId) } : nil,
+                links: links,
                 onSend: askThenSend,
                 onVoiceNote: sendVoiceNote
             )
@@ -564,11 +566,12 @@ struct ChatView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = tray.take()
         guard !text.isEmpty || !files.isEmpty else { return }
+        let preview = links.take(for: text)
         draft = ""
         let reply = replyTo?.id
         replyTo = nil
         if files.isEmpty {
-            Task { await model.send(text, to: conversationId, replyTo: reply) }
+            Task { await model.send(text, to: conversationId, replyTo: reply, preview: preview) }
         } else {
             Task { await model.sendMedia(files, caption: text, to: conversationId, replyTo: reply) }
         }
@@ -824,6 +827,11 @@ struct MessageRow: View {
         timeOnPictures && !message.forwarded && message.replyTo == nil
     }
 
+    /// A link's card is as wide as a picture; the words keep to it.
+    private var hasCard: Bool { message.preview?.fromPage == true && !message.deleted }
+
+    private var textColor: Color { message.outgoing ? appearance.ink.onBubble : Palette.text }
+
     private func ref(_ attachment: AttachmentView) -> AttachmentRef {
         AttachmentRef(conversationId: conversationId, messageId: message.id, position: attachment.position)
     }
@@ -870,6 +878,13 @@ struct MessageRow: View {
                     }
                 }
             }
+            if let preview = message.preview, !message.deleted {
+                // Nearly to the bubble's edge, like a picture.
+                LinkPreviewView(preview: preview, messageId: message.id, conversationId: conversationId, color: textColor)
+                    .padding(.horizontal, -9)
+                    .padding(.top, message.replyTo != nil || message.forwarded ? 0 : -3)
+                    .padding(.bottom, 2)
+            }
             if message.deleted || !message.text.isEmpty {
                 // Not selectable: selecting text takes the long press (and
                 // the Mac's right-click) that opens the message's menu.
@@ -877,19 +892,19 @@ struct MessageRow: View {
                 if message.deleted {
                     Text("Message deleted").italic()
                 } else {
-                    MessageWords(message: message, color: message.outgoing ? appearance.ink.onBubble : Palette.text)
+                    MessageWords(message: message, color: textColor)
                 }
             }
             if !timeOnPictures {
                 footer
             }
         }
-        .frame(width: visual.isEmpty ? nil : (bare ? MediaGrid.width : MediaGrid.columnWidth), alignment: .leading)
+        .frame(width: visual.isEmpty && !hasCard ? nil : (bare ? MediaGrid.width : MediaGrid.columnWidth), alignment: .leading)
         .padding(.leading, bare ? 0 : 14)
         .padding(.trailing, bare ? 0 : 12)
         .padding(.top, bare ? 0 : 8)
         .padding(.bottom, bare ? 0 : 7)
-        .foregroundStyle(message.deleted ? Palette.secondary : (message.outgoing ? appearance.ink.onBubble : Palette.text))
+        .foregroundStyle(message.deleted ? Palette.secondary : textColor)
         .background {
             if bare {
                 // Pictures on their own: just the cards, no bubble.

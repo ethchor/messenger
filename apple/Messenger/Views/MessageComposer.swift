@@ -13,10 +13,13 @@ struct MessageComposer: View {
     var conversationId: String?
     /// Whom "@" can mention here, asked once it's typed. Nil in a 1:1 chat.
     var mentionable: (() async -> Mentionable)?
+    /// The link in the text, and what will go along with it.
+    let links: LinkTyping
     let onSend: () -> Void
     /// A voice message was recorded: send it.
     var onVoiceNote: ((VoiceNote) -> Void)?
 
+    @Environment(AppModel.self) private var model
     @State private var recorder = VoiceRecorder()
     @GestureState private var holding = false
     @State private var cancelling = false
@@ -41,6 +44,9 @@ struct MessageComposer: View {
         VStack(spacing: 0) {
             if let tray, !tray.isEmpty {
                 TrayStrip(tray: tray)
+            } else {
+                // Files go without: the message shows them already.
+                LinkTypingBar(typing: links)
             }
             if let hint {
                 Text(hint)
@@ -96,6 +102,7 @@ struct MessageComposer: View {
                         .onKeyPress(.tab) { pickSelected(orFirst: true) ? .handled : .ignored }
                         .onChange(of: text) { old, new in
                             if let mentionable { mentions.textChanged(from: old, to: new, whoIsHere: mentionable) }
+                            if model.linkPreviews { links.textChanged(from: old, to: new, read: model.readLink) }
                         }
                 }
                 if showsMicrophone {
@@ -123,6 +130,7 @@ struct MessageComposer: View {
         }
         .animation(.easeInOut(duration: 0.15), value: hint)
         .animation(.easeOut(duration: 0.12), value: mentions.matches)
+        .animation(.easeOut(duration: 0.15), value: links.link)
         .animation(.timingCurve(0.25, 1.25, 0.4, 1, duration: 0.42), value: tray?.isEmpty)
         .animation(.spring(duration: 0.3, bounce: 0.3), value: showsMicrophone)
         .onChange(of: holding) { _, held in

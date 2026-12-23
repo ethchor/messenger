@@ -21,6 +21,7 @@ struct ThreadView: View {
     @State private var editText = ""
     @State private var reactingTo: MessageView?
     @State private var tray = AttachmentTray()
+    @State private var links = LinkTyping()
     @State private var opened = OpenedAttachment()
 
     private var conversation: ConversationSummary? {
@@ -76,6 +77,7 @@ struct ThreadView: View {
                     placeholder: canSend ? "Reply in thread" : "You can't reply here",
                     tray: tray,
                     mentionable: isGroup ? { await model.mentionable(in: ref.conversationId, thread: true) } : nil,
+                    links: links,
                     onSend: send,
                     onVoiceNote: sendVoiceNote
                 )
@@ -162,9 +164,10 @@ struct ThreadView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = tray.take()
         guard !text.isEmpty || !files.isEmpty else { return }
+        let preview = links.take(for: text)
         draft = ""
         if files.isEmpty {
-            Task { await model.replyInThread(text, to: ref) }
+            Task { await model.replyInThread(text, to: ref, preview: preview) }
         } else {
             Task { await model.sendMedia(files, caption: text, to: ref.conversationId, replyTo: ref.rootId, inThread: true) }
         }
