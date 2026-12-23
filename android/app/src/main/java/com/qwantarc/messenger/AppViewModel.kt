@@ -187,7 +187,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Files picked for the next message, by chat, or by "chat/thread" for a thread. */
     private val trays = mutableMapOf<String, AttachmentTray>()
 
-    /** The tray a picker or the camera was opened for, and where the camera saves. */
+    /** The tray one of the phone's own pickers was opened for. */
     private var pickingFor: String? = null
     private var waiting: Waiting? = null
 
