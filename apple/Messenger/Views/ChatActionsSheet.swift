@@ -9,6 +9,7 @@ struct ChatActionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let conversation: ConversationSummary
     @State private var muteOpen = false
+    @State private var levelOpen = false
     @State private var confirm: ChatConfirm?
 
     private var isUnread: Bool { conversation.unread > 0 || conversation.markedUnread }
@@ -50,6 +51,7 @@ struct ChatActionsSheet: View {
         .scrollBounceBehavior(.basedOnSize)
         .background(Palette.home.ignoresSafeArea())
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: muteOpen)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: levelOpen)
         .animation(.easeOut(duration: 0.2), value: confirm?.id)
         #if os(iOS)
         .presentationDetents([.height(contentHeight)])
@@ -93,6 +95,21 @@ struct ChatActionsSheet: View {
                 .padding(.trailing, 14)
                 .padding(.bottom, 12)
                 .transition(.opacity)
+            }
+            if conversation.kind == .group {
+                KitSeparator()
+                row("Notify me about", "bell", value: conversation.level == .all ? "All" : "Mentions") { levelOpen.toggle() }
+                if levelOpen {
+                    FlowRow(spacing: 6) {
+                        ForEach([NotificationLevel.all, .forUs], id: \.self) { level in
+                            muteChip(level.title, on: conversation.level == level) { await model.setLevel(id, level) }
+                        }
+                    }
+                    .padding(.leading, 54)
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 12)
+                    .transition(.opacity)
+                }
             }
             KitSeparator()
             row(conversation.locked ? "Unlock chat" : "Lock chat", conversation.locked ? "lock.open" : "lock") {

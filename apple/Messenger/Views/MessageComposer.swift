@@ -11,6 +11,8 @@ struct MessageComposer: View {
     var tray: AttachmentTray?
     /// The chat, so the attach sheet can share a live location. Nil in a thread.
     var conversationId: String?
+    /// Whom "@" can mention here, asked once it's typed. Nil in a 1:1 chat.
+    var mentionable: (() async -> Mentionable)?
     let onSend: () -> Void
     /// A voice message was recorded: send it.
     var onVoiceNote: ((VoiceNote) -> Void)?
@@ -20,6 +22,7 @@ struct MessageComposer: View {
     @State private var cancelling = false
     @State private var hint: String?
     @State private var lineHeight: CGFloat = 46
+    @State private var mentions = MentionTyping()
 
     private var hasText: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -43,6 +46,12 @@ struct MessageComposer: View {
                 Text(hint)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .padding(.top, 6)
+                    .transition(.opacity)
+            }
+            if !mentions.matches.isEmpty {
+                MentionPicker(typing: mentions) { text = mentions.pick($0, in: text) }
+                    .padding(.horizontal, 10)
                     .padding(.top, 6)
                     .transition(.opacity)
             }
@@ -77,7 +86,17 @@ struct MessageComposer: View {
                                 .hidden()
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { lineHeight = $0 }
                         }
-                        .onSubmit(send)
+                        .onSubmit { if !pickSelected() { send() } }
+                        // On a keyboard, the list of people is worked with
+                        // the arrows, Return or Tab, and Escape.
+                        .onKeyPress(.upArrow) { mentions.move(-1) ? .handled : .ignored }
+                        .onKeyPress(.downArrow) { mentions.move(1) ? .handled : .ignored }
+                        .onKeyPress(.escape) { mentions.close() ? .handled : .ignored }
+                        .onKeyPress(.return) { pickSelected() ? .handled : .ignored }
+                        .onKeyPress(.tab) { pickSelected(orFirst: true) ? .handled : .ignored }
+                        .onChange(of: text) { old, new in
+                            if let mentionable { mentions.textChanged(from: old, to: new, whoIsHere: mentionable) }
+                        }
                 }
                 if showsMicrophone {
                     microphone
@@ -103,6 +122,7 @@ struct MessageComposer: View {
             .padding(.bottom, 8)
         }
         .animation(.easeInOut(duration: 0.15), value: hint)
+        .animation(.easeOut(duration: 0.12), value: mentions.matches)
         .animation(.timingCurve(0.25, 1.25, 0.4, 1, duration: 0.42), value: tray?.isEmpty)
         .animation(.spring(duration: 0.3, bounce: 0.3), value: showsMicrophone)
         .onChange(of: holding) { _, held in
@@ -125,6 +145,13 @@ struct MessageComposer: View {
     private func send() {
         guard canSend else { return }
         onSend()
+    }
+
+    /// Takes the highlighted person in the list, if it's open.
+    private func pickSelected(orFirst: Bool = false) -> Bool {
+        guard let i = mentions.selected ?? (orFirst ? 0 : nil), mentions.matches.indices.contains(i) else { return false }
+        text = mentions.pick(mentions.matches[i], in: text)
+        return true
     }
 
     // MARK: - Voice messages

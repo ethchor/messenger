@@ -9,6 +9,7 @@ use sha2::{Digest, Sha512};
 use crate::{
     client::{leaving, parse_id, Client},
     media::{self, AttachmentKind},
+    mentions::{self, NotificationLevel, TextRun},
     mls::{self as group_ops},
     provider::Provider,
     store::{self, conversation_kind, message_status},
@@ -101,6 +102,14 @@ pub struct ConversationSummary {
     pub last_in_thread: bool,
     pub last_activity_ms: i64,
     pub unread: u32,
+    /// Groups: how many of the unread messages are for us (they mention us,
+    /// use one of our keywords, or answer us).
+    pub unread_for_us: u32,
+    /// Groups: what they notify for, unless muted.
+    pub level: NotificationLevel,
+    /// How many it adds to the number on the app's icon: the unread messages
+    /// it notifies for. None while it's muted or archived.
+    pub badge: u32,
     pub member_count: u32,
     /// False once we've left or been removed, or the other person in a 1:1
     /// chat has left.
@@ -244,6 +253,9 @@ pub struct MessageView {
     /// Membership notices ("alice added bob").
     pub system: bool,
     pub text: String,
+    /// The text in pieces, when it mentions someone or uses one of our
+    /// keywords: draw these instead. Otherwise empty.
+    pub runs: Vec<TextRun>,
     pub sent_at_ms: i64,
     pub status: MessageStatus,
     pub reply_to: Option<ReplyPreview>,
@@ -355,6 +367,14 @@ impl Client {
             };
             let direct = c.kind == conversation_kind::DIRECT;
             let (colour, safety_changed_ms) = store::conversation_extras(conn, &c.id)?;
+            let muted_until_ms = prefs.muted_until.filter(|until| *until > now);
+            let level = mentions::level(conn, &c.id)?;
+            let unread_for_us = if c.unread > 0 { mentions::unread_for_us(conn, &c.id)? } else { 0 };
+            let badge = match level {
+                _ if muted_until_ms.is_some() || prefs.archived => 0,
+                NotificationLevel::All => c.unread,
+                NotificationLevel::ForUs => unread_for_us,
+            };
             out.push(ConversationSummary {
                 id: hex::encode(&c.id),
                 kind: if direct { ConversationKind::Direct } else { ConversationKind::Group },
@@ -368,12 +388,15 @@ impl Client {
                 last_in_thread,
                 last_activity_ms: c.updated_at,
                 unread: c.unread,
+                unread_for_us,
+                level,
+                badge,
                 member_count: c.member_count,
                 active: c.active,
                 leaving: c.active && leaving(conn, &c.id)?,
                 pinned: prefs.pinned_at.is_some(),
                 archived: prefs.archived,
-                muted_until_ms: prefs.muted_until.filter(|until| *until > now),
+                muted_until_ms,
                 locked: prefs.locked,
                 marked_unread: prefs.marked_unread,
                 blocked: direct
@@ -530,6 +553,7 @@ struct MessageViews<'a> {
     vanish: std::collections::HashSet<Vec<u8>>,
     /// Forwarded copies.
     forwarded: std::collections::HashSet<Vec<u8>>,
+    me: Vec<u8>,
 }
 
 impl<'a> MessageViews<'a> {
@@ -559,7 +583,17 @@ impl<'a> MessageViews<'a> {
         let vanish = stmt.query_map(params![conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let mut stmt = conn.prepare("SELECT content_id FROM messages WHERE conversation_id = ?1 AND forwarded = 1")?;
         let forwarded = stmt.query_map(params![conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-        Ok(Self { conn, conversation_id, others, readers, reactions, threads: HashMap::new(), vanish, forwarded })
+        Ok(Self {
+            conn,
+            conversation_id,
+            others,
+            readers,
+            reactions,
+            threads: HashMap::new(),
+            vanish,
+            forwarded,
+            me: me.to_vec(),
+        })
     }
 
     /// Messages matching `filter` (SQL on `m`; `?3` is `arg`), newest first.
@@ -644,7 +678,10 @@ impl<'a> MessageViews<'a> {
                 reply.text = summary;
             }
         }
+        let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
+        let runs = mentions::runs(&row.text, &found, &self.me, row.outgoing);
         MessageView {
+            runs,
             vanish: self.vanish.contains(&row.content_id),
             forwarded: self.forwarded.contains(&row.content_id),
             id: hex::encode(&row.content_id),

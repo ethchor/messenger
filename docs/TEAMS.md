@@ -16,7 +16,9 @@ Status: **approved** (22 December 2026), and being built in the order at the end
 
 All of it is opt-in where that makes sense. What concerns a whole chat is a setting of that chat; what's personal stays on your devices. The server learns very little that's new.
 
-## How it works today
+## Where it started
+
+How things were in December 2026, before any of this:
 
 - Anyone in a group can add, remove and rename; there are no admins.
 - A profile is a drawing or a photo, and people show as their usernames.
@@ -34,16 +36,28 @@ All of it is opt-in where that makes sense. What concerns a whole chat is a sett
 |---|---|---|---|
 | `GroupMeta`, the group context extension every member agrees on | anyone in the chat, by a commit (as the chat's rules allow) | kind, title, colour, the chat it replaces | nothing (see below) |
 | **`ChatRules`**, a new group context extension | the chat's admins, by a commit, or anyone while it has none | – | admins; who may add, edit, post, start calls and hand over recent messages, and add bots; quiet; the timer; pins; a description; the invite link; the space, and its guests |
-| `ChatPrefs`, synced over your own devices' group | you alone, for one chat | pin, archive, mute, lock | the notification level; the space you file it under |
+| `ChatPrefs`, synced over your own devices' group | you alone, for one chat | pin, archive, mute, lock | nothing (see below) |
+| **`Setting`**, new, synced the same way | you alone, for one chat or for all of them | – | a group's notification level; keywords; the space a chat is filed under; working hours; saved messages; your profiles |
 | **A space group**, new, never shown as a chat | the space's admins | – | the channel list, user groups, who may make channels |
 
 Older apps rebuild `GroupMeta` from the fields they know (a rename does), so they'd wipe anything new in it. New chat-wide state goes in `ChatRules` instead, which no older app can share a chat with (see Chat rules).
 
-Choices that cover all your chats (keywords, saved messages, working hours, your profiles) sync between your devices like `ChatPrefs`, over `DeviceSync`. Lists sync as what was added and what was taken out, so two devices changing one at the same moment both get their way.
+What's yours alone is a **setting**: what kind it is, the chat or word it's about, its value, and when it was changed. They sync between your devices over `DeviceSync`, each on its own, and the one changed last wins in whatever order they arrive. So two devices adding different keywords at the same moment both get their way.
+
+```proto
+message Setting {
+  Kind kind = 1;             // LEVEL, KEYWORD, and later ones
+  bytes item = 2;            // the chat, or the word
+  bytes value = 3;           // empty: taken back
+  int64 changed_at_ms = 4;
+}
+```
+
+A new device asks your others for all of them once, and so does one whose app has just learned about settings. A device keeps kinds it doesn't know, for when its app is updated.
 
 **Three rules keep apps of different ages from undoing each other:**
 
-- **A new setting can say nothing.** Your older device sends a chat's settings without the new ones, and that mustn't reset them. So each new field in `ChatPrefs` has a value for "not said", which leaves things as they are.
+- **`ChatPrefs` doesn't grow.** Your older device sends a chat's pin, mute and lock without anything newer, and that mustn't reset what's newer. So new choices are settings, each sent on its own.
 - **What an app doesn't know, it carries.** Changing `ChatRules` or `SpaceInfo` keeps the fields a newer app put there. A new rule that decides *which changes count* gets an extension type of its own, so an app that can't enforce it can't be in the chat.
 - **A new device gets new things in new tables.** An older app refuses a history archive in which a table it knows has columns it doesn't, but skips tables it doesn't know. So nothing is added to the tables there now.
 
@@ -69,8 +83,8 @@ message Mention {
 - Typing `@` lists the chat's members by name and username, and a space's user groups. The text keeps "@maya", which is what older apps show.
 - **The core finds them.** An app sends plain text, and the core looks for `@` and the username of someone in the chat, the longest that fits, with nothing like an email address before it. So the CLI, bots and captions get mentions too, and no app counts bytes.
 - **It hands back the text in pieces** ("Hi ", a mention of Maya, ", ready?"), which the apps draw one after the other. iPhone and Android count letters differently, so they get no positions.
-- A mention that doesn't fit its text (out of range, overlapping, in the middle of a letter) is left out. A message has at most 100.
-- A mention of you puts an @ on the chat's row, and the Chats list gets a Mentions filter.
+- A mention that doesn't fit its text (out of range, overlapping, in the middle of a letter) is left out, and so is one that doesn't read as the person's name: a message can't show "@maya" and mention somebody else. A message has at most 100.
+- Something for you puts an @ on the chat's row, also when the chat is muted, and the Chats list gets a Mentions filter. It takes in archived chats: something in them is for you.
 - `Edit` gains the same field (`mentions = 3`), which replaces the old list. A mention added by an edit is highlighted but doesn't notify.
 - `@everyone` is open to everyone or to admins only, as the chat's rules say. The app asks first when the group has more than six people ("Notify all 24?"). In a thread it isn't offered, and reaches only the people in the thread. The name `everyone` can't be registered any more.
 - A user group mentions those of its members who are in the chat.
@@ -79,24 +93,13 @@ message Mention {
 
 ### Notification levels
 
-`ChatPrefs` gains a level for each group: **All**, as now, or **Mentions and replies**, which is only what's for you. Mute stays as it is and silences everything, mentions included. A 1:1 chat stays all or muted.
-
-```proto
-message ChatPrefs {
-  …
-  Level level = 7;
-  enum Level {
-    NOT_SAID = 0;           // an older app of ours: leave it as it is
-    ALL = 1;
-    FOR_ME = 2;             // "Mentions and replies"
-  }
-}
-```
+Each group gets a level, which is a setting: **All messages**, as now, or **Mentions and replies**, which is only what's for you. Mute stays as it is and silences everything, mentions included. A 1:1 chat stays all or muted.
 
 **For you** means a mention of you or of a user group you're in, `@everyone`, one of your keywords, a reply to your message, or a reply in a thread you follow. You follow the threads you started, replied in or were mentioned in.
 
 - `take_notifications` checks the level where it checks mute. With the app closed on an iPhone, both wait for the notification extension to read the database.
 - A group at Mentions and replies adds to the app's badge only for those.
+- A notification goes once its message is read on another of your devices, or deleted. Reading says how far you got, so a device that was asleep doesn't mark what came later as read.
 - **Keywords** are words that count as a mention of you, such as your first name: whole words, in any case, at most 20. Only your devices know them, so in a quiet chat (below) they can't wake you; they notify when your device next syncs.
 
 ### Quiet chats, and the wake cap
@@ -104,7 +107,8 @@ message ChatPrefs {
 A **quiet** chat (a rule in `ChatRules`) wakes only the people each message is for: those it mentions, the author of the message it replies to, and the followers of its thread. `@everyone` wakes everyone. The rest get it at their next sync: when they open the app, or when the phone syncs in the background. This extends `wake_tokens_for_message`, which already does it for thread replies.
 
 - The server's cap goes from 100 wake tokens a post to 500, and `GET /v1/server` says what it is (`max_wake_tokens`), so apps send as many as their server takes: 100 to one that doesn't say. Pushes to each device stay limited (one every 2 s, 300 an hour).
-- The devices of the people a message is for go first in the list, so a cut drops them last.
+- Each person's token goes once, however many devices they have: the server keeps one for each account and wakes all its devices.
+- When there are more than fit, the people a message is for are kept first. What's kept is then sorted, so the order says nothing about who that was.
 - Channels in a space start quiet. Other groups don't.
 
 ### Profiles for work
@@ -328,7 +332,7 @@ A space is a team: its people, its channels and its rules.
   The person who removed them sees which channels are still waiting, of those they can see.
 - **Personal and Work.**
   - The Chats list gets a switch (All, Personal, and each space), and the Mac's sidebar a row of spaces.
-  - Channels belong to their space. Any other chat is personal until you file it under a space (`ChatPrefs`: `filed = 8`, `space = 9`), and a 1:1 chat started from a space's directory is filed there already. Filing is yours alone, and decides which profile the chat gets.
+  - Channels belong to their space. Any other chat is personal until you file it under a space (a setting), and a 1:1 chat started from a space's directory is filed there already. Filing is yours alone, and decides which profile the chat gets.
   - **Working hours** for each space (weekdays 9 to 6, say): outside them its chats don't notify, though they still sync.
 - **Quiet hours and Pause** do the same for everything: hours for each day of the week, and "Pause for an hour, until tomorrow, or until I turn it back on". They're yours alone; nobody is shown that you've paused. A chat that's silent now, for any of these reasons or because it's muted, doesn't ring for calls either.
 - **Size.** Made for small teams: up to about 100 people and 50 channels, and at most 300 devices in one chat. A change to `SpaceInfo` is a commit that carries all of it, a few kilobytes at that size. The harder ceiling is the server's 1 MiB per post. Measured with our post-quantum keys (22 December 2026): an invitation takes about 2.8 KB for each device in the chat, and a change up to 1.2 KB, so 300 devices take 840 KB and about 370 no longer fit. The app counts before it adds anyone and says "This chat is full". Past that, invitations would have to go as files, like attachments.
@@ -343,7 +347,7 @@ A space is a team: its people, its channels and its rules.
 
 Each step is held to this, on all three apps:
 
-- VoiceOver and TalkBack say what's drawn: a mention as the person's name, "mentions you" on a chat's row, how many chose each answer in a poll, that a message is pinned, saved or sent with Claude.
+- VoiceOver and TalkBack say what's drawn: a mention as the person's name, "3 for you" on a chat's row, how many chose each answer in a poll, that a message is pinned, saved or sent with Claude.
 - Nothing is told by colour alone: a mention of you is also bolder, a guest and a bot have a word next to their name.
 - It works at the largest text size, and on the Mac without a mouse.
 - What moves holds still when motion is reduced.
@@ -534,7 +538,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | A mention added by an edit | highlighted, no notification |
 | `@everyone` | asks first in groups of more than six; not in threads |
 | Mentions in a message, keywords | at most 100; at most 20 |
-| Wake cap | 500 a post, the people it's for first |
+| Wake cap | 500 people a post; when it's cut, those it's for are kept |
 | Roles | admins and members; whoever first leaves something to admins becomes one |
 | No admins left | everyone may do everything, as in a chat that never had any |
 | Deleting other people's messages | admins only |
@@ -573,6 +577,8 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 - **The server first:** the higher wake cap, the post limit and the connector's address. Apps send no more than `GET /v1/server` allows, so they keep working with an older server.
 
 ## Building it, in order
+
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)).
 
 | Step | What |
 |---|---|

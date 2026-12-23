@@ -49,6 +49,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -108,6 +110,8 @@ internal fun MessageComposer(
     onVoiceNote: ((VoiceNote) -> Unit)? = null,
     /** Share a live location from the attach sheet. Null in a thread. */
     onLocation: (() -> Unit)? = null,
+    /** Whom "@" can mention here, asked once it's typed. Null in a 1:1 chat. */
+    whoIsHere: (suspend () -> Mentionable)? = null,
 ) {
     val context = LocalContext.current
     val pickers = LocalPickers.current
@@ -118,6 +122,10 @@ internal fun MessageComposer(
     val canSend = enabled && (hasText || tray?.hasFiles == true) && tray?.isPreparing != true
     val showsMicrophone = onVoiceNote != null && !hasText && (tray?.items?.isEmpty() ?: true)
     val voiceNote by rememberUpdatedState(onVoiceNote)
+    // The text with where its cursor is: a name is picked where it's typed.
+    var typed by remember { mutableStateOf(TextFieldValue(draft)) }
+    val field = typed.copy(text = draft)
+    SideEffect { if (typed.text != field.text) typed = field }
 
     DisposableEffect(recorder) {
         onDispose { if (recorder.recording) recorder.cancel() }
@@ -164,6 +172,12 @@ internal fun MessageComposer(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
+        if (whoIsHere != null && enabled) {
+            MentionPicker(field, whoIsHere) {
+                typed = it
+                onDraftChange(it.text)
+            }
+        }
         Row(
             Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
             verticalAlignment = Alignment.Bottom,
@@ -177,8 +191,12 @@ internal fun MessageComposer(
             } else {
                 // A cream field with dark text, in both modes.
                 BasicTextField(
-                    value = draft,
-                    onValueChange = onDraftChange,
+                    value = field,
+                    onValueChange = {
+                        val changed = it.text != typed.text
+                        typed = it
+                        if (changed) onDraftChange(it.text)
+                    },
                     enabled = enabled,
                     maxLines = 6,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = Palette.Ink),
@@ -190,10 +208,10 @@ internal fun MessageComposer(
                         // On the light chat a hairline keeps the white field visible.
                         .border(1.dp, if (isDark()) Color.Transparent else Color(0xFFE2DED2), RoundedCornerShape(23.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    decorationBox = { field ->
+                    decorationBox = { text ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (draft.isEmpty()) Text(if (tray?.items?.isNotEmpty() == true) "Add a caption" else placeholder, color = Color(0xFF6B6960), style = MaterialTheme.typography.bodyLarge)
-                            field()
+                            text()
                         }
                     },
                 )

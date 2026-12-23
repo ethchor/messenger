@@ -71,6 +71,9 @@ pub enum UsernameError {
     Characters,
 }
 
+/// Names nobody can sign up with: "@everyone" mentions everyone in a group.
+pub const RESERVED_USERNAMES: [&str; 1] = ["everyone"];
+
 /// Lowercases and checks a username: `^[a-z][a-z0-9_.]{2,31}$`.
 pub fn normalize_username(input: &str) -> Result<String, UsernameError> {
     let name = input.trim().to_ascii_lowercase();

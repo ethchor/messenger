@@ -35,6 +35,10 @@ struct ChatView: View {
     @State private var pull = VanishPullFeel()
 
     @State private var startOverProblem: String?
+    /// `@everyone` is a lot of people here: asking before it goes.
+    @State private var askingEveryone = false
+    @State private var everyoneCount = 0
+    @State private var countingEveryone = false
 
     private var inVanish: Bool { conversation?.vanishMode == true }
 
@@ -473,11 +477,42 @@ struct ChatView: View {
                 placeholder: composerPlaceholder,
                 tray: tray,
                 conversationId: conversationId,
-                onSend: send,
+                mentionable: conversation?.kind == .group ? { await model.mentionable(in: conversationId) } : nil,
+                onSend: askThenSend,
                 onVoiceNote: sendVoiceNote
             )
+            .confirmationDialog(
+                "Notify all \(everyoneCount)?",
+                isPresented: $askingEveryone,
+                titleVisibility: .visible
+            ) {
+                Button("Send to everyone") { send() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("@everyone notifies everyone here, also those who only hear about mentions.")
+            }
         }
         .disabled(!canSend)
+    }
+
+    /// Sends, after a question when `@everyone` is a lot of people.
+    private func askThenSend() {
+        guard conversation?.kind == .group, draft.contains("@") else {
+            send()
+            return
+        }
+        guard !countingEveryone else { return }
+        countingEveryone = true
+        Task {
+            let people = await model.everyoneToAskAbout(draft, in: conversationId)
+            countingEveryone = false
+            if let people {
+                everyoneCount = people
+                askingEveryone = true
+            } else {
+                send()
+            }
+        }
     }
 
     private func send() {
@@ -794,8 +829,11 @@ struct MessageRow: View {
                 // Not selectable: selecting text takes the long press (and
                 // the Mac's right-click) that opens the message's menu.
                 // The menu has Copy.
-                Text(message.deleted ? "Message deleted" : message.text)
-                    .italic(message.deleted)
+                if message.deleted {
+                    Text("Message deleted").italic()
+                } else {
+                    message.words.accessibilityLabel(message.spokenWords)
+                }
             }
             if !timeOnPictures {
                 footer
@@ -1477,7 +1515,7 @@ struct MessageHoldOverlay: View {
 
             VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 10) {
                 reactionPill
-                Text(label)
+                (message.text.isEmpty ? Text(label) : message.words(font: .system(size: 16)))
                     .font(.system(size: 16))
                     .lineSpacing(2)
                     .lineLimit(8)

@@ -263,6 +263,11 @@ uint64_t uniffi_messenger_ffi_fn_constructor_messengerclient_new(RustBuffer data
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_account(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_ADD_KEYWORD
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_ADD_KEYWORD
+void uniffi_messenger_ffi_fn_method_messengerclient_add_keyword(uint64_t ptr, RustBuffer word, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_ADD_MEMBERS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_ADD_MEMBERS
 void uniffi_messenger_ffi_fn_method_messengerclient_add_members(uint64_t ptr, RustBuffer conversation_id, RustBuffer usernames, RustCallStatus *_Nonnull out_status
@@ -403,6 +408,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_end_call(uint64_t ptr, RustB
 void uniffi_messenger_ffi_fn_method_messengerclient_end_interrupted_calls(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_EVERYONE_TO_ASK_ABOUT
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_EVERYONE_TO_ASK_ABOUT
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_everyone_to_ask_about(uint64_t ptr, RustBuffer conversation_id, RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_FINISH_LINK
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_FINISH_LINK
 int8_t uniffi_messenger_ffi_fn_method_messengerclient_finish_link(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -416,6 +426,11 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_forward_message(uint64
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_JOIN_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_JOIN_CALL
 void uniffi_messenger_ffi_fn_method_messengerclient_join_call(uint64_t ptr, RustBuffer call_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_KEYWORDS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_KEYWORDS
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_keywords(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_LEAVE_CONVERSATION
@@ -538,6 +553,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_remove_device(uint64_t ptr, 
 void uniffi_messenger_ffi_fn_method_messengerclient_remove_from_device(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REMOVE_KEYWORD
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REMOVE_KEYWORD
+void uniffi_messenger_ffi_fn_method_messengerclient_remove_keyword(uint64_t ptr, RustBuffer word, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REMOVE_MEMBER
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REMOVE_MEMBER
 void uniffi_messenger_ffi_fn_method_messengerclient_remove_member(uint64_t ptr, RustBuffer conversation_id, RustBuffer username, RustCallStatus *_Nonnull out_status
@@ -613,6 +633,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(uint64_t p
 void uniffi_messenger_ffi_fn_method_messengerclient_set_locked(uint64_t ptr, RustBuffer conversation_id, int8_t locked, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_NOTIFICATION_LEVEL
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_NOTIFICATION_LEVEL
+void uniffi_messenger_ffi_fn_method_messengerclient_set_notification_level(uint64_t ptr, RustBuffer conversation_id, RustBuffer level, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_PINNED
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_PINNED
 void uniffi_messenger_ffi_fn_method_messengerclient_set_pinned(uint64_t ptr, RustBuffer conversation_id, int8_t pinned, RustCallStatus *_Nonnull out_status
@@ -673,6 +698,11 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_start_over(uint64_t pt
 void uniffi_messenger_ffi_fn_method_messengerclient_start_sharing_location(uint64_t ptr, RustBuffer conversation_id, RustBuffer until_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_STILL_UNREAD
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_STILL_UNREAD
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_still_unread(uint64_t ptr, RustBuffer message_ids, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_STOP_SHARING_LOCATION
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_STOP_SHARING_LOCATION
 void uniffi_messenger_ffi_fn_method_messengerclient_stop_sharing_location(uint64_t ptr, RustBuffer conversation_id, RustCallStatus *_Nonnull out_status
@@ -714,10 +744,21 @@ RustBuffer uniffi_messenger_ffi_fn_func_core_version(RustCallStatus *_Nonnull ou
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_KEYWORDS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_KEYWORDS
+uint32_t uniffi_messenger_ffi_fn_func_max_keywords(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_PINNED
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_PINNED
 uint32_t uniffi_messenger_ffi_fn_func_max_pinned(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MENTION_BEING_TYPED
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MENTION_BEING_TYPED
+RustBuffer uniffi_messenger_ffi_fn_func_mention_being_typed(RustBuffer before_cursor, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MUTED_FOREVER
@@ -997,9 +1038,21 @@ uint16_t uniffi_messenger_ffi_checksum_func_core_version(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_KEYWORDS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_KEYWORDS
+uint16_t uniffi_messenger_ffi_checksum_func_max_keywords(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_PINNED
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_PINNED
 uint16_t uniffi_messenger_ffi_checksum_func_max_pinned(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MENTION_BEING_TYPED
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MENTION_BEING_TYPED
+uint16_t uniffi_messenger_ffi_checksum_func_mention_being_typed(void
     
 );
 #endif
@@ -1018,6 +1071,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_normalize_invite(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_ACCOUNT
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_ACCOUNT
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_account(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_ADD_KEYWORD
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_ADD_KEYWORD
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_add_keyword(void
     
 );
 #endif
@@ -1189,6 +1248,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_end_interrupted_ca
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_EVERYONE_TO_ASK_ABOUT
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_EVERYONE_TO_ASK_ABOUT
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_everyone_to_ask_about(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_FINISH_LINK
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_FINISH_LINK
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_finish_link(void
@@ -1204,6 +1269,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_forward_message(vo
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_JOIN_CALL
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_JOIN_CALL
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_join_call(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_KEYWORDS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_KEYWORDS
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_keywords(void
     
 );
 #endif
@@ -1351,6 +1422,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_remove_from_device
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REMOVE_KEYWORD
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REMOVE_KEYWORD
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_remove_keyword(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REMOVE_MEMBER
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REMOVE_MEMBER
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_remove_member(void
@@ -1441,6 +1518,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_locked(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_NOTIFICATION_LEVEL
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_NOTIFICATION_LEVEL
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_PINNED
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_PINNED
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_pinned(void
@@ -1510,6 +1593,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_start_over(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_START_SHARING_LOCATION
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_START_SHARING_LOCATION
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_start_sharing_location(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_STILL_UNREAD
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_STILL_UNREAD
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_still_unread(void
     
 );
 #endif

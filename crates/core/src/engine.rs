@@ -11,7 +11,7 @@
 //!   and its operation retried in the next epoch.
 
 use messenger_protocol::{
-    api::{Cursor, FetchRequest, MailboxBatch, MessageKind, PostMessage, MAX_WAKE_TOKENS},
+    api::{Cursor, FetchRequest, MailboxBatch, MessageKind, PostMessage},
     padding,
     v1::{content::Body, group_meta::Kind, Content, GroupMeta, MemberIdentity},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
@@ -36,6 +36,7 @@ use crate::{
     keys,
     location::apply_location,
     media::{self, MAX_ATTACHMENTS},
+    mentions,
     mls::{self as group_ops},
     profile::{apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
@@ -117,6 +118,7 @@ impl Client {
         if let Err(e) = self.add_linked_devices() {
             log::warn!("adding a linked device to our chats failed, will retry: {e}");
         }
+        self.ask_for_settings()?;
         self.tend_calls()?;
         self.retry_ops()?;
         self.flush()?;
@@ -166,6 +168,7 @@ impl Client {
             }
             Err(e) => log::warn!("folding merged chats: {e}"),
         }
+        self.with_tx(|ctx| store::catch_up_read(ctx.conn))?;
         report.pending_outbox = store::outbox_len(&self.lock()?.conn)?;
         report.unsent_media = store::unsent_media(&self.lock()?.conn)?.len() as u32;
         for list in [&mut report.updated_conversations, &mut report.typing_changed, &mut report.locations_changed] {
@@ -229,11 +232,10 @@ impl Client {
                     wake = match &row.content_id {
                         _ if row.ring => store::ring_tokens(&state.conn, &row.conversation_id, me)?,
                         Some(content_id) => {
-                            store::wake_tokens_for_message(&state.conn, &row.conversation_id, content_id)?
+                            store::wake_tokens_for_message(&state.conn, &row.conversation_id, content_id, me)?
                         }
                         None => store::wake_tokens(&state.conn, &row.conversation_id)?,
                     };
-                    wake.truncate(MAX_WAKE_TOKENS);
                 }
                 let post = PostMessage {
                     client_msg_id: row.client_msg_id.clone(),
@@ -243,7 +245,7 @@ impl Client {
                     wake,
                     ring: row.ring,
                 };
-                match self.api.post(mailbox, &post)? {
+                match self.post_and_wake(mailbox, post)? {
                     PostResult::Accepted(seq) => {
                         if kind == MessageKind::Commit {
                             self.checkpoint("commit-accepted")?;
@@ -1339,20 +1341,16 @@ fn apply_content(
                         store::insert_attachment(ctx.conn, &row)?;
                     }
                 }
-                // In a group, a reply in a thread is for the people following
-                // it; the others see it counted under the thread's first message.
-                let for_us = match &thread_root {
-                    Some(root) if root_known && conv.kind == conversation_kind::GROUP => {
-                        store::follows_thread(ctx.conn, &conv.id, root)?
-                    }
-                    _ => true,
-                };
-                store::touch_conversation(ctx.conn, &conv.id, (for_us && !ours) as i64)?;
+                // In a group, a reply in a thread counts only for the people
+                // it's for; the others see it under the thread's first message.
+                let counts = conv.kind != conversation_kind::GROUP
+                    || mentions::received(ctx, conv, &content.id, (&text.text, &text.mentions), root_known, ours)?;
+                store::touch_conversation(ctx.conn, &conv.id, (counts && !ours) as i64)?;
                 // Writing in the chat on another device means it was read there.
                 if ours && thread_root.is_none() {
-                    store::mark_read(ctx.conn, &conv.id)?;
+                    store::mark_read(ctx.conn, &conv.id, None)?;
                 }
-                if !for_us || ours {
+                if !counts || ours {
                     store::set_notified(ctx.conn, &conv.id, &content.id)?;
                 }
             }
@@ -1374,7 +1372,10 @@ fn apply_content(
             Ok(Effects::changed())
         }
         Some(Body::Edit(edit)) if valid_target(&edit.target) && edit.text.len() <= MAX_TEXT_BYTES => {
-            store::edit_message(ctx.conn, &conv.id, &edit.target, &sender.account_id, &edit.text)?;
+            if store::edit_message(ctx.conn, &conv.id, &edit.target, &sender.account_id, &edit.text)? {
+                let ours = sender.account_id == ctx.account.account_id;
+                mentions::edited(ctx, conv, &edit.target, (&edit.text, &edit.mentions), ours)?;
+            }
             Ok(Effects::changed())
         }
         Some(Body::Delete(delete)) if valid_target(&delete.target) => {

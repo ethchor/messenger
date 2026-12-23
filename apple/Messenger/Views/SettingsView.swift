@@ -379,6 +379,10 @@ private struct NotificationsSection: View {
         }
         .task { await notifications.refreshAuthorization() }
         KitFoot("App lock doesn’t cover notifications. Hide names and messages to keep your chats behind the lock.")
+        KitCard {
+            KitLink(label: "Keywords", hint: "Words that count as a mention of you in a group") { KeywordsView() }
+        }
+        .padding(.vertical, 4)
         if notifications.enabled {
             KitCard {
                 delivery
