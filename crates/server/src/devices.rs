@@ -23,7 +23,7 @@ use messenger_protocol::{
     b64, normalize_username, DEVICE_ID_LEN, LINK_ID_LEN, MAILBOX_ID_LEN, MAX_DEVICES,
 };
 
-use crate::{auth, db, ApiError, AppState};
+use crate::{auth, db, key_packages, ApiError, AppState};
 
 /// Largest link bundle: account details, settings and a history archive's key
 /// and address (the archive itself is a file).
@@ -77,8 +77,7 @@ pub(crate) async fn claim_device_key_packages(
                 db::account_by_username(conn, &username)?.ok_or_else(|| ApiError::not_found("no such user"))?;
             let mut devices = Vec::new();
             for device in db::devices(conn, &account.account_id)? {
-                let one_time = state.limits.one_time_key_package(&device.device_id);
-                if let Some(key_package) = db::claim_key_package(conn, &device.device_id, one_time)? {
+                if let Some(key_package) = key_packages::claim(conn, state, &device.device_id)? {
                     devices.push(DeviceKeyPackage { device: info(device, false), key_package });
                 }
             }
@@ -108,8 +107,7 @@ pub(crate) async fn claim_device_key_package(
             let account =
                 db::account_by_username(conn, &username)?.ok_or_else(|| ApiError::not_found("no such user"))?;
             db::device(conn, &account.account_id, &device_id)?.ok_or_else(|| ApiError::not_found("no such device"))?;
-            let one_time = state.limits.one_time_key_package(&device_id);
-            let key_package = db::claim_key_package(conn, &device_id, one_time)?.ok_or_else(|| {
+            let key_package = key_packages::claim(conn, state, &device_id)?.ok_or_else(|| {
                 ApiError::new(StatusCode::NOT_FOUND, error_code::NO_KEY_PACKAGES, "device has no key packages left")
             })?;
             Ok(Json(KeyPackageResponse { key_package }))

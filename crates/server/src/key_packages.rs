@@ -6,9 +6,13 @@ use messenger_protocol::{v1::MemberIdentity, CIPHERSUITE_ID};
 use openmls::prelude::{BasicCredential, KeyPackageIn, ProtocolVersion};
 use openmls_traits::types::Ciphersuite;
 use prost::Message;
+use rusqlite::Connection;
 use tls_codec::DeserializeBytes;
 
-use crate::db::Account;
+use crate::{
+    db::{self, Account},
+    AppState,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum KeyPackageError {
@@ -57,4 +61,16 @@ pub fn validate(
         return Err(KeyPackageError::LastResortMismatch);
     }
     Ok(())
+}
+
+/// Takes a key package to add the device with (used up, unless it's the
+/// last-resort one).
+pub fn claim(conn: &mut Connection, state: &AppState, device_id: &[u8]) -> rusqlite::Result<Option<Vec<u8>>> {
+    let one_time = state.limits.one_time_key_package(device_id);
+    // They were checked when they came in; what's left to go wrong is that
+    // they have expired since.
+    db::claim_key_package(conn, device_id, one_time, |data| {
+        KeyPackageIn::tls_deserialize_exact_bytes(data)
+            .is_ok_and(|key_package| key_package.validate(&state.crypto, ProtocolVersion::Mls10).is_ok())
+    })
 }
