@@ -80,8 +80,11 @@ private struct HoldsLinks: ViewModifier {
                         Color.clear
                             .frame(width: place.rect.width, height: place.rect.height)
                             .contentShape(Rectangle())
-                            .onTapGesture { openURL(place.url) }
-                            .onLongPressGesture(minimumDuration: 0.43) { hand.hold(place.url) }
+                            // One gesture for both. As two, on a text the
+                            // hold never came: it always counted as a tap.
+                            .gesture(LongPressGesture(minimumDuration: 0.43)
+                                .onEnded { _ in hand.hold(place.url) }
+                                .exclusively(before: TapGesture().onEnded { openURL(place.url) }))
                             .offset(x: place.rect.minX, y: place.rect.minY)
                     }
                 }

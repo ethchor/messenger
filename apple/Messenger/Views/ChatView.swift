@@ -367,8 +367,11 @@ struct ChatView: View {
             // As designed: by the back button, not in the middle.
             ChatHeaderItem {
                 if underGlass {
-                    // What the back button and the call buttons leave.
-                    AtMost(width: width - (!canCall ? 86 : conversation?.kind == .group ? 158 : 200)) {
+                    // What the back button and the call buttons leave. Room for
+                    // those is kept from the start: they come a moment later,
+                    // and where a long name took it they'd be put away in a
+                    // menu.
+                    AtMost(width: width - (conversation?.kind == .group ? 158 : 200)) {
                         ChatHeader(conversation: conversation, typing: !typingNames.isEmpty, people: people, pill: true) { showInfo = true }
                     }
                 } else {
