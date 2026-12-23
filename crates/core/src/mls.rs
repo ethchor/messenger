@@ -6,7 +6,8 @@ use messenger_protocol::{
 };
 use openmls::prelude::{
     CredentialType, Extension, ExtensionType, Extensions, GroupContext, GroupId, KeyPackage, KeyPackageIn,
-    LeafNodeIndex, MlsGroup, MlsGroupJoinConfig, ProtocolVersion, RequiredCapabilitiesExtension, UnknownExtension,
+    KeyPackageVerifyError, LeafNodeIndex, MlsGroup, MlsGroupJoinConfig, MlsMessageBodyIn, MlsMessageIn,
+    ProtocolVersion, RequiredCapabilitiesExtension, StagedWelcome, UnknownExtension,
     PURE_CIPHERTEXT_WIRE_FORMAT_POLICY,
 };
 use openmls_basic_credential::SignatureKeyPair;
@@ -150,6 +151,34 @@ pub fn check_members(group: &MlsGroup) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Opens an invitation, without storing anything yet, even one to a group of
+/// an id we already have: whether that one may be replaced is the caller's to
+/// decide.
+///
+/// The dates in the members' keys aren't checked. They say how long someone
+/// can be added with that key, and whoever added them looked. A chat outlives
+/// them, so checking here would keep new people and devices out of old chats.
+pub fn open_invitation(provider: &Provider<'_>, payload: &[u8]) -> Result<StagedWelcome> {
+    let message = MlsMessageIn::tls_deserialize_exact_bytes(payload).map_err(mls)?;
+    let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
+        return Err(Error::Mls("not a Welcome".into()));
+    };
+    StagedWelcome::build_from_welcome(provider, &join_config(), welcome)
+        .map_err(mls)?
+        .skip_lifetime_validation()
+        .replace_old_group()
+        .build()
+        .map_err(mls)
+}
+
+/// Whether a key package has nothing wrong with it but its age: its device
+/// hasn't been online for months, so it can't be added until it has.
+pub fn has_expired(crypto: &openmls_libcrux_crypto::CryptoProvider, bytes: &[u8]) -> bool {
+    KeyPackageIn::tls_deserialize_exact_bytes(bytes).is_ok_and(|key_package| {
+        matches!(key_package.validate(crypto, ProtocolVersion::Mls10), Err(KeyPackageVerifyError::LifetimeError(_)))
+    })
 }
 
 /// Parses and verifies a key package, and checks it belongs to the directory

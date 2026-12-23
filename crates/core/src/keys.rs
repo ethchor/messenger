@@ -20,8 +20,12 @@ pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_256_XWING_CHACHA20POLY1305
 /// Key packages kept on the server; topped up when fewer remain.
 pub const KEY_PACKAGE_TARGET: usize = 20;
 pub const KEY_PACKAGE_LOW_WATER: u32 = 8;
-/// Key packages expire after four weeks; last-resort ones are refreshed too.
-const KEY_PACKAGE_LIFETIME_SECS: u64 = 28 * 24 * 3600;
+/// Key packages last twelve weeks, though new ones take their place every two.
+/// Someone who was away checks this date when they read the change that brought
+/// a person in, and if it has passed they can't follow the chat any more. So
+/// the ten weeks left have to be longer than a server keeps messages (30 days,
+/// unless whoever runs it says otherwise).
+const KEY_PACKAGE_LIFETIME_SECS: u64 = 12 * 7 * 24 * 3600;
 
 pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {
     let mut buf = [0u8; N];
