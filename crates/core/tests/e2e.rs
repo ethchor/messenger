@@ -2663,6 +2663,7 @@ fn a_missing_preview_is_made_by_the_reader() {
     alice.send_text(&chat, "one youtu.be/abc", None).unwrap();
     alice.send_text(&chat, "two example.com/page", None).unwrap();
     alice.send_text(&chat, "three `youtu.be/abc`", None).unwrap();
+    alice.send_text(&chat, "four amzn.to/abc", None).unwrap();
     settle(&[&alice, &bob]);
     let id = |text: &str| bob.messages(&chat, 500).unwrap().into_iter().find(|m| m.text == text).unwrap().id;
     let one = id("one youtu.be/abc");
@@ -2673,8 +2674,9 @@ fn a_missing_preview_is_made_by_the_reader() {
     bob.set_link_previews(true).unwrap();
     assert!(!preview_with(&bob, &chat, "one youtu.be/abc").unwrap().from_page);
 
-    // Never for a site that could be the sender's, nor for a link in code.
-    for text in ["two example.com/page", "three `youtu.be/abc`"] {
+    // Never for a site that could be the sender's, for a link in code, or for
+    // one that counts who opens it.
+    for text in ["two example.com/page", "three `youtu.be/abc`", "four amzn.to/abc"] {
         assert_eq!(bob.read_link_of(&chat, &id(text)).unwrap(), None, "{text}");
     }
 

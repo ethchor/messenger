@@ -112,6 +112,55 @@ const AMAZON: &[&str] = &[
     "ae", "sa", "eg", "sg", "com.au", "com.tr", "co.za",
 ];
 
+/// Short addresses of these sites that count who opens them, and when, for
+/// whoever made them (amzn.to is Bitly's), or that may.
+const COUNTED: &[&str] = &[
+    "a.co",
+    "amzn.eu",
+    "amzn.in",
+    "amzn.to",
+    "dl.flipkart.com",
+    "fb.me",
+    "ig.me",
+    "link.zomato.com",
+    "lnkd.in",
+    "on.soundcloud.com",
+    "pin.it",
+    "spotify.app.link",
+    "spotify.link",
+    "t.snapchat.com",
+    "vm.tiktok.com",
+    "vt.tiktok.com",
+    "zoma.to",
+];
+
+/// Where to read about a link that someone was only sent. `None` if it isn't
+/// on a site we know, or if opening it can be counted for whoever sent it.
+/// What follows the "?" is left out unless it says which page it is: that's
+/// where affiliates are named, and whoever passed the link on.
+pub(crate) fn for_a_reader(address: &str) -> Option<String> {
+    let at = Address::new(address);
+    let site = at.site();
+    if site == Site::Web || at.is_counted() {
+        return None;
+    }
+    let needed: &[&str] = match site {
+        Site::YouTube | Site::YouTubeMusic => &["v", "list"],
+        Site::Facebook => &["v", "id", "fbid", "story_fbid"],
+        Site::AppleMusic => &["i"],
+        Site::GooglePlay => &["id"],
+        Site::GoogleDocs | Site::GoogleSheets | Site::GoogleSlides | Site::GoogleForms | Site::GoogleDrive => {
+            &["id", "resourcekey"]
+        }
+        Site::Wikipedia => &["title", "curid", "oldid"],
+        _ => &[],
+    };
+    let query: Vec<String> =
+        needed.iter().filter_map(|name| at.value(name).map(|value| format!("{name}={value}"))).collect();
+    let page = address.split(['?', '#']).next().unwrap_or(address);
+    Some(if query.is_empty() { page.to_string() } else { format!("{page}?{}", query.join("&")) })
+}
+
 /// An address, taken apart. They come from `links::find`, so they're whole
 /// and in plain ASCII.
 pub(crate) struct Address<'a> {
@@ -135,6 +184,11 @@ impl<'a> Address<'a> {
             path: path.split('/').filter(|p| !p.is_empty()).collect(),
             query,
         }
+    }
+
+    /// Whether opening it can be counted for whoever made it.
+    pub fn is_counted(&self) -> bool {
+        COUNTED.contains(&self.host)
     }
 
     /// One value from the query, still percent-encoded.
@@ -563,6 +617,30 @@ fn phone(number: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What's asked for someone who was only sent the link tells its sender
+    /// nothing.
+    #[test]
+    fn a_reader_asks_for_the_page_alone() {
+        for (address, asked) in [
+            ("https://youtu.be/abc?si=whoever", "https://youtu.be/abc"),
+            ("https://www.youtube.com/watch?pp=x&v=abc&t=10s", "https://www.youtube.com/watch?v=abc"),
+            ("https://www.amazon.in/dp/B0CHX1W1XY?tag=someone-21#reviews", "https://www.amazon.in/dp/B0CHX1W1XY"),
+            ("https://open.spotify.com/track/1?si=whoever", "https://open.spotify.com/track/1"),
+            ("https://music.apple.com/us/album/a/1?i=2&ct=whoever", "https://music.apple.com/us/album/a/1?i=2"),
+            (
+                "https://play.google.com/store/apps/details?id=com.a&referrer=whoever",
+                "https://play.google.com/store/apps/details?id=com.a",
+            ),
+            ("https://github.com/rust-lang/rust", "https://github.com/rust-lang/rust"),
+            ("https://maps.app.goo.gl/abc?g_st=ic", "https://maps.app.goo.gl/abc"),
+        ] {
+            assert_eq!(for_a_reader(address).as_deref(), Some(asked));
+        }
+        for address in ["https://amzn.to/abc", "https://lnkd.in/abc", "https://example.com/", "https://bit.ly/abc"] {
+            assert_eq!(for_a_reader(address), None, "{address}");
+        }
+    }
 
     #[test]
     fn an_address_says_which_site_and_what() {

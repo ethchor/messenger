@@ -160,7 +160,7 @@ struct SelectableWords: UIViewRepresentable {
         view.attributedText = text
         view.tintColor = tint
         view.alwaysBounceVertical = false
-        let menu = UIEditMenuInteraction(delegate: nil)
+        let menu = UIEditMenuInteraction(delegate: context.coordinator)
         view.addInteraction(menu)
         Task { @MainActor in
             // Once it's in the window: nothing can be chosen before that.
@@ -169,14 +169,24 @@ struct SelectableWords: UIViewRepresentable {
             view.selectAll(nil)
             // The menu comes by itself only after a touch.
             try? await Task.sleep(for: .milliseconds(250))
-            guard view.window != nil, let all = view.selectedTextRange else { return }
-            let first = view.firstRect(for: all)
-            menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: first.midX, y: first.minY)))
+            guard view.window != nil else { return }
+            let over = UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: view.bounds.midX, y: 0))
+            over.preferredArrowDirection = .down
+            menu.presentEditMenu(with: over)
         }
         return view
     }
 
     func updateUIView(_ view: UITextView, context: Context) {}
+
+    func makeCoordinator() -> MenuPlace { MenuPlace() }
+
+    /// Keeps the menu off the words.
+    final class MenuPlace: NSObject, UIEditMenuInteractionDelegate {
+        func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {
+            interaction.view?.bounds.insetBy(dx: 0, dy: -10) ?? .null
+        }
+    }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         let width = min(proposal.width ?? 276, 276)

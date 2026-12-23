@@ -383,7 +383,7 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             #endif
             if canCall {
-                CallButtonItems(name: chatName, isGroup: conversation?.kind == .group, call: call)
+                CallButtonItems(name: chatName, isGroup: conversation?.kind == .group, tint: underGlass ? Palette.text : nil, call: call)
             }
             #if os(macOS)
             DetailsButtonItem { showInfo.toggle() }
@@ -1484,6 +1484,8 @@ struct DetailsButtonItem: ToolbarContent {
 struct CallButtonItems: ToolbarContent {
     let name: String
     var isGroup = false
+    /// Like the back button beside them, where they're on glass.
+    var tint: Color?
     let call: (_ video: Bool) -> Void
 
     var body: some ToolbarContent {
@@ -1500,7 +1502,7 @@ struct CallButtonItems: ToolbarContent {
                         Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
                     }
                 }
-                .tint(Palette.text)
+                .tint(tint)
                 .accessibilityLabel("Call \(name)")
             } else {
                 buttons
@@ -1518,7 +1520,7 @@ struct CallButtonItems: ToolbarContent {
 
     private func button(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Label(label, systemImage: symbol) }
-            .tint(Palette.text)
+            .tint(tint)
             .help(label)
     }
 }

@@ -27,7 +27,7 @@ use crate::{
     formatting,
     links::{self, Link},
     pages::{self, words, Web, MAX_DESCRIPTION, MAX_TITLE},
-    sites::{Address, Site},
+    sites::{for_a_reader, Address, Site},
     store,
 };
 
@@ -106,15 +106,15 @@ impl Client {
         if link_to_preview(url).as_deref() != Some(url) {
             return Err(Error::InvalidInput("not a link".into()));
         }
-        Ok(read(url, &Web::new()))
+        Ok(draft(url, read(url, &Web::new())))
     }
 
     /// Reads the page behind the link in a message that came without a
     /// preview: whoever wrote it has them off, or it wasn't read in time.
     /// Only for the sites in `sites.rs`, and nothing else is contacted for it
-    /// (see `Web::known_sites`), so nobody can send a link to learn when it's
-    /// read, or where. Not for a message that vanishes. `None` when there's
-    /// nothing to read, or nothing was found.
+    /// (see `for_a_reader` there, and `Web::known_sites`), so that nobody can
+    /// send a link to learn when it's read, or where. Not for a message that
+    /// vanishes. `None` when there's nothing to read, or nothing was found.
     pub fn read_link_of(&self, conversation_id: &str, message_id: &str) -> Result<Option<LinkDraft>> {
         let conversation = self.chat_id(conversation_id)?;
         let content_id = parse_id(message_id)?;
@@ -127,10 +127,11 @@ impl Client {
         };
         // The one the message shows (see `shown`).
         let link = text.and_then(|text| links_in(&text).into_iter().next()).map(|link| link.address);
-        let Some(url) = link.filter(|url| Address::new(url).site() != Site::Web) else {
+        let Some((url, address)) = link.and_then(|url| for_a_reader(&url).map(|address| (url, address))) else {
             return Ok(None);
         };
-        Ok(Some(read(&url, &Web::known_sites())).filter(|draft| draft.preview.from_page))
+        let found = draft(&url, read(&address, &Web::known_sites()));
+        Ok(Some(found).filter(|draft| draft.preview.from_page))
     }
 
     /// Keeps what `read_link_of` found with its message, on this device only.
@@ -163,12 +164,15 @@ impl Client {
     }
 }
 
-/// What's behind `url`, or what its address tells when that says nothing.
-fn read(url: &str, web: &Web) -> LinkDraft {
-    let page = pages::read(url, &|address, want| web.get(address, want)).unwrap_or_else(|e| {
+fn read(address: &str, web: &Web) -> Option<pages::Page> {
+    pages::read(address, &|address, want| web.get(address, want)).unwrap_or_else(|e| {
         log::info!("no preview: {e}");
         None
-    });
+    })
+}
+
+/// What was found behind `url`, or what its address tells if that's nothing.
+fn draft(url: &str, page: Option<pages::Page>) -> LinkDraft {
     let mut preview = link_from_address(url);
     let Some(page) = page else {
         return LinkDraft { preview, picture: None };

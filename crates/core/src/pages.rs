@@ -157,10 +157,11 @@ impl Resolver for PublicOnly {
     }
 }
 
-/// Like `PublicOnly`, and only for the sites in `sites.rs`. On a site of
-/// their own, whoever sends a link could see when it's read and from which
-/// address. Being asked before every connection, it also stops a redirect to
-/// such a site, and a picture that is on one.
+/// Like `PublicOnly`, and only for the sites in `sites.rs`, without those of
+/// their short addresses that are counted. On a site of their own, whoever
+/// sends a link could see when it's read and from which address. Being asked
+/// before every connection, it also stops a redirect to such a site, and a
+/// picture that is on one.
 #[derive(Debug)]
 struct KnownOnly;
 
@@ -187,7 +188,6 @@ const THEIR_OWN: &[&str] = &[
     "fbcdn.net",
     "flixcart.com",
     "githubassets.com",
-    "googleusercontent.com",
     "gstatic.com",
     "hotstarext.com",
     "jtvnw.net",
@@ -209,18 +209,31 @@ const THEIR_OWN: &[&str] = &[
     "ytimg.com",
 ];
 
-/// The same, for hosts under a name that also has other people's pages.
+/// The same, for hosts under a name that also has other people's pages or
+/// machines, and where the short addresses of Google's maps lead.
 const THEIR_HOSTS: &[&str] = &[
     "avatars.githubusercontent.com",
-    "opengraph.githubassets.com",
+    "google.co.in",
+    "google.com",
+    "lh3.googleusercontent.com",
+    "lh4.googleusercontent.com",
+    "lh5.googleusercontent.com",
+    "lh6.googleusercontent.com",
+    "lh7-rt.googleusercontent.com",
+    "lh7-us.googleusercontent.com",
+    "play-lh.googleusercontent.com",
     "pps.whatsapp.net",
     "publish.x.com",
     "repository-images.githubusercontent.com",
+    "www.google.co.in",
+    "www.google.com",
 ];
 
 fn of_a_known_site(host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
-    Address::new(&format!("https://{host}/")).site() != Site::Web
+    let address = format!("https://{host}/");
+    let at = Address::new(&address);
+    (at.site() != Site::Web && !at.is_counted())
         || THEIR_HOSTS.contains(&&*host)
         || THEIR_OWN.iter().any(|own| host.strip_suffix(own).is_some_and(|rest| rest.is_empty() || rest.ends_with('.')))
 }
@@ -1133,6 +1146,9 @@ mod tests {
             "m.media-amazon.com",
             "scontent-del1-1.cdninstagram.com",
             "pps.whatsapp.net",
+            "maps.app.goo.gl",
+            "www.google.com",
+            "lh3.googleusercontent.com",
         ] {
             assert!(of_a_known_site(host), "{host}");
         }
@@ -1148,6 +1164,10 @@ mod tests {
             "sites.google.com",
             "bit.ly",
             "t.co",
+            "amzn.to",
+            "lnkd.in",
+            // Anyone's machine at Google has a name like this.
+            "10.20.30.40.bc.googleusercontent.com",
             "127.0.0.1",
             "[::1]",
             "",
