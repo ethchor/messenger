@@ -18,9 +18,9 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
-    is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client,
-    ConversationKind, ConversationSummary, LinkDraft, LocationFix, MessageStatus, MessageView, NewAttachment,
-    NewPreview, NotificationLevel, PrivacySettings, PushTarget,
+    is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
+    ConversationSummary, LinkDraft, LocationFix, MessageStatus, MessageView, NewAttachment, NewPreview,
+    NotificationLevel, PrivacySettings, PushTarget,
 };
 
 #[derive(Debug, Parser)]

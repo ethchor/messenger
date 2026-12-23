@@ -1686,6 +1686,12 @@ pub fn link_to_preview(text: String) -> Option<String> {
     core::link_to_preview(&text)
 }
 
+/// What an address tells by itself, to show while its page is being read.
+#[uniffi::export]
+pub fn link_from_address(url: String) -> LinkPreview {
+    core::link_from_address(&url).into()
+}
+
 /// The largest picture that goes along with a link, in bytes.
 #[uniffi::export]
 pub fn max_preview_picture() -> u32 {

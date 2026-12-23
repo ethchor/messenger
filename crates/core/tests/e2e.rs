@@ -2672,6 +2672,7 @@ fn a_links_preview_goes_where_its_message_goes() {
     mac.set_link_previews(true).unwrap();
     assert_eq!(preview_with(&mac, &chat, "look youtu.be/abc").unwrap().title, "A film");
     assert!(has_picture(&mac, &chat, "look youtu.be/abc"));
+    settle(&[&alice, &bob, &carol, &mac]);
 
     // An edit that keeps the link keeps the preview; one that doesn't, or
     // deleting the message, takes it away.
@@ -2682,6 +2683,7 @@ fn a_links_preview_goes_where_its_message_goes() {
     for client in [&alice, &bob, &mac] {
         assert!(preview_with(client, &chat, "watch youtu.be/abc").unwrap().from_page);
         assert_eq!(preview_with(client, &chat, "never mind"), None);
+        assert!(client.preview_picture(&chat, &sent).unwrap().is_some());
         assert!(client.preview_picture(&chat, &edited).unwrap().is_none());
         assert!(client.preview_picture(&chat, &deleted).unwrap().is_none());
     }

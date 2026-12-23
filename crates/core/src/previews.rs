@@ -106,7 +106,7 @@ impl Client {
             log::info!("no preview: {e}");
             None
         });
-        let mut preview = from_address(url);
+        let mut preview = link_from_address(url);
         let Some(page) = page else {
             return Ok(LinkDraft { preview, picture: None });
         };
@@ -271,7 +271,7 @@ pub(crate) fn in_chat(conn: &Connection, conversation_id: &[u8]) -> Result<Optio
 /// What to show with a message that has these links in its text.
 pub(crate) fn shown(links: &[Link], kept: Option<&Kept>) -> Option<LinkPreview> {
     let Some(kept) = kept.filter(|kept| links.iter().any(|link| link.address == kept.url)) else {
-        return links.first().map(|link| from_address(&link.address));
+        return links.first().map(|link| link_from_address(&link.address));
     };
     Some(LinkPreview {
         title: kept.title.clone(),
@@ -279,12 +279,12 @@ pub(crate) fn shown(links: &[Link], kept: Option<&Kept>) -> Option<LinkPreview> 
         width: kept.width,
         height: kept.height,
         from_page: true,
-        ..from_address(&kept.url)
+        ..link_from_address(&kept.url)
     })
 }
 
-/// What an address tells by itself.
-fn from_address(url: &str) -> LinkPreview {
+/// What an address tells by itself. Also for while its page is being read.
+pub fn link_from_address(url: &str) -> LinkPreview {
     let at = Address::new(url);
     LinkPreview {
         url: url.to_string(),
