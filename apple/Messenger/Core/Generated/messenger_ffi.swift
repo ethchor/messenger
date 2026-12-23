@@ -4019,8 +4019,8 @@ public struct MessageView: Equatable, Hashable {
     public var system: Bool
     public var text: String
     /**
-     * The text in pieces, when it mentions someone or uses one of our
-     * keywords: draw these instead. Otherwise empty.
+     * The text in pieces, when it mentions someone, uses one of our keywords
+     * or has a link in it: draw these instead. Otherwise empty.
      */
     public var runs: [TextRun]
     public var sentAtMs: Int64
@@ -4059,8 +4059,8 @@ public struct MessageView: Equatable, Hashable {
     // declare one manually.
     public init(id: String, sender: String, outgoing: Bool, system: Bool, text: String, 
         /**
-         * The text in pieces, when it mentions someone or uses one of our
-         * keywords: draw these instead. Otherwise empty.
+         * The text in pieces, when it mentions someone, uses one of our keywords
+         * or has a link in it: draw these instead. Otherwise empty.
          */runs: [TextRun], sentAtMs: Int64, status: MessageStatus, replyTo: ReplyPreview?, edited: Bool, deleted: Bool, reactions: [ReactionSummary], 
         /**
          * Our own messages: who has read them.
@@ -5065,6 +5065,11 @@ public struct TextRun: Equatable, Hashable {
      * our keywords. Stands out more, and not by colour alone.
      */
     public var forUs: Bool
+    /**
+     * A web address: where it goes, always http or https. Underlined, and
+     * opens when tapped.
+     */
+    public var link: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5075,10 +5080,15 @@ public struct TextRun: Equatable, Hashable {
         /**
          * It's what makes the message for us: our name, `@everyone`, or one of
          * our keywords. Stands out more, and not by colour alone.
-         */forUs: Bool) {
+         */forUs: Bool, 
+        /**
+         * A web address: where it goes, always http or https. Underlined, and
+         * opens when tapped.
+         */link: String?) {
         self.text = text
         self.mention = mention
         self.forUs = forUs
+        self.link = link
     }
 
     
@@ -5099,7 +5109,8 @@ public struct FfiConverterTypeTextRun: FfiConverterRustBuffer {
             try TextRun(
                 text: FfiConverterString.read(from: &buf), 
                 mention: FfiConverterOptionString.read(from: &buf), 
-                forUs: FfiConverterBool.read(from: &buf)
+                forUs: FfiConverterBool.read(from: &buf), 
+                link: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -5107,6 +5118,7 @@ public struct FfiConverterTypeTextRun: FfiConverterRustBuffer {
         FfiConverterString.write(value.text, into: &buf)
         FfiConverterOptionString.write(value.mention, into: &buf)
         FfiConverterBool.write(value.forUs, into: &buf)
+        FfiConverterOptionString.write(value.link, into: &buf)
     }
 }
 

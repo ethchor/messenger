@@ -179,13 +179,13 @@ struct MentionPicker: View {
 // MARK: - In a message
 
 extension MessageView {
-    /// The text, with its mentions bold and what's for us bolder and on
-    /// marigold.
+    /// The text, with its mentions bold, what's for us bolder and on marigold,
+    /// and its links underlined.
     var words: Text {
         words(font: .body)
     }
 
-    func words(font: Font) -> Text {
+    func words(font: Font, opensLinks: Bool = true) -> Text {
         guard !runs.isEmpty else { return Text(text) }
         var whole = AttributedString()
         for run in runs {
@@ -197,14 +197,25 @@ extension MessageView {
             } else if run.mention != nil {
                 piece.font = font.weight(.semibold)
             }
+            if let link = run.link {
+                piece.underlineStyle = .single
+                // No language: the system would hyphenate a long address, and
+                // the hyphen looks like part of it.
+                piece.languageIdentifier = "zxx"
+                if opensLinks { piece.link = URL(string: link) }
+            }
             whole.append(piece)
         }
         return Text(whole)
     }
 
-    /// The text as it's read out: a mention is the person's name.
+    /// The text as it's read out: a mention is the person's name, a link the
+    /// site it goes to.
     var spokenWords: String {
-        runs.isEmpty ? text : runs.map { $0.mention ?? $0.text }.joined()
+        runs.isEmpty ? text : runs.map { run in
+            if let site = run.link.flatMap({ URL(string: $0)?.host() }) { return "link to \(site)" }
+            return run.mention ?? run.text
+        }.joined()
     }
 }
 

@@ -116,6 +116,12 @@ Read receipts and typing indicators are application messages, encrypted like any
 - Every message knows whether it's unread, and a chat's count is how many are. A read mark to our other devices says how far we read (an epoch, and a number in that epoch's mailbox); one that's ahead of what a device has waits until it catches up.
 - Choices like these are settings (`settings.rs`): a kind, what it's about, a value and when it was changed. The last change wins, so our devices agree in whatever order they hear of them.
 
+## Links
+
+- Links aren't sent as anything special: each device finds them in the text it shows (`links.rs`). They open in the site's own app, or in the browser. Nothing is fetched before someone taps.
+- Only `http` and `https`, and `https` where the text doesn't say. An address written without either counts when its ending is a common one ("youtube.com", "wa.me/…"), so file names and "ok.in" don't.
+- A link opens the address you can read. Text with characters that hide or turn around what's written has no links, and neither does a site's name that mixes in letters from another alphabet, or anything that looks like an email address or a sign-in inside an address.
+
 ## Files
 
 Photos, videos, voice notes and other files travel outside MLS, as encrypted blobs on the server; the message that carries them holds what's needed to fetch and open them.

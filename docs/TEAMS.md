@@ -24,7 +24,7 @@ How things were in December 2026, before any of this:
 - A profile is a drawing or a photo, and people show as their usernames.
 - Mute (8 hours, a week, always) is the only say over notifications. It's applied on the device, after decrypting.
 - A text message names the wake token of every device in the chat, at most 100 (`MAX_WAKE_TOKENS`), cut in account-id order. About 50 people with a phone and a Mac each reach that, and past it the same people miss every push. A reply in a group thread already wakes only its followers (`wake_tokens_for_message`).
-- Search finds chats by name. Messages are drawn as plain text, so links can't be tapped.
+- Search finds chats by name. Messages are drawn as plain text; links in them can be tapped.
 - Vanish mode is for 1:1 chats only.
 - Someone added to a group can't read what came before. Profiles and wake tokens are shared again for them; nothing else is.
 
@@ -166,7 +166,7 @@ message Status {
 
   Each person's latest vote counts, from whichever of their devices. A poll has 2 to 10 options and can't be edited, since the votes would then be for something else; deleting it takes the votes along. Votes show who cast them: every MLS message proves its sender, so an anonymous poll would need a scheme of its own.
 - **Formatting** stays plain text with markers: `*bold*`, `_italic_`, `~strike~`, `` `code` ``, code blocks between ` ``` ` lines, `>` quotes, and `-` or `1.` lists, as in WhatsApp and Slack. The core parses it into spans the apps draw, so all three platforms agree, and older apps show the markers. The Mac takes ⌘B and ⌘I; phones offer them for selected text.
-- **Links** are found by the same parser and can be tapped.
+- **Links** can be tapped (built: [ARCHITECTURE.md](ARCHITECTURE.md#links)). The parser for formatting leaves them whole.
 - **Link previews** are off by default and made by the sender. Their device fetches the page and puts its title, description and a small picture in the message (`Text.preview = 9`), as Signal does. The site sees the sender's address; the people reading never contact it.
 
 ### Search, drafts, sending later, saved messages and reminders

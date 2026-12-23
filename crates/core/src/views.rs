@@ -9,6 +9,7 @@ use sha2::{Digest, Sha512};
 
 use crate::{
     client::{leaving, parse_id, Client},
+    links,
     media::{self, AttachmentKind},
     mentions::{self, NotificationLevel, TextRun},
     mls::{self as group_ops},
@@ -254,8 +255,8 @@ pub struct MessageView {
     /// Membership notices ("alice added bob").
     pub system: bool,
     pub text: String,
-    /// The text in pieces, when it mentions someone or uses one of our
-    /// keywords: draw these instead. Otherwise empty.
+    /// The text in pieces, when it mentions someone, uses one of our keywords
+    /// or has a link in it: draw these instead. Otherwise empty.
     pub runs: Vec<TextRun>,
     pub sent_at_ms: i64,
     pub status: MessageStatus,
@@ -778,7 +779,8 @@ impl<'a> MessageViews<'a> {
             }
         }
         let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
-        let runs = mentions::runs(&row.text, &found, &self.me, row.outgoing);
+        let links = if row.system { Vec::new() } else { links::find(&row.text) };
+        let runs = mentions::runs(&row.text, &found, &links, &self.me, row.outgoing);
         MessageView {
             runs,
             vanish: self.vanish.contains(&row.content_id),

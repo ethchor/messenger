@@ -14,6 +14,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{
     client::{Client, Ctx},
+    links::Link,
     mls::{self as group_ops},
     settings,
     store::{self, conversation_kind, ConversationRow},
@@ -68,6 +69,8 @@ pub struct TextRun {
     /// It's what makes the message for us: our name, `@everyone`, or one of
     /// our keywords.
     pub for_us: bool,
+    /// A web address: where it goes, always http or https (see links.rs).
+    pub link: Option<String>,
 }
 
 /// Someone in a group, as mentions need them.
@@ -181,7 +184,7 @@ fn check(text: &str, mentions: &[Mention], people: &[Person]) -> Vec<Found> {
 
 /// Letters of scripts written without spaces, or with endings joined on: a
 /// keyword in one is looked for anywhere.
-fn unspaced(c: char) -> bool {
+pub(crate) fn unspaced(c: char) -> bool {
     matches!(c,
         '\u{0E00}'..='\u{0EFF}' | '\u{1000}'..='\u{109F}' | '\u{1780}'..='\u{17FF}' // Thai, Lao, Burmese, Khmer
         | '\u{3040}'..='\u{30FF}' | '\u{3400}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}' // Japanese, Chinese
@@ -256,23 +259,36 @@ pub fn mention_being_typed(before_cursor: &str) -> Option<String> {
 }
 
 /// A text in pieces, for drawing. Empty when it has nothing special in it.
-pub(crate) fn runs(text: &str, found: &[Found], me: &[u8], outgoing: bool) -> Vec<TextRun> {
+pub(crate) fn runs(text: &str, found: &[Found], links: &[Link], me: &[u8], outgoing: bool) -> Vec<TextRun> {
+    let for_us = |f: &Found| match f.kind {
+        kind::PERSON => f.account_id == me,
+        _ => !outgoing,
+    };
+    // A link stays in one piece, to be tapped anywhere. A keyword in it still
+    // shows.
+    let within = |f: &Found, l: &Link| f.start < l.end && l.start < f.end();
+    let mut special: Vec<(usize, usize, TextRun)> = links
+        .iter()
+        .map(|l| {
+            let for_us = found.iter().any(|f| within(f, l) && for_us(f));
+            (l.start, l.end, TextRun { for_us, link: Some(l.address.clone()), ..Default::default() })
+        })
+        .collect();
+    special.extend(found.iter().filter(|f| !links.iter().any(|l| within(f, l))).map(|f| {
+        let mention = (f.kind != kind::KEYWORD).then(|| f.username.clone());
+        (f.start, f.end(), TextRun { mention, for_us: for_us(f), ..Default::default() })
+    }));
+    special.sort_by_key(|(start, ..)| *start);
+
     let mut runs = Vec::new();
     let mut at = 0;
-    for f in found {
-        let (Some(plain), Some(special)) = (text.get(at..f.start), text.get(f.start..f.end())) else { continue };
+    for (start, end, run) in special {
+        let (Some(plain), Some(special)) = (text.get(at..start), text.get(start..end)) else { continue };
         if !plain.is_empty() {
             runs.push(TextRun { text: plain.into(), ..Default::default() });
         }
-        runs.push(TextRun {
-            text: special.into(),
-            mention: (f.kind != kind::KEYWORD).then(|| f.username.clone()),
-            for_us: match f.kind {
-                kind::PERSON => f.account_id == me,
-                _ => !outgoing,
-            },
-        });
-        at = f.end();
+        runs.push(TextRun { text: special.into(), ..run });
+        at = end;
     }
     if !runs.is_empty() && at < text.len() {
         runs.push(TextRun { text: text[at..].into(), ..Default::default() });
@@ -650,11 +666,12 @@ mod tests {
     fn text_comes_back_in_pieces() {
         let team = people(&["maya", "sam"]);
         let text = "Hi @maya, ask @sam";
-        let pieces = runs(text, &find(text, &team), b"maya", false);
+        let pieces = runs(text, &find(text, &team), &[], b"maya", false);
         let run = |text: &str, mention: Option<&str>, for_us| TextRun {
             text: text.into(),
             mention: mention.map(Into::into),
             for_us,
+            link: None,
         };
         assert_eq!(
             pieces,
@@ -666,11 +683,39 @@ mod tests {
             ]
         );
         assert_eq!(pieces.iter().map(|p| p.text.as_str()).collect::<String>(), text);
-        assert_eq!(runs("nothing here", &[], b"maya", false), []);
+        assert_eq!(runs("nothing here", &[], &[], b"maya", false), []);
         // Our own @everyone isn't for us.
         let all = find("@everyone", &team);
-        assert!(runs("@everyone", &all, b"maya", false)[0].for_us);
-        assert!(!runs("@everyone", &all, b"maya", true)[0].for_us);
+        assert!(runs("@everyone", &all, &[], b"maya", false)[0].for_us);
+        assert!(!runs("@everyone", &all, &[], b"maya", true)[0].for_us);
+    }
+
+    #[test]
+    fn a_link_is_one_piece_whatever_is_in_it() {
+        // Each piece as [text], with @ for a mention, ! for us, > for a link.
+        let drawn = |text: &str, keywords: &[&str]| {
+            let mut found = find(text, &people(&["maya", "sam"]));
+            let words: Vec<String> = keywords.iter().map(|k| k.to_string()).collect();
+            found.extend(find_keywords(text, &words, &found));
+            found.sort_by_key(|f| f.start);
+            let pieces = runs(text, &found, &crate::links::find(text), b"maya", false);
+            assert!(pieces.is_empty() || pieces.iter().map(|p| p.text.as_str()).collect::<String>() == text);
+            let mark = |on: bool, mark: &'static str| if on { mark } else { "" };
+            pieces
+                .iter()
+                .map(|p| {
+                    let marks = [mark(p.mention.is_some(), "@"), mark(p.for_us, "!"), mark(p.link.is_some(), ">")];
+                    format!("[{}{}]", marks.concat(), p.text)
+                })
+                .collect::<String>()
+        };
+        assert_eq!(drawn("see example.com/a.", &[]), "[see ][>example.com/a][.]");
+        assert_eq!(drawn("https://example.com", &[]), "[>https://example.com]");
+        assert_eq!(drawn("@maya https://example.com @sam", &[]), "[@!@maya][ ][>https://example.com][ ][@@sam]");
+        // Our keyword in a link: all of it still opens, and it still shows.
+        assert_eq!(drawn("Github: github.com/x", &["github"]), "[!Github][: ][!>github.com/x]");
+        assert_eq!(drawn("https://example.com/?a=1&@maya", &[]), "[!>https://example.com/?a=1&@maya]");
+        assert_eq!(drawn("nothing here", &[]), "");
     }
 
     #[test]

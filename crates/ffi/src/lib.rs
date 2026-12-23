@@ -612,6 +612,9 @@ pub struct TextRun {
     /// It's what makes the message for us: our name, `@everyone`, or one of
     /// our keywords. Stands out more, and not by colour alone.
     pub for_us: bool,
+    /// A web address: where it goes, always http or https. Underlined, and
+    /// opens when tapped.
+    pub link: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -621,8 +624,8 @@ pub struct MessageView {
     pub outgoing: bool,
     pub system: bool,
     pub text: String,
-    /// The text in pieces, when it mentions someone or uses one of our
-    /// keywords: draw these instead. Otherwise empty.
+    /// The text in pieces, when it mentions someone, uses one of our keywords
+    /// or has a link in it: draw these instead. Otherwise empty.
     pub runs: Vec<TextRun>,
     pub sent_at_ms: i64,
     pub status: MessageStatus,
@@ -781,7 +784,11 @@ impl From<core::MessageView> for MessageView {
             outgoing: m.outgoing,
             system: m.system,
             text: m.text,
-            runs: m.runs.into_iter().map(|r| TextRun { text: r.text, mention: r.mention, for_us: r.for_us }).collect(),
+            runs: m
+                .runs
+                .into_iter()
+                .map(|r| TextRun { text: r.text, mention: r.mention, for_us: r.for_us, link: r.link })
+                .collect(),
             sent_at_ms: m.sent_at_ms,
             status: match m.status {
                 core::MessageStatus::Sending => MessageStatus::Sending,

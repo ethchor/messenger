@@ -629,6 +629,8 @@ internal fun MessageRow(
     }
     val clipboard = LocalClipboardManager.current
     val showToast = LocalShowToast.current
+    val context = LocalContext.current
+    val pressed = remember { PressedLink() }
     val mine = message.reactions.firstOrNull { it.mine }?.emoji
     val dark = isDark()
     val ink = LocalAppearance.current.ink
@@ -731,8 +733,17 @@ internal fun MessageRow(
                     border = if (message.deleted) androidx.compose.foundation.BorderStroke(1.dp, tones().secondary.copy(alpha = 0.6f)) else null,
                     modifier = Modifier
                         .widthIn(max = 300.dp)
+                        .linkActions(message, context)
+                        .then(with(pressed) { Modifier.forgetsLink() })
                         .combinedClickable(
-                            onClick = { if (message.outgoing && message.status == MessageStatus.FAILED) retrying = true },
+                            onClick = {
+                                val link = pressed.link
+                                if (link != null) {
+                                    openLink(context, link)
+                                } else if (message.outgoing && message.status == MessageStatus.FAILED) {
+                                    retrying = true
+                                }
+                            },
                             onLongClick = { if (!message.deleted) menuOpen = true },
                             // Double-tap: a heart, with a little burst of them.
                             onDoubleClick = {
@@ -830,7 +841,8 @@ internal fun MessageRow(
                                 if (message.deleted) AnnotatedString("Message deleted") else remember(message) { message.words() },
                                 color = textColor,
                                 fontStyle = if (message.deleted) FontStyle.Italic else FontStyle.Normal,
-                                modifier = Modifier.padding(start = 14.dp, end = 12.dp).spokenWords(message),
+                                onTextLayout = { pressed.layout = it },
+                                modifier = Modifier.padding(start = 14.dp, end = 12.dp).then(with(pressed) { Modifier.findsLink() }).spokenWords(message),
                             )
                         }
                         if (!timeOnPictures) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp))

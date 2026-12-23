@@ -49,6 +49,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -168,26 +169,35 @@ internal fun NotifyAllDialog(people: Int, onSend: () -> Unit, onDismiss: () -> U
 
 // ---- in a message ----
 
-/** The text, with its mentions bold and what's for us bolder and on marigold. */
+/** The text, with its mentions bold, what's for us bolder and on marigold, and its links underlined. */
 internal fun MessageView.words(): AnnotatedString {
     if (runs.isEmpty()) return AnnotatedString(text)
     return buildAnnotatedString {
         for (run in runs) {
+            val start = length
             when {
                 run.forUs -> withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = Palette.Ink, background = Palette.Marigold)) { append(run.text) }
                 run.mention != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(run.text) }
                 else -> append(run.text)
             }
+            run.link?.let { link ->
+                addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, length)
+                addStringAnnotation(LINK, link, start, length)
+            }
         }
     }
 }
 
-/** For TalkBack: a mention is read as the person's name. */
+/** For TalkBack: a mention is read as the person's name, a link as the site it goes to. */
 internal fun Modifier.spokenWords(message: MessageView): Modifier =
     if (message.runs.isEmpty()) {
         this
     } else {
-        semantics { contentDescription = message.runs.joinToString("") { it.mention ?: it.text } }
+        semantics {
+            contentDescription = message.runs.joinToString("") { run ->
+                run.link?.let { "link to ${siteOf(it)}" } ?: run.mention ?: run.text
+            }
+        }
     }
 
 // ---- on a chat ----
