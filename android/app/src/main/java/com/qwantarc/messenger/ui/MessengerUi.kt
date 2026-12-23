@@ -271,7 +271,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
     val pins = if (showsPinned) state.conversations.filter { it.pinned && !it.archived } else emptyList()
     val shown = state.conversations.filter { chat ->
         filter.includes(chat) &&
-            (q.isEmpty() || chat.title.contains(q, ignoreCase = true)) &&
+            state.profiles.isCalled(chat, q) &&
             !(showsPinned && chat.pinned && pins.isNotEmpty())
     }
     val t = tones()
@@ -299,7 +299,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     LazyColumn {
                         items(chats, key = { it.id }) { chat ->
                             Text(
-                                chat.title,
+                                state.profiles.nameOf(chat),
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.fillMaxWidth().clickable { model.sendCameraShot(chat.id) }.padding(vertical = 12.dp),
                             )
@@ -574,13 +574,19 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
     val largest = scale >= 1.6f
     val lastMessage = conversation.lastMessage
     val muted = conversation.mutedUntilMs != null
+    val profiles = LocalProfiles.current
+    val name = profiles.nameOf(conversation)
+    // How someone is: their status's emoji, behind their name.
+    val mood = if (conversation.kind == ConversationKind.DIRECT) profiles.statusOf(conversation.title)?.emoji.orEmpty() else ""
     val preview = when {
         conversation.leaving -> "Leaving…"
         // A locked chat keeps what's in it to itself.
         conversation.locked -> "Locked chat"
         lastMessage == null -> if (conversation.active) "No messages yet" else "This chat has ended"
-        conversation.kind == ConversationKind.GROUP && !conversation.lastSender.isNullOrEmpty() ->
-            if (conversation.lastInThread) "${conversation.lastSender} in a thread: $lastMessage" else "${conversation.lastSender}: $lastMessage"
+        conversation.kind == ConversationKind.GROUP && !conversation.lastSender.isNullOrEmpty() -> {
+            val sender = profiles.nameOf(conversation.lastSender!!)
+            if (conversation.lastInThread) "$sender in a thread: $lastMessage" else "$sender: $lastMessage"
+        }
         conversation.lastInThread -> "In a thread: $lastMessage"
         else -> lastMessage
     }
@@ -604,7 +610,7 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (largest) {
                 Text(
-                    conversation.title, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    if (mood.isEmpty()) name else "$name $mood", color = t.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
@@ -615,7 +621,7 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
             } else Row(verticalAlignment = Alignment.CenterVertically) {
               Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    conversation.title,
+                    name,
                     color = t.text,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -623,6 +629,7 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (mood.isNotEmpty()) Text(mood, fontSize = 14.sp, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
                 if (conversation.locked) Icon(Glyphs.Lock, null, Modifier.padding(start = 6.dp).size(13.dp), tint = t.secondary)
                 if (muted) Icon(Glyphs.BellSlash, null, Modifier.padding(start = 6.dp).size(13.dp), tint = t.secondary)
                 if (conversation.blocked) Icon(Glyphs.Hand, null, Modifier.padding(start = 6.dp).size(13.dp), tint = t.secondary)
@@ -690,7 +697,7 @@ fun Avatar(name: String, isGroup: Boolean = false, size: Int = 44, stamp: Boolea
     }
     val drawing = if (isGroup) null else avatarDrawing(profiles[name]?.avatar)
     val photo = if (isGroup) null else LocalProfilePhotos.current[name]
-    AvatarFace(drawing, ink, name.take(1).uppercase(), isGroup, size, stamp, photo)
+    AvatarFace(drawing, ink, initialOf(profiles.nameOf(name)), isGroup, size, stamp, photo)
 }
 
 /** A drawing, or a letter or a pair of figures, on an ink's pastel; round, or a stamp. */
@@ -911,7 +918,7 @@ private fun PinnedCards(
             val preview = when {
                 chat.locked -> "Locked chat"
                 last == null -> if (chat.active) "No messages yet" else "This chat has ended"
-                chat.kind == ConversationKind.GROUP && !chat.lastSender.isNullOrEmpty() -> "${chat.lastSender}: $last"
+                chat.kind == ConversationKind.GROUP && !chat.lastSender.isNullOrEmpty() -> "${state.profiles.nameOf(chat.lastSender!!)}: $last"
                 else -> last
             }
             val enter = remember { Animatable(0f) }
@@ -924,7 +931,7 @@ private fun PinnedCards(
                         .clip(RoundedCornerShape(26.dp))
                         .background(bg)
                         .combinedClickable(onClick = { onOpen(chat) }, onLongClick = { onLongClick(chat) })
-                        .semantics(mergeDescendants = true) { contentDescription = chat.title + (if (unread) ", ${chat.unread} unread" else "") + (if (chat.unreadForUs > 0u) ", ${chat.unreadForUs} for you" else "") + ". " + preview },
+                        .semantics(mergeDescendants = true) { contentDescription = state.profiles.nameOf(chat) + (if (unread) ", ${chat.unread} unread" else "") + (if (chat.unreadForUs > 0u) ", ${chat.unreadForUs} for you" else "") + ". " + preview },
                 ) {
                     key(shape) {
                         ShapeSticker(shape, Modifier.align(Alignment.TopEnd).padding(10.dp), size = 58.dp, delayMs = 150 + i * 80, phase = i * -0.7f)
@@ -945,7 +952,7 @@ private fun PinnedCards(
                             if (live) Box(Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp).graphicsLayer { scaleX = 2.2f; scaleY = 2.2f }) { PingDot() }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(chat.title, style = displayStyle(20.sp), color = Palette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(state.profiles.nameOf(chat), style = displayStyle(20.sp), color = Palette.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             if (live) Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF1F7A45)))
                                 Spacer(Modifier.width(5.dp))

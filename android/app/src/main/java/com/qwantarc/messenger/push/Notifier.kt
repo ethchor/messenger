@@ -88,7 +88,7 @@ object Notifier {
                 style.isGroupConversation = first.isGroup
                 style.conversationTitle = if (first.isGroup) first.title else null
                 for (note in items) {
-                    val sender = Person.Builder().setName(note.sender).setKey(note.sender).build()
+                    val sender = Person.Builder().setName(note.senderName).setKey(note.sender).build()
                     style.addMessage(note.preview, note.sentAtMs, sender)
                 }
                 builder.setStyle(style)

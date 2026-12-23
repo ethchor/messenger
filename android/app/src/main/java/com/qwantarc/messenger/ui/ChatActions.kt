@@ -48,9 +48,9 @@ sealed class ChatConfirm(val conversation: ConversationSummary) {
     class Delete(c: ConversationSummary) : ChatConfirm(c)
     class ExitGroup(c: ConversationSummary) : ChatConfirm(c)
 
-    val title: String
-        get() = when (this) {
-            is Block -> "Block ${conversation.title}?"
+    fun title(profiles: Profiles): String =
+        when (this) {
+            is Block -> "Block ${profiles.nameOf(conversation)}?"
             is Clear -> "Clear this chat?"
             is Delete -> if (conversation.kind == ConversationKind.GROUP) "Delete this group?" else "Delete this chat?"
             is ExitGroup -> "Exit ${conversation.title}?"
@@ -82,7 +82,7 @@ sealed class ChatConfirm(val conversation: ConversationSummary) {
 fun ChatConfirmDialog(confirm: ChatConfirm, model: AppViewModel, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(confirm.title) },
+        title = { Text(confirm.title(LocalProfiles.current)) },
         text = { Text(confirm.message) },
         confirmButton = {
             TextButton(onClick = {
@@ -116,6 +116,8 @@ fun ChatActionsMenu(
 ) {
     if (!expanded) return
     val t = tones()
+    val profiles = LocalProfiles.current
+    val name = profiles.nameOf(conversation)
     var muteOpen by remember { mutableStateOf(false) }
     var levelOpen by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<ChatConfirm?>(null) }
@@ -145,7 +147,7 @@ fun ChatActionsMenu(
                 Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Avatar(conversation.title, isGroup = conversation.kind == ConversationKind.GROUP, size = 52, stamp = true)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(conversation.title, style = displayStyle(21.sp), color = t.text, maxLines = 1)
+                        Text(name, style = displayStyle(21.sp), color = t.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(
                             if (conversation.kind == ConversationKind.GROUP) "Group · ${conversation.memberCount} members" else "@${conversation.title}",
                             fontSize = 13.5.sp, color = t.secondary, maxLines = 1,
@@ -155,7 +157,7 @@ fun ChatActionsMenu(
                 val c = confirm
                 if (c != null) {
                     Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(c.title, style = displayStyle(24.sp), color = t.text)
+                        Text(c.title(profiles), style = displayStyle(24.sp), color = t.text)
                         Text(c.message, fontSize = 15.sp, lineHeight = 22.sp, color = t.secondary)
                         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             androidx.compose.foundation.layout.Box(
@@ -231,9 +233,9 @@ fun ChatActionsMenu(
                                 ActionRow("Exit group", Glyphs.Exit, danger = true) { confirm = ChatConfirm.ExitGroup(conversation) }
                             }
                         } else if (conversation.blocked) {
-                            ActionRow("Unblock ${conversation.title}", Glyphs.Hand) { act { model.setBlocked(conversation.title, false) } }
+                            ActionRow("Unblock $name", Glyphs.Hand) { act { model.setBlocked(conversation.title, false) } }
                         } else {
-                            ActionRow("Block ${conversation.title}", Glyphs.Hand, danger = true) { confirm = ChatConfirm.Block(conversation) }
+                            ActionRow("Block $name", Glyphs.Hand, danger = true) { confirm = ChatConfirm.Block(conversation) }
                         }
                         ActionRow("Clear chat", Glyphs.Eraser, danger = true) { confirm = ChatConfirm.Clear(conversation) }
                         ActionRow("Delete chat", Glyphs.Trash, danger = true) { confirm = ChatConfirm.Delete(conversation) }

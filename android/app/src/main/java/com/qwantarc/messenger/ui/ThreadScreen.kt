@@ -100,7 +100,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Thread", fontWeight = FontWeight.SemiBold)
                         conversation?.let {
-                            Text(it.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(LocalProfiles.current.nameOf(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 },

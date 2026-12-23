@@ -49,6 +49,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -86,6 +87,7 @@ internal fun MentionPicker(field: TextFieldValue, whoIsHere: suspend () -> Menti
     val name = remember(field.text, field.selection) {
         if (field.selection.collapsed) mentionBeingTyped(field.text.substring(0, field.selection.start)) else null
     }
+    val profiles = LocalProfiles.current
     var here by remember { mutableStateOf(Mentionable()) }
     // Picked: "maya" needs no list again because "mayank" is here too.
     var picked by remember { mutableStateOf<String?>(null) }
@@ -93,7 +95,7 @@ internal fun MentionPicker(field: TextFieldValue, whoIsHere: suspend () -> Menti
     if (name == null || field.text == picked) return
     val everyone = here.everyone
     // Everyone comes last, so it isn't picked by accident.
-    val matches = here.people.filter { it.startsWith(name) } +
+    val matches = here.people.filter { it.startsWith(name) || profiles.isNamed(it, name) } +
         listOfNotNull(EVERYONE.takeIf { everyone != null && it.startsWith(name) })
     // The whole name is there: nothing left to pick.
     if (matches.isEmpty() || matches == listOf(name)) return
@@ -132,15 +134,23 @@ internal fun MentionPicker(field: TextFieldValue, whoIsHere: suspend () -> Menti
                 } else {
                     Avatar(person, size = 28, stamp = true)
                 }
+                val called = if (person == EVERYONE) person else profiles.bareNameOf(person)
                 Text(
-                    person, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = t.text,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    called, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = t.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
-                if (person == EVERYONE) Text("Notifies all $everyone", fontSize = 13.sp, color = t.secondary)
+                if (called != person) Text("@$person", fontSize = 13.sp, color = t.secondary, maxLines = 1)
+                if (person == EVERYONE) {
+                    Text("Notifies all $everyone", fontSize = 13.sp, color = t.secondary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                }
             }
         }
     }
 }
+
+/** Whether one of the words in someone's name starts with what's typed. */
+private fun Profiles.isNamed(username: String, typed: String): Boolean =
+    typed.isNotEmpty() && this[username]?.name.orEmpty().split(' ').any { it.plain().startsWith(typed.plain()) }
 
 /** The text with [person] where a name was being typed, and the cursor behind it. */
 private fun TextFieldValue.withMention(person: String): TextFieldValue {
@@ -168,26 +178,30 @@ internal fun NotifyAllDialog(people: Int, onSend: () -> Unit, onDismiss: () -> U
 
 // ---- in a message ----
 
-/** The text, with its mentions bold and what's for us bolder and on marigold. */
-internal fun MessageView.words(): AnnotatedString {
+/**
+ * The text, with its mentions bold and what's for us bolder and on marigold.
+ * A mention shows the name we know the person by.
+ */
+internal fun MessageView.words(profiles: Profiles): AnnotatedString {
     if (runs.isEmpty()) return AnnotatedString(text)
     return buildAnnotatedString {
         for (run in runs) {
+            val piece = run.mention?.let { "@" + profiles.nameOf(it) } ?: run.text
             when {
-                run.forUs -> withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = Palette.Ink, background = Palette.Marigold)) { append(run.text) }
-                run.mention != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(run.text) }
-                else -> append(run.text)
+                run.forUs -> withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = Palette.Ink, background = Palette.Marigold)) { append(piece) }
+                run.mention != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(piece) }
+                else -> append(piece)
             }
         }
     }
 }
 
 /** For TalkBack: a mention is read as the person's name. */
-internal fun Modifier.spokenWords(message: MessageView): Modifier =
+internal fun Modifier.spokenWords(message: MessageView, profiles: Profiles): Modifier =
     if (message.runs.isEmpty()) {
         this
     } else {
-        semantics { contentDescription = message.runs.joinToString("") { it.mention ?: it.text } }
+        semantics { contentDescription = message.runs.joinToString("") { run -> run.mention?.let { profiles.nameOf(it) } ?: run.text } }
     }
 
 // ---- on a chat ----

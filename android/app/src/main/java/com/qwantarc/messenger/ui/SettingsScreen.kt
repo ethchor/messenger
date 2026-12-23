@@ -116,6 +116,7 @@ private const val CONNECT_CLAUDE = "connect-claude"
 private const val CONNECTOR = "connector:" // + its id
 private const val RESET_IDENTITY = "reset-identity"
 private const val INVITE = "invite"
+private const val STATUS = "status:" // + the page it was opened from
 
 /** The pages the first page's rows open. */
 private val CATEGORIES = setOf(PROFILE, ACCOUNT, PRIVACY, SECURITY, CHATS, NOTIFICATIONS)
@@ -151,6 +152,10 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
         page.startsWith(CONNECTOR) -> ConnectorPage(page.removePrefix(CONNECTOR), state, model) { page = LINKED_DEVICES }
         page == RESET_IDENTITY -> ResetIdentityPage(model) { page = ACCOUNT }
         page == INVITE -> InvitePage(state, model) { page = MAIN }
+        page.startsWith(STATUS) -> {
+            val from = page.removePrefix(STATUS)
+            StatusPage(state, model, back = if (from == PROFILE) "Profile" else "You") { page = from }
+        }
         page == RECOVERY_KEY -> {
             val key = state.unconfirmedRecoveryKey
             // Confirming clears the key, which brings Settings back.
@@ -212,7 +217,7 @@ private fun MainPage(
         if (state.unconfirmedRecoveryKey != null) KitPill("Not written down", Kit.NotOk) else KitPill("Written down")
     }
     when (category) {
-        PROFILE -> KitPage("Profile", back) { ProfilePage(state, model) }
+        PROFILE -> KitPage("Profile", back) { ProfilePage(state, model) { open(STATUS + PROFILE) } }
         CHATS -> KitPage("Chats and appearance", back) { LookPage(state, model) }
         NOTIFICATIONS -> KitPage("Notifications", back) { NotificationsSection(appLockOn = lock.enabled) { open(KEYWORDS) } }
         PRIVACY -> KitPage("Privacy", back) {
@@ -291,7 +296,7 @@ private fun MainPage(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Text("You", style = displayStyle(30.sp), color = t.text, modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 4.dp).semantics { heading() })
-                MeCard(account.username, state.online, onEdit = { open(PROFILE) })
+                MeCard(account.username, state.online, onEdit = { open(PROFILE) }, onStatus = { open(STATUS + MAIN) })
                 KitLabel("Settings")
                 KitCard(radius = 24.dp, inset = 64.dp) {
                     CategoryRow("Chats and appearance", "Theme, ink, paper", appearance.ink.label, Glyphs.Palette, Palette.TileYellow) { open(CHATS) }
@@ -724,8 +729,10 @@ internal fun Group(inset: Dp = 0.dp, outer: Dp = 16.dp, radius: Dp = 20.dp, cont
  * same card (MeCard).
  */
 @Composable
-private fun MeCard(username: String, online: Boolean, onEdit: () -> Unit) {
+private fun MeCard(username: String, online: Boolean, onEdit: () -> Unit, onStatus: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val name = LocalProfiles.current.bareNameOf(username)
+    val named = name != username
     val ink = LocalAppearance.current.ink
     val card by androidx.compose.animation.animateColorAsState(
         if (ink == Ink.Marigold) Palette.Marigold else ink.pastel,
@@ -743,7 +750,7 @@ private fun MeCard(username: String, online: Boolean, onEdit: () -> Unit) {
         // A squash, then your picture full size.
         viewingMine = true
     }
-    if (viewingMine) AvatarViewer("@$username", LocalProfilePhotos.current[username], onDismiss = { viewingMine = false }) { side ->
+    if (viewingMine) AvatarViewer(if (named) name else "@$username", LocalProfilePhotos.current[username], onDismiss = { viewingMine = false }) { side ->
         Avatar(username, size = side.value.toInt(), stamp = true)
     }
     val shape = RoundedCornerShape(30.dp)
@@ -798,7 +805,8 @@ private fun MeCard(username: String, online: Boolean, onEdit: () -> Unit) {
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("@$username", color = Palette.Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.022).em, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(if (named) name else "@$username", color = Palette.Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.022).em, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    if (named) Text("@$username", color = Palette.Ink.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Row(
                         Modifier.heightIn(min = 26.dp).background(Color.White.copy(alpha = 0.7f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -809,6 +817,7 @@ private fun MeCard(username: String, online: Boolean, onEdit: () -> Unit) {
                     }
                 }
             }
+            MyStatusStrip(username, onStatus)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     Modifier

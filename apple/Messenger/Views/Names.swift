@@ -331,7 +331,7 @@ struct AboutYouCard: View {
         Task {
             problem = await model.setAbout(name: about.name, pronouns: about.pronouns, title: about.title)
             // As it was kept: without spaces around it, say.
-            if problem == nil { typed = saved }
+            if problem == nil, typed == about { typed = saved }
             saving = false
         }
     }

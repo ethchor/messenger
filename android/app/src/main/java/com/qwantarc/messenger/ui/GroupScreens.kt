@@ -179,6 +179,7 @@ fun GroupHeroCard(conversation: ConversationSummary, members: List<MemberView>, 
 @Composable
 fun GroupMembersCard(members: List<MemberView>, active: Boolean, onAdd: () -> Unit, onRemove: (MemberView) -> Unit) {
     val t = tones()
+    val profiles = LocalProfiles.current
     Text("Who's in", style = displayStyle(20.sp), color = t.text, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
     KitCard(radius = 24.dp) {
         if (active) {
@@ -202,15 +203,16 @@ fun GroupMembersCard(members: List<MemberView>, active: Boolean, onAdd: () -> Un
             ) {
                 Avatar(member.username, size = 42, stamp = true)
                 Column(Modifier.weight(1f)) {
-                    Text(if (member.isMe) "You" else member.username, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
-                    Text("@${member.username}", fontSize = 13.sp, color = t.secondary)
+                    Text(if (member.isMe) "You" else profiles.bareNameOf(member.username), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
+                    Text(profiles.handleAndTitle(member.username), fontSize = 13.sp, color = t.secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    PersonNow(member.username)
                 }
                 if (active && !member.isMe) {
                     Text(
                         "Remove", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = t.danger,
                         modifier = Modifier.clip(CircleShape).border(1.5.dp, t.line, CircleShape)
                             .clickable(role = Role.Button) { onRemove(member) }
-                            .semantics { contentDescription = "Remove ${member.username}" }
+                            .semantics { contentDescription = "Remove ${profiles.nameOf(member.username)}" }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     )
                 }
@@ -267,7 +269,8 @@ fun AddPeopleScreen(conversationId: String, already: List<String>, state: UiStat
     var error by remember { mutableStateOf<String?>(null) }
     val typed = query.trim().lowercase().removePrefix("@")
     val all = (state.conversations.filter { it.kind == ConversationKind.DIRECT && !it.blocked }.map { it.title }.filter { it !in already } + picked).distinct()
-    val shown = if (typed.isEmpty()) all else all.filter { it.contains(typed) }
+    val profiles = state.profiles
+    val shown = if (typed.isEmpty()) all else all.filter { profiles.isCalled(it, typed) }
     val people = if (isUsername(typed) && typed != state.account?.username && typed !in already && typed !in shown) shown + typed else shown
 
     FullScreen(onDismiss) {
@@ -279,7 +282,7 @@ fun AddPeopleScreen(conversationId: String, already: List<String>, state: UiStat
                     scope.launch {
                         try {
                             model.addMembers(conversationId, picked.toList())
-                            showToast(if (picked.size == 1) "${picked[0]} was added" else "${picked.size} people were added")
+                            showToast(if (picked.size == 1) "${profiles.nameOf(picked[0])} was added" else "${picked.size} people were added")
                             onDone()
                         } catch (e: Exception) {
                             error = e.userMessage
@@ -305,7 +308,7 @@ fun AddPeopleScreen(conversationId: String, already: List<String>, state: UiStat
                         ) {
                             Avatar(name, size = 44, stamp = true)
                             Column(Modifier.weight(1f)) {
-                                Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
+                                Text(profiles.bareNameOf(name), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
                                 Text("@$name", fontSize = 13.sp, color = t.secondary)
                             }
                             PickTick(on)

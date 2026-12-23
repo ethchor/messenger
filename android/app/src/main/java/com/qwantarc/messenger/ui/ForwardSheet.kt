@@ -69,7 +69,7 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
     var error by remember { mutableStateOf<String?>(null) }
     val q = query.trim().lowercase()
     val chats = state.conversations.filter { it.active && !it.blocked && it.id != conversationId && !it.vanishMode }
-        .filter { q.isEmpty() || it.title.lowercase().contains(q) }
+        .filter { state.profiles.isCalled(it, q) }
     val visual = message.attachments.count { it.kind == AttachmentKind.PHOTO || it.kind == AttachmentKind.VIDEO }
     val quote = when {
         message.text.isNotEmpty() -> message.text
@@ -80,7 +80,7 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
     }
     val label = when (picked.size) {
         0 -> "Pick a chat"
-        1 -> "Send to ${state.conversations.firstOrNull { it.id == picked[0] }?.title ?: "1 chat"}"
+        1 -> "Send to ${state.conversations.firstOrNull { it.id == picked[0] }?.let { state.profiles.nameOf(it) } ?: "1 chat"}"
         else -> "Send to ${picked.size} chats"
     }
 
@@ -128,7 +128,7 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Avatar(chat.title, isGroup = chat.kind == ConversationKind.GROUP, size = 40, stamp = true)
-                                Text(chat.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text(state.profiles.nameOf(chat), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
                                 PickTick(on)
                             }
                         }
@@ -139,7 +139,7 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
                         working = true
                         scope.launch {
                             try {
-                                val names = picked.mapNotNull { id -> state.conversations.firstOrNull { it.id == id }?.title }
+                                val names = picked.mapNotNull { id -> state.conversations.firstOrNull { it.id == id }?.let { state.profiles.nameOf(it) } }
                                 model.forward(conversationId, message.id, picked.toList())
                                 showToast("Forwarded to " + names.joinToString(", "))
                                 onDismiss()

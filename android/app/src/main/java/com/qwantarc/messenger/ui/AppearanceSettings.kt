@@ -77,13 +77,17 @@ fun ColumnScope.LookPage(state: UiState, model: AppViewModel) {
     )
 }
 
-/** You → Profile: how everyone sees you, the avatar style, and your colour. */
+/**
+ * You → Profile: how everyone sees you, what you say about yourself, the
+ * avatar style, and your colour.
+ */
 @Composable
-fun ColumnScope.ProfilePage(state: UiState, model: AppViewModel) {
+fun ColumnScope.ProfilePage(state: UiState, model: AppViewModel, onStatus: () -> Unit) {
     val appearance = LocalAppearance.current
     val avatar = avatarDrawing(state.myProfile?.avatar)
     val t = tones()
     ProfileHero(state.account?.username ?: "")
+    AboutYouCard(state, model, onStatus)
     AvatarStylePicker(state, model)
     KitPanel(spacing = 12.dp) {
         KitLabelRow("Your colour", appearance.ink.label)
@@ -103,6 +107,8 @@ private fun KitLabelRow(label: String, value: String) {
 /** The card at the top of Profile: your avatar big, your name, and four shapes. */
 @Composable
 private fun ProfileHero(username: String) {
+    val name = LocalProfiles.current.bareNameOf(username)
+    val named = name != username
     val ink = LocalAppearance.current.ink
     val card by androidx.compose.animation.animateColorAsState(
         if (ink == Ink.Marigold) Palette.Marigold else ink.pastel,
@@ -155,7 +161,11 @@ private fun ProfileHero(username: String) {
                     Avatar(username, size = 120, stamp = true)
                 }
             }
-            Text("@$username", style = displayStyle(28.sp, bold = true), color = Palette.Ink, maxLines = 1, modifier = Modifier.padding(top = 6.dp))
+            Text(
+                if (named) name else "@$username", style = displayStyle(28.sp, bold = true), color = Palette.Ink,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+            )
+            if (named) Text("@$username", color = Palette.Ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
             Text("This is how everyone sees you", color = Palette.Ink, fontSize = 13.5.sp)
         }
         ShapeSticker(ShapeKind.Heart, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 22.dp), size = 48.dp, delayMs = 80, tappable = true)

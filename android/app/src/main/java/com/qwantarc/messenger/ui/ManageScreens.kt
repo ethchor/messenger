@@ -103,7 +103,7 @@ import kotlinx.coroutines.launch
 fun SafetyNumbersScreen(state: UiState, model: AppViewModel, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val t = tones()
     val chats = state.conversations.filter { it.kind == ConversationKind.DIRECT && it.active }
-        .sortedWith(compareByDescending<com.qwantarc.messenger.core.ConversationSummary> { it.safetyChangedMs ?: 0L }.thenBy { it.title })
+        .sortedWith(compareByDescending<com.qwantarc.messenger.core.ConversationSummary> { it.safetyChangedMs ?: 0L }.thenBy { state.profiles.nameOf(it).plain() })
     val numbers = remember { mutableStateMapOf<String, SafetyNumber>() }
     LaunchedEffect(chats.map { it.id }) {
         chats.forEach { chat -> if (chat.id !in numbers) runCatching { model.safetyNumber(chat.id) }.getOrNull()?.let { numbers[chat.id] = it } }
@@ -154,7 +154,10 @@ fun SafetyNumbersScreen(state: UiState, model: AppViewModel, onBack: () -> Unit,
                         Avatar(chat.title, size = 44, stamp = true)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(chat.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1)
+                                Text(
+                                    state.profiles.nameOf(chat), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text,
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                                )
                                 chat.safetyChangedMs?.let { at ->
                                     Text(
                                         "Changed " + java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(at)),
@@ -191,6 +194,7 @@ fun SafetyNumberScreen(conversationId: String, title: String, state: UiState, mo
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) scanning = true }
     val card = Ink.byId(state.profiles[title]?.ink)?.card ?: Palette.TileSky
+    val name = state.profiles.nameOf(title)
     val me = state.account?.username ?: ""
     BackHandler { if (scanning) scanning = false else onBack() }
     KitPage("Safety number", onBack, back = "Back") {
@@ -205,7 +209,7 @@ fun SafetyNumberScreen(conversationId: String, title: String, state: UiState, mo
                 }
                 ShapeSticker(if (result == true) ShapeKind.Heart else ShapeKind.Seal, size = 34.dp, delayMs = 100)
             }
-            Face(title, title)
+            Face(title, name)
         }
         val n = number
         when {
@@ -252,7 +256,7 @@ fun SafetyNumberScreen(conversationId: String, title: String, state: UiState, mo
                     }
                     Column(Modifier.padding(end = 40.dp)) {
                         Text("It's a match!", style = displayStyle(19.sp), color = Color(0xFF0F3D24))
-                        Text("Just you and $title in this chat. Nobody in the middle.", fontSize = 13.5.sp, color = Color(0xFF0F3D24))
+                        Text("Just you and $name in this chat. Nobody in the middle.", fontSize = 13.5.sp, color = Color(0xFF0F3D24))
                     }
                 }
                 ShapeSticker(ShapeKind.Sparkle, Modifier.align(Alignment.TopEnd).padding(12.dp), size = 28.dp, delayMs = 100)
@@ -263,7 +267,7 @@ fun SafetyNumberScreen(conversationId: String, title: String, state: UiState, mo
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Color(0xFFFFD9D2)).border(2.dp, Palette.Ink, RoundedCornerShape(26.dp)).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("That's not $title's code", style = displayStyle(19.sp), color = Color(0xFF7A1A0E))
+                Text("That's not $name's code", style = displayStyle(19.sp), color = Color(0xFF7A1A0E))
                 Text("Scan the code on their phone, in your chat with them. If it still doesn't match, keep anything sensitive for when you meet.", fontSize = 13.5.sp, lineHeight = 19.sp, color = Color(0xFF7A1A0E))
             }
         }
@@ -297,7 +301,7 @@ fun SafetyNumberScreen(conversationId: String, title: String, state: UiState, mo
                                 .clip(CircleShape).background(Palette.Marigold),
                         )
                     }
-                    Text("Point at the code on $title's phone", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text("Point at the code on $name's phone", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
                     Box(
                         Modifier.height(44.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(role = Role.Button) { scanning = false }
                             .padding(horizontal = 20.dp),
@@ -432,7 +436,7 @@ fun BlockedScreen(model: AppViewModel, onBack: () -> Unit) {
                     ) {
                         Avatar(name, size = 42, stamp = true)
                         Column(Modifier.weight(1f)) {
-                            Text(name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
+                            Text(LocalProfiles.current.bareNameOf(name), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
                             Text("@$name", fontSize = 13.sp, color = t.secondary)
                         }
                         Text(
@@ -601,7 +605,7 @@ fun LiveLocationSheet(conversationId: String, state: UiState, model: AppViewMode
     val t = tones()
     val scope = rememberCoroutineScope()
     val showToast = LocalShowToast.current
-    val name = state.conversations.firstOrNull { it.id == conversationId }?.title ?: "them"
+    val name = state.conversations.firstOrNull { it.id == conversationId }?.let { state.profiles.nameOf(it) } ?: "them"
     var choice by remember { mutableStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
@@ -813,7 +817,7 @@ fun ChatPickerSheet(title: String, state: UiState, onDismiss: () -> Unit, onPick
     val t = tones()
     var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
-    val chats = state.conversations.filter { it.active && !it.blocked }.filter { q.isEmpty() || it.title.lowercase().contains(q) }
+    val chats = state.conversations.filter { it.active && !it.blocked }.filter { state.profiles.isCalled(it, q) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
@@ -840,7 +844,7 @@ fun ChatPickerSheet(title: String, state: UiState, onDismiss: () -> Unit, onPick
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Avatar(chat.title, isGroup = chat.kind == ConversationKind.GROUP, size = 40, stamp = true)
-                                Text(chat.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
+                                Text(state.profiles.nameOf(chat), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
                                 KitChevron()
                             }
                         }
