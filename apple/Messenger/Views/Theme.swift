@@ -396,6 +396,8 @@ enum Palette {
     static let vanishAccent = Color(rgb: 0xC9BDFF)
     /// Toggles that are on, and voice messages.
     static let green = Color(rgb: 0x5DC584)
+    /// Words about something going on now.
+    static let goingOn = Color(light: 0x2E9E5B, dark: 0x5DD08A)
     /// Unread badges: dark on light, marigold on dark.
     static let badge = Color(light: 0x141414, dark: 0xFFD23F)
     static let onBadge = Color(light: 0xFFD23F, dark: 0x141414)

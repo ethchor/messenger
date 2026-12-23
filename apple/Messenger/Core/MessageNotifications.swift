@@ -62,17 +62,24 @@ final class MessageNotifications: NSObject {
         super.init()
         // Before launch finishes, so tapping a notification that launched the app is seen.
         center.delegate = self
-        center.setNotificationCategories([UNNotificationCategory(
-            identifier: Self.callCategory,
-            actions: [
-                UNNotificationAction(identifier: Self.answerAction, title: "Answer", options: [.foreground]),
-                UNNotificationAction(identifier: Self.declineAction, title: "Decline", options: [.destructive]),
-            ],
-            intentIdentifiers: []
-        )])
+        func category(_ identifier: String, answer: String, decline: String) -> UNNotificationCategory {
+            UNNotificationCategory(
+                identifier: identifier,
+                actions: [
+                    UNNotificationAction(identifier: Self.answerAction, title: answer, options: [.foreground]),
+                    UNNotificationAction(identifier: Self.declineAction, title: decline, options: [.destructive]),
+                ],
+                intentIdentifiers: []
+            )
+        }
+        center.setNotificationCategories([
+            category(Self.callCategory, answer: "Answer", decline: "Decline"),
+            category(Self.groupCallCategory, answer: "Join", decline: "Not now"),
+        ])
     }
 
     private static let callCategory = "call"
+    private static let groupCallCategory = "group-call"
     nonisolated private static let answerAction = "answer"
     nonisolated private static let declineAction = "decline"
 
@@ -186,15 +193,17 @@ final class MessageNotifications: NSObject {
     }
 
     /// Someone's calling while the app isn't in front; in front, the call itself shows.
-    func showCall(_ id: String, from name: String) {
+    func showCall(_ ongoing: OngoingCall) {
         guard enabled else { return }
+        let call = ongoing.call
+        let what = call.video ? "video call" : "call"
         let content = UNMutableNotificationContent()
-        content.title = previews ? name : "Messenger"
-        content.body = "Incoming call"
+        content.title = previews ? ongoing.name : "Messenger"
+        content.body = call.isGroup && previews ? "\(call.startedBy) started a \(what)" : "Incoming \(what)"
         content.sound = .default
-        content.categoryIdentifier = Self.callCategory
-        content.userInfo = ["callId": id]
-        center.add(UNNotificationRequest(identifier: "call-\(id)", content: content, trigger: nil))
+        content.categoryIdentifier = call.isGroup ? Self.groupCallCategory : Self.callCategory
+        content.userInfo = ["callId": call.id]
+        center.add(UNNotificationRequest(identifier: "call-\(call.id)", content: content, trigger: nil))
     }
 
     func clearCall(_ id: String) {

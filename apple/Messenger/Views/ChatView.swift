@@ -35,6 +35,9 @@ struct ChatView: View {
     @State private var pull = VanishPullFeel()
 
     @State private var startOverProblem: String?
+    /// A call that waits for a yes, since it rings a whole group: whether
+    /// it's with video.
+    @State private var ringEveryone: Bool?
 
     private var inVanish: Bool { conversation?.vanishMode == true }
 
@@ -45,7 +48,20 @@ struct ChatView: View {
 
     /// Someone whose app takes no calls yet: the core says so when it's tried.
     private var canCall: Bool {
-        model.calls.offered && conversation?.kind == .direct && canSend && conversation?.blocked == false
+        model.calls.offered && canSend && conversation?.blocked == false
+    }
+
+    /// A call going on here without this device.
+    private var callGoingOn: CallView? {
+        model.calls.offered ? model.calls.elsewhere[conversationId] : nil
+    }
+
+    private func call(video: Bool) {
+        if conversation?.kind == .group, callGoingOn == nil {
+            ringEveryone = video
+        } else {
+            Task { await model.calls.start(conversationId, video: video) }
+        }
     }
 
     private var conversation: ConversationSummary? {
@@ -265,18 +281,25 @@ struct ChatView: View {
             ForwardSheet(conversationId: conversationId, message: message)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if !model.isOnline {
-                Label("No connection. Messages send when you're back", systemImage: "wifi.slash")
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(Color(rgb: 0x5A3E00))
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .background(Color(rgb: 0xFFE3A3), in: Capsule())
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 4)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+            VStack(spacing: 0) {
+                if !model.isOnline {
+                    Label("No connection. Messages send when you're back", systemImage: "wifi.slash")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Color(rgb: 0x5A3E00))
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(Color(rgb: 0xFFE3A3), in: Capsule())
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 4)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                if let going = callGoingOn {
+                    CallGoingOn(call: going) { call(video: going.video) }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.isOnline)
+        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: callGoingOn == nil)
         // Behind the header: dark in both modes, with the chat's own paper.
         .background {
             Group {
@@ -310,7 +333,7 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             #endif
             if canCall {
-                CallButtonItem(name: conversation?.title ?? "") { Task { await model.calls.start(conversationId) } }
+                CallButtonItems(name: conversation?.title ?? "", call: call)
             }
             #if os(macOS)
             DetailsButtonItem { showInfo.toggle() }
@@ -384,6 +407,12 @@ struct ChatView: View {
             try? await Task.sleep(nanoseconds: 6_500_000_000)
             await model.refreshTyping(conversationId)
         }
+        .alert("Call everyone in \(conversation?.title ?? "this group")?", isPresented: ringEveryoneShown, presenting: ringEveryone) { video in
+            Button(video ? "Video call" : "Call") { Task { await model.calls.start(conversationId, video: video) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("It rings for everyone who hasn't muted the group.")
+        }
         .alert("Edit message", isPresented: editingShown) {
             TextField("Message", text: $editText)
             Button("Save") {
@@ -407,6 +436,10 @@ struct ChatView: View {
             get: { model.openThread?.conversationId == conversationId ? model.openThread : nil },
             set: { model.openThread = $0 }
         )
+    }
+
+    private var ringEveryoneShown: Binding<Bool> {
+        Binding(get: { ringEveryone != nil }, set: { if !$0 { ringEveryone = nil } })
     }
 
     private var editingShown: Binding<Bool> {
@@ -1291,16 +1324,20 @@ struct DetailsButtonItem: ToolbarContent {
 }
 #endif
 
-/// Calls the other person, at the far end of the toolbar.
-struct CallButtonItem: ToolbarContent {
+/// Call the other person, or everyone in a group, at the far end of the toolbar.
+struct CallButtonItems: ToolbarContent {
     let name: String
-    let action: () -> Void
+    let call: (_ video: Bool) -> Void
 
     var body: some ToolbarContent {
-        ToolbarItem(placement: .primaryAction) {
-            Button(action: action) { Label("Call \(name)", systemImage: "phone") }
-                .help("Call \(name)")
+        ToolbarItemGroup(placement: .primaryAction) {
+            button("Video call \(name)", "video") { call(true) }
+            button("Call \(name)", "phone") { call(false) }
         }
+    }
+
+    private func button(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(label, systemImage: symbol) }.help(label)
     }
 }
 

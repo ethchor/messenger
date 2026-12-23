@@ -98,10 +98,7 @@ final class AppModel {
         location.onFix = { [weak self] fix in self?.sendLocation(fix) }
         notifications.onOpen = { [weak self] id, thread in self?.openFromNotification(id, thread: thread) }
         notifications.onPush = { [weak self] in Task { await self?.syncNow() } }
-        notifications.onCall = { [weak self] id, answer in
-            guard let calls = self?.calls else { return }
-            Task { if answer { await calls.answer(id) } else if calls.ongoing?.call.id == id { await calls.end() } }
-        }
+        notifications.onCall = { [weak self] id, answer in Task { await self?.calls.respond(to: id, answer: answer) } }
         calls.onError = { [weak self] message in self?.errorMessage = message }
         notifications.onToken = { [weak self] token in self?.sendPushToken(token) }
         // iOS can launch the app in the background for a location update,

@@ -186,8 +186,6 @@ struct RootView: View {
             case .ready:
                 #if os(iOS)
                 MainTabs()
-                    .safeAreaInset(edge: .top, spacing: 0) { CallBar() }
-                    .animation(.easeOut(duration: 0.2), value: model.calls.ongoing?.minimized)
                     .fullScreenCover(isPresented: notificationPromptShown) {
                         NotificationPrompt { notificationsPrompted = true }
                     }
