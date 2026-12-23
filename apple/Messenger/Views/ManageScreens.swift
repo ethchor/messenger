@@ -352,14 +352,14 @@ struct BlockedView: View {
                         HStack(spacing: 14) {
                             Avatar(title: name, size: 42, stamp: true)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(name).font(.system(size: 16, weight: .semibold))
+                                Text(model.bareName(name)).font(.system(size: 16, weight: .semibold))
                                 Text("@\(name)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             Button {
                                 Task {
                                     await model.setBlocked(name, false)
-                                    model.showToast("Unblocked \(name). They aren’t told")
+                                    model.showToast("Unblocked \(model.name(name)). They aren’t told")
                                     await reload()
                                 }
                             } label: {

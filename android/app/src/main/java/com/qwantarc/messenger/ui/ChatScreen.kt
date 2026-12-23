@@ -400,7 +400,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                         }
                         Text("Nothing here yet. Go on, break the ice.", fontSize = 14.5.sp, color = tones().text.copy(alpha = 0.75f), modifier = Modifier.padding(top = 14.dp))
                         Text(
-                            if (conversation.kind == ConversationKind.DIRECT) "Only you and ${conversation.title} can read what's sent here."
+                            if (conversation.kind == ConversationKind.DIRECT) "Only you and ${state.profiles.nameOf(conversation)} can read what's sent here."
                             else "Only the people in ${conversation.title} can read what's sent here.",
                             fontSize = 12.5.sp, color = tones().secondary, textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 14.dp, start = 30.dp, end = 30.dp),
@@ -463,6 +463,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     }
                 }
             }
+            if (conversation?.kind == ConversationKind.DIRECT && conversation.active && !conversation.blocked) WritingToThem(conversation.title)
             replyTo?.let { reply ->
                 Row(
                     Modifier
@@ -476,7 +477,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Replying to ${if (reply.outgoing) "yourself" else reply.sender}",
+                            "Replying to ${if (reply.outgoing) "yourself" else state.profiles.nameOf(reply.sender)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = Palette.Marigold,
@@ -488,7 +489,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             }
             AnimatedVisibility(visible = typingNames.isNotEmpty()) {
                 TypingIndicator(
-                    names = typingNames,
+                    names = typingNames.map { state.profiles.nameOf(it) },
                     isGroup = conversation?.kind == ConversationKind.GROUP,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 )
@@ -496,7 +497,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             // Someone you blocked: no sending until you unblock them.
             if (conversation?.kind == ConversationKind.DIRECT && conversation.blocked) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("You blocked ${conversation.title}.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                    Text("You blocked ${state.profiles.nameOf(conversation)}.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     TextButton(onClick = { model.setBlocked(conversation.title, false) }) { Text("Unblock") }
                 }
             } else if (conversation?.fellBehind == true) {
@@ -636,6 +637,7 @@ internal fun MessageRow(
     val context = LocalContext.current
     val pressed = remember { PressedLink() }
     val mine = message.reactions.firstOrNull { it.mine }?.emoji
+    val profiles = LocalProfiles.current
     val dark = isDark()
     val ink = LocalAppearance.current.ink
     val bubbleColor = when {
@@ -712,20 +714,12 @@ internal fun MessageRow(
         }
         Column(horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start) {
             if (showsSender && run.first) {
-                val senderInk = inkFor(message.sender, LocalProfiles.current)
-                Row(
-                    Modifier.padding(start = 4.dp, bottom = 4.dp).semantics(mergeDescendants = true) {},
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(20.dp).background(senderInk.pastel, RoundedCornerShape(7.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(message.sender.take(1).uppercase(), color = senderInk.light, fontSize = 11.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text(message.sender, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = senderInk.color(dark))
-                }
+                // Over the words. Their picture is beside the last of the run.
+                Text(
+                    profiles.nameOf(message.sender), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    color = inkFor(message.sender, profiles).color(dark), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
+                )
             }
             // Pictures alone (not forwarded, not a reply): just the cards, no bubble.
             val bare = !message.deleted && message.text.isEmpty() && !message.forwarded && message.replyTo == null &&
@@ -792,7 +786,7 @@ internal fun MessageRow(
                                     .background(Color.Black.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
                                     .padding(6.dp),
                             ) {
-                                Text(reply.sender, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = textColor)
+                                Text(profiles.nameOf(reply.sender), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = textColor)
                                 Text(reply.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = textColor)
                             }
                             Spacer(Modifier.size(4.dp))
@@ -855,11 +849,11 @@ internal fun MessageRow(
                         }
                         if (message.deleted || message.text.isNotEmpty()) {
                             Text(
-                                if (message.deleted) AnnotatedString("Message deleted") else remember(message) { message.words() },
+                                if (message.deleted) AnnotatedString("Message deleted") else remember(message, profiles) { message.words(profiles) },
                                 color = textColor,
                                 fontStyle = if (message.deleted) FontStyle.Italic else FontStyle.Normal,
                                 onTextLayout = { pressed.layout = it },
-                                modifier = Modifier.padding(start = 14.dp, end = 12.dp).then(with(pressed) { Modifier.findsLink() }).spokenWords(message),
+                                modifier = Modifier.padding(start = 14.dp, end = 12.dp).then(with(pressed) { Modifier.findsLink() }).spokenWords(message, profiles),
                             )
                         }
                         if (!timeOnPictures) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp))
@@ -1012,6 +1006,7 @@ private fun MessageFooter(message: MessageView, color: Color, modifier: Modifier
 @Composable
 private fun InfoDialog(conversationId: String, state: UiState, model: AppViewModel, onDismiss: () -> Unit) {
     val conversation = state.openConversation
+    val name = conversation?.let { state.profiles.nameOf(it) }
     val isGroup = conversation?.kind == ConversationKind.GROUP
     val activeGroup = isGroup && conversation?.active == true && !conversation.leaving
     val canLeave = conversation?.active == true && !conversation.leaving
@@ -1076,11 +1071,12 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                             Box(Modifier.clip(RoundedCornerShape(36.dp)).clickable(onClickLabel = "Show picture") { viewing = true }) {
                                 Avatar(c.title, isGroup = isGroup, size = 108, stamp = true)
                             }
-                            if (viewing) AvatarViewer(c.title, photo, onDismiss = { viewing = false }) { side ->
+                            if (viewing) AvatarViewer(name ?: c.title, photo, onDismiss = { viewing = false }) { side ->
                                 Avatar(c.title, isGroup = isGroup, size = side.value.toInt(), stamp = true)
                             }
-                            Text(c.title, style = displayStyle(28.sp), color = t.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                            Text(state.profiles.bareNameOf(c.title), style = displayStyle(28.sp), color = t.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
                             Text(if (isGroup) "Group · ${members.size} members" else "@${c.title}", fontSize = 14.5.sp, color = t.secondary)
+                            PersonDetails(c.title)
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)) {
                                 Icon(Glyphs.Lock, contentDescription = null, tint = t.secondary, modifier = Modifier.size(12.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -1201,7 +1197,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                     }
                     safety?.let { number ->
                         InfoCard(title = "Safety number", detail = "60 digits") {
-                            Box(Modifier.padding(vertical = 8.dp)) { SafetyNumberCard(number, conversation?.title ?: "them") }
+                            Box(Modifier.padding(vertical = 8.dp)) { SafetyNumberCard(number, name ?: "them") }
                         }
                     }
                     check?.let { now ->
@@ -1229,9 +1225,9 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                             if (c.kind == ConversationKind.DIRECT) {
                                 InfoDivider()
                                 if (c.blocked) {
-                                    InfoDanger("Unblock ${c.title}", color = t.text) { model.setBlocked(c.title, false) }
+                                    InfoDanger("Unblock ${name ?: c.title}", color = t.text) { model.setBlocked(c.title, false) }
                                 } else {
-                                    InfoDanger("Block ${c.title}") { confirm = ChatConfirm.Block(c) }
+                                    InfoDanger("Block ${name ?: c.title}") { confirm = ChatConfirm.Block(c) }
                                 }
                             }
                             InfoDivider()
@@ -1266,8 +1262,8 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
 
     removing?.let { member ->
         ConfirmSheet(
-            "Remove ${member.username}?",
-            "${member.username} stops getting new messages from ${conversation?.title ?: "the group"}. Everyone sees that you removed them.",
+            "Remove ${state.profiles.nameOf(member.username)}?",
+            "${state.profiles.nameOf(member.username)} stops getting new messages from ${name ?: "the group"}. Everyone sees that you removed them.",
             "Remove",
             onConfirm = {
                 removing = null
@@ -1282,7 +1278,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
         ConfirmSheet(
             if (isGroup) "Leave ${conversation?.title ?: "this group"}?" else "End this chat?",
             if (isGroup) "You stop getting its messages, and the others see that you left. Someone in it can add you back."
-            else "${conversation?.title ?: "They"} will see that you left. You can start a new chat later.",
+            else "${name ?: "They"} will see that you left. You can start a new chat later.",
             if (isGroup) "Leave group" else "End chat",
             onConfirm = {
                 confirmLeave = false
@@ -1381,7 +1377,7 @@ private fun LocationControls(conversationId: String, state: UiState, model: AppV
         TextButton(onClick = { choosing = true }) { Text("Share my location") }
     }
     theirs.forEach { person ->
-        TextButton(onClick = onShowMap) { Text("${person.username} is sharing their location · Show on map") }
+        TextButton(onClick = onShowMap) { Text("${state.profiles.nameOf(person.username)} is sharing their location · Show on map") }
     }
     Text(
         "Your location is end-to-end encrypted. Only the people in this chat see it, only while you share, and you can stop at any time.",
@@ -1662,6 +1658,8 @@ private class VanishPullFeel(density: androidx.compose.ui.unit.Density, private 
 @Composable
 private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, online: Boolean, onBack: () -> Unit, onCall: ((video: Boolean) -> Unit)?, onInfo: () -> Unit) {
     val t = tones()
+    val profiles = LocalProfiles.current
+    val name = conversation?.let { profiles.nameOf(it) } ?: ""
     val status = when {
         conversation == null -> ""
         !online -> "Waiting for network"
@@ -1693,7 +1691,7 @@ private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, onli
                 .weight(1f)
                 .clip(RoundedCornerShape(14.dp))
                 .clickable(onClick = onInfo)
-                .semantics(mergeDescendants = true) { contentDescription = "${conversation?.title ?: "Chat"}, $status. Details" },
+                .semantics(mergeDescendants = true) { contentDescription = "${name.ifEmpty { "Chat" }}, $status. Details" },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1701,13 +1699,13 @@ private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, onli
                 Avatar(conversation.title, isGroup = conversation.kind == ConversationKind.GROUP, size = 40, stamp = true)
             }
             Column {
-                Text(conversation?.title ?: "", style = displayStyle(19.sp), color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(name, style = displayStyle(19.sp), color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(status, fontSize = 12.5.sp, color = if (typing) t.typing else t.secondary, maxLines = 1)
             }
         }
         if (onCall != null) {
-            RoundButton(Glyphs.Video, "Video call ${conversation?.title ?: ""}", size = 42) { onCall(true) }
-            RoundButton(Glyphs.Phone, "Call ${conversation?.title ?: ""}", size = 42) { onCall(false) }
+            RoundButton(Glyphs.Video, "Video call $name", size = 42) { onCall(true) }
+            RoundButton(Glyphs.Phone, "Call $name", size = 42) { onCall(false) }
         }
     }
 }
@@ -1892,7 +1890,7 @@ private fun MessageMenu(
                 ) {
                     Text(
                         if (message.text.isNotEmpty()) {
-                            message.words()
+                            message.words(LocalProfiles.current)
                         } else {
                             AnnotatedString(
                                 when (message.attachments.firstOrNull()?.kind) {
@@ -1921,8 +1919,9 @@ private fun MessageMenu(
                         .shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(surface),
                 ) {
                     if (message.outgoing && message.readBy.isNotEmpty()) {
+                        val profiles = LocalProfiles.current
                         Text(
-                            "Read by ${message.readBy.joinToString(", ")}", fontSize = 13.sp, color = t.secondary,
+                            "Read by ${message.readBy.joinToString(", ") { profiles.nameOf(it) }}", fontSize = 13.sp, color = t.secondary,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         )
                         Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))

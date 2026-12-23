@@ -101,7 +101,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Thread", fontWeight = FontWeight.SemiBold)
                         conversation?.let {
-                            Text(it.title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(LocalProfiles.current.nameOf(it), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 },
@@ -246,6 +246,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
 fun ThreadSummaryChip(thread: ThreadSummary, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val accent = Palette.Marigold
     val sheet = sheetColor()
+    val profiles = LocalProfiles.current
     val replies = if (thread.replyCount == 1u) "1 reply" else "${thread.replyCount} replies"
     val new = if (thread.unreadCount > 0u) ", ${thread.unreadCount} new" else ""
     Row(
@@ -256,7 +257,7 @@ fun ThreadSummaryChip(thread: ThreadSummary, onOpen: () -> Unit, modifier: Modif
             .heightIn(min = 34.dp)
             .padding(horizontal = 12.dp, vertical = 6.dp)
             .clearAndSetSemantics {
-                contentDescription = "Thread: $replies$new, from ${thread.participants.joinToString(", ")}"
+                contentDescription = "Thread: $replies$new, from ${thread.participants.joinToString(", ") { profiles.nameOf(it) }}"
                 role = Role.Button
             },
         verticalAlignment = Alignment.CenterVertically,

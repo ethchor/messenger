@@ -48,7 +48,7 @@ struct ConversationListView: View {
         let pins = showsPinned ? model.conversations.filter { $0.pinned && !$0.archived } : []
         let shown = model.conversations.filter { chat in
             filter.includes(chat)
-                && (trimmedQuery.isEmpty || chat.title.localizedCaseInsensitiveContains(trimmedQuery))
+                && model.isCalled(chat, trimmedQuery)
                 && !(showsPinned && chat.pinned && !pins.isEmpty)
         }
         let filterEmpty = shown.isEmpty && !model.conversations.isEmpty && !(showsPinned && !pins.isEmpty)
@@ -495,7 +495,7 @@ extension ConversationListView {
             return
         }
         Task {
-            if await lock.unlockChat(named: chat.title) {
+            if await lock.unlockChat(named: model.name(of: chat)) {
                 model.selectedConversationId = chat.id
             }
         }
@@ -623,7 +623,8 @@ struct ConversationRow: View {
             return conversation.active ? "No messages yet" : "This chat has ended"
         }
         if conversation.kind == .group, let sender = conversation.lastSender, !sender.isEmpty {
-            return conversation.lastInThread ? "\(sender) in a thread: \(text)" : "\(sender): \(text)"
+            let name = model.name(sender)
+            return conversation.lastInThread ? "\(name) in a thread: \(text)" : "\(name): \(text)"
         }
         return conversation.lastInThread ? "In a thread: \(text)" : text
     }
@@ -698,9 +699,12 @@ struct ConversationRow: View {
 
     private var titleLine: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(conversation.title)
+            Text(model.name(of: conversation))
                 .font(.system(size: compact ? nameSize * 15 / 17 : nameSize, weight: compact ? .bold : .semibold))
                 .lineLimit(2)
+            if conversation.kind == .direct, let emoji = model.status(conversation.title)?.emoji, !emoji.isEmpty {
+                Text(emoji).font(.system(size: metaSize))
+            }
             if conversation.locked {
                 Image(systemName: "lock.fill").font(.caption).foregroundStyle(Palette.secondary)
             }
@@ -757,7 +761,7 @@ struct Avatar: View {
         AvatarFace(
             drawing: isGroup ? nil : AvatarDrawing(named: model.profiles[title]?.avatar),
             ink: ink,
-            letter: String(title.prefix(1)).uppercased(),
+            letter: String(model.name(title).prefix(1)).uppercased(),
             isGroup: isGroup,
             size: size,
             stamp: stamp,
@@ -859,7 +863,7 @@ struct MyAvatar: View {
         AvatarFace(
             drawing: AvatarDrawing(named: model.myProfile?.avatar),
             ink: appearance.ink,
-            letter: String((model.account?.username ?? "?").prefix(1)).uppercased(),
+            letter: String((model.account.map { model.name($0.username) } ?? "?").prefix(1)).uppercased(),
             size: size,
             stamp: stamp,
             photo: model.account.flatMap { model.profilePhotos[$0.username] }
@@ -880,7 +884,7 @@ struct ProfileRow: View {
             HStack(spacing: 10) {
                 MyAvatar(size: 32)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.account?.username ?? "")
+                    Text(model.account.map { model.bareName($0.username) } ?? "")
                         .font(.headline)
                         .lineLimit(1)
                     Text(model.isOnline ? "Profile and settings" : "Offline")
@@ -899,7 +903,7 @@ struct ProfileRow: View {
         .buttonStyle(.plain)
         .padding(8)
         .background(.bar)
-        .accessibilityLabel("\(model.account?.username ?? "You"): profile and settings")
+        .accessibilityLabel("\(model.account.map { model.bareName($0.username) } ?? "You"): profile and settings")
     }
 }
 #endif
@@ -1174,7 +1178,7 @@ struct PinnedCard: View {
     private var preview: String {
         if chat.locked { return "Locked chat" }
         guard let text = chat.lastMessage else { return chat.active ? "No messages yet" : "This chat has ended" }
-        if chat.kind == .group, let sender = chat.lastSender, !sender.isEmpty { return "\(sender): \(text)" }
+        if chat.kind == .group, let sender = chat.lastSender, !sender.isEmpty { return "\(model.name(sender)): \(text)" }
         return text
     }
 
@@ -1205,7 +1209,7 @@ struct PinnedCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 6)
             VStack(alignment: .leading, spacing: 3) {
-                Text(chat.title)
+                Text(model.name(of: chat))
                     .font(.display(20))
                     .lineLimit(2)
                     .lineSpacing(-2)
@@ -1238,7 +1242,7 @@ struct PinnedCard: View {
         .onAppear {
             withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34).delay(Double(index) * 0.06)) { shown = true }
         }
-        .accessibilityLabel("\(chat.title)\(unread ? ", \(chat.unread) unread" : ""). \(preview)")
+        .accessibilityLabel("\(model.name(of: chat))\(unread ? ", \(chat.unread) unread" : ""). \(preview)")
     }
 }
 

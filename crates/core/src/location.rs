@@ -13,6 +13,7 @@ use messenger_protocol::v1::{content::Body, Content, Location};
 use crate::{
     client::{active_conversation, leaving, queue_content, Client, Ctx},
     keys,
+    names::Names,
     store::{self, conversation_kind, ConversationRow, LocationRow},
     views::ConversationKind,
     Error, Result,
@@ -45,6 +46,7 @@ pub struct LocationFix {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocationShare {
     pub conversation_id: String,
+    /// The group's title, or what the other person goes by.
     pub title: String,
     pub kind: ConversationKind,
     pub started_at_ms: i64,
@@ -155,12 +157,13 @@ impl Client {
     /// Where we share our location now.
     pub fn location_shares(&self) -> Result<Vec<LocationShare>> {
         let state = self.lock()?;
+        let names = Names::of(&state.conn)?;
         let mut out = Vec::new();
         for share in store::location_shares(&state.conn, store::now_ms())? {
             let Some(conv) = store::conversation(&state.conn, &share.conversation_id)? else { continue };
             out.push(LocationShare {
                 conversation_id: hex::encode(&conv.id),
-                title: display_title(&conv),
+                title: display_title(&conv, &names),
                 kind: kind(conv.kind),
                 started_at_ms: share.started_at,
                 until_ms: share.until_ms,
@@ -270,9 +273,9 @@ fn queue_location(ctx: &Ctx<'_>, conv: &ConversationRow, location: Location) -> 
     store::set_outbox_latest_only(ctx.conn, row, store::latest_only::LOCATION)
 }
 
-fn display_title(conv: &ConversationRow) -> String {
+fn display_title(conv: &ConversationRow, names: &Names) -> String {
     if conv.kind == conversation_kind::DIRECT {
-        conv.peer_username.clone().unwrap_or_else(|| conv.title.clone())
+        names.show(conv.peer_username.as_ref().unwrap_or(&conv.title)).to_string()
     } else {
         conv.title.clone()
     }

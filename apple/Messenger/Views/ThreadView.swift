@@ -96,7 +96,7 @@ struct ThreadView: View {
             .environment(\.colorScheme, .dark)
             .padding(.top, 6)
             .background { HomeGround().ignoresSafeArea() }
-            .navigationTitle(conversation.map { "Thread in \($0.title)" } ?? "Thread")
+            .navigationTitle(conversation.map { "Thread in \(model.name(of: $0))" } ?? "Thread")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -225,6 +225,6 @@ struct ThreadSummaryRow: View {
     private var accessibilityText: String {
         let replies = thread.replyCount == 1 ? "1 reply" : "\(thread.replyCount) replies"
         let new = thread.unreadCount > 0 ? ", \(thread.unreadCount) new" : ""
-        return "Thread: \(replies)\(new), from \(thread.participants.joined(separator: ", "))"
+        return "Thread: \(replies)\(new), from \(thread.participants.map { model.name($0) }.joined(separator: ", "))"
     }
 }

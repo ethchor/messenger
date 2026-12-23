@@ -116,6 +116,15 @@ Read receipts and typing indicators are application messages, encrypted like any
 - Every message knows whether it's unread, and a chat's count is how many are. A read mark to our other devices says how far we read (an epoch, and a number in that epoch's mailbox); one that's ahead of what a device has waits until it catches up.
 - Choices like these are settings (`settings.rs`): a kind, what it's about, a value and when it was changed. The last change wins, so our devices agree in whatever order they hear of them.
 
+## Profiles
+
+What people say about themselves (a picture, a name, pronouns, what they do, a status, where their clock is) travels as a message in every chat they're in, again when someone joins, and never to the server.
+
+- Our own profile is a setting like the ones above, one for each part, so our devices keep one between them. Whichever changes something tells the chats.
+- Of the others we keep the newest profile of each, by username, with the account key that vouched for the device it came from (`people`). From someone we have a 1:1 chat with, only their own key counts.
+- A name takes the place of the username on screen and nowhere else. `names.rs` decides what shows, and adds the username where a name could be somebody else's. A notice in a chat ("maya added sam") keeps the usernames, marked, so it reads with whatever they're called now.
+- A photo is an encrypted file like any other. Those go after 30 days on the server, so a device of ours puts it up again every two weeks.
+
 ## Links
 
 - Links aren't sent as anything special: each device finds them in the text it shows (`links.rs`). They open in the site's own app, or in the browser. Nothing is fetched before someone taps.

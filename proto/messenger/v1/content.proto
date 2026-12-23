@@ -157,6 +157,9 @@ message Setting {
     // A chat a connector may see: `item` is its device id, then the chat's
     // id. `value` is 1, or 2 when it gets the messages from before too.
     CONNECTOR_CHAT = 4;
+    // Part of how we appear to others: `item` is which part, a byte (see
+    // core's profile.rs). `value` is a Profile with only that part in it.
+    PROFILE = 5;
   }
   Kind kind = 1;
   bytes item = 2;
@@ -302,6 +305,31 @@ message Profile {
   // A photo instead of the drawing: a small JPEG, sealed and uploaded like
   // any attachment. Missing: the drawing (or initial) shows.
   Attachment photo = 3;
+  // What they call themselves: "Maya Rao". Empty: their username shows.
+  // Anyone can call themselves anything, so apps say more where two people
+  // go by the same name.
+  string name = 4;
+  // What they do: "Designer".
+  string title = 5;
+  // Where their clock is, by its IANA name: "Asia/Kolkata". Empty unless
+  // they turned that on, since it says roughly where they are.
+  string time_zone = 6;
+  Status status = 7;
+  // "they/them"
+  string pronouns = 9;
+  // When it was last changed, by the clock of whoever's it is. Their devices
+  // keep one profile between them, so of two the later one counts, whichever
+  // was sent last. Missing from apps older than names.
+  int64 changed_at_ms = 10;
+}
+
+// What someone's up to, for as long as they said.
+message Status {
+  string emoji = 1;
+  // "On leave"
+  string text = 2;
+  // 0: until they clear it.
+  uint64 until_ms = 3;
 }
 
 // What the sender's app can do that not every version can. Sent to every chat

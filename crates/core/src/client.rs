@@ -70,14 +70,11 @@ pub(crate) mod meta_key {
     /// packages) and only the local wipe is left. Finished on the next open.
     pub const PENDING_REMOVAL: &str = "pending_removal";
     pub const READ_RECEIPTS: &str = "read_receipts";
-    /// Our avatar and ink names, separated by a newline.
-    pub const PROFILE: &str = "profile";
-    /// Our profile photo as shared (an encoded Attachment).
-    pub const PROFILE_PHOTO: &str = "profile_photo";
-    /// Where our own photo is on this device.
-    pub const PROFILE_PHOTO_PATH: &str = "profile_photo_path";
-    /// When our photo last went up, in ms.
-    pub const PROFILE_PHOTO_AT: &str = "profile_photo_at";
+    /// Our profile came from a version before names, and our other devices
+    /// haven't been told what's in it (see profile.rs).
+    pub const PROFILE_UNTOLD: &str = "profile_untold";
+    /// Where this device's clock was when the app last said (an IANA name).
+    pub const DEVICE_TIME_ZONE: &str = "device_time_zone";
     pub const TYPING_INDICATORS: &str = "typing_indicators";
     /// Show and make previews of links. Off unless it's there and true.
     pub const LINK_PREVIEWS: &str = "link_previews";
@@ -316,6 +313,9 @@ impl Client {
         sweep_history_leftovers(dir);
         if let Err(e) = crate::media::follow_files(&mut conn, dir) {
             log::warn!("finding this device's files: {e}");
+        }
+        if let Err(e) = crate::profile::adopt_old_profiles(&mut conn, dir) {
+            log::warn!("moving profiles: {e}");
         }
         let crypto = CryptoProvider::new().map_err(mls)?;
         let url = store::meta_get_string(&conn, meta_key::SERVER_URL)?.unwrap_or_else(|| server_url.to_string());

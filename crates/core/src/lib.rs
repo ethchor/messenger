@@ -30,6 +30,7 @@ mod lock;
 mod media;
 mod mentions;
 mod mls;
+mod names;
 mod pages;
 mod previews;
 mod profile;
@@ -56,7 +57,7 @@ pub use mentions::{mention_being_typed, NotificationLevel, TextRun, MAX_KEYWORDS
 pub use messenger_protocol::api::{PushInfo, PushTarget, ServerInfo};
 pub use messenger_protocol::invite::normalize_invite;
 pub use previews::{link_from_address, link_to_preview, LinkDraft, LinkPreview, NewPreview, MAX_PREVIEW_PICTURE};
-pub use profile::{PersonProfile, Profile};
+pub use profile::{PersonProfile, Profile, Status};
 pub use sites::Site;
 pub use views::{
     AccountInfo, AttachmentState, AttachmentView, ChatCheck, ConversationKind, ConversationSummary, Invite, MemberView,

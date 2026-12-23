@@ -160,7 +160,7 @@ struct ChatPicker: View {
     private var chats: [ConversationSummary] {
         let all = model.conversations.filter { $0.active && !$0.blocked }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? all : all.filter { $0.title.lowercased().contains(q) }
+        return q.isEmpty ? all : all.filter { model.isCalled($0, q) }
     }
 
     var body: some View {
@@ -182,7 +182,7 @@ struct ChatPicker: View {
                         Button { pick(chat.id) } label: {
                             HStack(spacing: 14) {
                                 Avatar(title: chat.title, isGroup: chat.kind == .group, size: 40, stamp: true)
-                                Text(chat.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                Text(model.name(of: chat)).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
                             }

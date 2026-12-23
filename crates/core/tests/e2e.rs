@@ -1086,7 +1086,7 @@ fn removing_the_account_from_a_device_stops_its_pushes() {
 }
 
 fn looks(client: &Client) -> Vec<(String, String, String)> {
-    client.profiles().unwrap().into_iter().map(|p| (p.username, p.avatar, p.ink)).collect()
+    client.profiles().unwrap().into_iter().map(|p| (p.username, p.profile.avatar, p.profile.ink)).collect()
 }
 
 #[test]

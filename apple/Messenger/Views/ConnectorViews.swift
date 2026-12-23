@@ -108,7 +108,7 @@ private struct ConnectorChoices: View {
 
     private var shown: [ConversationSummary] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? chats : chats.filter { $0.title.lowercased().contains(q) }
+        return q.isEmpty ? chats : chats.filter { model.isCalled($0, q) }
     }
 
     /// A chat just picked could bring its messages from before.
@@ -148,7 +148,7 @@ private struct ConnectorChoices: View {
         return Button { toggle(chat.id) } label: {
             HStack(spacing: 14) {
                 Avatar(title: chat.title, isGroup: chat.kind == .group, size: 40, stamp: true)
-                Text(chat.title)
+                Text(model.name(of: chat))
                     .font(.system(size: 16, weight: .semibold))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)

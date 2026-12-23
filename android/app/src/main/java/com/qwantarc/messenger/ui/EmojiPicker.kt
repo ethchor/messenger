@@ -326,6 +326,7 @@ fun ReactionChips(
     modifier: Modifier = Modifier,
 ) {
     val sheet = sheetColor()
+    val profiles = LocalProfiles.current
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier) {
         reactions.forEach { reaction ->
             Text(
@@ -338,7 +339,7 @@ fun ReactionChips(
                     .background(if (reaction.mine) Palette.Marigold else Palette.Cream)
                     .border(2.5.dp, sheet, RoundedCornerShape(50))
                     .clickable { onToggle(reaction.emoji, reaction.mine) }
-                    .semantics { contentDescription = "${reaction.emoji} from ${reaction.usernames.joinToString(", ")}" }
+                    .semantics { contentDescription = "${reaction.emoji} from ${reaction.usernames.joinToString(", ") { profiles.nameOf(it) }}" }
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }

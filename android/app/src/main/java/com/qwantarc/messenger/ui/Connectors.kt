@@ -129,7 +129,7 @@ private fun ConnectorChoices(
         chats = state.conversations.filter { it.id in already } + others.filter { it.id !in already }
     }
     val q = query.trim().lowercase()
-    val shown = chats.filter { q.isEmpty() || it.title.lowercase().contains(q) }
+    val shown = chats.filter { state.profiles.isCalled(it, q) }
 
     KitLabel("Chats Claude may see", trailing = "${choice.chats.size} of $most")
     ComposeSearchField(query, { query = it }, placeholder = "Search chats", outer = 0.dp)
@@ -148,7 +148,7 @@ private fun ConnectorChoices(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Avatar(chat.title, isGroup = chat.kind == ConversationKind.GROUP, size = 40, stamp = true)
-                Text(chat.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(state.profiles.nameOf(chat), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
                 PickTick(on)
             }
         }

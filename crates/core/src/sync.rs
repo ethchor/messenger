@@ -25,7 +25,7 @@ use crate::{
     keys,
     media::{decrypt_to_vec, encrypt_bytes, encrypted_len},
     mls::{self as group_ops},
-    settings,
+    profile, settings,
     store::{self, attachment_state, conversation_kind, ConversationRow},
     Error, Result,
 };
@@ -200,7 +200,10 @@ impl Client {
             // Opened into memory, never onto the disk.
             let bytes = decrypt_to_vec(&self.crypto, &history.key, &sealed, &history.digest, history.size)?;
             let archive: Archive = serde_json::from_slice(&bytes)?;
-            self.with_tx(|ctx| import(ctx.conn, &archive))
+            self.with_tx(|ctx| {
+                import(ctx.conn, &archive)?;
+                profile::adopt_old(ctx.conn, &self.data_dir)
+            })
         })();
         let _ = std::fs::remove_file(&sealed);
         result
@@ -304,6 +307,7 @@ fn archived_tables() -> Vec<Table> {
              width, height, duration_ms, thumbnail, waveform",
             format!("blob_id IS NOT NULL AND digest IS NOT NULL AND {IN_CHATS}"),
         ),
+        // From an app before `people`. Nothing's left in it here.
         ("profiles", "account_id, username, avatar, ink, sent_at", "1".into()),
         (
             "conversation_prefs",
@@ -325,6 +329,7 @@ fn archived_tables() -> Vec<Table> {
             ),
         ),
         ("settings", "kind, item, value, changed_at", "1".into()),
+        ("people", "space, username, account_id, account_key, profile, sent_at", "1".into()),
     ]
 }
 
@@ -398,7 +403,7 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "messages" => Some(("receipt_sent, notified", "1, 1")),
         "attachments" => Some(("state", "2")),
         "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
-        | "for_us" | "via" | "link_previews" | "settings" => Some(("", "")),
+        | "for_us" | "via" | "link_previews" | "settings" | "people" => Some(("", "")),
         _ => None,
     }
 }

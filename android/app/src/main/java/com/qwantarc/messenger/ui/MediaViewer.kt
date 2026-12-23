@@ -152,7 +152,7 @@ fun MediaViewer(
             ) {
                 ViewerCircle(Glyphs.Close, "Close", enabled = chrome, onClick = onDismiss)
                 Column(Modifier.weight(1f)) {
-                    Text(message?.let { if (it.outgoing) "You" else it.sender } ?: "", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(message?.let { if (it.outgoing) "You" else state.profiles.nameOf(it.sender) } ?: "", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     val whenText = message?.let { android.text.format.DateUtils.getRelativeTimeSpanString(it.sentAtMs, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString() }
                     Text(
                         listOfNotNull(whenText, if (items.size > 1) "${pager.currentPage + 1} of ${items.size}" else null).joinToString(" · "),

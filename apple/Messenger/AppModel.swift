@@ -52,7 +52,7 @@ final class AppModel {
     var sharedLocations: [SharedLocation] = []
     /// The chats we share our own location in.
     var locationShares: [LocationShare] = []
-    /// Everyone's avatar and ink that we know of, by username (ours too).
+    /// How everyone we know of appears, by username (ours too).
     var profiles: [String: PersonProfile] = [:]
     /// Profile photos on this device, by username.
     var profilePhotos: [String: String] = [:]
@@ -176,6 +176,7 @@ final class AppModel {
             await loadSettings()
             await refreshLocations()
             await refreshProfiles()
+            await noteTimeZone()
             // Our photo goes up again before it could expire on the server.
             if let client = self.client { _ = try? await core.run { try client.refreshProfilePhoto() } }
             await setUpNotifications()
@@ -625,9 +626,11 @@ final class AppModel {
     func setVisible(_ visible: Bool) {
         let cameBack = visible && !isVisible
         isVisible = visible
-        if cameBack, phase == .ready, let id = selectedConversationId {
+        guard cameBack, phase == .ready else { return }
+        if let id = selectedConversationId {
             Task { await markRead(id) }
         }
+        Task { await noteTimeZone() }
     }
 
     func markRead(_ conversationId: String) async {
@@ -695,6 +698,42 @@ final class AppModel {
         if await perform({ try $0.setProfile(avatar: avatarName, ink: inkName) }) {
             await refreshProfiles()
         }
+    }
+
+    /// Sets what we say about ourselves. Returns what's wrong with it, if
+    /// anything is.
+    func setAbout(name: String, pronouns: String, title: String) async -> String? {
+        let wrong = await problem { try $0.setAbout(name: name, pronouns: pronouns, title: title) }
+        await refreshProfiles()
+        return wrong
+    }
+
+    /// Sets our status, or clears it (nil).
+    func setStatus(_ status: PersonStatus?) async -> String? {
+        let wrong = await problem { try $0.setStatus(status: status) }
+        await refreshProfiles()
+        return wrong
+    }
+
+    /// Shows others what time it is for us, or no longer.
+    func showLocalTime(_ on: Bool) async {
+        let zone = on ? Self.timeZone : nil
+        await perform { try $0.shareTimeZone(zone: zone) }
+        await refreshProfiles()
+    }
+
+    /// Where this device is now: if we show our time, the others hear when
+    /// it has moved.
+    func noteTimeZone() async {
+        guard phase == .ready, let client else { return }
+        let zone = Self.timeZone
+        _ = try? await core.run { try client.noteTimeZone(zone: zone) }
+    }
+
+    private static var timeZone: String {
+        // Otherwise it stays what it was when the app started.
+        NSTimeZone.resetSystemTimeZone()
+        return TimeZone.current.identifier
     }
 
     // MARK: - Notifications
@@ -820,7 +859,8 @@ final class AppModel {
     /// thread, `@everyone` isn't offered.
     func mentionable(in conversationId: String, thread: Bool = false) async -> Mentionable {
         let others = ((try? await members(of: conversationId)) ?? []).filter { !$0.isMe }.map(\.username).sorted()
-        return Mentionable(people: others, everyone: thread || others.isEmpty ? nil : others.count)
+        let names = Dictionary(others.map { ($0, bareName($0)) }, uniquingKeysWith: { first, _ in first }).filter { $0.key != $0.value }
+        return Mentionable(people: others, names: names, everyone: thread || others.isEmpty ? nil : others.count)
     }
 
     /// How many people `@everyone` in `text` notifies, when that's enough to

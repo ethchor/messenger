@@ -158,7 +158,7 @@ pub struct SyncReport {
     pub typing_changed: Vec<String>,
     /// Conversations where someone's shared location changed.
     pub locations_changed: Vec<String>,
-    /// Someone's avatar or ink changed: call `profiles` again.
+    /// Someone's profile changed: call `profiles` again.
     pub profiles_changed: bool,
     /// Our messages whose files haven't gone up yet: call `send_pending`.
     pub unsent_media: u32,
@@ -321,22 +321,48 @@ impl From<core::CallView> for CallView {
     }
 }
 
-/// How we appear to the others: a line drawing and an ink, by name. Empty
-/// names mean the app's defaults.
+/// How we appear to the others. What's empty we didn't say.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct Profile {
+    /// A line drawing and an ink, by name. Empty means the app's default.
     pub avatar: String,
     pub ink: String,
+    /// What we call ourselves.
+    pub name: String,
+    pub pronouns: String,
+    /// What we do.
+    pub title: String,
+    /// Where our clock is, by its IANA name ("Asia/Kolkata"), if we show it.
+    pub time_zone: String,
+    pub status: Option<PersonStatus>,
 }
 
-/// Someone's avatar and ink, as they last shared them.
+/// What someone's up to.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PersonStatus {
+    /// Either of the two may be empty.
+    pub emoji: String,
+    pub text: String,
+    /// When it goes by itself. None: when it's cleared.
+    pub until_ms: Option<i64>,
+}
+
+/// How someone appears, as they last shared it. What's empty they didn't say.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PersonProfile {
     pub username: String,
+    /// What to show for them: the name they go by, or their username; both
+    /// where the name could be someone else we know.
+    pub shown: String,
     pub avatar: String,
     pub ink: String,
     /// They have a profile photo: `profile_photo` fetches it.
     pub has_photo: bool,
+    pub name: String,
+    pub pronouns: String,
+    pub title: String,
+    pub time_zone: String,
+    pub status: Option<PersonStatus>,
 }
 
 /// A position from the device's location service.
@@ -771,10 +797,13 @@ pub struct PushInfo {
 pub struct MessageNotification {
     pub message_id: String,
     pub conversation_id: String,
-    /// The other person in a 1:1 chat, or the group's name.
+    /// The other person in a 1:1 chat, by the name they go by, or the
+    /// group's name.
     pub title: String,
     pub is_group: bool,
+    /// Their username, and the name they go by.
     pub sender: String,
+    pub sender_name: String,
     pub text: String,
     pub sent_at_ms: i64,
     /// A reply in a thread: the thread's first message, to open it at.
@@ -784,6 +813,30 @@ pub struct MessageNotification {
 impl From<core::AccountInfo> for AccountInfo {
     fn from(a: core::AccountInfo) -> Self {
         Self { account_id: a.account_id, username: a.username, server_url: a.server_url }
+    }
+}
+
+impl From<core::Status> for PersonStatus {
+    fn from(s: core::Status) -> Self {
+        Self { emoji: s.emoji, text: s.text, until_ms: s.until_ms }
+    }
+}
+
+impl From<core::PersonProfile> for PersonProfile {
+    fn from(p: core::PersonProfile) -> Self {
+        let core::Profile { avatar, ink, name, pronouns, title, time_zone, status } = p.profile;
+        Self {
+            username: p.username,
+            shown: p.shown,
+            avatar,
+            ink,
+            has_photo: p.has_photo,
+            name,
+            pronouns,
+            title,
+            time_zone,
+            status: status.map(Into::into),
+        }
     }
 }
 
@@ -1483,9 +1536,17 @@ impl MessengerClient {
 
     // ---- profile ----
 
-    /// Our avatar and ink, if we've chosen them.
+    /// How we appear to the others, if we ever said.
     pub fn profile(&self) -> Result<Option<Profile>> {
-        Ok(self.inner.profile()?.map(|p| Profile { avatar: p.avatar, ink: p.ink }))
+        Ok(self.inner.profile()?.map(|p| Profile {
+            avatar: p.avatar,
+            ink: p.ink,
+            name: p.name,
+            pronouns: p.pronouns,
+            title: p.title,
+            time_zone: p.time_zone,
+            status: p.status.map(Into::into),
+        }))
     }
 
     /// Sets our avatar and ink and shares them with every chat. Names are
@@ -1494,14 +1555,33 @@ impl MessengerClient {
         Ok(self.inner.set_profile(&avatar, &ink)?)
     }
 
-    /// Everyone's avatar and ink that we know of, ours included.
+    /// Sets what we say about ourselves: a name (up to 64 characters, no @),
+    /// our pronouns (32) and what we do (64). Empty takes it back.
+    pub fn set_about(&self, name: String, pronouns: String, title: String) -> Result<()> {
+        Ok(self.inner.set_about(&name, &pronouns, &title)?)
+    }
+
+    /// Sets our status (an emoji, and up to 100 characters), or clears it.
+    pub fn set_status(&self, status: Option<PersonStatus>) -> Result<()> {
+        let status = status.map(|s| core::Status { emoji: s.emoji, text: s.text, until_ms: s.until_ms });
+        Ok(self.inner.set_status(status.as_ref())?)
+    }
+
+    /// Shows the others where our clock is (this device's time zone, by its
+    /// IANA name), or no longer.
+    pub fn share_time_zone(&self, zone: Option<String>) -> Result<()> {
+        Ok(self.inner.share_time_zone(zone.as_deref())?)
+    }
+
+    /// This device's time zone. Call it when the app opens and when the zone
+    /// changes: if we show the others ours, they hear where we are now.
+    pub fn note_time_zone(&self, zone: String) -> Result<()> {
+        Ok(self.inner.note_time_zone(&zone)?)
+    }
+
+    /// How everyone we know of appears, ourselves included.
     pub fn profiles(&self) -> Result<Vec<PersonProfile>> {
-        Ok(self
-            .inner
-            .profiles()?
-            .into_iter()
-            .map(|p| PersonProfile { username: p.username, avatar: p.avatar, ink: p.ink, has_photo: p.has_photo })
-            .collect())
+        Ok(self.inner.profiles()?.into_iter().map(Into::into).collect())
     }
 
     /// Sets our profile photo from a JPEG (at most 1 MB, already cropped
@@ -1635,6 +1715,7 @@ impl MessengerClient {
                 title: n.title,
                 is_group: n.is_group,
                 sender: n.sender,
+                sender_name: n.sender_name,
                 text: n.text,
                 sent_at_ms: n.sent_at_ms,
                 thread_root: n.thread_root,

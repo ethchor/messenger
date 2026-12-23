@@ -143,14 +143,35 @@ enum Command {
     PushOff,
     /// Sync, then print messages that would get a notification.
     Notifications,
-    /// Show or set how you appear to others (avatar and ink names).
+    /// Show or set how you appear to others. "" takes something back.
     Profile {
+        /// The names of a drawing and an ink.
         #[arg(long)]
         avatar: Option<String>,
         #[arg(long)]
         ink: Option<String>,
+        /// What you go by.
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        pronouns: Option<String>,
+        /// What you do.
+        #[arg(long)]
+        title: Option<String>,
+        /// Show others your clock, by its zone: Asia/Kolkata.
+        #[arg(long)]
+        time_zone: Option<String>,
     },
-    /// Everyone's avatar and ink that you know of.
+    /// Say what you're up to: `status 📅 "In a meeting" --for 1h`. Without
+    /// anything, it's cleared.
+    Status {
+        emoji: Option<String>,
+        text: Option<String>,
+        /// When it goes by itself: 30m, 4h, 3d.
+        #[arg(long)]
+        r#for: Option<String>,
+    },
+    /// How everyone you know of appears.
     Profiles,
     /// Send a text message.
     Send {
@@ -526,21 +547,33 @@ fn main() -> Result<()> {
             client.sync(0).ok();
             println!("Pushes off.");
         }
-        Command::Profile { avatar, ink } => {
+        Command::Profile { avatar, ink, name, pronouns, title, time_zone } => {
             let current = client.profile()?.unwrap_or_default();
             if avatar.is_some() || ink.is_some() {
-                client.set_profile(
-                    avatar.as_deref().unwrap_or(&current.avatar),
-                    ink.as_deref().unwrap_or(&current.ink),
+                client.set_profile(&avatar.unwrap_or(current.avatar), &ink.unwrap_or(current.ink))?;
+            }
+            if name.is_some() || pronouns.is_some() || title.is_some() {
+                client.set_about(
+                    &name.unwrap_or(current.name),
+                    &pronouns.unwrap_or(current.pronouns),
+                    &title.unwrap_or(current.title),
                 )?;
             }
-            let profile = client.profile()?.unwrap_or_default();
-            println!("avatar: {}  ink: {}", or_default(&profile.avatar), or_default(&profile.ink));
+            if let Some(zone) = time_zone {
+                client.share_time_zone(Some(zone.as_str()).filter(|z| !z.is_empty()))?;
+            }
+            println!("{}", describe(&client.profile()?.unwrap_or_default()));
+        }
+        Command::Status { emoji, text, r#for } => {
+            let until_ms = r#for.map(|span| Ok::<_, anyhow::Error>(now_ms() + span_ms(&span)?)).transpose()?;
+            let (emoji, text) = (emoji.unwrap_or_default(), text.unwrap_or_default());
+            client.set_status(Some(&messenger_core::Status { emoji, text, until_ms }))?;
+            println!("{}", describe(&client.profile()?.unwrap_or_default()));
         }
         Command::Profiles => {
             client.sync(0)?;
             for p in client.profiles()? {
-                println!("{}: avatar {}, ink {}", p.username, or_default(&p.avatar), or_default(&p.ink));
+                println!("{} (@{}): {}", p.shown, p.username, describe(&p.profile));
             }
         }
         Command::Notifications => {
@@ -548,9 +581,9 @@ fn main() -> Result<()> {
             for n in client.take_notifications(100)? {
                 let thread = if n.thread_root.is_some() { " (in a thread)" } else { "" };
                 if n.is_group {
-                    println!("{} · {}{thread}: {}", n.title, n.sender, n.text);
+                    println!("{} · {}{thread}: {}", n.title, n.sender_name, n.text);
                 } else {
-                    println!("{}{thread}: {}", n.sender, n.text);
+                    println!("{}{thread}: {}", n.title, n.text);
                 }
             }
         }
@@ -1118,6 +1151,36 @@ fn ago(at_ms: i64) -> String {
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// A profile in one line, without what it doesn't say.
+fn describe(p: &messenger_core::Profile) -> String {
+    let status = p.status.as_ref().map(|s| {
+        let until = s.until_ms.map(|at| format!(" for another {} min", (at - now_ms()) / 60_000 + 1));
+        format!("{} {}{}", s.emoji, s.text, until.unwrap_or_default()).trim().to_string()
+    });
+    let said = [
+        ("avatar", or_default(&p.avatar)),
+        ("ink", or_default(&p.ink)),
+        ("name", &p.name),
+        ("pronouns", &p.pronouns),
+        ("title", &p.title),
+        ("time zone", &p.time_zone),
+        ("status", status.as_deref().unwrap_or_default()),
+    ];
+    said.iter().filter(|(_, v)| !v.is_empty()).map(|(what, v)| format!("{what} {v}")).collect::<Vec<_>>().join(", ")
+}
+
+/// "30m", "4h" or "3d", in milliseconds.
+fn span_ms(span: &str) -> Result<i64> {
+    let unit = match span.chars().last() {
+        Some('m') => 60_000,
+        Some('h') => 3_600_000,
+        Some('d') => 86_400_000,
+        _ => bail!("write how long as 30m, 4h or 3d, not {span:?}"),
+    };
+    let count: i64 = span[..span.len() - 1].parse().with_context(|| format!("{span:?} isn't a time"))?;
+    Ok(count.clamp(1, 3650) * unit)
 }
 
 fn or_default(name: &str) -> &str {
