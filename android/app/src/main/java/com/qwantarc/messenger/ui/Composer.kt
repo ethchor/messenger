@@ -59,6 +59,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import kotlin.math.max
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,19 +87,18 @@ import androidx.core.content.ContextCompat
 import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.media.AttachmentTray
 import com.qwantarc.messenger.media.MediaException
+import com.qwantarc.messenger.media.MediaSide
 import com.qwantarc.messenger.media.VoiceNote
 import com.qwantarc.messenger.media.VoiceRecorder
 import kotlinx.coroutines.delay
 
 /**
- * Pickers and the camera, opened by the activity so their answers survive
+ * The phone's own pickers, opened by the activity so their answers survive
  * the app lock and rotation: each goes to the tray it was opened for.
  */
 interface Pickers {
     fun pickPhotosAndVideos(tray: String)
     fun pickFiles(tray: String)
-    fun takePhoto(tray: String)
-    fun recordVideo(tray: String)
     fun askForMicrophone()
 }
 
@@ -169,7 +178,7 @@ internal fun MessageComposer(
 
     Column(Modifier.fillMaxWidth()) {
         if (tray != null && tray.items.isNotEmpty()) {
-            TrayStrip(tray) { trayKey?.let { pickers.pickPhotosAndVideos(it) } }
+            TrayStrip(tray) { tray.panel = MediaSide.Photos }
         } else {
             // Files go without: the message shows them already.
             LinkTypingBar(links)
@@ -199,7 +208,7 @@ internal fun MessageComposer(
                     onDraftChange(it.text)
                 }
             } else if (tray != null && trayKey != null && !recorder.recording) {
-                AttachButton(enabled = enabled && tray.room > 0, trayKey = trayKey, pickers = pickers, onLocation = onLocation)
+                AttachButton(enabled = enabled, tray = tray, trayKey = trayKey, pickers = pickers, onLocation = onLocation)
             }
             if (recorder.recording) {
                 RecordingBar(recorder, cancelling, Modifier.weight(1f))
@@ -221,6 +230,8 @@ internal fun MessageComposer(
                     cursorBrush = SolidColor(Color(0xFF7A5600)),
                     modifier = Modifier
                         .weight(1f)
+                        // The keyboard takes the camera's place.
+                        .onFocusChanged { if (it.isFocused) tray?.panel = null }
                         .heightIn(min = 46.dp)
                         .background(if (isDark()) Palette.Cream else Color.White, RoundedCornerShape(23.dp))
                         // On the light chat a hairline keeps the white field visible.
@@ -289,7 +300,10 @@ internal fun MessageComposer(
                         .size(46.dp)
                         .clip(CircleShape)
                         .background(Palette.Marigold.copy(alpha = if (canSend) 1f else 0.45f))
-                        .clickable(enabled = canSend, interactionSource = source, indication = null, role = Role.Button, onClick = onSend)
+                        .clickable(enabled = canSend, interactionSource = source, indication = null, role = Role.Button) {
+                            tray?.panel = null
+                            onSend()
+                        }
                         .semantics { contentDescription = "Send" },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -297,46 +311,62 @@ internal fun MessageComposer(
                 }
             }
         }
+        if (tray != null) CardRoom(tray)
     }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(tray?.panel) { if (tray?.panel != null) focus.clearFocus() }
 }
 
-/** The round +: opens the attach sheet (photos, camera, file, location). */
+/** Where the card with the camera or the photos is, if it's open: the composer sits on it as it does on the keyboard. */
+@Composable
+private fun CardRoom(tray: AttachmentTray) {
+    val keyboard = WindowInsets.ime
+    val bars = WindowInsets.navigationBars
+    Spacer(
+        Modifier.layout { _, limits ->
+            val under = max(keyboard.getBottom(this), bars.getBottom(this))
+            layout(limits.minWidth, (tray.cardHeight - under).coerceAtLeast(0f).roundToInt()) {}
+        },
+    )
+}
+
+/**
+ * The round +: opens the attach sheet (photos, camera, file, location). With
+ * the camera or the photos open, it closes them.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AttachButton(enabled: Boolean, trayKey: String, pickers: Pickers, onLocation: (() -> Unit)?) {
+private fun AttachButton(enabled: Boolean, tray: AttachmentTray, trayKey: String, pickers: Pickers, onLocation: (() -> Unit)?) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
-    var cameraChoice by remember { mutableStateOf(false) }
+    val closes = tray.panel != null
+    val usable = enabled && (tray.room > 0 || closes)
+    val turn by animateFloatAsState(if (closes) 45f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "attach")
     val camera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     Box(
         Modifier
             .size(46.dp)
             .clip(CircleShape)
             .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), CircleShape)
-            .clickable(enabled = enabled, role = Role.Button) { open = true }
-            .semantics { contentDescription = "Attach" },
+            .clickable(enabled = usable, role = Role.Button) { if (closes) tray.panel = null else open = true }
+            .semantics { contentDescription = if (closes) "Close" else "Attach" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Glyphs.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(20.dp))
+        Icon(Glyphs.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (usable) 1f else 0.38f), modifier = Modifier.size(20.dp).rotate(turn))
     }
     if (open) {
         val t = tones()
         ModalBottomSheet(
-            onDismissRequest = { open = false; cameraChoice = false },
+            onDismissRequest = { open = false },
             shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
             containerColor = t.surface,
         ) {
             Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (cameraChoice) {
-                        AttachTile("Photo", Glyphs.Camera, 0xFFFFE58A, Modifier.weight(1f)) { open = false; cameraChoice = false; pickers.takePhoto(trayKey) }
-                        AttachTile("Video", Glyphs.Video, 0xFFFFD9E6, Modifier.weight(1f)) { open = false; cameraChoice = false; pickers.recordVideo(trayKey) }
-                    } else {
-                        AttachTile("Photos", Glyphs.Photos, 0xFFFFD9E6, Modifier.weight(1f)) { open = false; pickers.pickPhotosAndVideos(trayKey) }
-                        if (camera) AttachTile("Camera", Glyphs.Camera, 0xFFFFE58A, Modifier.weight(1f)) { cameraChoice = true }
-                        AttachTile("File", Glyphs.Doc, 0xFFD9D2FF, Modifier.weight(1f)) { open = false; pickers.pickFiles(trayKey) }
-                        if (onLocation != null) AttachTile("Location", Glyphs.Location, 0xFFBDEBCB, Modifier.weight(1f)) { open = false; onLocation() }
-                    }
+                    AttachTile("Photos", Glyphs.Photos, 0xFFFFD9E6, Modifier.weight(1f)) { open = false; tray.panel = MediaSide.Photos }
+                    if (camera) AttachTile("Camera", Glyphs.Camera, 0xFFFFE58A, Modifier.weight(1f)) { open = false; tray.panel = MediaSide.Camera }
+                    AttachTile("File", Glyphs.Doc, 0xFFD9D2FF, Modifier.weight(1f)) { open = false; pickers.pickFiles(trayKey) }
+                    if (onLocation != null) AttachTile("Location", Glyphs.Location, 0xFFBDEBCB, Modifier.weight(1f)) { open = false; onLocation() }
                 }
                 Text(
                     "Up to 10 at once. Photos and videos lose where, when and on what they were taken.",

@@ -155,6 +155,29 @@ internal object Glyphs {
         line(circle(12f, 13f, 3.6f))
     }
 
+    /** ellipsis */
+    val More = glyph("More") {
+        fill(circle(5.2f, 12f, 1.9f))
+        fill(circle(12f, 12f, 1.9f))
+        fill(circle(18.8f, 12f, 1.9f))
+    }
+
+    /** bolt.fill */
+    val Bolt = glyph("Bolt") { fill(BOLT) }
+
+    /** bolt.slash.fill */
+    val BoltSlash = glyph("BoltSlash") {
+        fill("M12.9,2.6L9.2,7.2L15.2,13.2L18,9.7H12.4L14.2,3.2C14.4,2.4 13.4,1.9 12.9,2.6z")
+        fill("M7.4,9.5L5.4,12C5.1,12.5 5.4,13.1 6,13.1H11L9.3,20.4C9.1,21.2 10.1,21.7 10.6,21L14,16.2z")
+        line("M4.2,4.6L19.8,20.2")
+    }
+
+    /** bolt.badge.automatic.fill */
+    val BoltAuto = glyph("BoltAuto") {
+        fill("M10.4,2.6L2.9,12C2.6,12.5 2.9,13.1 3.5,13.1H8.5L6.8,20.4C6.6,21.2 7.6,21.7 8.1,21L15.4,10.8C15.8,10.3 15.4,9.7 14.8,9.7H9.9L11.7,3.2C11.9,2.4 10.9,1.9 10.4,2.6z")
+        line("M15.6,20.6L18.4,13.2L21.2,20.6M16.6,18.2H20.2", width = 1.6f)
+    }
+
     /** bubble.left.and.bubble.right */
     val Chats = glyph("Chats") {
         line("M5,8h7.5a2.5,2.5 0 0 1 2.5,2.5v4a2.5,2.5 0 0 1 -2.5,2.5H8.6L5,20V17a2.5,2.5 0 0 1 -2.5,-2.5v-4A2.5,2.5 0 0 1 5,8z")
@@ -378,6 +401,9 @@ internal object Glyphs {
             )
         }
     }
+
+    private const val BOLT =
+        "M12.9,2.6L5.4,12C5.1,12.5 5.4,13.1 6,13.1H11L9.3,20.4C9.1,21.2 10.1,21.7 10.6,21L17.9,10.8C18.3,10.3 17.9,9.7 17.3,9.7H12.4L14.2,3.2C14.4,2.4 13.4,1.9 12.9,2.6z"
 
     private fun circle(cx: Float, cy: Float, r: Float) =
         "M${cx - r},${cy}a$r,$r 0 1 0 ${2 * r},0a$r,$r 0 1 0 ${-2 * r},0z"

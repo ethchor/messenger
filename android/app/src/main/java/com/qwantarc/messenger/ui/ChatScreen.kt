@@ -428,7 +428,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     modifier = Modifier.fillMaxSize()
                         .nestedScroll(keyboardAway)
                         .pointerInput(Unit) {
-                            detectTapGestures { keyboard?.hide(); focusManager.clearFocus() }
+                            detectTapGestures { keyboard?.hide(); focusManager.clearFocus(); tray.panel = null }
                         },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
@@ -532,6 +532,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             }
             }
         }
+        ComposerMediaSheet(tray, trayKey)
     }
 
     notifyingAll?.let { people -> NotifyAllDialog(people, onSend = ::send) { notifyingAll = null } }

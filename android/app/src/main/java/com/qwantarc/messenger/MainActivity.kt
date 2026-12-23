@@ -1,7 +1,6 @@
 package com.qwantarc.messenger
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -47,7 +46,7 @@ class MainActivity : FragmentActivity() {
     /** Whatever the answer, Settings shows where notifications stand. */
     private val askToNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
-    // Pickers and the camera are registered here, not in the screens: their
+    // The phone's own pickers are registered here, not in the screens: their
     // answers arrive even if the screen that asked has gone meanwhile, behind
     // the app lock or a rotation. Each goes to the view model, which knows
     // which chat it was for.
@@ -55,8 +54,6 @@ class MainActivity : FragmentActivity() {
         model.picked(it)
     }
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.pickedFiles(it) }
-    private val photoCapture = registerForActivityResult(ActivityResultContracts.TakePicture()) { model.captured(it) }
-    private val videoCapture = registerForActivityResult(ActivityResultContracts.CaptureVideo()) { model.captured(it) }
 
     /** Once allowed, they hold the button again. */
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -102,19 +99,7 @@ class MainActivity : FragmentActivity() {
             filePicker.launch(arrayOf("*/*"))
         }
 
-        override fun takePhoto(tray: String) = launchCamera { photoCapture.launch(model.captureInto(tray, video = false)) }
-
-        override fun recordVideo(tray: String) = launchCamera { videoCapture.launch(model.captureInto(tray, video = true)) }
-
         override fun askForMicrophone() = microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
-    }
-
-    private fun launchCamera(launch: () -> Unit) {
-        try {
-            launch()
-        } catch (e: ActivityNotFoundException) {
-            model.captured(false)
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

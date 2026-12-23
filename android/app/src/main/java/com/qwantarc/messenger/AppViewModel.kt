@@ -119,7 +119,7 @@ data class UiState(
     val locationShares: List<LocationShare> = emptyList(),
     val mapOpen: Boolean = false,
     /** A photo or video from the chat list's camera button, waiting for a chat to go to. */
-    val cameraShot: Boolean = false,
+    val waitsForAChat: Boolean = false,
     /** Everyone's avatar and ink we know of, by username (ours too). */
     val profiles: Map<String, PersonProfile> = emptyMap(),
     /** Profile photos on this device, by username. */
@@ -189,10 +189,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The tray a picker or the camera was opened for, and where the camera saves. */
     private var pickingFor: String? = null
-    private var capture: Capture? = null
-    private var cameraShot: Capture? = null
+    private var waiting: Waiting? = null
 
-    private class Capture(val tray: String, val file: File, val video: Boolean)
+    /** From the camera on the chats: something just taken, or picked. */
+    private class Waiting(val taken: File? = null, val video: Boolean = false, val picked: List<Uri> = emptyList())
 
     /** Files waiting for one of the few fetches that run at once. */
     private val fetchQueue = ArrayDeque<AttachmentRef>()
@@ -969,7 +969,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun picked(uris: List<Uri>) {
         val key = pickingFor ?: return
-        if (uris.isNotEmpty()) tray(key).addMedia(uris)
+        if (uris.isEmpty()) return
+        if (key == CAMERA_TRAY) pickedForAChat(uris) else tray(key).addMedia(uris)
     }
 
     fun pickedFiles(uris: List<Uri>) {
@@ -977,42 +978,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (uris.isNotEmpty()) tray(key).addFiles(uris)
     }
 
-    /** Where the camera saves a photo or video for [tray]. */
-    fun captureInto(tray: String, video: Boolean): Uri {
-        capture?.file?.delete()
-        val file = MediaFiles.newOutgoingFile(getApplication<Application>(), if (video) "mp4" else "jpg")
-        capture = Capture(tray, file, video)
-        return MediaFiles.uriFor(getApplication<Application>(), file)
+    /** Taken or picked on the chats: it waits until a chat is picked for it. */
+    fun tookForAChat(file: File, video: Boolean) = wait(Waiting(taken = file, video = video))
+
+    fun pickedForAChat(uris: List<Uri>) = wait(Waiting(picked = uris))
+
+    private fun wait(what: Waiting) {
+        waiting?.taken?.delete()
+        waiting = what
+        _state.update { it.copy(waitsForAChat = true) }
     }
 
-    fun captured(saved: Boolean) {
-        val capture = capture ?: return
-        this.capture = null
-        if (capture.tray == CAMERA_TRAY && saved && capture.file.length() > 0) {
-            // From the chat list's camera: it waits until a chat is picked.
-            cameraShot?.file?.delete()
-            cameraShot = capture
-            _state.update { it.copy(cameraShot = true) }
-        } else if (saved && capture.file.length() > 0) {
-            tray(capture.tray).addCapture(capture.file, capture.video)
-        } else {
-            capture.file.delete()
-        }
-    }
-
-    /** The camera button's photo goes to [conversationId]: its chat opens with it waiting above the text box. */
-    fun sendCameraShot(conversationId: String) {
-        val shot = cameraShot ?: return
-        cameraShot = null
-        _state.update { it.copy(cameraShot = false) }
+    /** It goes to [conversationId]: its chat opens with it above the text box. */
+    fun sendWaiting(conversationId: String) {
+        val what = waiting ?: return
+        waiting = null
+        _state.update { it.copy(waitsForAChat = false) }
         openConversation(conversationId)
-        tray(conversationId).addCapture(shot.file, shot.video)
+        val tray = tray(conversationId)
+        if (what.taken != null) tray.addCapture(what.taken, what.video) else tray.addMedia(what.picked)
     }
 
-    fun dropCameraShot() {
-        cameraShot?.file?.delete()
-        cameraShot = null
-        _state.update { it.copy(cameraShot = false) }
+    fun dropWaiting() {
+        waiting?.taken?.delete()
+        waiting = null
+        _state.update { it.copy(waitsForAChat = false) }
     }
 
     /**
