@@ -48,22 +48,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * You, at the top of the You tab: a black card with the app's Q engraved in it
- * ([BigQ]). On it are your name, what you're up to, which a tap changes, and
- * buttons to edit your profile and to share your name. A tap on the Q lets your
- * ink run into it, or out again. The iPhone app has the same card (MeCard).
+ * You, at the top of the You tab and of Profile: a black card with the app's Q
+ * engraved in it ([BigQ]). On it are your name, what you're up to, which a tap
+ * changes, and buttons to edit your profile, on Profile itself there's none, and
+ * to share your name. A tap on the Q lets your ink run into it, or out again.
+ * The iPhone app has the same card (MeCard).
  */
 @Composable
-internal fun MeCard(username: String, online: Boolean, onEdit: () -> Unit, onStatus: () -> Unit) {
+internal fun MeCard(username: String, online: Boolean, onEdit: (() -> Unit)?, onStatus: () -> Unit) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val appearance = LocalAppearance.current
     val still = reduceMotion()
     val inked = appearance.inkedCard
-    // The Q is engraved as the page opens, and the ink follows.
-    val cut = remember { Animatable(if (still) 1f else 0f) }
-    val ink = remember { Animatable(if (still && inked) 1f else 0f) }
+    // The Q is engraved as You opens, and the ink follows. On Profile it's the
+    // card you just saw: it's all there already.
+    val whole = still || onEdit == null
+    val cut = remember { Animatable(if (whole) 1f else 0f) }
+    val ink = remember { Animatable(if (whole && inked) 1f else 0f) }
     LaunchedEffect(Unit) {
+        if (whole) return@LaunchedEffect
         // Once the page is there to be seen.
         delay(200)
         launch { cut.animateTo(1f, tween(1000, easing = FastOutSlowInEasing)) }
@@ -102,7 +106,7 @@ internal fun MeCard(username: String, online: Boolean, onEdit: () -> Unit, onSta
                 .semantics { contentDescription = listOfNotNull(name, "@$username", line).joinToString(", ") },
         )
         Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            CardButton(Glyphs.Pencil, "Edit profile", onEdit)
+            if (onEdit != null) CardButton(Glyphs.Pencil, "Edit profile", onEdit)
             CardButton(Glyphs.Share, "Share @$username") {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Find me on Messenger: @$username")
                 context.startActivity(Intent.createChooser(send, null))

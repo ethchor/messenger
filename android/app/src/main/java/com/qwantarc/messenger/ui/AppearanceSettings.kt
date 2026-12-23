@@ -1,9 +1,8 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.ColumnScope
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -78,21 +76,26 @@ fun ColumnScope.LookPage(state: UiState, model: AppViewModel) {
 }
 
 /**
- * You → Profile: how everyone sees you, what you say about yourself, the
- * avatar style, and your colour.
+ * You → Profile: the card from You, your avatar, what you say about yourself,
+ * and your colour.
  */
 @Composable
 fun ColumnScope.ProfilePage(state: UiState, model: AppViewModel, onStatus: () -> Unit) {
     val appearance = LocalAppearance.current
     val avatar = avatarDrawing(state.myProfile?.avatar)
     val t = tones()
-    ProfileHero(state.account?.username ?: "")
+    val me = state.account?.username ?: ""
+    var editing by remember { mutableStateOf(false) }
+    MeCard(me, state.online, onEdit = null, onStatus = onStatus)
+    AvatarRow(me, editing) { editing = !editing }
+    AnimatedVisibility(editing) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { AvatarStylePicker(state, model) }
+    }
     AboutYouCard(state, model, onStatus)
-    AvatarStylePicker(state, model)
     KitPanel(spacing = 12.dp) {
         KitLabelRow("Your colour", appearance.ink.label)
         InkSwatches(appearance.ink) { model.setProfile(avatar, it) }
-        Text("Tints your bubbles and your profile card. Friends see your avatar in it too.", color = t.secondary, fontSize = 13.sp, lineHeight = 18.sp)
+        Text("Tints your bubbles, and the Q on your card when you tap it. Friends see your avatar in it too.", color = t.secondary, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
@@ -104,74 +107,26 @@ private fun KitLabelRow(label: String, value: String) {
     }
 }
 
-/** The card at the top of Profile: your avatar big, your name, and four shapes. */
+/** Your avatar, and a button that opens the ways to change it below. */
 @Composable
-private fun ProfileHero(username: String) {
-    val name = LocalProfiles.current.bareNameOf(username)
-    val named = name != username
-    val ink = LocalAppearance.current.ink
-    val card by androidx.compose.animation.animateColorAsState(
-        if (ink == Ink.Marigold) Palette.Marigold else ink.pastel,
-        androidx.compose.animation.core.tween(300),
-        label = "card",
-    )
-    var boing by remember { mutableStateOf(0) }
-    val bounce = remember { androidx.compose.animation.core.Animatable(1f) }
-    androidx.compose.runtime.LaunchedEffect(boing) {
-        if (boing == 0) return@LaunchedEffect
-        bounce.animateTo(0.86f, androidx.compose.animation.core.tween(90))
-        bounce.animateTo(1.1f, androidx.compose.animation.core.tween(120))
-        bounce.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f))
-    }
-    val shape = RoundedCornerShape(30.dp)
-    Box(Modifier.fillMaxWidth()) {
-        Column(
-            Modifier.fillMaxWidth().clip(shape).background(card)
-                .drawBehind {
-                    // Dots that fade in away from the avatar.
-                    val gap = 18.dp.toPx()
-                    val r = 1.6.dp.toPx()
-                    val cx = size.width / 2
-                    val cy = size.height * 0.42f
-                    val far = maxOf(size.width, size.height) * 0.6f
-                    var x = gap / 2
-                    while (x < size.width) {
-                        var y = gap / 2
-                        while (y < size.height) {
-                            val d = kotlin.math.hypot(x - cx, y - cy) / far
-                            val fade = ((d - 0.3f) / 0.45f).coerceIn(0f, 1f)
-                            if (fade > 0f) drawCircle(Palette.Ink.copy(alpha = 0.11f * fade), r, androidx.compose.ui.geometry.Offset(x, y))
-                            y += gap
-                        }
-                        x += gap
-                    }
-                }
-                .padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+private fun AvatarRow(username: String, editing: Boolean, onEdit: () -> Unit) {
+    val t = tones()
+    KitPanel {
+        Row(
+            Modifier.fillMaxWidth().clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onEdit),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
-                    .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) { boing++ }
-                    .semantics { contentDescription = "Your avatar" },
-            ) {
-                Box(Modifier.padding(top = 7.dp).size(120.dp).background(Palette.Ink, RoundedCornerShape(38.dp)))
-                Box(Modifier.size(120.dp).background(Color.White, RoundedCornerShape(38.dp)).border(2.dp, Palette.Ink, RoundedCornerShape(38.dp))) {
-                    Avatar(username, size = 120, stamp = true)
-                }
+            Avatar(username, size = 64, stamp = true)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Your avatar", color = t.text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text("How others see you", color = t.secondary, fontSize = 13.5.sp, lineHeight = 18.sp)
             }
             Text(
-                if (named) name else "@$username", style = displayStyle(28.sp, bold = true), color = Palette.Ink,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp),
+                if (editing) "Done" else "Edit", color = t.text, fontSize = 14.5.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.border(1.5.dp, t.text, RoundedCornerShape(50)).padding(horizontal = 15.dp, vertical = 7.dp),
             )
-            if (named) Text("@$username", color = Palette.Ink, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-            Text("This is how everyone sees you", color = Palette.Ink, fontSize = 13.5.sp)
         }
-        ShapeSticker(ShapeKind.Heart, Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 22.dp), size = 48.dp, delayMs = 80, tappable = true)
-        ShapeSticker(ShapeKind.Sparkle, Modifier.align(Alignment.TopStart).padding(top = 30.dp, start = 26.dp), size = 32.dp, delayMs = 180, tappable = true)
-        ShapeSticker(ShapeKind.Clover, Modifier.align(Alignment.BottomStart).padding(bottom = 28.dp, start = 40.dp), size = 36.dp, delayMs = 280, tappable = true)
-        ShapeSticker(ShapeKind.Bolt, Modifier.align(Alignment.BottomEnd).padding(bottom = 40.dp, end = 44.dp), size = 26.dp, delayMs = 360, phase = -1f, tappable = true)
     }
 }
 

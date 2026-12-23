@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// You, at the top of the You tab: a black card with the app's Q engraved in
-/// it (BigQ). On it are your name, what you're up to, which a tap changes, and
-/// buttons to edit your profile and to share your name. A tap on the Q lets
-/// your ink run into it, or out again. Android has the same card (MeCard).
+/// You, at the top of the You tab and of Profile: a black card with the app's
+/// Q engraved in it (BigQ). On it are your name, what you're up to, which a tap
+/// changes, and buttons to edit your profile and to share your name. A tap on
+/// the Q lets your ink run into it, or out again. Android has the same card
+/// (MeCard).
 struct MeCard<Profile: View>: View {
     @Environment(AppModel.self) private var model
     @Environment(Appearance.self) private var appearance
@@ -12,10 +13,18 @@ struct MeCard<Profile: View>: View {
     @Environment(\.colorScheme) private var scheme
     let username: String
     let online: Bool
-    @ViewBuilder var profile: () -> Profile
-    /// The Q is engraved as the page opens, and the ink follows.
-    @State private var cut: CGFloat = 0
+    /// Where the pencil leads. On Profile itself there's none.
+    let profile: (() -> Profile)?
+    /// The Q is engraved as You opens, and the ink follows.
+    @State private var cut: CGFloat
     @State private var ink: CGFloat = 0
+
+    init(username: String, online: Bool, @ViewBuilder profile: @escaping () -> Profile) {
+        self.username = username
+        self.online = online
+        self.profile = profile
+        _cut = State(initialValue: 0)
+    }
 
     private var still: Bool { systemReduceMotion || holdStill }
 
@@ -26,7 +35,7 @@ struct MeCard<Profile: View>: View {
             BigQ(colors: appearance.ink.flow, cut: still ? 1 : cut, ink: poured, still: still)
                 .contentShape(Rectangle())
                 .onTapGesture { appearance.inkedCard.toggle() }
-            NavigationLink { StatusPage(back: "You") } label: {
+            NavigationLink { StatusPage(back: profile == nil ? "Profile" : "You") } label: {
                 ZStack {
                     words(Palette.cream, soft: 0.76)
                         .mask { BigQ.Letter(cut: poured, around: true).fill(style: BigQ.Letter.fill) }
@@ -49,7 +58,12 @@ struct MeCard<Profile: View>: View {
         .onChange(of: appearance.inkedCard) { _, inked in
             withAnimation(.easeInOut(duration: 1)) { ink = inked ? 1 : 0 }
         }
+        .onAppear {
+            // On Profile it's the card you just saw: it's all there already.
+            if profile == nil { ink = appearance.inkedCard ? 1 : 0 }
+        }
         .task {
+            guard profile != nil else { return }
             // Once the page is there to be seen.
             try? await Task.sleep(for: .milliseconds(200))
             withAnimation(.easeInOut(duration: 1)) { cut = 1 }
@@ -94,8 +108,10 @@ struct MeCard<Profile: View>: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            NavigationLink { profile() } label: { icon("pencil") }
-                .accessibilityLabel("Edit profile")
+            if let profile {
+                NavigationLink { profile() } label: { icon("pencil") }
+                    .accessibilityLabel("Edit profile")
+            }
             ShareLink(item: "@\(username)", message: Text("Find me on Messenger: @\(username)")) { icon("square.and.arrow.up", up: 1) }
                 .accessibilityLabel("Share @\(username)")
         }
@@ -111,5 +127,15 @@ struct MeCard<Profile: View>: View {
             .background(Palette.cream, in: Circle())
             // Easier to hit than it looks.
             .contentShape(Rectangle().inset(by: -4))
+    }
+}
+
+extension MeCard where Profile == EmptyView {
+    /// The same card, at the top of Profile.
+    init(username: String, online: Bool) {
+        self.username = username
+        self.online = online
+        profile = nil
+        _cut = State(initialValue: 1)
     }
 }
