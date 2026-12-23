@@ -264,8 +264,7 @@ async fn claim_key_package(
                 db::account_by_username(conn, &username)?.ok_or_else(|| ApiError::not_found("no such user"))?;
             // Apps from before linked devices invite the first device only.
             let first = db::first_device(conn, &account)?.ok_or_else(|| ApiError::not_found("no such user"))?;
-            let one_time = state.limits.one_time_key_package(&first.device_id);
-            let key_package = db::claim_key_package(conn, &first.device_id, one_time)?.ok_or_else(|| {
+            let key_package = key_packages::claim(conn, state, &first.device_id)?.ok_or_else(|| {
                 ApiError::new(StatusCode::NOT_FOUND, error_code::NO_KEY_PACKAGES, "user has no key packages left")
             })?;
             Ok(Json(KeyPackageResponse { key_package }))
