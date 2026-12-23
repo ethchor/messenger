@@ -17,6 +17,8 @@ import com.qwantarc.messenger.core.ChatCheck
 import com.qwantarc.messenger.core.Connector
 import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.Invite
+import com.qwantarc.messenger.core.LinkCheck
+import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.core.LinkedDevice
 import com.qwantarc.messenger.core.LocationShare
 import com.qwantarc.messenger.core.MemberView
@@ -25,6 +27,7 @@ import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.mutedForever
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
+import com.qwantarc.messenger.core.NewPreview
 import com.qwantarc.messenger.core.NotificationLevel
 import com.qwantarc.messenger.core.PersonProfile
 import com.qwantarc.messenger.core.PersonStatus
@@ -104,6 +107,8 @@ data class UiState(
     val serverUrl: String = DEFAULT_SERVER_URL,
     /** Read receipts and typing indicators (kept by the core). */
     val privacy: PrivacySettings = DEFAULT_PRIVACY,
+    /** Whether links show what they lead to, on this device (kept by the core). */
+    val linkPreviews: Boolean = false,
     /** Who is typing, by conversation id. */
     val typing: Map<String, List<String>> = emptyMap(),
     /** A recovery key that hasn't been confirmed as written down yet. */
@@ -114,7 +119,7 @@ data class UiState(
     val locationShares: List<LocationShare> = emptyList(),
     val mapOpen: Boolean = false,
     /** A photo or video from the chat list's camera button, waiting for a chat to go to. */
-    val cameraShot: Boolean = false,
+    val waitsForAChat: Boolean = false,
     /** Everyone's avatar and ink we know of, by username (ours too). */
     val profiles: Map<String, PersonProfile> = emptyMap(),
     /** Profile photos on this device, by username. */
@@ -182,12 +187,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Files picked for the next message, by chat, or by "chat/thread" for a thread. */
     private val trays = mutableMapOf<String, AttachmentTray>()
 
-    /** The tray a picker or the camera was opened for, and where the camera saves. */
+    /** The tray one of the phone's own pickers was opened for. */
     private var pickingFor: String? = null
-    private var capture: Capture? = null
-    private var cameraShot: Capture? = null
+    private var waiting: Waiting? = null
 
-    private class Capture(val tray: String, val file: File, val video: Boolean)
+    /** From the camera on the chats: something just taken, or picked. */
+    private class Waiting(val taken: File? = null, val video: Boolean = false, val picked: List<Uri> = emptyList())
 
     /** Files waiting for one of the few fetches that run at once. */
     private val fetchQueue = ArrayDeque<AttachmentRef>()
@@ -298,6 +303,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadSettings() {
         runCatching { core { it.privacySettings() } }.onSuccess { privacy -> _state.update { it.copy(privacy = privacy) } }
+        runCatching { core { it.linkPreviews() } }.onSuccess { on -> _state.update { it.copy(linkPreviews = on) } }
         runCatching { core { it.pendingRecoveryKey() } }.onSuccess { key -> _state.update { it.copy(unconfirmedRecoveryKey = key) } }
         runCatching { core { it.serverInfo() } }.onSuccess { info -> _state.update { it.copy(callsOffered = info.calls) } }
     }
@@ -503,6 +509,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    fun setLinkPreviews(on: Boolean) {
+        _state.update { it.copy(linkPreviews = on) }
+        viewModelScope.launch {
+            try {
+                core { it.setLinkPreviews(on) }
+            } catch (e: Exception) {
+                _state.update { it.copy(linkPreviews = !on, error = e.userMessage) }
+            }
+            // The links on screen gain what they lead to, or lose it.
+            _state.value.openConversationId?.let { loadMessages(it) }
+            if (_state.value.openThread != null) loadThread()
+        }
+    }
+
+    /**
+     * Reads the page behind a link that's being written. The site sees this
+     * device, so only with previews on.
+     */
+    suspend fun readLink(url: String): LinkDraft? {
+        if (!_state.value.linkPreviews) return null
+        return runCatching { core { it.readLink(url) } }.getOrNull()
+    }
+
+    /** The picture that came with a message's link. */
+    suspend fun previewPicture(conversationId: String, messageId: String): ByteArray? =
+        runCatching { core { it.previewPicture(conversationId, messageId) } }.getOrNull()
 
     // ---- sync ----
 
@@ -885,8 +918,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- messages ----
 
-    fun send(conversationId: String, text: String, replyTo: String?) = perform(conversationId) {
-        it.sendText(conversationId, text, replyTo)
+    fun send(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = null) = perform(conversationId) {
+        it.sendText(conversationId, text, replyTo, preview)
     }
 
     /**
@@ -903,8 +936,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { core { it.everyoneToAskAbout(conversationId, text) } }.getOrNull()?.toInt()
 
     /** Replies in the thread under [rootId]; the reply shows there, not in the chat. */
-    fun replyInThread(conversationId: String, rootId: String, text: String) = perform(conversationId) {
-        it.replyInThread(conversationId, rootId, text)
+    fun replyInThread(conversationId: String, rootId: String, text: String, preview: NewPreview? = null) = perform(conversationId) {
+        it.replyInThread(conversationId, rootId, text, preview)
     }
 
     fun react(conversationId: String, messageId: String, emoji: String?) = perform(conversationId) {
@@ -936,7 +969,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun picked(uris: List<Uri>) {
         val key = pickingFor ?: return
-        if (uris.isNotEmpty()) tray(key).addMedia(uris)
+        if (uris.isEmpty()) return
+        if (key == CAMERA_TRAY) pickedForAChat(uris) else tray(key).addMedia(uris)
     }
 
     fun pickedFiles(uris: List<Uri>) {
@@ -944,42 +978,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (uris.isNotEmpty()) tray(key).addFiles(uris)
     }
 
-    /** Where the camera saves a photo or video for [tray]. */
-    fun captureInto(tray: String, video: Boolean): Uri {
-        capture?.file?.delete()
-        val file = MediaFiles.newOutgoingFile(getApplication<Application>(), if (video) "mp4" else "jpg")
-        capture = Capture(tray, file, video)
-        return MediaFiles.uriFor(getApplication<Application>(), file)
+    /** Taken or picked on the chats: it waits until a chat is picked for it. */
+    fun tookForAChat(file: File, video: Boolean) = wait(Waiting(taken = file, video = video))
+
+    fun pickedForAChat(uris: List<Uri>) = wait(Waiting(picked = uris))
+
+    private fun wait(what: Waiting) {
+        waiting?.taken?.delete()
+        waiting = what
+        _state.update { it.copy(waitsForAChat = true) }
     }
 
-    fun captured(saved: Boolean) {
-        val capture = capture ?: return
-        this.capture = null
-        if (capture.tray == CAMERA_TRAY && saved && capture.file.length() > 0) {
-            // From the chat list's camera: it waits until a chat is picked.
-            cameraShot?.file?.delete()
-            cameraShot = capture
-            _state.update { it.copy(cameraShot = true) }
-        } else if (saved && capture.file.length() > 0) {
-            tray(capture.tray).addCapture(capture.file, capture.video)
-        } else {
-            capture.file.delete()
-        }
-    }
-
-    /** The camera button's photo goes to [conversationId]: its chat opens with it waiting above the text box. */
-    fun sendCameraShot(conversationId: String) {
-        val shot = cameraShot ?: return
-        cameraShot = null
-        _state.update { it.copy(cameraShot = false) }
+    /** It goes to [conversationId]: its chat opens with it above the text box. */
+    fun sendWaiting(conversationId: String) {
+        val what = waiting ?: return
+        waiting = null
+        _state.update { it.copy(waitsForAChat = false) }
         openConversation(conversationId)
-        tray(conversationId).addCapture(shot.file, shot.video)
+        val tray = tray(conversationId)
+        if (what.taken != null) tray.addCapture(what.taken, what.video) else tray.addMedia(what.picked)
     }
 
-    fun dropCameraShot() {
-        cameraShot?.file?.delete()
-        cameraShot = null
-        _state.update { it.copy(cameraShot = false) }
+    fun dropWaiting() {
+        waiting?.taken?.delete()
+        waiting = null
+        _state.update { it.copy(waitsForAChat = false) }
     }
 
     /**
@@ -1312,6 +1335,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setBlocked(username: String, blocked: Boolean) = chatAction(if (blocked) "Blocked" else "Unblocked. They aren’t told") { it.setBlocked(username, blocked) }
+
+    /** What to say about a link before it opens, and whether to ask at all. */
+    suspend fun checkLink(url: String): LinkCheck? = try {
+        core { it.checkLink(url) }
+    } catch (e: Exception) {
+        _state.update { it.copy(error = e.userMessage) }
+        null
+    }
+
+    /** Opens this link's site without asking from now on. */
+    fun trustSite(url: String) {
+        viewModelScope.launch { runCatching { core { it.trustSite(url) } } }
+    }
+
+    suspend fun trustedSites(): List<String> = runCatching { core { it.trustedSites() } }.getOrDefault(emptyList())
+
+    suspend fun askAboutAllSites() {
+        runCatching { core { it.askAboutAllSites() } }
+    }
 
     /** Everyone this account has blocked. */
     suspend fun blockedUsers(): List<String> = runCatching { core { it.blockedUsers() } }.getOrDefault(emptyList())

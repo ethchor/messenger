@@ -683,6 +683,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func approveLink(code: String, withHistory: Bool) throws 
     
     /**
+     * Asks about every site again.
+     */
+    func askAboutAllSites() throws 
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -728,6 +733,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * locked ones, nor ones in vanish mode.
      */
     func chatsForConnector() throws  -> [ConversationSummary]
+    
+    /**
+     * What to say before opening a link from a message, and whether to ask
+     * at all. Every link goes through this first; when it fails, don't open
+     * it.
+     */
+    func checkLink(url: String) throws  -> LinkCheck
     
     /**
      * Deletes the chat's messages and files on this device; the chat stays.
@@ -848,6 +860,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func leaveConversation(conversationId: String) throws 
     
     /**
+     * Whether this device shows and makes previews of links. Off until the
+     * user turns it on: making one tells the site their internet address.
+     */
+    func linkPreviews() throws  -> Bool
+    
+    /**
      * On a signed-in device: the name the device showing `code` gave
      * itself, to ask "Link this device?". Fails if it isn't a link code.
      */
@@ -899,6 +917,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     
     func pendingRecoveryKey() throws  -> String?
     
+    /**
+     * The picture of a message's preview: a small JPEG from whoever sent it.
+     */
+    func previewPicture(conversationId: String, messageId: String) throws  -> Data?
+    
     func privacySettings() throws  -> PrivacySettings
     
     /**
@@ -928,6 +951,14 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func pushTarget() throws  -> PushTarget?
     
     func react(conversationId: String, messageId: String, emoji: String?) throws 
+    
+    /**
+     * Reads the page behind `link_to_preview(text)` for whoever is writing
+     * `text`. Takes as long as the site does, half a minute at worst; never
+     * wait for it to send. Fails when there's no way to show anything, and
+     * while previews are off.
+     */
+    func readLink(url: String) throws  -> LinkDraft
     
     func recover(username: String, recoveryKey: String) throws  -> AccountInfo
     
@@ -973,7 +1004,7 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     /**
      * Replies in the thread under `message_id` (or the thread it's in).
      */
-    func replyInThread(conversationId: String, messageId: String, text: String) throws  -> String
+    func replyInThread(conversationId: String, messageId: String, text: String, preview: NewPreview?) throws  -> String
     
     /**
      * Call when the user takes a screenshot of a chat; announced only in vanish mode.
@@ -1003,7 +1034,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func sendPending() throws 
     
-    func sendText(conversationId: String, text: String, replyTo: String?) throws  -> String
+    /**
+     * Sends a message, maybe as a reply to `reply_to`, maybe with a preview
+     * of a link in it.
+     */
+    func sendText(conversationId: String, text: String, replyTo: String?, preview: NewPreview?) throws  -> String
     
     /**
      * What the server asks of people signing up. Works before signing up.
@@ -1047,6 +1082,8 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * that's no longer in `chats` is erased from its computer.
      */
     func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: Bool) throws 
+    
+    func setLinkPreviews(on: Bool) throws 
     
     func setLocked(conversationId: String, locked: Bool) throws 
     
@@ -1157,6 +1194,18 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * A thread: its first message, then the latest `limit` replies, oldest first.
      */
     func threadMessages(conversationId: String, messageId: String, limit: UInt32) throws  -> [MessageView]
+    
+    /**
+     * "Don't ask again": this link's site opens without asking from now on,
+     * on this device. Not for a link with warnings; those are always asked
+     * about.
+     */
+    func trustSite(url: String) throws 
+    
+    /**
+     * The sites that open without asking, by name.
+     */
+    func trustedSites() throws  -> [String]
     
     /**
      * Who is typing in a conversation right now.
@@ -1326,6 +1375,17 @@ open func approveLink(code: String, withHistory: Bool)throws   {try rustCallWith
 }
     
     /**
+     * Asks about every site again.
+     */
+open func askAboutAllSites()throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_ask_about_all_sites(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -1436,6 +1496,21 @@ open func chatsForConnector()throws  -> [ConversationSummary]  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What to say before opening a link from a message, and whether to ask
+     * at all. Every link goes through this first; when it fails, don't open
+     * it.
+     */
+open func checkLink(url: String)throws  -> LinkCheck  {
+    return try  FfiConverterTypeLinkCheck_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_check_link(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(url),uniffiCallStatus
     )
 })
 }
@@ -1746,6 +1821,19 @@ open func leaveConversation(conversationId: String)throws   {try rustCallWithErr
 }
     
     /**
+     * Whether this device shows and makes previews of links. Off until the
+     * user turns it on: making one tells the site their internet address.
+     */
+open func linkPreviews()throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_link_previews(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * On a signed-in device: the name the device showing `code` gave
      * itself, to ask "Link this device?". Fails if it isn't a link code.
      */
@@ -1887,6 +1975,20 @@ open func pendingRecoveryKey()throws  -> String?  {
 })
 }
     
+    /**
+     * The picture of a message's preview: a small JPEG from whoever sent it.
+     */
+open func previewPicture(conversationId: String, messageId: String)throws  -> Data?  {
+    return try  FfiConverterOptionData.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_preview_picture(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+})
+}
+    
 open func privacySettings()throws  -> PrivacySettings  {
     return try  FfiConverterTypePrivacySettings_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
@@ -1967,6 +2069,22 @@ open func react(conversationId: String, messageId: String, emoji: String?)throws
         FfiConverterOptionString.lower(emoji),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Reads the page behind `link_to_preview(text)` for whoever is writing
+     * `text`. Takes as long as the site does, half a minute at worst; never
+     * wait for it to send. Fails when there's no way to show anything, and
+     * while previews are off.
+     */
+open func readLink(url: String)throws  -> LinkDraft  {
+    return try  FfiConverterTypeLinkDraft_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_read_link(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(url),uniffiCallStatus
+    )
+})
 }
     
 open func recover(username: String, recoveryKey: String)throws  -> AccountInfo  {
@@ -2080,14 +2198,15 @@ open func renameGroup(conversationId: String, title: String)throws   {try rustCa
     /**
      * Replies in the thread under `message_id` (or the thread it's in).
      */
-open func replyInThread(conversationId: String, messageId: String, text: String)throws  -> String  {
+open func replyInThread(conversationId: String, messageId: String, text: String, preview: NewPreview? = nil)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_reply_in_thread(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),
         FfiConverterString.lower(messageId),
-        FfiConverterString.lower(text),uniffiCallStatus
+        FfiConverterString.lower(text),
+        FfiConverterOptionTypeNewPreview.lower(preview),uniffiCallStatus
     )
 })
 }
@@ -2161,14 +2280,19 @@ open func sendPending()throws   {try rustCallWithError(FfiConverterTypeMessenger
 }
 }
     
-open func sendText(conversationId: String, text: String, replyTo: String?)throws  -> String  {
+    /**
+     * Sends a message, maybe as a reply to `reply_to`, maybe with a preview
+     * of a link in it.
+     */
+open func sendText(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = nil)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_send_text(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),
         FfiConverterString.lower(text),
-        FfiConverterOptionString.lower(replyTo),uniffiCallStatus
+        FfiConverterOptionString.lower(replyTo),
+        FfiConverterOptionTypeNewPreview.lower(preview),uniffiCallStatus
     )
 })
 }
@@ -2279,6 +2403,15 @@ open func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: 
         FfiConverterSequenceString.lower(chats),
         FfiConverterBool.lower(maySend),
         FfiConverterBool.lower(withEarlier),uniffiCallStatus
+    )
+}
+}
+    
+open func setLinkPreviews(on: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_link_previews(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(on),uniffiCallStatus
     )
 }
 }
@@ -2553,6 +2686,32 @@ open func threadMessages(conversationId: String, messageId: String, limit: UInt3
         FfiConverterString.lower(conversationId),
         FfiConverterString.lower(messageId),
         FfiConverterUInt32.lower(limit),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * "Don't ask again": this link's site opens without asking from now on,
+     * on this device. Not for a link with warnings; those are always asked
+     * about.
+     */
+open func trustSite(url: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_trust_site(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(url),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The sites that open without asking, by name.
+     */
+open func trustedSites()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_trusted_sites(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -3687,6 +3846,315 @@ public func FfiConverterTypeInvite_lower(_ value: Invite) -> RustBuffer {
 
 
 /**
+ * What to show before a link opens.
+ */
+public struct LinkCheck: Equatable, Hashable {
+    public var url: String
+    /**
+     * The address in three parts, so its site can stand out: "https://",
+     * "www.youtube.com" and "/watch?v=…".
+     */
+    public var scheme: String
+    public var host: String
+    public var page: String
+    public var site: LinkSite
+    /**
+     * "YouTube", or the site's address: "example.com".
+     */
+    public var siteName: String
+    /**
+     * What's odd about it, in whole sentences to show. Without any it can
+     * still be unsafe: never call one safe.
+     */
+    public var warnings: [String]
+    /**
+     * Whether not opening it is the better choice.
+     */
+    public var risky: Bool
+    /**
+     * Whether to ask before opening it.
+     */
+    public var ask: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(url: String, 
+        /**
+         * The address in three parts, so its site can stand out: "https://",
+         * "www.youtube.com" and "/watch?v=…".
+         */scheme: String, host: String, page: String, site: LinkSite, 
+        /**
+         * "YouTube", or the site's address: "example.com".
+         */siteName: String, 
+        /**
+         * What's odd about it, in whole sentences to show. Without any it can
+         * still be unsafe: never call one safe.
+         */warnings: [String], 
+        /**
+         * Whether not opening it is the better choice.
+         */risky: Bool, 
+        /**
+         * Whether to ask before opening it.
+         */ask: Bool) {
+        self.url = url
+        self.scheme = scheme
+        self.host = host
+        self.page = page
+        self.site = site
+        self.siteName = siteName
+        self.warnings = warnings
+        self.risky = risky
+        self.ask = ask
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LinkCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkCheck: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkCheck {
+        return
+            try LinkCheck(
+                url: FfiConverterString.read(from: &buf), 
+                scheme: FfiConverterString.read(from: &buf), 
+                host: FfiConverterString.read(from: &buf), 
+                page: FfiConverterString.read(from: &buf), 
+                site: FfiConverterTypeLinkSite.read(from: &buf), 
+                siteName: FfiConverterString.read(from: &buf), 
+                warnings: FfiConverterSequenceString.read(from: &buf), 
+                risky: FfiConverterBool.read(from: &buf), 
+                ask: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LinkCheck, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterString.write(value.scheme, into: &buf)
+        FfiConverterString.write(value.host, into: &buf)
+        FfiConverterString.write(value.page, into: &buf)
+        FfiConverterTypeLinkSite.write(value.site, into: &buf)
+        FfiConverterString.write(value.siteName, into: &buf)
+        FfiConverterSequenceString.write(value.warnings, into: &buf)
+        FfiConverterBool.write(value.risky, into: &buf)
+        FfiConverterBool.write(value.ask, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkCheck_lift(_ buf: RustBuffer) throws -> LinkCheck {
+    return try FfiConverterTypeLinkCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkCheck_lower(_ value: LinkCheck) -> RustBuffer {
+    return FfiConverterTypeLinkCheck.lower(value)
+}
+
+
+/**
+ * What reading a link found, for whoever is writing it.
+ */
+public struct LinkDraft: Equatable, Hashable {
+    /**
+     * As it'll be shown, but for its picture.
+     */
+    public var preview: LinkPreview
+    /**
+     * The site's own picture: any size, any format. The app makes a JPEG
+     * of at most `max_preview_picture()` bytes out of it.
+     */
+    public var picture: Data?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * As it'll be shown, but for its picture.
+         */preview: LinkPreview, 
+        /**
+         * The site's own picture: any size, any format. The app makes a JPEG
+         * of at most `max_preview_picture()` bytes out of it.
+         */picture: Data?) {
+        self.preview = preview
+        self.picture = picture
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LinkDraft: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkDraft: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkDraft {
+        return
+            try LinkDraft(
+                preview: FfiConverterTypeLinkPreview.read(from: &buf), 
+                picture: FfiConverterOptionData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LinkDraft, into buf: inout [UInt8]) {
+        FfiConverterTypeLinkPreview.write(value.preview, into: &buf)
+        FfiConverterOptionData.write(value.picture, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkDraft_lift(_ buf: RustBuffer) throws -> LinkDraft {
+    return try FfiConverterTypeLinkDraft.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkDraft_lower(_ value: LinkDraft) -> RustBuffer {
+    return FfiConverterTypeLinkDraft.lower(value)
+}
+
+
+/**
+ * What's shown with a link in a message.
+ */
+public struct LinkPreview: Equatable, Hashable {
+    /**
+     * What opens when it's tapped: a link in the message's text.
+     */
+    public var url: String
+    public var site: LinkSite
+    /**
+     * "YouTube", or the site's address: "en.wikipedia.org".
+     */
+    public var siteName: String
+    /**
+     * What the page is called, or what the address tells ("Video", "Chat
+     * with +91 98765 43210"). Empty when that's nothing.
+     */
+    public var title: String
+    /**
+     * A line or two about it. Maybe empty.
+     */
+    public var description: String
+    /**
+     * The size of its picture (see `preview_picture`); 0 without one.
+     */
+    public var width: UInt32
+    public var height: UInt32
+    /**
+     * Whether the sender's device read the page: a card. If not, a chip.
+     */
+    public var fromPage: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * What opens when it's tapped: a link in the message's text.
+         */url: String, site: LinkSite, 
+        /**
+         * "YouTube", or the site's address: "en.wikipedia.org".
+         */siteName: String, 
+        /**
+         * What the page is called, or what the address tells ("Video", "Chat
+         * with +91 98765 43210"). Empty when that's nothing.
+         */title: String, 
+        /**
+         * A line or two about it. Maybe empty.
+         */description: String, 
+        /**
+         * The size of its picture (see `preview_picture`); 0 without one.
+         */width: UInt32, height: UInt32, 
+        /**
+         * Whether the sender's device read the page: a card. If not, a chip.
+         */fromPage: Bool) {
+        self.url = url
+        self.site = site
+        self.siteName = siteName
+        self.title = title
+        self.description = description
+        self.width = width
+        self.height = height
+        self.fromPage = fromPage
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LinkPreview: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkPreview: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkPreview {
+        return
+            try LinkPreview(
+                url: FfiConverterString.read(from: &buf), 
+                site: FfiConverterTypeLinkSite.read(from: &buf), 
+                siteName: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                description: FfiConverterString.read(from: &buf), 
+                width: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterUInt32.read(from: &buf), 
+                fromPage: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LinkPreview, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterTypeLinkSite.write(value.site, into: &buf)
+        FfiConverterString.write(value.siteName, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.description, into: &buf)
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+        FfiConverterBool.write(value.fromPage, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkPreview_lift(_ buf: RustBuffer) throws -> LinkPreview {
+    return try FfiConverterTypeLinkPreview.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkPreview_lower(_ value: LinkPreview) -> RustBuffer {
+    return FfiConverterTypeLinkPreview.lower(value)
+}
+
+
+/**
  * One of the account's devices, for Settings → Linked devices.
  */
 public struct LinkedDevice: Equatable, Hashable {
@@ -4145,6 +4613,11 @@ public struct MessageView: Equatable, Hashable {
      * Claude" next to the time.
      */
     public var via: String?
+    /**
+     * What a link in the text leads to: a card, or a chip when nobody read
+     * the page. Only with link previews on.
+     */
+    public var preview: LinkPreview?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4174,7 +4647,11 @@ public struct MessageView: Equatable, Hashable {
         /**
          * What its sender wrote it with, such as "Claude": shown as "with
          * Claude" next to the time.
-         */via: String?) {
+         */via: String?, 
+        /**
+         * What a link in the text leads to: a card, or a chip when nobody read
+         * the page. Only with link previews on.
+         */preview: LinkPreview?) {
         self.id = id
         self.sender = sender
         self.outgoing = outgoing
@@ -4193,6 +4670,7 @@ public struct MessageView: Equatable, Hashable {
         self.vanish = vanish
         self.forwarded = forwarded
         self.via = via
+        self.preview = preview
     }
 
     
@@ -4228,7 +4706,8 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 attachments: FfiConverterSequenceTypeAttachmentView.read(from: &buf), 
                 vanish: FfiConverterBool.read(from: &buf), 
                 forwarded: FfiConverterBool.read(from: &buf), 
-                via: FfiConverterOptionString.read(from: &buf)
+                via: FfiConverterOptionString.read(from: &buf), 
+                preview: FfiConverterOptionTypeLinkPreview.read(from: &buf)
         )
     }
 
@@ -4251,6 +4730,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.vanish, into: &buf)
         FfiConverterBool.write(value.forwarded, into: &buf)
         FfiConverterOptionString.write(value.via, into: &buf)
+        FfiConverterOptionTypeLinkPreview.write(value.preview, into: &buf)
     }
 }
 
@@ -4373,6 +4853,79 @@ public func FfiConverterTypeNewAttachment_lift(_ buf: RustBuffer) throws -> NewA
 #endif
 public func FfiConverterTypeNewAttachment_lower(_ value: NewAttachment) -> RustBuffer {
     return FfiConverterTypeNewAttachment.lower(value)
+}
+
+
+/**
+ * A preview to send along with a message.
+ */
+public struct NewPreview: Equatable, Hashable {
+    public var url: String
+    public var title: String
+    public var description: String
+    /**
+     * A JPEG of at most `max_preview_picture()` bytes; a larger one is
+     * left out.
+     */
+    public var picture: Data?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(url: String, title: String, description: String, 
+        /**
+         * A JPEG of at most `max_preview_picture()` bytes; a larger one is
+         * left out.
+         */picture: Data?) {
+        self.url = url
+        self.title = title
+        self.description = description
+        self.picture = picture
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NewPreview: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNewPreview: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NewPreview {
+        return
+            try NewPreview(
+                url: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                description: FfiConverterString.read(from: &buf), 
+                picture: FfiConverterOptionData.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NewPreview, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.url, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.description, into: &buf)
+        FfiConverterOptionData.write(value.picture, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewPreview_lift(_ buf: RustBuffer) throws -> NewPreview {
+    return try FfiConverterTypeNewPreview.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewPreview_lower(_ value: NewPreview) -> RustBuffer {
+    return FfiConverterTypeNewPreview.lower(value)
 }
 
 
@@ -6220,6 +6773,372 @@ public func FfiConverterTypeConversationKind_lower(_ value: ConversationKind) ->
 
 
 
+/**
+ * Where a link goes, for its look and its icon.
+ */
+
+public enum LinkSite: Equatable, Hashable {
+    
+    /**
+     * Any site without a look of its own.
+     */
+    case web
+    case youTube
+    case youTubeMusic
+    case x
+    case whatsApp
+    case instagram
+    case facebook
+    case tikTok
+    case spotify
+    case gitHub
+    case reddit
+    case linkedIn
+    case telegram
+    case googleMaps
+    case appleMaps
+    case discord
+    case threads
+    case snapchat
+    case pinterest
+    case twitch
+    case netflix
+    case primeVideo
+    case hotstar
+    case imdb
+    case amazon
+    case flipkart
+    case zomato
+    case swiggy
+    case wikipedia
+    case googleDrive
+    case googleDocs
+    case googleSheets
+    case googleSlides
+    case googleForms
+    case googleMeet
+    case zoom
+    case teams
+    case googlePlay
+    case appStore
+    case appleMusic
+    case soundCloud
+    case medium
+    case quora
+    case stackOverflow
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LinkSite: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLinkSite: FfiConverterRustBuffer {
+    typealias SwiftType = LinkSite
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LinkSite {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .web
+        
+        case 2: return .youTube
+        
+        case 3: return .youTubeMusic
+        
+        case 4: return .x
+        
+        case 5: return .whatsApp
+        
+        case 6: return .instagram
+        
+        case 7: return .facebook
+        
+        case 8: return .tikTok
+        
+        case 9: return .spotify
+        
+        case 10: return .gitHub
+        
+        case 11: return .reddit
+        
+        case 12: return .linkedIn
+        
+        case 13: return .telegram
+        
+        case 14: return .googleMaps
+        
+        case 15: return .appleMaps
+        
+        case 16: return .discord
+        
+        case 17: return .threads
+        
+        case 18: return .snapchat
+        
+        case 19: return .pinterest
+        
+        case 20: return .twitch
+        
+        case 21: return .netflix
+        
+        case 22: return .primeVideo
+        
+        case 23: return .hotstar
+        
+        case 24: return .imdb
+        
+        case 25: return .amazon
+        
+        case 26: return .flipkart
+        
+        case 27: return .zomato
+        
+        case 28: return .swiggy
+        
+        case 29: return .wikipedia
+        
+        case 30: return .googleDrive
+        
+        case 31: return .googleDocs
+        
+        case 32: return .googleSheets
+        
+        case 33: return .googleSlides
+        
+        case 34: return .googleForms
+        
+        case 35: return .googleMeet
+        
+        case 36: return .zoom
+        
+        case 37: return .teams
+        
+        case 38: return .googlePlay
+        
+        case 39: return .appStore
+        
+        case 40: return .appleMusic
+        
+        case 41: return .soundCloud
+        
+        case 42: return .medium
+        
+        case 43: return .quora
+        
+        case 44: return .stackOverflow
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LinkSite, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .web:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .youTube:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .youTubeMusic:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .x:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .whatsApp:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .instagram:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .facebook:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .tikTok:
+            writeInt(&buf, Int32(8))
+        
+        
+        case .spotify:
+            writeInt(&buf, Int32(9))
+        
+        
+        case .gitHub:
+            writeInt(&buf, Int32(10))
+        
+        
+        case .reddit:
+            writeInt(&buf, Int32(11))
+        
+        
+        case .linkedIn:
+            writeInt(&buf, Int32(12))
+        
+        
+        case .telegram:
+            writeInt(&buf, Int32(13))
+        
+        
+        case .googleMaps:
+            writeInt(&buf, Int32(14))
+        
+        
+        case .appleMaps:
+            writeInt(&buf, Int32(15))
+        
+        
+        case .discord:
+            writeInt(&buf, Int32(16))
+        
+        
+        case .threads:
+            writeInt(&buf, Int32(17))
+        
+        
+        case .snapchat:
+            writeInt(&buf, Int32(18))
+        
+        
+        case .pinterest:
+            writeInt(&buf, Int32(19))
+        
+        
+        case .twitch:
+            writeInt(&buf, Int32(20))
+        
+        
+        case .netflix:
+            writeInt(&buf, Int32(21))
+        
+        
+        case .primeVideo:
+            writeInt(&buf, Int32(22))
+        
+        
+        case .hotstar:
+            writeInt(&buf, Int32(23))
+        
+        
+        case .imdb:
+            writeInt(&buf, Int32(24))
+        
+        
+        case .amazon:
+            writeInt(&buf, Int32(25))
+        
+        
+        case .flipkart:
+            writeInt(&buf, Int32(26))
+        
+        
+        case .zomato:
+            writeInt(&buf, Int32(27))
+        
+        
+        case .swiggy:
+            writeInt(&buf, Int32(28))
+        
+        
+        case .wikipedia:
+            writeInt(&buf, Int32(29))
+        
+        
+        case .googleDrive:
+            writeInt(&buf, Int32(30))
+        
+        
+        case .googleDocs:
+            writeInt(&buf, Int32(31))
+        
+        
+        case .googleSheets:
+            writeInt(&buf, Int32(32))
+        
+        
+        case .googleSlides:
+            writeInt(&buf, Int32(33))
+        
+        
+        case .googleForms:
+            writeInt(&buf, Int32(34))
+        
+        
+        case .googleMeet:
+            writeInt(&buf, Int32(35))
+        
+        
+        case .zoom:
+            writeInt(&buf, Int32(36))
+        
+        
+        case .teams:
+            writeInt(&buf, Int32(37))
+        
+        
+        case .googlePlay:
+            writeInt(&buf, Int32(38))
+        
+        
+        case .appStore:
+            writeInt(&buf, Int32(39))
+        
+        
+        case .appleMusic:
+            writeInt(&buf, Int32(40))
+        
+        
+        case .soundCloud:
+            writeInt(&buf, Int32(41))
+        
+        
+        case .medium:
+            writeInt(&buf, Int32(42))
+        
+        
+        case .quora:
+            writeInt(&buf, Int32(43))
+        
+        
+        case .stackOverflow:
+            writeInt(&buf, Int32(44))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkSite_lift(_ buf: RustBuffer) throws -> LinkSite {
+    return try FfiConverterTypeLinkSite.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLinkSite_lower(_ value: LinkSite) -> RustBuffer {
+    return FfiConverterTypeLinkSite.lower(value)
+}
+
+
+
 
 public enum MessageStatus: Equatable, Hashable {
     
@@ -6939,6 +7858,54 @@ fileprivate struct FfiConverterOptionTypeCallMedia: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeLinkPreview: FfiConverterRustBuffer {
+    typealias SwiftType = LinkPreview?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeLinkPreview.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeLinkPreview.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeNewPreview: FfiConverterRustBuffer {
+    typealias SwiftType = NewPreview?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeNewPreview.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeNewPreview.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypePersonStatus: FfiConverterRustBuffer {
     typealias SwiftType = PersonStatus?
 
@@ -7548,6 +8515,28 @@ public func isConnectorCode(text: String) -> Bool  {
 })
 }
 /**
+ * What an address tells by itself, to show while its page is being read.
+ */
+public func linkFromAddress(url: String) -> LinkPreview  {
+    return try!  FfiConverterTypeLinkPreview_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_link_from_address(
+        FfiConverterString.lower(url),uniffiCallStatus
+    )
+})
+}
+/**
+ * The link in a draft that gets a preview: the first one.
+ */
+public func linkToPreview(text: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_link_to_preview(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
  * Makes the words from `start` to `end` bold (or italic, …), or takes that
  * back if they are already. Nil when there are none.
  */
@@ -7589,14 +8578,20 @@ public func maxKeywords() -> UInt32  {
     )
 })
 }
-/**
- * Version of the Rust core, for the app's About screen.
- * How many chats can be pinned.
- */
 public func maxPinned() -> UInt32  {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_func_max_pinned(uniffiCallStatus
+    )
+})
+}
+/**
+ * The largest picture that goes along with a link, in bytes.
+ */
+public func maxPreviewPicture() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_max_preview_picture(uniffiCallStatus
     )
 })
 }
@@ -7658,6 +8653,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_func_is_connector_code() != 37933) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_func_link_from_address() != 15156) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_link_to_preview() != 10412) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_func_mark_selection() != 25745) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7670,7 +8671,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_func_max_keywords() != 44829) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_func_max_pinned() != 10875) {
+    if (uniffi_messenger_ffi_checksum_func_max_pinned() != 17694) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_max_preview_picture() != 44494) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_mention_being_typed() != 10319) {
@@ -7700,6 +8704,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_approve_link() != 36267) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites() != 24370) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_begin_link() != 11320) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7725,6 +8732,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector() != 21522) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_check_link() != 35855) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_clear_conversation() != 55970) {
@@ -7802,6 +8812,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() != 15632) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_link_previews() != 14073) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_link_request_name() != 59959) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7838,6 +8851,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key() != 39315) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture() != 35285) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_privacy_settings() != 33763) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7857,6 +8873,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_react() != 28596) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_read_link() != 26327) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_recover() != 2511) {
@@ -7886,7 +8905,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_rename_group() != 25204) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread() != 35121) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread() != 38611) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_report_screenshot() != 64580) {
@@ -7904,7 +8923,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_pending() != 37850) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_text() != 43784) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_text() != 34254) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_server_info() != 38423) {
@@ -7929,6 +8948,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() != 13900) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_link_previews() != 60380) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() != 18702) {
@@ -7992,6 +9014,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_thread_messages() != 62925) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_trust_site() != 2814) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites() != 61951) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() != 37456) {

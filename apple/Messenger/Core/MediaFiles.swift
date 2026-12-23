@@ -240,6 +240,35 @@ enum MediaPreparation {
         return nil
     }
 
+    /// The picture that goes along with a link: a small JPEG made from the
+    /// site's own. `withoutBars` cuts it to 16 by 9: YouTube puts black bars
+    /// around its older ones.
+    static func linkPicture(_ data: Data, withoutBars: Bool) -> (jpeg: Data, image: CGImage)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              // Too small to show, or too much to open.
+              min(width, height) >= 48, width <= 40_000_000 / height,
+              var image = downscaled(source, maxSide: 640)
+        else { return nil }
+        if withoutBars, image.width * 9 < image.height * 16 {
+            let tall = image.width * 9 / 16
+            let middle = CGRect(x: 0, y: (image.height - tall) / 2, width: image.width, height: tall)
+            image = image.cropping(to: middle) ?? image
+        }
+        image = onWhite(image)
+        for side: CGFloat in [640, 480, 360, 240] {
+            guard let small = scaled(image, maxSide: side) else { return nil }
+            for quality in [0.75, 0.6, 0.45] {
+                if let jpeg = jpegData(small, quality: quality), jpeg.count <= Int(maxPreviewPicture()) {
+                    return (jpeg, small)
+                }
+            }
+        }
+        return nil
+    }
+
     static func scaled(_ image: CGImage, maxSide: CGFloat) -> CGImage? {
         let longest = CGFloat(max(image.width, image.height))
         guard longest > maxSide else { return image }

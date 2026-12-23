@@ -38,6 +38,15 @@ object Pictures {
         return bitmap
     }
 
+    fun ofLink(messageId: String): Bitmap? = cache.get("link#$messageId")
+
+    /** The picture that came with a message's link. */
+    suspend fun ofLink(messageId: String, jpeg: ByteArray): Bitmap? {
+        val bitmap = withContext(Dispatchers.Default) { Preparation.decode(jpeg, maxSide = 900) } ?: return null
+        cache.put("link#$messageId", bitmap)
+        return bitmap
+    }
+
     private fun decode(path: String, maxSide: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)

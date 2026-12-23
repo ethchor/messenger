@@ -39,6 +39,7 @@ use crate::{
     mentions,
     mls::{self as group_ops},
     names::{mark, mark_all},
+    previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
     store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
@@ -1454,6 +1455,10 @@ fn apply_content(
                 if from_connector || text.via != 0 {
                     store::set_via(ctx.conn, &conv.id, &content.id, text.via)?;
                 }
+                // Nothing on a connector shows them.
+                if !ctx.is_connector() {
+                    previews::keep(ctx.conn, &conv.id, &content.id, &text.text, text.preview.as_ref())?;
+                }
                 for (position, attachment) in text.attachments.iter().take(MAX_ATTACHMENTS).enumerate() {
                     if let Some(row) = media::accept(&conv.id, &content.id, position, attachment) {
                         let row = if ctx.is_connector() { connector::name_only(row) } else { row };
@@ -1494,6 +1499,7 @@ fn apply_content(
         Some(Body::Edit(edit)) if valid_target(&edit.target) && edit.text.len() <= MAX_TEXT_BYTES => {
             if store::edit_message(ctx.conn, &conv.id, &edit.target, &sender.account_id, &edit.text)? {
                 mentions::edited(ctx, conv, &edit.target, (&edit.text, &edit.mentions), ours)?;
+                previews::edited(ctx.conn, &conv.id, &edit.target, &edit.text)?;
             }
             Ok(Effects::changed())
         }

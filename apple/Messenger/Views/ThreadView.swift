@@ -20,7 +20,9 @@ struct ThreadView: View {
     @State private var editing: MessageView?
     @State private var reactingTo: MessageView?
     @State private var tray = AttachmentTray()
+    @State private var links = LinkTyping()
     @State private var opened = OpenedAttachment()
+    @State private var end = ChatEnd()
 
     private var conversation: ConversationSummary? {
         model.conversations.first { $0.id == ref.conversationId }
@@ -49,25 +51,33 @@ struct ThreadView: View {
 
     var body: some View {
         NavigationStack {
-            MessageScroll {
-                LazyVStack(spacing: 0) {
-                    if let root {
-                        row(root, run: MessageRun())
-                        HStack(spacing: 10) {
-                            Text(replies.count == 1 ? "1 reply" : "\(replies.count) replies")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .fixedSize()
-                            VStack { Divider() }
+            ScrollViewReader { proxy in
+                MessageScroll(onTap: { tray.panel = nil }) {
+                    LazyVStack(spacing: 0) {
+                        if let root {
+                            row(root, run: MessageRun())
+                            HStack(spacing: 10) {
+                                Text(replies.count == 1 ? "1 reply" : "\(replies.count) replies")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
+                                VStack { Divider() }
+                            }
+                            .padding(.vertical, 12)
                         }
-                        .padding(.vertical, 12)
+                        ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
+                            row(reply, run: MessageRun(at: index, in: replies))
+                        }
+                        Color.clear
+                            .frame(height: 1)
+                            .id("end")
+                            .onAppear { end.inSight = true }
+                            .onDisappear { end.inSight = false }
                     }
-                    ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
-                        row(reply, run: MessageRun(at: index, in: replies))
-                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .modifier(StaysAtEnd(end: end) { proxy.scrollTo("end", anchor: .bottom) })
             }
             .safeAreaInset(edge: .bottom) {
                 MessageComposer(
@@ -75,11 +85,17 @@ struct ThreadView: View {
                     placeholder: canSend ? "Reply in thread" : "You can't reply here",
                     tray: tray,
                     mentionable: isGroup ? { await model.mentionable(in: ref.conversationId, thread: true) } : nil,
+                    links: links,
                     onSend: send,
                     onVoiceNote: sendVoiceNote
                 )
                 .disabled(!canSend)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { end.bottom = $0 }
             }
+            #if os(iOS)
+            .aboveMediaSheet(tray)
+            #endif
+            .asksBeforeLinks()
             // On the chat's dark sheet, like the chat itself.
             .background {
                 PaperView(
@@ -148,9 +164,10 @@ struct ThreadView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = tray.take()
         guard !text.isEmpty || !files.isEmpty else { return }
+        let preview = links.take(for: text)
         draft = ""
         if files.isEmpty {
-            Task { await model.replyInThread(text, to: ref) }
+            Task { await model.replyInThread(text, to: ref, preview: preview) }
         } else {
             Task { await model.sendMedia(files, caption: text, to: ref.conversationId, replyTo: ref.rootId, inThread: true) }
         }

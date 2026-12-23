@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     api::RequestSigner,
     client::{active_conversation, meta_key, parse_id, queue_content, reply_target, Client},
-    keys, mentions,
+    keys, mentions, previews,
     store::{self, attachment_state, message_status, AttachmentRow, NewMessage},
     Error, Result,
 };
@@ -768,11 +768,12 @@ impl Client {
         }
         let from = self.chat_id(conversation_id)?;
         let content_id = parse_id(message_id)?;
-        let (text, rows) = {
+        let (text, rows, preview) = {
             let state = self.lock()?;
             let text = store::forwardable_text(&state.conn, &from, &content_id)?
                 .ok_or_else(|| Error::InvalidInput("that message can't be forwarded".into()))?;
-            (text, store::attachments(&state.conn, &from, &content_id)?)
+            let rows = store::attachments(&state.conn, &from, &content_id)?;
+            (text, rows, previews::of_message(&state.conn, &from, &content_id)?)
         };
         // Every file here first, so no chat gets half a message.
         let mut files = Vec::new();
@@ -787,7 +788,7 @@ impl Client {
         let mut ids = Vec::new();
         for target in to {
             if files.is_empty() {
-                ids.push(self.send_forwarded_text(target, &text)?);
+                ids.push(self.send_forwarded_text(target, &text, preview.clone())?);
                 continue;
             }
             let mut attachments = Vec::new();

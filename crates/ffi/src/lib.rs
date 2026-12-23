@@ -704,6 +704,121 @@ pub struct MessageView {
     /// What its sender wrote it with, such as "Claude": shown as "with
     /// Claude" next to the time.
     pub via: Option<String>,
+    /// What a link in the text leads to: a card, or a chip when nobody read
+    /// the page. Only with link previews on.
+    pub preview: Option<LinkPreview>,
+}
+
+/// Where a link goes, for its look and its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LinkSite {
+    /// Any site without a look of its own.
+    Web,
+    YouTube,
+    YouTubeMusic,
+    X,
+    WhatsApp,
+    Instagram,
+    Facebook,
+    TikTok,
+    Spotify,
+    GitHub,
+    Reddit,
+    LinkedIn,
+    Telegram,
+    GoogleMaps,
+    AppleMaps,
+    Discord,
+    Threads,
+    Snapchat,
+    Pinterest,
+    Twitch,
+    Netflix,
+    PrimeVideo,
+    Hotstar,
+    Imdb,
+    Amazon,
+    Flipkart,
+    Zomato,
+    Swiggy,
+    Wikipedia,
+    GoogleDrive,
+    GoogleDocs,
+    GoogleSheets,
+    GoogleSlides,
+    GoogleForms,
+    GoogleMeet,
+    Zoom,
+    Teams,
+    GooglePlay,
+    AppStore,
+    AppleMusic,
+    SoundCloud,
+    Medium,
+    Quora,
+    StackOverflow,
+}
+
+/// What's shown with a link in a message.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LinkPreview {
+    /// What opens when it's tapped: a link in the message's text.
+    pub url: String,
+    pub site: LinkSite,
+    /// "YouTube", or the site's address: "en.wikipedia.org".
+    pub site_name: String,
+    /// What the page is called, or what the address tells ("Video", "Chat
+    /// with +91 98765 43210"). Empty when that's nothing.
+    pub title: String,
+    /// A line or two about it. Maybe empty.
+    pub description: String,
+    /// The size of its picture (see `preview_picture`); 0 without one.
+    pub width: u32,
+    pub height: u32,
+    /// Whether the sender's device read the page: a card. If not, a chip.
+    pub from_page: bool,
+}
+
+/// What to show before a link opens.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LinkCheck {
+    pub url: String,
+    /// The address in three parts, so its site can stand out: "https://",
+    /// "www.youtube.com" and "/watch?v=…".
+    pub scheme: String,
+    pub host: String,
+    pub page: String,
+    pub site: LinkSite,
+    /// "YouTube", or the site's address: "example.com".
+    pub site_name: String,
+    /// What's odd about it, in whole sentences to show. Without any it can
+    /// still be unsafe: never call one safe.
+    pub warnings: Vec<String>,
+    /// Whether not opening it is the better choice.
+    pub risky: bool,
+    /// Whether to ask before opening it.
+    pub ask: bool,
+}
+
+/// What reading a link found, for whoever is writing it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LinkDraft {
+    /// As it'll be shown, but for its picture.
+    pub preview: LinkPreview,
+    /// The site's own picture: any size, any format. The app makes a JPEG
+    /// of at most `max_preview_picture()` bytes out of it.
+    pub picture: Option<Vec<u8>>,
+}
+
+/// A preview to send along with a message.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NewPreview {
+    pub url: String,
+    pub title: String,
+    pub description: String,
+    /// A JPEG of at most `max_preview_picture()` bytes; a larger one is
+    /// left out.
+    pub picture: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -921,12 +1036,95 @@ impl From<core::MessageView> for MessageView {
             vanish: m.vanish,
             forwarded: m.forwarded,
             via: m.via,
+            preview: m.preview.map(Into::into),
             thread: m.thread.map(|t| ThreadSummary {
                 reply_count: t.reply_count,
                 unread_count: t.unread_count,
                 last_reply_at_ms: t.last_reply_at_ms,
                 participants: t.participants,
             }),
+        }
+    }
+}
+
+impl From<core::LinkPreview> for LinkPreview {
+    fn from(p: core::LinkPreview) -> Self {
+        Self {
+            url: p.url,
+            site: p.site.into(),
+            site_name: p.site_name,
+            title: p.title,
+            description: p.description,
+            width: p.width,
+            height: p.height,
+            from_page: p.from_page,
+        }
+    }
+}
+
+impl From<core::Site> for LinkSite {
+    fn from(site: core::Site) -> Self {
+        match site {
+            core::Site::Web => Self::Web,
+            core::Site::YouTube => Self::YouTube,
+            core::Site::YouTubeMusic => Self::YouTubeMusic,
+            core::Site::X => Self::X,
+            core::Site::WhatsApp => Self::WhatsApp,
+            core::Site::Instagram => Self::Instagram,
+            core::Site::Facebook => Self::Facebook,
+            core::Site::TikTok => Self::TikTok,
+            core::Site::Spotify => Self::Spotify,
+            core::Site::GitHub => Self::GitHub,
+            core::Site::Reddit => Self::Reddit,
+            core::Site::LinkedIn => Self::LinkedIn,
+            core::Site::Telegram => Self::Telegram,
+            core::Site::GoogleMaps => Self::GoogleMaps,
+            core::Site::AppleMaps => Self::AppleMaps,
+            core::Site::Discord => Self::Discord,
+            core::Site::Threads => Self::Threads,
+            core::Site::Snapchat => Self::Snapchat,
+            core::Site::Pinterest => Self::Pinterest,
+            core::Site::Twitch => Self::Twitch,
+            core::Site::Netflix => Self::Netflix,
+            core::Site::PrimeVideo => Self::PrimeVideo,
+            core::Site::Hotstar => Self::Hotstar,
+            core::Site::Imdb => Self::Imdb,
+            core::Site::Amazon => Self::Amazon,
+            core::Site::Flipkart => Self::Flipkart,
+            core::Site::Zomato => Self::Zomato,
+            core::Site::Swiggy => Self::Swiggy,
+            core::Site::Wikipedia => Self::Wikipedia,
+            core::Site::GoogleDrive => Self::GoogleDrive,
+            core::Site::GoogleDocs => Self::GoogleDocs,
+            core::Site::GoogleSheets => Self::GoogleSheets,
+            core::Site::GoogleSlides => Self::GoogleSlides,
+            core::Site::GoogleForms => Self::GoogleForms,
+            core::Site::GoogleMeet => Self::GoogleMeet,
+            core::Site::Zoom => Self::Zoom,
+            core::Site::Teams => Self::Teams,
+            core::Site::GooglePlay => Self::GooglePlay,
+            core::Site::AppStore => Self::AppStore,
+            core::Site::AppleMusic => Self::AppleMusic,
+            core::Site::SoundCloud => Self::SoundCloud,
+            core::Site::Medium => Self::Medium,
+            core::Site::Quora => Self::Quora,
+            core::Site::StackOverflow => Self::StackOverflow,
+        }
+    }
+}
+
+impl From<core::LinkCheck> for LinkCheck {
+    fn from(c: core::LinkCheck) -> Self {
+        Self {
+            url: c.url,
+            scheme: c.scheme,
+            host: c.host,
+            page: c.page,
+            site: c.site.into(),
+            site_name: c.site_name,
+            warnings: c.warnings,
+            risky: c.risky,
+            ask: c.ask,
         }
     }
 }
@@ -1243,6 +1441,54 @@ impl MessengerClient {
         })?)
     }
 
+    /// Whether this device shows and makes previews of links. Off until the
+    /// user turns it on: making one tells the site their internet address.
+    pub fn link_previews(&self) -> Result<bool> {
+        Ok(self.inner.link_previews()?)
+    }
+
+    pub fn set_link_previews(&self, on: bool) -> Result<()> {
+        Ok(self.inner.set_link_previews(on)?)
+    }
+
+    /// Reads the page behind `link_to_preview(text)` for whoever is writing
+    /// `text`. Takes as long as the site does, half a minute at worst; never
+    /// wait for it to send. Fails when there's no way to show anything, and
+    /// while previews are off.
+    pub fn read_link(&self, url: String) -> Result<LinkDraft> {
+        let draft = self.inner.read_link(&url)?;
+        Ok(LinkDraft { preview: draft.preview.into(), picture: draft.picture })
+    }
+
+    /// The picture of a message's preview: a small JPEG from whoever sent it.
+    pub fn preview_picture(&self, conversation_id: String, message_id: String) -> Result<Option<Vec<u8>>> {
+        Ok(self.inner.preview_picture(&conversation_id, &message_id)?)
+    }
+
+    /// What to say before opening a link from a message, and whether to ask
+    /// at all. Every link goes through this first; when it fails, don't open
+    /// it.
+    pub fn check_link(&self, url: String) -> Result<LinkCheck> {
+        Ok(self.inner.check_link(&url)?.into())
+    }
+
+    /// "Don't ask again": this link's site opens without asking from now on,
+    /// on this device. Not for a link with warnings; those are always asked
+    /// about.
+    pub fn trust_site(&self, url: String) -> Result<()> {
+        Ok(self.inner.trust_site(&url)?)
+    }
+
+    /// The sites that open without asking, by name.
+    pub fn trusted_sites(&self) -> Result<Vec<String>> {
+        Ok(self.inner.trusted_sites()?)
+    }
+
+    /// Asks about every site again.
+    pub fn ask_about_all_sites(&self) -> Result<()> {
+        Ok(self.inner.ask_about_all_sites()?)
+    }
+
     /// Call as the draft changes: true while there's text, false when it's
     /// cleared. Throttled; sending a message also ends it.
     pub fn set_typing(&self, conversation_id: String, typing: bool) -> Result<()> {
@@ -1287,13 +1533,31 @@ impl MessengerClient {
         Ok(self.inner.remove_member(&conversation_id, &username)?)
     }
 
-    pub fn send_text(&self, conversation_id: String, text: String, reply_to: Option<String>) -> Result<String> {
-        Ok(self.inner.send_text(&conversation_id, &text, reply_to.as_deref())?)
+    /// Sends a message, maybe as a reply to `reply_to`, maybe with a preview
+    /// of a link in it.
+    #[uniffi::method(default(preview = None))]
+    pub fn send_text(
+        &self,
+        conversation_id: String,
+        text: String,
+        reply_to: Option<String>,
+        preview: Option<NewPreview>,
+    ) -> Result<String> {
+        let preview = preview.map(Into::into);
+        Ok(self.inner.send_with_preview(&conversation_id, &text, reply_to.as_deref(), false, preview)?)
     }
 
     /// Replies in the thread under `message_id` (or the thread it's in).
-    pub fn reply_in_thread(&self, conversation_id: String, message_id: String, text: String) -> Result<String> {
-        Ok(self.inner.reply_in_thread(&conversation_id, &message_id, &text)?)
+    #[uniffi::method(default(preview = None))]
+    pub fn reply_in_thread(
+        &self,
+        conversation_id: String,
+        message_id: String,
+        text: String,
+        preview: Option<NewPreview>,
+    ) -> Result<String> {
+        let preview = preview.map(Into::into);
+        Ok(self.inner.send_with_preview(&conversation_id, &text, Some(&message_id), true, preview)?)
     }
 
     /// Sends files with `caption` as their text, maybe as a reply to
@@ -1678,6 +1942,30 @@ impl MessengerClient {
 
 /// Version of the Rust core, for the app's About screen.
 /// How many chats can be pinned.
+impl From<NewPreview> for core::NewPreview {
+    fn from(p: NewPreview) -> Self {
+        Self { url: p.url, title: p.title, description: p.description, picture: p.picture }
+    }
+}
+
+/// The link in a draft that gets a preview: the first one.
+#[uniffi::export]
+pub fn link_to_preview(text: String) -> Option<String> {
+    core::link_to_preview(&text)
+}
+
+/// What an address tells by itself, to show while its page is being read.
+#[uniffi::export]
+pub fn link_from_address(url: String) -> LinkPreview {
+    core::link_from_address(&url).into()
+}
+
+/// The largest picture that goes along with a link, in bytes.
+#[uniffi::export]
+pub fn max_preview_picture() -> u32 {
+    core::MAX_PREVIEW_PICTURE as u32
+}
+
 #[uniffi::export]
 pub fn max_pinned() -> u32 {
     core::MAX_PINNED

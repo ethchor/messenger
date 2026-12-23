@@ -61,6 +61,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -124,6 +125,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qwantarc.messenger.AppLock
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.CAMERA_TRAY
+import com.qwantarc.messenger.media.MediaLimits
+import com.qwantarc.messenger.media.MediaSide
 import com.qwantarc.messenger.Phase
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.ConversationKind
@@ -153,8 +156,8 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
         val canGo = timeUp && state.phase != Phase.Starting && state.phase !is Phase.Failed
         LaunchedEffect(canGo) { if (canGo) gone = true }
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalShowToast provides model::showToast) {
-                Screens(state, model, lock, onTurnOnLock)
+            CompositionLocalProvider(LocalShowToast provides model::showToast, LocalPreviewPicture provides model::previewPicture) {
+                AsksBeforeLinks(model) { Screens(state, model, lock, onTurnOnLock) }
                 // Once, before the system asks: what notifications mean here.
                 val context = LocalContext.current
                 val prefs = remember { context.getSharedPreferences("messenger.ui", android.content.Context.MODE_PRIVATE) }
@@ -230,12 +233,14 @@ private fun Screens(state: UiState, model: AppViewModel, lock: AppLock.State, on
             state.openConversationId != null -> ChatScreen(state, model)
             // The tab roots, with the tab bar floating over their foot.
             else -> Box(Modifier.fillMaxSize()) {
+                var taking by remember { mutableStateOf<MediaSide?>(null) }
                 when {
                     state.mapOpen -> MapScreen(state, model)
                     state.settingsOpen -> SettingsScreen(state, model, lock, onTurnOnLock)
-                    else -> ChatListScreen(state, model, lock.panicWipe)
+                    else -> ChatListScreen(state, model, lock.panicWipe) { taking = MediaSide.Camera }
                 }
                 MainTabBar(state, model, Modifier.align(Alignment.BottomCenter))
+                TakeForAChat(taking, { taking = it }, model)
             }
         }
         is Phase.Failed -> Box(Modifier.fillMaxSize())
@@ -252,13 +257,39 @@ private fun Screens(state: UiState, model: AppViewModel, lock: AppLock.State, on
 
 private val noAutocorrect = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
 
+/** The camera or the photos over the chats. Then it's asked which chat they're for. */
+@Composable
+private fun BoxScope.TakeForAChat(side: MediaSide?, onSide: (MediaSide?) -> Unit, model: AppViewModel) {
+    val pickers = LocalPickers.current
+    var picked by remember { mutableStateOf(emptyList<android.net.Uri>()) }
+    LaunchedEffect(side) { if (side == null) picked = emptyList() }
+    MediaSheet(
+        side,
+        onSide,
+        free = MediaLimits.FILES - picked.size,
+        picked = picked,
+        onPicked = { picked = if (it in picked) picked - it else picked + it },
+        onTaken = { file, video ->
+            onSide(null)
+            model.tookForAChat(file, video)
+        },
+        onSearch = {
+            onSide(null)
+            pickers.pickPhotosAndVideos(CAMERA_TRAY)
+        },
+        onNext = {
+            model.pickedForAChat(picked)
+            onSide(null)
+        },
+        dims = true,
+    )
+}
+
 /** [panicWipe]: triple-tapping the title erases this device. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boolean) {
+private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boolean, onCamera: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
-    var cameraMenuOpen by remember { mutableStateOf(false) }
-    val pickers = LocalPickers.current
     var dialog by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf(ChatFilter.All) }
     var menuFor by remember { mutableStateOf<String?>(null) }
@@ -287,10 +318,10 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
         if (scrolledFar) 0.62f else 1f, tween(320, easing = CubicBezierEasing(0.2f, 0.85f, 0.2f, 1f)), label = "title",
     )
 
-    if (state.cameraShot) {
+    if (state.waitsForAChat) {
         val chats = state.conversations.filter { it.active && !it.leaving }
         AlertDialog(
-            onDismissRequest = model::dropCameraShot,
+            onDismissRequest = model::dropWaiting,
             title = { Text("Send to") },
             text = {
                 if (chats.isEmpty()) {
@@ -301,14 +332,14 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             Text(
                                 state.profiles.nameOf(chat),
                                 style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.fillMaxWidth().clickable { model.sendCameraShot(chat.id) }.padding(vertical = 12.dp),
+                                modifier = Modifier.fillMaxWidth().clickable { model.sendWaiting(chat.id) }.padding(vertical = 12.dp),
                             )
                         }
                     }
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = model::dropCameraShot) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = model::dropWaiting) { Text("Cancel") } },
         )
     }
 
@@ -382,13 +413,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                         },
                 )
                 RoundButton(Glyphs.Search, "Search chats") { searching = true }
-                Box {
-                    RoundButton(Glyphs.Camera, "Camera") { cameraMenuOpen = true }
-                    PopMenu(expanded = cameraMenuOpen, onDismissRequest = { cameraMenuOpen = false }) {
-                        PopMenuItem("Take a photo", Glyphs.Camera, first = true, onClick = { cameraMenuOpen = false; pickers.takePhoto(CAMERA_TRAY) })
-                        PopMenuItem("Record a video", Glyphs.Video, onClick = { cameraMenuOpen = false; pickers.recordVideo(CAMERA_TRAY) })
-                    }
-                }
+                RoundButton(Glyphs.Camera, "Camera", onClick = onCamera)
                 Box {
                     RoundButton(Glyphs.Plus, "New", filled = true) { menuOpen = true }
                     PopMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

@@ -21,6 +21,7 @@ struct ChatView: View {
     @State private var showInfo = false
     @State private var reactingTo: MessageView?
     @State private var tray = AttachmentTray()
+    @State private var links = LinkTyping()
     @State private var opened = OpenedAttachment()
     /// How far a swipe up past the last message has gone, 0 to 1.
     @State private var vanishPull: CGFloat = 0
@@ -28,7 +29,7 @@ struct ChatView: View {
     /// The message being held: its reactions and actions are open over the chat.
     @State private var held: MessageView?
     @State private var forwardingHeld: MessageView?
-    @State private var atBottom = false
+    @State private var end = ChatEnd()
     /// The pull counts only if it began at the end of the chat.
     @State private var pullTracking: Bool?
     @State private var pull = VanishPullFeel()
@@ -132,7 +133,7 @@ struct ChatView: View {
     /// The messages, with the vanish pull at their end.
     private var messageList: some View {
         ScrollViewReader { proxy in
-            MessageScroll {
+            MessageScroll(onTap: { tray.panel = nil }) {
                 LazyVStack(spacing: 0) {
                     let fold = VanishFold(messages)
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
@@ -142,8 +143,8 @@ struct ChatView: View {
                     // swipe up turns vanish mode on or off.
                     Color.clear
                         .frame(height: 1)
-                        .onAppear { atBottom = true }
-                        .onDisappear { atBottom = false }
+                        .onAppear { end.inSight = true }
+                        .onDisappear { end.inSight = false }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -154,7 +155,7 @@ struct ChatView: View {
                         // Decided once, at the start: at the end of the chat,
                         // and going up more than sideways.
                         if pullTracking == nil {
-                            pullTracking = canVanish && atBottom && value.translation.height < 0
+                            pullTracking = canVanish && end.inSight && value.translation.height < 0
                                 && abs(value.translation.height) > abs(value.translation.width) * 1.5
                         }
                         guard pullTracking == true else { return }
@@ -203,10 +204,23 @@ struct ChatView: View {
                     }
                 }
             }
-            .onChange(of: messages.last?.id) { _, last in
+            .onChange(of: messages.last?.id) { before, last in
                 guard let last else { return }
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
+                if before != nil {
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
+                    return
+                }
+                // The chat just opened: at its end at once, and again when
+                // what's in it has its real height.
+                proxy.scrollTo(last, anchor: .bottom)
+                Task {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    proxy.scrollTo(last, anchor: .bottom)
+                }
             }
+            .modifier(StaysAtEnd(end: end) {
+                if let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
+            })
         }
     }
 
@@ -215,7 +229,7 @@ struct ChatView: View {
         messageList
         // Letting go of a link after holding its message doesn't open it: the
         // message's own menu is there.
-        .environment(\.openURL, OpenURLAction { _ in held == nil ? .systemAction : .discarded })
+        .asksBeforeLinks(active: held == nil)
         .safeAreaInset(edge: .top, spacing: 0) {
             if inVanish {
                 VanishBanner { Task { await model.setVanishMode(conversationId, false) } }
@@ -233,7 +247,11 @@ struct ChatView: View {
                 composer
             }
             .animation(.easeInOut(duration: 0.2), value: typingNames)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { end.bottom = $0 }
         }
+        #if os(iOS)
+        .aboveMediaSheet(tray)
+        #endif
         // The messages and the composer sit on a sheet with the chat's
         // paper: light in light mode, dark in dark mode (and in vanish mode).
         .background {
@@ -513,6 +531,7 @@ struct ChatView: View {
                 tray: tray,
                 conversationId: conversationId,
                 mentionable: conversation?.kind == .group ? { await model.mentionable(in: conversationId) } : nil,
+                links: links,
                 onSend: askThenSend,
                 onVoiceNote: sendVoiceNote
             )
@@ -554,11 +573,12 @@ struct ChatView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = tray.take()
         guard !text.isEmpty || !files.isEmpty else { return }
+        let preview = links.take(for: text)
         draft = ""
         let reply = replyTo?.id
         replyTo = nil
         if files.isEmpty {
-            Task { await model.send(text, to: conversationId, replyTo: reply) }
+            Task { await model.send(text, to: conversationId, replyTo: reply, preview: preview) }
         } else {
             Task { await model.sendMedia(files, caption: text, to: conversationId, replyTo: reply) }
         }
@@ -579,6 +599,8 @@ extension MessageView: Identifiable {}
 /// above it would become an inset, which macOS 27 covers like the toolbar,
 /// hiding the messages under it.
 struct MessageScroll<Content: View>: View {
+    /// A tap on the chat, which puts away what's open under the composer.
+    var onTap: () -> Void = {}
     @ViewBuilder var content: Content
     @State private var height: CGFloat = 0
 
@@ -595,8 +617,47 @@ struct MessageScroll<Content: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .simultaneousGesture(TapGesture().onEnded {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            onTap()
         })
         #endif
+    }
+}
+
+/// Where the end of a chat is. Not a state of the chat's: those lay its
+/// messages out again when they change, which puts their end in and out of
+/// sight, and so on without end.
+@Observable
+final class ChatEnd {
+    /// The newest message is in sight.
+    @ObservationIgnored var inSight = false {
+        didSet { if !inSight { left = .now } }
+    }
+    /// When it went out of sight, which may be just before what covers it is
+    /// known to have grown.
+    @ObservationIgnored private(set) var left = Date.distantPast
+    /// Where the chat ends and what's under it starts, in the window.
+    var bottom: CGFloat = 0
+}
+
+/// Keeps the end of a chat in sight as what's under it grows: a longer text,
+/// files, the keyboard, or the card that takes its place.
+struct StaysAtEnd: ViewModifier {
+    let end: ChatEnd
+    let scroll: () -> Void
+    @State private var settling: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: end.bottom) { before, now in
+                guard now < before, end.inSight || Date.now.timeIntervalSince(end.left) < 0.5 else { return }
+                withAnimation(.easeOut(duration: 0.2)) { scroll() }
+                // Again once it has stopped growing, with its real room.
+                settling?.cancel()
+                settling = Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { scroll() } }
+                }
+            }
     }
 }
 
@@ -687,19 +748,12 @@ struct MessageRow: View {
                 }
                 VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 3) {
                     if showsSender && run.first {
-                        let ink = model.ink(for: message.sender)
-                        HStack(spacing: 6) {
-                            Text(model.name(message.sender).prefix(1).uppercased())
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(ink.deep)
-                                .frame(width: 20, height: 20)
-                                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(ink.pastel))
-                            Text(model.name(message.sender))
-                        }
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(ink.color)
-                        .padding(.leading, 4)
-                        .accessibilityElement(children: .combine)
+                        // Over the words. Their picture is beside the last of the run.
+                        Text(model.name(message.sender))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(model.ink(for: message.sender).color)
+                            .lineLimit(1)
+                            .padding(.horizontal, 14)
                     }
                     bubble
                         // Double-tap: a heart, with a little burst of them.
@@ -814,6 +868,11 @@ struct MessageRow: View {
         timeOnPictures && !message.forwarded && message.replyTo == nil
     }
 
+    /// A link's card is as wide as a picture; the words keep to it.
+    private var hasCard: Bool { message.preview?.fromPage == true && !message.deleted }
+
+    private var textColor: Color { message.outgoing ? appearance.ink.onBubble : Palette.text }
+
     private func ref(_ attachment: AttachmentView) -> AttachmentRef {
         AttachmentRef(conversationId: conversationId, messageId: message.id, position: attachment.position)
     }
@@ -860,6 +919,13 @@ struct MessageRow: View {
                     }
                 }
             }
+            if let preview = message.preview, !message.deleted {
+                // Nearly to the bubble's edge, like a picture.
+                LinkPreviewView(preview: preview, messageId: message.id, conversationId: conversationId, color: textColor)
+                    .padding(.horizontal, -9)
+                    .padding(.top, message.replyTo != nil || message.forwarded ? 0 : -3)
+                    .padding(.bottom, 2)
+            }
             if message.deleted || !message.text.isEmpty {
                 // Not selectable: selecting text takes the long press (and
                 // the Mac's right-click) that opens the message's menu.
@@ -867,19 +933,19 @@ struct MessageRow: View {
                 if message.deleted {
                     Text("Message deleted").italic()
                 } else {
-                    MessageWords(message: message, color: message.outgoing ? appearance.ink.onBubble : Palette.text)
+                    MessageWords(message: message, color: textColor)
                 }
             }
             if !timeOnPictures {
                 footer
             }
         }
-        .frame(width: visual.isEmpty ? nil : (bare ? MediaGrid.width : MediaGrid.columnWidth), alignment: .leading)
+        .frame(width: visual.isEmpty && !hasCard ? nil : (bare ? MediaGrid.width : MediaGrid.columnWidth), alignment: .leading)
         .padding(.leading, bare ? 0 : 14)
         .padding(.trailing, bare ? 0 : 12)
         .padding(.top, bare ? 0 : 8)
         .padding(.bottom, bare ? 0 : 7)
-        .foregroundStyle(message.deleted ? Palette.secondary : (message.outgoing ? appearance.ink.onBubble : Palette.text))
+        .foregroundStyle(message.deleted ? Palette.secondary : textColor)
         .background {
             if bare {
                 // Pictures on their own: just the cards, no bubble.

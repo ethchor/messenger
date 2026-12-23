@@ -18,9 +18,9 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
-    is_connector_code, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
-    ConversationSummary, LocationFix, MessageStatus, MessageView, NewAttachment, NotificationLevel, PrivacySettings,
-    PushTarget,
+    is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
+    ConversationSummary, LinkDraft, LocationFix, MessageStatus, MessageView, NewAttachment, NewPreview,
+    NotificationLevel, PrivacySettings, PushTarget,
 };
 
 #[derive(Debug, Parser)]
@@ -65,12 +65,16 @@ enum Command {
     /// Erase this device at once, without the network (panic wipe). The
     /// recovery key brings the account back.
     Wipe,
-    /// Show or change read receipts and typing indicators.
+    /// Show or change read receipts, typing indicators and link previews.
     Privacy {
         #[arg(long)]
         read_receipts: Option<Toggle>,
         #[arg(long)]
         typing: Option<Toggle>,
+        /// Show what links lead to, and send that along with yours. Reading
+        /// a link shows its site your internet address.
+        #[arg(long)]
+        link_previews: Option<Toggle>,
     },
     /// Open (or create) the 1:1 chat with a user.
     Chat { username: String },
@@ -416,7 +420,7 @@ fn main() -> Result<()> {
             client.wipe_this_device()?;
             println!("Erased this device. Use `messenger recover` with your recovery key to sign in again.");
         }
-        Command::Privacy { read_receipts, typing } => {
+        Command::Privacy { read_receipts, typing, link_previews } => {
             let mut settings = client.privacy_settings()?;
             if let Some(t) = read_receipts {
                 settings.read_receipts = t.on();
@@ -425,9 +429,17 @@ fn main() -> Result<()> {
                 settings.typing_indicators = t.on();
             }
             client.set_privacy_settings(settings)?;
+            if let Some(t) = link_previews {
+                client.set_link_previews(t.on())?;
+            }
             let PrivacySettings { read_receipts, typing_indicators } = settings;
             let word = |on: bool| if on { "on" } else { "off" };
-            println!("read receipts: {}, typing indicators: {}", word(read_receipts), word(typing_indicators));
+            println!(
+                "read receipts: {}, typing indicators: {}, link previews: {}",
+                word(read_receipts),
+                word(typing_indicators),
+                word(client.link_previews()?)
+            );
         }
         Command::Chat { username } => {
             let id = client.start_direct_chat(&username)?;
@@ -577,16 +589,10 @@ fn main() -> Result<()> {
         }
         Command::Send { conversation, text, reply_to, thread } => {
             let id = resolve(&client, &conversation)?;
-            let message = match thread {
-                Some(thread) => {
-                    let root = resolve_message(&client, &id, &thread)?;
-                    client.reply_in_thread(&id, &root, &text)?
-                }
-                None => {
-                    let reply = reply_to.map(|r| resolve_message(&client, &id, &r)).transpose()?;
-                    client.send_text(&id, &text, reply.as_deref())?
-                }
-            };
+            let in_thread = thread.is_some();
+            let to = thread.or(reply_to).map(|m| resolve_message(&client, &id, &m)).transpose()?;
+            let preview = preview_for(&client, &text)?;
+            let message = client.send_with_preview(&id, &text, to.as_deref(), in_thread, preview)?;
             client.sync(0).ok();
             println!("{message}");
         }
@@ -1016,11 +1022,33 @@ fn print_message(m: &MessageView) {
         let name = if a.file_name.is_empty() { String::new() } else { format!(" {}", a.file_name) };
         println!("          📎 {kind}{name}, {} KB{state}", a.size.div_ceil(1024));
     }
+    if let Some(p) = &m.preview {
+        let words: Vec<&str> =
+            [&*p.site_name, &*p.title, &*p.description].into_iter().filter(|w| !w.is_empty()).collect();
+        let picture = if p.width > 0 { format!(" [{}x{} picture]", p.width, p.height) } else { String::new() };
+        println!("          🔗 {}{picture}", words.join(" · ").replace('\n', " "));
+    }
     if let Some(thread) = &m.thread {
         let new = if thread.unread_count > 0 { format!(", {} new", thread.unread_count) } else { String::new() };
         let replies = if thread.reply_count == 1 { "reply" } else { "replies" };
         println!("          ⤷ {} {replies}{new} from {}", thread.reply_count, thread.participants.join(", "));
     }
+}
+
+/// What the first link in a message leads to, with previews on.
+fn preview_for(client: &Client, text: &str) -> Result<Option<NewPreview>> {
+    let Some(url) = link_to_preview(text).filter(|_| client.link_previews().unwrap_or(false)) else {
+        return Ok(None);
+    };
+    let LinkDraft { preview, picture } = client.read_link(&url)?;
+    // Only a picture that's small already goes along: making one smaller is
+    // for the apps.
+    Ok(preview.from_page.then_some(NewPreview {
+        url: preview.url,
+        title: preview.title,
+        description: preview.description,
+        picture,
+    }))
 }
 
 fn call_we_are_on(client: &Client) -> Result<CallView> {

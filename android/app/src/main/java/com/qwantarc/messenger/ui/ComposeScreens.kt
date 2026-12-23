@@ -73,8 +73,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.ConversationKind
@@ -112,7 +110,7 @@ private fun cleanName(query: String) = query.trim().lowercase().removePrefix("@"
 /** A full-screen page over everything, like the iPhone's sheets. */
 @Composable
 fun FullScreen(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss, lightTop = !isDark()) {
         Box(Modifier.fillMaxSize().background(tones().home).statusBarsPadding().navigationBarsPadding().imePadding(), content = content)
     }
 }

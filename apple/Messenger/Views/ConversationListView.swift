@@ -8,10 +8,14 @@ struct ConversationListView: View {
     @Environment(Appearance.self) private var appearance
     @State private var sheet: Sheet?
     @State private var dismissedTips = ChatListTip.dismissed
-    @State private var usingCamera = false
     #if os(iOS)
-    @State private var usingLibrary = false
-    @State private var libraryItems: [PhotosPickerItem] = []
+    /// The camera or the photos, in a card over the list.
+    @State private var taking: MediaSide?
+    /// Taken or picked there, for once the card has gone.
+    @State private var taken: PendingCapture.Source?
+    @State private var picked: [PHAsset] = []
+    #else
+    @State private var usingCamera = false
     #endif
     /// Taken, and waiting for a chat to go to.
     @State private var captured: PendingCapture.Source?
@@ -264,18 +268,21 @@ struct ConversationListView: View {
             }
         }
         #if os(iOS)
-        .fullScreenCover(isPresented: $usingCamera) {
-            CameraPicker { shot in
-                // Once the camera has gone, so the sheet can come up.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { captured = .camera(shot) }
-            }
-            .ignoresSafeArea()
-        }
-        .photosPicker(isPresented: $usingLibrary, selection: $libraryItems, maxSelectionCount: MediaLimits.files, matching: .any(of: [.images, .videos]))
-        .onChange(of: libraryItems) { _, items in
-            guard !items.isEmpty else { return }
-            libraryItems = []
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { captured = .library(items) }
+        .sheet(isPresented: Binding(get: { taking != nil }, set: { if !$0 { taking = nil } }), onDismiss: {
+            picked = []
+            captured = taken
+            taken = nil
+        }) {
+            MediaSheet(
+                side: $taking,
+                free: MediaLimits.files - picked.count,
+                picked: picked.map(\.localIdentifier),
+                onPicked: { asset in
+                    if let at = picked.firstIndex(of: asset) { picked.remove(at: at) } else { picked.append(asset) }
+                },
+                onTaken: { sendTo($0) },
+                onNext: { sendTo(.recents(picked)) }
+            )
         }
         #endif
         #if os(macOS)
@@ -286,7 +293,7 @@ struct ConversationListView: View {
             }
         }
         #endif
-        .sheet(isPresented: Binding(get: { captured != nil }, set: { if !$0 { captured = nil } })) {
+        .sheet(isPresented: Binding(get: { captured != nil }, set: { if !$0 { dropCaptured() } })) {
             SendToChatView { id in
                 if let captured { model.pendingCapture = PendingCapture(conversationId: id, source: captured) }
                 captured = nil
@@ -359,6 +366,14 @@ enum ChatFilter: CaseIterable {
 }
 
 extension ConversationListView {
+    #if os(iOS)
+    /// On to the chat it's for, once the card has gone.
+    private func sendTo(_ source: PendingCapture.Source) {
+        taken = source
+        taking = nil
+    }
+    #endif
+
     /// The big title, the round buttons, and the filter chips.
     private var listHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -410,7 +425,7 @@ extension ConversationListView {
                 }
                 RoundButton(systemImage: "camera", label: "Camera") {
                     // The simulator has no camera: the library stands in.
-                    if CameraPicker.isAvailable { usingCamera = true } else { usingLibrary = true }
+                    taking = SnapCamera.exists ? .camera : .photos
                 }
                 newMenu
             }
@@ -445,6 +460,14 @@ extension ConversationListView {
             .ignoresSafeArea()
             .animation(.easeInOut(duration: 0.3), value: scrolled)
         }
+    }
+
+    /// No chat was picked for it.
+    private func dropCaptured() {
+        #if os(iOS)
+        if case .video(let file) = captured { AppFiles.delete(file) }
+        #endif
+        captured = nil
     }
 
     private var filterChips: some View {
@@ -555,6 +578,8 @@ extension ConversationListView {
         let tile: Color = selected ? Color(light: 0xECE9DE, dark: 0x1F1F23) : .clear
         return ConversationRow(conversation: conversation, compact: wide)
             .background(tile, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            // All of it can be held, not just the picture and the words.
+            .contentShape(Rectangle())
     }
 
     /// The recovery-key reminder, the one tip the list still shows.
@@ -1047,8 +1072,8 @@ struct SendToChatView: View {
         NavigationStack {
             List(chats, id: \.id) { conversation in
                 Button {
-                    dismiss()
                     onPick(conversation.id)
+                    dismiss()
                 } label: {
                     ConversationRow(conversation: conversation)
                 }

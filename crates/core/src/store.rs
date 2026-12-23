@@ -480,6 +480,20 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (space, username)
     ) WITHOUT ROWID;
     "#,
+    // 21: what the links in messages lead to (see previews.rs).
+    r#"
+    CREATE TABLE link_previews (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        url             TEXT NOT NULL,         -- one of the links in the text
+        title           TEXT NOT NULL,
+        description     TEXT NOT NULL,
+        width           INTEGER NOT NULL,
+        height          INTEGER NOT NULL,
+        picture         BLOB,                  -- a small JPEG
+        PRIMARY KEY (conversation_id, content_id)
+    );
+    "#,
 ];
 
 /// Where a note made on this device goes: after everything that has come in,
@@ -848,6 +862,7 @@ pub fn delete_vanished(conn: &Connection, conversation_id: &[u8], seen_only: boo
             "DELETE FROM read_receipts WHERE conversation_id = ?1 AND target = ?2",
             params![conversation_id, content_id],
         )?;
+        crate::previews::forget(conn, conversation_id, content_id)?;
         conn.execute(
             "DELETE FROM messages WHERE conversation_id = ?1 AND content_id = ?2",
             params![conversation_id, content_id],
@@ -938,7 +953,8 @@ pub fn clear_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         let rows = stmt.query_map(params![id], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    for table in ["messages", "reactions", "read_receipts", "attachments", "mentions", "for_us", "via"] {
+    for table in ["messages", "reactions", "read_receipts", "attachments", "mentions", "for_us", "via", "link_previews"]
+    {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
     conn.execute("UPDATE conversations SET unread = 0 WHERE id = ?1", params![id])?;
@@ -1016,7 +1032,7 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             "UPDATE messages SET conversation_id = ?2, epoch = epoch - ?3 WHERE conversation_id = ?1",
             params![id, into, shift],
         )?;
-        for table in ["reactions", "read_receipts", "attachments", "via", "conversation_prefs"] {
+        for table in ["reactions", "read_receipts", "attachments", "via", "link_previews", "conversation_prefs"] {
             conn.execute(
                 &format!("UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1"),
                 params![id, into],
@@ -1027,6 +1043,7 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             "read_receipts",
             "attachments",
             "via",
+            "link_previews",
             "connector_leaves",
             "outbox",
             "ops",
@@ -1218,9 +1235,13 @@ pub fn fold_merged(conn: &Connection) -> Result<(Vec<Vec<u8>>, Vec<String>)> {
             ),
             params![from, into, offset],
         )?;
-        for (table, column) in
-            [("reactions", "target"), ("read_receipts", "target"), ("attachments", "content_id"), ("via", "content_id")]
-        {
+        for (table, column) in [
+            ("reactions", "target"),
+            ("read_receipts", "target"),
+            ("attachments", "content_id"),
+            ("via", "content_id"),
+            ("link_previews", "content_id"),
+        ] {
             conn.execute(
                 &format!(
                     "UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1 \
@@ -1564,7 +1585,7 @@ pub fn delete_message(conn: &Connection, conversation_id: &[u8], target: &[u8], 
     )?;
     conn.execute("DELETE FROM reactions WHERE conversation_id = ?1 AND target = ?2", params![conversation_id, target])?;
     if changed > 0 {
-        for table in ["mentions", "for_us"] {
+        for table in ["mentions", "for_us", "link_previews"] {
             conn.execute(
                 &format!("DELETE FROM {table} WHERE conversation_id = ?1 AND content_id = ?2"),
                 params![conversation_id, target],

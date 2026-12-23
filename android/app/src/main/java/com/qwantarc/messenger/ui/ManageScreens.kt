@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -80,8 +81,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.LocationSharingService
@@ -283,7 +282,7 @@ fun SafetyNumberScreen(conversationId: String, title: String, state: UiState, mo
         KitFoot("Not together? Read the digits to each other on a call you trust.")
     }
     if (scanning) {
-        Dialog(onDismissRequest = { scanning = false }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        ScreenDialog({ scanning = false }, lightBottom = false) {
             val sweep = rememberInfiniteTransition(label = "scan").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Reverse), label = "line")
             Box(Modifier.fillMaxSize().background(Color(0xFF0B0B0C))) {
                 Box(Modifier.matchParentSize().graphicsLayer { alpha = 0.9f }) {
@@ -633,7 +632,7 @@ fun LiveLocationSheet(conversationId: String, state: UiState, model: AppViewMode
     val background = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onDismiss),
@@ -730,7 +729,7 @@ fun MiniMap(label: String, modifier: Modifier = Modifier) {
 @Composable
 fun NotificationPrompt(onTurnOn: () -> Unit, onLater: () -> Unit) {
     val t = tones()
-    Dialog(onDismissRequest = onLater, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onLater, lightTop = !isDark()) {
         Box(Modifier.fillMaxSize()) {
             HomeGround(Modifier.matchParentSize())
             Column(
@@ -818,7 +817,7 @@ fun ChatPickerSheet(title: String, state: UiState, onDismiss: () -> Unit, onPick
     var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
     val chats = state.conversations.filter { it.active && !it.blocked }.filter { state.profiles.isCalled(it, q) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onDismiss),
@@ -826,7 +825,7 @@ fun ChatPickerSheet(title: String, state: UiState, onDismiss: () -> Unit, onPick
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(t.home)
                     .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
-                    .navigationBarsPadding().padding(top = 10.dp, bottom = 24.dp),
+                    .navigationBarsPadding().imePadding().padding(top = 10.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp).clip(CircleShape).background(t.line))

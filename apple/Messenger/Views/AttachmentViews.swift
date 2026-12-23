@@ -70,6 +70,10 @@ enum ImageCache {
         cache.object(forKey: cacheKey(path, maxPixel))
     }
 
+    static func keep(_ image: CGImage, path: String, maxPixel: CGFloat) {
+        cache.setObject(image, forKey: cacheKey(path, maxPixel), cost: image.bytesPerRow * image.height)
+    }
+
     /// The picture in a photo, or a video's first frame.
     static func image(path: String, video: Bool, maxPixel: CGFloat) async -> CGImage? {
         let key = cacheKey(path, maxPixel)

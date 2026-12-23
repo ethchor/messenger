@@ -2,6 +2,8 @@ package com.qwantarc.messenger.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import android.content.Context
@@ -365,9 +367,67 @@ fun PaperBackground(
     }
 }
 
+/**
+ * A dialog over the whole screen, bars included: a page, or a sheet at the
+ * bottom. Left to itself, its window is one status bar too low on Android 15
+ * and later, with its end off the screen.
+ *
+ * [lightTop], [lightBottom]: it's light under that bar, whose icons are dark then.
+ */
+@Composable
+fun ScreenDialog(onDismiss: () -> Unit, lightTop: Boolean = false, lightBottom: Boolean = !isDark(), content: @Composable () -> Unit) {
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        if (window != null && android.os.Build.VERSION.SDK_INT >= 35) {
+            androidx.compose.runtime.DisposableEffect(window) {
+                window.attributes = window.attributes.apply {
+                    fitInsetsTypes = 0
+                    fitInsetsSides = 0
+                    layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+                // What has a text field makes room for the keyboard itself.
+                @Suppress("DEPRECATION")
+                window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                onDispose {}
+            }
+            androidx.compose.runtime.SideEffect {
+                androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = lightTop
+                    isAppearanceLightNavigationBars = lightBottom
+                }
+            }
+        }
+        content()
+    }
+}
+
+/**
+ * A black page over everything, for a photo or a video: black under the
+ * system's bars too, with what's on it between them.
+ */
+@Composable
+fun BlackScreenDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    if (android.os.Build.VERSION.SDK_INT >= 35) {
+        ScreenDialog(onDismiss, lightBottom = false) {
+            Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) { content() }
+        }
+    } else {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = onDismiss,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true),
+        ) {
+            BlackDialogWindow()
+            content()
+        }
+    }
+}
+
 /** Inside a dialog: a black window, bars included, with light bar icons. */
 @Composable
-fun BlackDialogWindow() {
+private fun BlackDialogWindow() {
     val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
     androidx.compose.runtime.SideEffect {
         window ?: return@SideEffect

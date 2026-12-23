@@ -3,6 +3,7 @@ package com.qwantarc.messenger.media
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,6 +12,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
+
+/** What the card under the composer shows: what there is to add, the camera, or the photos and videos there are. */
+enum class MediaSide { Choices, Camera, Photos }
 
 /**
  * Files picked for the next message in a chat or a thread, made ready to
@@ -27,12 +31,37 @@ class AttachmentTray(private val context: Context, private val scope: CoroutineS
         class Failed(val message: String) : State
     }
 
-    class Item(val id: Long, state: State) {
+    /** [from]: what it is among the phone's photos, if it's from there. */
+    class Item(val id: Long, state: State, val from: Uri? = null) {
         var state by mutableStateOf(state)
     }
 
     val items = mutableStateListOf<Item>()
     private var nextId = 0L
+
+    /** What's open under the composer to add to it. */
+    var panel by mutableStateOf<MediaSide?>(null)
+
+    /** How much of the screen that takes, in pixels. */
+    var cardHeight by mutableFloatStateOf(0f)
+
+    /** The composer puts the cursor in the text, with the keyboard, and turns this off. */
+    var wantsText by mutableStateOf(false)
+
+    /** Back to the text: the keyboard takes the place of the card. */
+    fun backToText() {
+        panel = null
+        wantsText = true
+    }
+
+    /** What's in it from the phone's photos, in order. */
+    val picked: List<Uri> get() = items.mapNotNull { it.from }
+
+    /** One of the phone's photos or videos: in if it wasn't, out if it was. */
+    fun toggle(uri: Uri) {
+        val item = items.firstOrNull { it.from == uri }
+        if (item != null) remove(item.id) else addMedia(listOf(uri))
+    }
 
     val isPreparing: Boolean get() = items.any { it.state is State.Preparing }
     val hasFiles: Boolean get() = items.any { it.state is State.Ready }
@@ -44,7 +73,7 @@ class AttachmentTray(private val context: Context, private val scope: CoroutineS
     fun addMedia(uris: List<Uri>) {
         for (uri in uris.take(room)) {
             val video = context.contentResolver.getType(uri)?.startsWith("video/") == true
-            prepare { if (video) Preparation.video(context, uri) else Preparation.photo(context, uri) }
+            prepare(uri) { if (video) Preparation.video(context, uri) else Preparation.photo(context, uri) }
         }
     }
 
@@ -86,8 +115,8 @@ class AttachmentTray(private val context: Context, private val scope: CoroutineS
     /** Empties the tray, deleting what was prepared. */
     fun clear() = MediaFiles.remove(take())
 
-    private fun prepare(work: suspend () -> PreparedFile) {
-        val item = Item(nextId++, State.Preparing)
+    private fun prepare(from: Uri? = null, work: suspend () -> PreparedFile) {
+        val item = Item(nextId++, State.Preparing, from)
         items.add(item)
         scope.launch {
             val state = try {

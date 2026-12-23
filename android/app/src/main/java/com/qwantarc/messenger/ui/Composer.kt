@@ -5,10 +5,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,8 +19,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,14 +35,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,10 +47,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import kotlin.math.max
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,25 +75,23 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.media.AttachmentTray
 import com.qwantarc.messenger.media.MediaException
+import com.qwantarc.messenger.media.MediaSide
 import com.qwantarc.messenger.media.VoiceNote
 import com.qwantarc.messenger.media.VoiceRecorder
 import kotlinx.coroutines.delay
 
 /**
- * Pickers and the camera, opened by the activity so their answers survive
+ * The phone's own pickers, opened by the activity so their answers survive
  * the app lock and rotation: each goes to the tray it was opened for.
  */
 interface Pickers {
     fun pickPhotosAndVideos(tray: String)
     fun pickFiles(tray: String)
-    fun takePhoto(tray: String)
-    fun recordVideo(tray: String)
     fun askForMicrophone()
 }
 
@@ -106,15 +109,18 @@ internal fun MessageComposer(
     enabled: Boolean,
     onSend: () -> Unit,
     tray: AttachmentTray? = null,
-    trayKey: String? = null,
     onVoiceNote: ((VoiceNote) -> Unit)? = null,
-    /** Share a live location from the attach sheet. Null in a thread. */
-    onLocation: (() -> Unit)? = null,
     /** Whom "@" can mention here, asked once it's typed. Null in a 1:1 chat. */
     whoIsHere: (suspend () -> Mentionable)? = null,
+    /** The link in the text, and what will go along with it. */
+    links: LinkTyping,
+    /** Reads the page behind a link. Null with link previews off. */
+    readLink: (suspend (String) -> LinkDraft?)? = null,
 ) {
     val context = LocalContext.current
     val pickers = LocalPickers.current
+    val text = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     val recorder = remember { VoiceRecorder(context.applicationContext) }
     var cancelling by remember { mutableStateOf(false) }
     var hint by remember { mutableStateOf<String?>(null) }
@@ -163,7 +169,12 @@ internal fun MessageComposer(
     }
 
     Column(Modifier.fillMaxWidth()) {
-        if (tray != null && tray.items.isNotEmpty()) TrayStrip(tray) { trayKey?.let { pickers.pickPhotosAndVideos(it) } }
+        if (tray != null && tray.items.isNotEmpty()) {
+            TrayStrip(tray) { tray.panel = MediaSide.Photos }
+        } else {
+            // Files go without: the message shows them already.
+            LinkTypingBar(links)
+        }
         hint?.let {
             Text(
                 it,
@@ -188,8 +199,8 @@ internal fun MessageComposer(
                     typed = it
                     onDraftChange(it.text)
                 }
-            } else if (tray != null && trayKey != null && !recorder.recording) {
-                AttachButton(enabled = enabled && tray.room > 0, trayKey = trayKey, pickers = pickers, onLocation = onLocation)
+            } else if (tray != null && !recorder.recording) {
+                AttachButton(enabled, tray)
             }
             if (recorder.recording) {
                 RecordingBar(recorder, cancelling, Modifier.weight(1f))
@@ -198,9 +209,12 @@ internal fun MessageComposer(
                 BasicTextField(
                     value = field,
                     onValueChange = {
-                        val changed = it.text != typed.text
+                        val before = typed.text
                         typed = it
-                        if (changed) onDraftChange(it.text)
+                        if (it.text != before) {
+                            onDraftChange(it.text)
+                            if (readLink != null) links.textChanged(before, it.text, readLink.takeIf { tray?.items.isNullOrEmpty() })
+                        }
                     },
                     enabled = enabled,
                     maxLines = 6,
@@ -208,15 +222,18 @@ internal fun MessageComposer(
                     cursorBrush = SolidColor(Color(0xFF7A5600)),
                     modifier = Modifier
                         .weight(1f)
+                        .focusRequester(text)
+                        // The keyboard takes the card's place.
+                        .onFocusChanged { if (it.isFocused) tray?.panel = null }
                         .heightIn(min = 46.dp)
                         .background(if (isDark()) Palette.Cream else Color.White, RoundedCornerShape(23.dp))
                         // On the light chat a hairline keeps the white field visible.
                         .border(1.dp, if (isDark()) Color.Transparent else Color(0xFFE2DED2), RoundedCornerShape(23.dp))
                         .padding(horizontal = 16.dp, vertical = 12.dp),
-                    decorationBox = { text ->
+                    decorationBox = { words ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (draft.isEmpty()) Text(if (tray?.items?.isNotEmpty() == true) "Add a caption" else placeholder, color = Color(0xFF6B6960), style = MaterialTheme.typography.bodyLarge)
-                            text()
+                            words()
                         }
                     },
                 )
@@ -276,7 +293,10 @@ internal fun MessageComposer(
                         .size(46.dp)
                         .clip(CircleShape)
                         .background(Palette.Marigold.copy(alpha = if (canSend) 1f else 0.45f))
-                        .clickable(enabled = canSend, interactionSource = source, indication = null, role = Role.Button, onClick = onSend)
+                        .clickable(enabled = canSend, interactionSource = source, indication = null, role = Role.Button) {
+                            tray?.panel = null
+                            onSend()
+                        }
                         .semantics { contentDescription = "Send" },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -284,68 +304,67 @@ internal fun MessageComposer(
                 }
             }
         }
+        if (tray != null) CardRoom(tray)
+    }
+    val focus = LocalFocusManager.current
+    LaunchedEffect(tray?.panel) { if (tray?.panel != null) focus.clearFocus() }
+    LaunchedEffect(tray?.wantsText) {
+        if (tray?.wantsText != true) return@LaunchedEffect
+        tray.wantsText = false
+        if (!enabled) return@LaunchedEffect
+        text.requestFocus()
+        keyboard?.show()
     }
 }
 
-/** The round +: opens the attach sheet (photos, camera, file, location). */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Keeps the end of a chat in sight as what's under it grows: the keyboard, the
+ * card with the camera, a longer text.
+ */
 @Composable
-private fun AttachButton(enabled: Boolean, trayKey: String, pickers: Pickers, onLocation: (() -> Unit)?) {
-    val context = LocalContext.current
-    var open by remember { mutableStateOf(false) }
-    var cameraChoice by remember { mutableStateOf(false) }
-    val camera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+internal fun StaysAtEnd(list: LazyListState) {
+    LaunchedEffect(list) {
+        var tall = 0
+        var atEnd = false
+        snapshotFlow { list.layoutInfo.viewportSize.height to !list.canScrollForward }.collect { (now, end) ->
+            val lost = tall - now
+            tall = now
+            if (lost > 0 && atEnd && !end) list.scrollBy(lost.toFloat()) else atEnd = end
+        }
+    }
+}
+
+/** Where the card with the camera or the photos is, if it's open: the composer sits on it as it does on the keyboard. */
+@Composable
+private fun CardRoom(tray: AttachmentTray) {
+    val keyboard = WindowInsets.ime
+    val bars = WindowInsets.navigationBars
+    Spacer(
+        Modifier.layout { _, limits ->
+            val under = max(keyboard.getBottom(this), bars.getBottom(this))
+            layout(limits.minWidth, (tray.cardHeight - under).coerceAtLeast(0f).roundToInt()) {}
+        },
+    )
+}
+
+/**
+ * The round +: what there is to add, in a card where the keyboard would be.
+ * From the camera or the photos in there, it's the way back to it.
+ */
+@Composable
+private fun AttachButton(enabled: Boolean, tray: AttachmentTray) {
     Box(
         Modifier
             .size(46.dp)
             .clip(CircleShape)
             .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), CircleShape)
-            .clickable(enabled = enabled, role = Role.Button) { open = true }
+            .clickable(enabled = enabled, role = Role.Button) {
+                if (tray.panel == MediaSide.Choices) tray.backToText() else tray.panel = MediaSide.Choices
+            }
             .semantics { contentDescription = "Attach" },
         contentAlignment = Alignment.Center,
     ) {
         Icon(Glyphs.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(20.dp))
-    }
-    if (open) {
-        val t = tones()
-        ModalBottomSheet(
-            onDismissRequest = { open = false; cameraChoice = false },
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-            containerColor = t.surface,
-        ) {
-            Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (cameraChoice) {
-                        AttachTile("Photo", Glyphs.Camera, 0xFFFFE58A, Modifier.weight(1f)) { open = false; cameraChoice = false; pickers.takePhoto(trayKey) }
-                        AttachTile("Video", Glyphs.Video, 0xFFFFD9E6, Modifier.weight(1f)) { open = false; cameraChoice = false; pickers.recordVideo(trayKey) }
-                    } else {
-                        AttachTile("Photos", Glyphs.Photos, 0xFFFFD9E6, Modifier.weight(1f)) { open = false; pickers.pickPhotosAndVideos(trayKey) }
-                        if (camera) AttachTile("Camera", Glyphs.Camera, 0xFFFFE58A, Modifier.weight(1f)) { cameraChoice = true }
-                        AttachTile("File", Glyphs.Doc, 0xFFD9D2FF, Modifier.weight(1f)) { open = false; pickers.pickFiles(trayKey) }
-                        if (onLocation != null) AttachTile("Location", Glyphs.Location, 0xFFBDEBCB, Modifier.weight(1f)) { open = false; onLocation() }
-                    }
-                }
-                Text(
-                    "Up to 10 at once. Photos and videos lose where, when and on what they were taken.",
-                    fontSize = 12.5.sp, color = t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AttachTile(label: String, icon: ImageVector, color: Long, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Column(
-        modifier.pressScale(source).clickable(interactionSource = source, indication = null, onClick = onClick).semantics { role = Role.Button },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Box(Modifier.size(58.dp).clip(RoundedCornerShape(20.dp)).background(Color(color)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(24.dp))
-        }
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tones().text)
     }
 }
 

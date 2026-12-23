@@ -30,6 +30,27 @@ enum TypingField {
         }
     }
 
+    /// The window that's being used.
+    static var window: UIWindow? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }
+        return windows.first(where: \.isKeyWindow) ?? windows.first
+    }
+
+    /// Puts the cursor in the field that's there in the window. SwiftUI does
+    /// that too, but only once a card over the field has gone.
+    static func type(in place: CGRect) {
+        guard let window else { return }
+        field(at: CGPoint(x: place.midX, y: place.midY), under: window)?.becomeFirstResponder()
+    }
+
+    private static func field(at point: CGPoint, under view: UIView) -> UIView? {
+        if view is UITextInput, view.canBecomeFirstResponder, view.convert(view.bounds, to: nil).contains(point) { return view }
+        for inner in view.subviews {
+            if let found = field(at: point, under: inner) { return found }
+        }
+        return nil
+    }
+
     fileprivate static weak var found: UIResponder?
 
     private static var current: (UIResponder & UITextInput)? {

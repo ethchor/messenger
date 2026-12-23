@@ -53,8 +53,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.ConversationKind
@@ -229,7 +227,7 @@ fun GroupMembersCard(members: List<MemberView>, active: Boolean, onAdd: () -> Un
 @Composable
 fun ConfirmSheet(title: String, body: String, button: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val t = tones()
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onDismiss)) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(t.home)

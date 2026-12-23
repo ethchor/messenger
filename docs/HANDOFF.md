@@ -106,11 +106,11 @@ Design assets, all generated from sources in `design/`:
 
 Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). In the apps:
 
-- **Attaching:** a paper clip in the chat and thread composers (photos and videos, the camera on phones, any file); what's picked waits above the text box, which becomes the caption. Holding the microphone records a voice message; sliding left cancels.
+- **Attaching:** a + in the chat and thread composers (photos and videos, the camera on phones, any file); what's picked waits above the text box, which becomes the caption. On phones all of it is a card where the keyboard would be, which grows when dragged up (`MediaSheet.swift`, `MediaSheet.kt`), as in the Claude app: the + always leads to what there is to add, and the card's × back to the keyboard. Google Play wants a reason for Android's permission to see the photos (`READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`), should the app ever go there. Holding the microphone records a voice message; sliding left cancels.
 - **Preparing** strips metadata: photos re-encoded to JPEG (2048 px, no EXIF), videos re-encoded at 720p. Android's videos go through Media3 and then `Mp4Scrubber`, which blanks `udta`, `meta` and `uuid` boxes and creation times in place.
 - **Showing:** a grid of photos and videos in the bubble ("+N" after four), voice messages with a waveform and seeking, files with name and size; a full-screen viewer with zoom, video and sharing (and Save on the Mac). Photos and voice messages are fetched as they arrive, videos and files on a tap.
 - **Sending** runs in the background: `sendPending` after sending, at launch and when a sync reports unsent files, with background time on iPhone and a WorkManager job on Android.
-- On Android, pickers and the camera are registered on `MainActivity` and their answers go to the view model, which keeps each chat's tray: with app lock set to "immediately", the lock screen replaces the chat screen while a picker is open.
+- On Android, the phone's own pickers are registered on `MainActivity` and their answers go to the view model, which keeps each chat's tray: with app lock set to "immediately", the lock screen replaces the chat screen while a picker is open.
 
 ## Next, in order
 
@@ -149,7 +149,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - `svgelements` drops an element's transform unless its path is taken as `abs(Path(shape))`. `scripts/artwork.py` does this.
 - Kotlin: `ExperimentalLayoutApi` is in `androidx.compose.foundation.layout`.
 - Check that an Android library call exists in the version `libs.versions.toml` pins before using it. Media3 is at 1.5.1, and `Presentation.createForShortSide` only arrived in 1.8.
-- Both databases migrate with `PRAGMA user_version`, append-only: the client's `MIGRATIONS` in `store.rs` (20 so far: 14 merged chats, 15 fallen behind, 16 calls, 17 muted and camera in calls, 18 mentions and settings, 19 connectors, 20 profiles with names), the server's in `db.rs` (3: linked devices, invites, push targets for rings). Never edit one that's been released; add another.
+- Both databases migrate with `PRAGMA user_version`, append-only: the client's `MIGRATIONS` in `store.rs` (21 so far: 14 merged chats, 15 fallen behind, 16 calls, 17 muted and camera in calls, 18 mentions and settings, 19 connectors, 20 profiles with names, 21 link previews), the server's in `db.rs` (3: linked devices, invites, push targets for rings). Never edit one that's been released; add another.
 - OpenMLS refuses a Welcome for a group id it already has (`GroupAlreadyExists`), even one we were removed from. `StagedWelcome::build_from_welcome(..).replace_old_group()` stages it anyway; `join_from_welcome` decides whether that's allowed, and deletes the old group state first.
 - Key packages expire, and OpenMLS checks the date in three places: when you add someone; when you join, for every member whose key hasn't changed since they joined (`mls::open_invitation` skips it, or nobody could join an old chat); and when you read the change that added someone, however late that is. The last can't be switched off, and whoever fails it is stuck in that chat, so a key has to outlive the messages a server keeps. Everything in a test is seconds old: make keys that last two seconds, and wait.
 - UniFFI 0.32 takes default arguments as `#[uniffi::method(default(name))]`: the generated Swift and Kotlin get `= nil` / `= null`, so adding an optional argument doesn't break the apps' existing calls.

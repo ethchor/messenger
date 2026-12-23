@@ -42,6 +42,8 @@ final class AppModel {
     var serverURL: String
     /// Read receipts and typing indicators (kept by the core).
     var privacy = PrivacySettings(readReceipts: true, typingIndicators: true)
+    /// Whether links show what they lead to, on this device (kept by the core).
+    private(set) var linkPreviews = false
     /// Who is typing, by conversation id.
     var typing: [String: [String]] = [:]
     /// A recovery key that hasn't been confirmed as written down yet.
@@ -189,6 +191,7 @@ final class AppModel {
         if let settings = try? await core.run({ try client.privacySettings() }) {
             privacy = settings
         }
+        linkPreviews = (try? await core.run { try client.linkPreviews() }) ?? false
         unconfirmedRecoveryKey = try? await core.run { try client.pendingRecoveryKey() }
     }
 
@@ -443,6 +446,54 @@ final class AppModel {
         if !settings.typingIndicators { typing = [:] }
         let ok = await perform { try $0.setPrivacySettings(settings: settings) }
         if !ok { privacy = previous }
+    }
+
+    func setLinkPreviews(_ on: Bool) async {
+        linkPreviews = on
+        let ok = await perform { try $0.setLinkPreviews(on: on) }
+        if !ok { linkPreviews = !on }
+        // The links on screen gain what they lead to, or lose it.
+        for id in messages.keys { await loadMessages(id) }
+    }
+
+    /// Reads the page behind a link that's being written. The site sees this
+    /// device, so only with previews on.
+    func readLink(_ url: String) async -> LinkDraft? {
+        guard linkPreviews, let client else { return nil }
+        return try? await core.run { try client.readLink(url: url) }
+    }
+
+    /// The picture that came with a message's link.
+    func previewPicture(of messageId: String, in conversationId: String) async -> Data? {
+        guard let client else { return nil }
+        return try? await core.run { try client.previewPicture(conversationId: conversationId, messageId: messageId) }
+    }
+
+    // MARK: - Before a link opens
+
+    /// What to say about a link before it opens, and whether to ask at all.
+    func checkLink(_ url: String) async -> LinkCheck? {
+        do {
+            let client = try requireClient()
+            return try await core.run { try client.checkLink(url: url) }
+        } catch {
+            errorMessage = error.userMessage
+            return nil
+        }
+    }
+
+    /// Opens this link's site without asking from now on.
+    func trustSite(_ url: String) async {
+        _ = await perform { try $0.trustSite(url: url) }
+    }
+
+    func trustedSites() async -> [String] {
+        guard let client else { return [] }
+        return (try? await core.run { try client.trustedSites() }) ?? []
+    }
+
+    func askAboutAllSites() async {
+        _ = await perform { try $0.askAboutAllSites() }
     }
 
     // MARK: - Sync
@@ -825,8 +876,8 @@ final class AppModel {
 
     // MARK: - Messages
 
-    func send(_ text: String, to conversationId: String, replyTo: String?) async {
-        await perform { _ = try $0.sendText(conversationId: conversationId, text: text, replyTo: replyTo) }
+    func send(_ text: String, to conversationId: String, replyTo: String?, preview: NewPreview? = nil) async {
+        await perform { _ = try $0.sendText(conversationId: conversationId, text: text, replyTo: replyTo, preview: preview) }
         await loadMessages(conversationId)
         await refreshConversations()
     }
@@ -849,8 +900,10 @@ final class AppModel {
     }
 
     /// Replies in a thread; the reply shows there, not in the chat.
-    func replyInThread(_ text: String, to ref: ThreadRef) async {
-        await perform { _ = try $0.replyInThread(conversationId: ref.conversationId, messageId: ref.rootId, text: text) }
+    func replyInThread(_ text: String, to ref: ThreadRef, preview: NewPreview? = nil) async {
+        await perform {
+            _ = try $0.replyInThread(conversationId: ref.conversationId, messageId: ref.rootId, text: text, preview: preview)
+        }
         await loadThread(ref)
         await loadMessages(ref.conversationId)
         await refreshConversations()

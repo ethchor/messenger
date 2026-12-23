@@ -6,8 +6,8 @@ use std::{
 };
 
 use messenger_core::{
-    AttachmentKind, AttachmentState, Client, ConversationKind, Error, LocationFix, MessageStatus, NewAttachment,
-    PushTarget,
+    AttachmentKind, AttachmentState, Client, ConversationKind, Error, LinkPreview, LocationFix, MessageStatus,
+    NewAttachment, NewPreview, PushTarget, Site,
 };
 use messenger_server::push::{Delivery, PushConfig};
 use tempfile::TempDir;
@@ -320,6 +320,9 @@ fn a_chat_from_someones_new_phone_takes_the_place_of_the_old_one() {
     let net = Devices::new();
     let bob = net.register("bob");
     let laptop = link(&net, &bob, "bob-laptop", "Laptop");
+    for client in [&bob, &laptop] {
+        client.set_link_previews(true).unwrap();
+    }
     for n in 0..8 {
         let name = format!("friend{n}");
         let old = net.open(&format!("{name}-old"));
@@ -327,6 +330,7 @@ fn a_chat_from_someones_new_phone_takes_the_place_of_the_old_one() {
         let chat = bob.start_direct_chat(&name).unwrap();
         settle(&[&old, &bob, &laptop]);
         old.send_text(&chat, "see you", None).unwrap();
+        bob.send_with_preview(&chat, "at youtu.be/abc", None, false, preview_of(VIDEO, "A film")).unwrap();
         settle(&[&old, &bob, &laptop]);
         drop(old);
 
@@ -338,7 +342,8 @@ fn a_chat_from_someones_new_phone_takes_the_place_of_the_old_one() {
         for client in [&bob, &laptop] {
             // One chat, with what was said before, and a warning.
             assert_eq!(client.current_conversation_id(&chat).unwrap(), chat);
-            assert_eq!(texts(client, &chat), ["see you", "new phone"]);
+            assert_eq!(texts(client, &chat), ["see you", "at youtu.be/abc", "new phone"]);
+            assert!(preview_with(client, &chat, "at youtu.be/abc").unwrap().from_page);
             let notice = format!("Your safety number with {name} changed");
             assert!(notices(client, &chat).contains(&notice), "{:?}", notices(client, &chat));
             let with_them = client.conversations().unwrap().into_iter().filter(|c| c.title == name).count();
@@ -1930,15 +1935,18 @@ fn vanish_mode_messages_go_once_seen() {
     assert!(alice.conversation(&chat).unwrap().vanish_mode && bob.conversation(&chat).unwrap().vanish_mode);
     assert!(notices(&bob, &chat).contains(&"alice turned on vanish mode".to_string()));
 
-    alice.send_text(&chat, "gone soon", None).unwrap();
+    alice.set_link_previews(true).unwrap();
+    alice.send_with_preview(&chat, "gone soon youtu.be/abc", None, false, preview_of(VIDEO, "A film")).unwrap();
     settle(&[&alice, &bob]);
-    let seen = bob.messages(&chat, 50).unwrap().into_iter().find(|m| m.text == "gone soon").unwrap();
+    let seen = bob.messages(&chat, 50).unwrap().into_iter().find(|m| m.text == "gone soon youtu.be/abc").unwrap();
     assert!(seen.vanish);
-    assert_eq!(texts(&bob, &chat), vec!["kept", "gone soon"]);
+    assert_eq!(texts(&bob, &chat), vec!["kept", "gone soon youtu.be/abc"]);
+    let with_picture = |client: &Client| client.preview_picture(&chat, &seen.id).unwrap().is_some();
+    assert!(with_picture(&alice) && with_picture(&bob));
 
     // Alice leaves the chat before Bob has seen it: her copy stays.
     alice.close_conversation(&chat).unwrap();
-    assert_eq!(texts(&alice, &chat), vec!["kept", "gone soon"]);
+    assert_eq!(texts(&alice, &chat), vec!["kept", "gone soon youtu.be/abc"]);
 
     // Bob saw it and closed the chat: gone for him. His read receipt goes
     // even with receipts off, and Alice's copy goes when she next closes.
@@ -1947,10 +1955,12 @@ fn vanish_mode_messages_go_once_seen() {
     bob.mark_read(&chat).unwrap();
     bob.close_conversation(&chat).unwrap();
     assert_eq!(texts(&bob, &chat), vec!["kept"]);
+    assert!(!with_picture(&bob));
     settle(&[&alice, &bob]);
-    assert_eq!(texts(&alice, &chat), vec!["kept", "gone soon"]);
+    assert_eq!(texts(&alice, &chat), vec!["kept", "gone soon youtu.be/abc"]);
     alice.close_conversation(&chat).unwrap();
     assert_eq!(texts(&alice, &chat), vec!["kept"]);
+    assert!(!with_picture(&alice));
     bob.set_privacy_settings(messenger_core::PrivacySettings { read_receipts: true, typing_indicators: true }).unwrap();
 
     // Bob answers in vanish mode too; Alice turns it off before closing:
@@ -2552,4 +2562,132 @@ fn an_encrypted_database_works_the_same_and_stays_encrypted() {
     drop(alice);
     assert!(open(None).is_err());
     assert!(open(Some(&key)).unwrap().account().unwrap().is_none());
+}
+
+/// The start of a JPEG of this size, as far as its frame.
+fn small_jpeg(width: u16, height: u16) -> Vec<u8> {
+    let mut file = vec![0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8];
+    file.extend(height.to_be_bytes());
+    file.extend(width.to_be_bytes());
+    file.extend([1, 1, 0x11, 0, 0xFF, 0xD9]);
+    file
+}
+
+fn preview_of(url: &str, title: &str) -> Option<NewPreview> {
+    Some(NewPreview {
+        url: url.into(),
+        title: title.into(),
+        description: "A channel".into(),
+        picture: Some(small_jpeg(480, 270)),
+    })
+}
+
+/// The preview shown with the message that says `text`.
+fn preview_with(client: &Client, chat: &str, text: &str) -> Option<LinkPreview> {
+    let messages = client.messages(chat, 500).unwrap();
+    messages.into_iter().find(|m| m.text == text).unwrap_or_else(|| panic!("no message says {text}")).preview
+}
+
+fn has_picture(client: &Client, chat: &str, text: &str) -> bool {
+    let messages = client.messages(chat, 500).unwrap();
+    let id = messages.into_iter().find(|m| m.text == text).unwrap().id;
+    client.preview_picture(chat, &id).unwrap().is_some()
+}
+
+const VIDEO: &str = "https://youtu.be/abc";
+
+#[test]
+fn a_links_preview_comes_from_its_sender() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    assert!(!alice.link_previews().unwrap() && !bob.link_previews().unwrap(), "off until they're turned on");
+
+    // Off: nothing is read, and nothing goes along or shows.
+    assert!(alice.read_link(VIDEO).is_err());
+    alice.send_with_preview(&chat, "one youtu.be/abc", None, false, preview_of(VIDEO, "Off")).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(preview_with(&alice, &chat, "one youtu.be/abc"), None);
+    bob.set_link_previews(true).unwrap();
+    let chip = preview_with(&bob, &chat, "one youtu.be/abc").unwrap();
+    assert_eq!((chip.site, &*chip.site_name, &*chip.title, chip.from_page), (Site::YouTube, "YouTube", "Video", false));
+    assert!(!has_picture(&bob, &chat, "one youtu.be/abc"));
+
+    // On: what alice's device read goes along, picture and all.
+    alice.set_link_previews(true).unwrap();
+    alice.send_with_preview(&chat, "two youtu.be/abc", None, false, preview_of(VIDEO, "A film")).unwrap();
+    settle(&[&alice, &bob]);
+    for client in [&alice, &bob] {
+        let card = preview_with(client, &chat, "two youtu.be/abc").unwrap();
+        assert_eq!((&*card.url, &*card.title, &*card.description), (VIDEO, "A film", "A channel"));
+        assert_eq!((card.site, card.width, card.height, card.from_page), (Site::YouTube, 480, 270, true));
+        assert!(has_picture(client, &chat, "two youtu.be/abc"));
+    }
+    // It arrives with previews off too, and shows once they're on.
+    bob.set_link_previews(false).unwrap();
+    assert_eq!(preview_with(&bob, &chat, "two youtu.be/abc"), None);
+    bob.set_link_previews(true).unwrap();
+    assert!(preview_with(&bob, &chat, "two youtu.be/abc").unwrap().from_page);
+
+    // A preview for something that isn't in the text stays behind.
+    let elsewhere = preview_of("https://evil.com/", "Your bank");
+    alice.send_with_preview(&chat, "three youtu.be/abc", None, false, elsewhere).unwrap();
+    alice.send_with_preview(&chat, "no link at all", None, false, preview_of(VIDEO, "A film")).unwrap();
+    settle(&[&alice, &bob]);
+    assert!(!preview_with(&bob, &chat, "three youtu.be/abc").unwrap().from_page);
+    assert_eq!(preview_with(&bob, &chat, "no link at all"), None);
+}
+
+#[test]
+fn a_links_preview_goes_where_its_message_goes() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let carol = net.register("carol");
+    for client in [&alice, &bob, &carol] {
+        client.set_link_previews(true).unwrap();
+    }
+    let chat = alice.start_direct_chat("bob").unwrap();
+    let group = bob.create_group("All", &["alice".into(), "carol".into()], "").unwrap();
+    settle(&[&alice, &bob, &carol]);
+    let send = |text: &str| alice.send_with_preview(&chat, text, None, false, preview_of(VIDEO, "A film")).unwrap();
+    let sent = send("look youtu.be/abc");
+    let edited = send("wait youtu.be/abc");
+    let deleted = send("oops youtu.be/abc");
+    let thread = alice.send_with_preview(&chat, "same youtu.be/abc", Some(&sent), true, preview_of(VIDEO, "A film"));
+    settle(&[&alice, &bob, &carol]);
+
+    // In a thread, forwarded, and on a device linked later.
+    let replies = bob.thread_messages(&chat, &sent, 10).unwrap();
+    assert_eq!(replies.last().unwrap().id, thread.unwrap());
+    assert!(replies.last().unwrap().preview.as_ref().unwrap().from_page);
+    bob.forward_message(&chat, &sent, std::slice::from_ref(&group)).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert_eq!(preview_with(&carol, &group, "look youtu.be/abc").unwrap().title, "A film");
+    assert!(has_picture(&carol, &group, "look youtu.be/abc"));
+    let mac = link(&net, &alice, "alice-mac", "Mac");
+    assert!(!mac.link_previews().unwrap(), "each device has its own switch");
+    mac.set_link_previews(true).unwrap();
+    assert_eq!(preview_with(&mac, &chat, "look youtu.be/abc").unwrap().title, "A film");
+    assert!(has_picture(&mac, &chat, "look youtu.be/abc"));
+    settle(&[&alice, &bob, &carol, &mac]);
+
+    // An edit that keeps the link keeps the preview; one that doesn't, or
+    // deleting the message, takes it away.
+    alice.edit_message(&chat, &sent, "watch youtu.be/abc").unwrap();
+    alice.edit_message(&chat, &edited, "never mind").unwrap();
+    alice.delete_message(&chat, &deleted).unwrap();
+    settle(&[&alice, &bob, &mac]);
+    for client in [&alice, &bob, &mac] {
+        assert!(preview_with(client, &chat, "watch youtu.be/abc").unwrap().from_page);
+        assert_eq!(preview_with(client, &chat, "never mind"), None);
+        assert!(client.preview_picture(&chat, &sent).unwrap().is_some());
+        assert!(client.preview_picture(&chat, &edited).unwrap().is_none());
+        assert!(client.preview_picture(&chat, &deleted).unwrap().is_none());
+    }
+    // Clearing the chat takes the rest.
+    bob.clear_conversation(&chat).unwrap();
+    assert!(bob.preview_picture(&chat, &sent).unwrap().is_none());
 }

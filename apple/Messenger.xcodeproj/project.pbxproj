@@ -408,8 +408,9 @@
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Keeps sharing your location with the chats you chose while Messenger is in the background, until the time you set or until you stop.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Shares your location only with the chats you choose, and shows theirs on the map.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shares your location only with the chats you choose, and shows theirs on the map.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records the voice messages you send, only while you hold the button, and carries your voice in calls.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records the voice messages you send, only while you hold the button, and the sound of the videos you take, and carries your voice in calls.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Saves the photos and videos you choose from your chats.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Shows your newest photos and videos where you pick them for a message. They stay on your phone until you send one.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -470,8 +471,9 @@
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Keeps sharing your location with the chats you chose while Messenger is in the background, until the time you set or until you stop.";
 				INFOPLIST_KEY_NSLocationUsageDescription = "Shares your location only with the chats you choose, and shows theirs on the map.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Shares your location only with the chats you choose, and shows theirs on the map.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records the voice messages you send, only while you hold the button, and carries your voice in calls.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Records the voice messages you send, only while you hold the button, and the sound of the videos you take, and carries your voice in calls.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Saves the photos and videos you choose from your chats.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Shows your newest photos and videos where you pick them for a message. They stay on your phone until you send one.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;

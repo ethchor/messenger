@@ -441,8 +441,8 @@ struct ProfilePhotoButtons: View {
         #endif
         #if os(iOS)
         .fullScreenCover(isPresented: $shooting) {
-            CameraPicker { shot in
-                guard case .photo(let image) = shot, let data = image.jpegData(compressionQuality: 0.95),
+            CameraPicker { image in
+                guard let data = image.jpegData(compressionQuality: 0.95),
                       let upright = ProfilePhotoMaker.upright(data) else { return }
                 // After the camera closes, the crop opens.
                 Task {

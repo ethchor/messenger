@@ -8,8 +8,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -233,8 +231,10 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     var sharingSheet by remember { mutableStateOf(false) }
     val trayKey = model.trayKey(conversationId, null)
     val tray = model.tray(trayKey)
+    val links = rememberLinkTyping()
     val appearance = LocalAppearance.current
     val listState = rememberLazyListState()
+    StaysAtEnd(listState)
     val typingNames = state.typing[conversationId].orEmpty()
     val callActions = LocalCallActions.current
     // Someone whose app takes no calls yet: the core says so when it's tried.
@@ -255,11 +255,12 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     fun send() {
         val text = draft.trim()
         val files = tray.take()
+        val preview = links.take(text)
         draft = ""
         val reply = replyTo?.id
         replyTo = null
         if (files.isEmpty()) {
-            if (text.isNotEmpty()) model.send(conversationId, text, reply)
+            if (text.isNotEmpty()) model.send(conversationId, text, reply, preview)
         } else {
             model.sendMedia(conversationId, text, files, reply, inThread = false)
         }
@@ -426,7 +427,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     modifier = Modifier.fillMaxSize()
                         .nestedScroll(keyboardAway)
                         .pointerInput(Unit) {
-                            detectTapGestures { keyboard?.hide(); focusManager.clearFocus() }
+                            detectTapGestures { keyboard?.hide(); focusManager.clearFocus(); tray.panel = null }
                         },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
@@ -511,14 +512,14 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 enabled = canSend,
                 onSend = ::askThenSend,
                 tray = tray,
-                trayKey = trayKey,
                 onVoiceNote = { note ->
                     val reply = replyTo?.id
                     replyTo = null
                     model.sendVoiceNote(conversationId, note, reply, inThread = false)
                 },
-                onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null,
                 whoIsHere = if (conversation?.kind == ConversationKind.GROUP) ({ model.mentionable(conversationId) }) else null,
+                links = links,
+                readLink = if (state.linkPreviews) model::readLink else null,
             )
             if (sharingSheet) LiveLocationSheet(conversationId, state, model) { sharingSheet = false }
             }
@@ -528,6 +529,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             }
             }
         }
+        ComposerMediaSheet(tray, trayKey, onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null)
     }
 
     notifyingAll?.let { people -> NotifyAllDialog(people, onSend = ::send) { notifyingAll = null } }
@@ -629,6 +631,7 @@ internal fun MessageRow(
         ) { retrying = false }
     }
     val clipboard = LocalClipboardManager.current
+    val openLink = LocalOpenLink.current
     val showToast = LocalShowToast.current
     val context = LocalContext.current
     val pressed = remember { PressedLink() }
@@ -710,20 +713,12 @@ internal fun MessageRow(
         }
         Column(horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start) {
             if (showsSender && run.first) {
-                val senderInk = inkFor(message.sender, profiles)
-                Row(
-                    Modifier.padding(start = 4.dp, bottom = 4.dp).semantics(mergeDescendants = true) {},
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(20.dp).background(senderInk.pastel, RoundedCornerShape(7.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(initialOf(profiles.nameOf(message.sender)), color = senderInk.light, fontSize = 11.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
-                    }
-                    Spacer(Modifier.width(6.dp))
-                    Text(profiles.nameOf(message.sender), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = senderInk.color(dark))
-                }
+                // Over the words. Their picture is beside the last of the run.
+                Text(
+                    profiles.nameOf(message.sender), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
+                    color = inkFor(message.sender, profiles).color(dark), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
+                )
             }
             // Pictures alone (not forwarded, not a reply): just the cards, no bubble.
             val bare = !message.deleted && message.text.isEmpty() && !message.forwarded && message.replyTo == null &&
@@ -735,13 +730,13 @@ internal fun MessageRow(
                     border = if (message.deleted) androidx.compose.foundation.BorderStroke(1.dp, tones().secondary.copy(alpha = 0.6f)) else null,
                     modifier = Modifier
                         .widthIn(max = 300.dp)
-                        .linkActions(message, context)
+                        .linkActions(message, openLink)
                         .then(with(pressed) { Modifier.forgetsLink() })
                         .combinedClickable(
                             onClick = {
                                 val link = pressed.link
                                 if (link != null) {
-                                    openLink(context, link)
+                                    openLink(link)
                                 } else if (message.outgoing && message.status == MessageStatus.FAILED) {
                                     retrying = true
                                 }
@@ -759,14 +754,16 @@ internal fun MessageRow(
                 ) {
                     val visual = if (message.deleted) emptyList() else message.attachments.filter { it.isVisual }
                     val others = if (message.deleted) emptyList() else message.attachments.filter { !it.isVisual }
+                    val preview = message.preview?.takeUnless { message.deleted }
                     // Pictures with nothing else: the time goes on them.
                     val timeOnPictures = visual.isNotEmpty() && others.isEmpty() && message.text.isEmpty() && !message.deleted
                     val openMenu: () -> Unit = { if (!message.deleted) menuOpen = true }
                     Column(
                         if (bare) Modifier.width(MediaWidth)
-                        else (if (visual.isNotEmpty()) Modifier.width(MediaWidth + 6.dp) else Modifier)
+                        // A link's card is as wide as a picture; the words keep to it.
+                        else (if (visual.isNotEmpty() || preview?.fromPage == true) Modifier.width(MediaWidth + 6.dp) else Modifier)
                             .padding(
-                                top = if (visual.isNotEmpty() && message.replyTo == null) 3.dp else 8.dp,
+                                top = if (message.replyTo == null && (visual.isNotEmpty() || (preview != null && !message.forwarded))) 3.dp else 8.dp,
                                 bottom = if (timeOnPictures) 3.dp else 8.dp,
                             ),
                     ) {
@@ -837,6 +834,17 @@ internal fun MessageRow(
                                 }
                             }
                             Spacer(Modifier.size(4.dp))
+                        }
+                        if (preview != null) {
+                            // Nearly to the bubble's edge, like a picture.
+                            LinkPreviewView(
+                                preview,
+                                message.id,
+                                conversationId,
+                                textColor,
+                                Modifier.padding(horizontal = 3.dp).then(with(pressed) { Modifier.isLink(preview.url) }),
+                            )
+                            Spacer(Modifier.size(6.dp))
                         }
                         val inBubble = Modifier.padding(start = 14.dp, end = 12.dp)
                         if (message.deleted) {
@@ -923,7 +931,7 @@ val LocalOnline = androidx.compose.runtime.compositionLocalOf { true }
 @Composable
 private fun RetrySheet(onRetry: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     val t = tones()
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
                 .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClick = onDismiss),
@@ -1027,7 +1035,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     LaunchedEffect(conversationId) { reload() }
 
     // One page, as in the design: who it is, three big actions, then cards.
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss, lightTop = !isDark()) {
         val t = tones()
         Box(Modifier.fillMaxSize()) {
             HomeGround(Modifier.matchParentSize())
@@ -1825,7 +1833,7 @@ private fun MessageMenu(
     onMore: () -> Unit,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    ScreenDialog(onDismiss, lightBottom = false) {
         val t = tones()
         val dark = isDark()
         val surface = if (dark) Color(0xFF18181B) else Color.White
