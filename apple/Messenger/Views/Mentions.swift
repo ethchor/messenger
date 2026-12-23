@@ -199,6 +199,9 @@ extension MessageView {
             }
             if let link = run.link {
                 piece.underlineStyle = .single
+                // No language: the system would hyphenate a long address, and
+                // the hyphen looks like part of it.
+                piece.languageIdentifier = "zxx"
                 if opensLinks { piece.link = URL(string: link) }
             }
             whole.append(piece)
