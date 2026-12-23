@@ -12,6 +12,7 @@ use crate::{
     media::{self, AttachmentKind},
     mentions::{self, NotificationLevel, TextRun},
     mls::{self as group_ops},
+    names::Names,
     provider::Provider,
     store::{self, conversation_kind, message_status},
     Error, Result,
@@ -31,10 +32,13 @@ pub struct PrivacySettings {
 pub struct MessageNotification {
     pub message_id: String,
     pub conversation_id: String,
-    /// The other person in a 1:1 chat, or the group's name.
+    /// The other person in a 1:1 chat, by the name they go by, or the
+    /// group's name.
     pub title: String,
     pub is_group: bool,
+    /// Their username, and the name they go by.
     pub sender: String,
+    pub sender_name: String,
     pub text: String,
     pub sent_at_ms: i64,
     /// A reply in a thread: the thread's first message, to open it at.
@@ -77,7 +81,7 @@ pub struct SyncReport {
     pub typing_changed: Vec<String>,
     /// Conversations where someone's shared location changed (hex ids).
     pub locations_changed: Vec<String>,
-    /// Someone's avatar or ink changed (see `Client::profiles`).
+    /// Someone's profile changed (see `Client::profiles`).
     pub profiles_changed: bool,
     /// Our messages whose files haven't gone up yet: call `send_pending`.
     pub unsent_media: u32,
@@ -332,6 +336,7 @@ impl Client {
         let mut pinned_at = std::collections::HashMap::new();
         let merged = store::merged_ids(conn)?;
         let behind = store::fell_behind_ids(conn)?;
+        let names = Names::of(conn)?;
         for c in store::conversations(conn)? {
             let prefs = store::conversation_prefs(conn, &c.id)?;
             // Deleted, and still leaving: gone from the list already. So is a
@@ -365,7 +370,7 @@ impl Client {
             let last_in_thread = preview.as_ref().is_some_and(|p| p.4);
             let (last_message, last_sender) = match preview {
                 Some((_, sender, true, _, _)) => (Some("Message deleted".to_string()), Some(sender)),
-                Some((text, _, _, true, _)) => (Some(text), None),
+                Some((text, _, _, true, _)) => (Some(names.fill(&text)), None),
                 Some((text, sender, _, _, _)) => (Some(text), Some(sender)),
                 None => (None, None),
             };
@@ -651,6 +656,8 @@ struct MessageViews<'a> {
     forwarded: std::collections::HashSet<Vec<u8>>,
     /// What messages were written with, for those that say.
     via: HashMap<Vec<u8>, i32>,
+    /// For notices.
+    names: Names,
     me: Vec<u8>,
 }
 
@@ -695,6 +702,7 @@ impl<'a> MessageViews<'a> {
             vanish,
             forwarded,
             via,
+            names: Names::of(conn)?,
             me: me.to_vec(),
         })
     }
@@ -779,6 +787,7 @@ impl<'a> MessageViews<'a> {
         }
         let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
         let runs = mentions::runs(&row.text, &found, &self.me, row.outgoing);
+        let text = if row.system { self.names.fill(&row.text) } else { row.text };
         MessageView {
             runs,
             vanish: self.vanish.contains(&row.content_id),
@@ -794,7 +803,7 @@ impl<'a> MessageViews<'a> {
             sender: row.sender,
             outgoing: row.outgoing,
             system: row.system,
-            text: row.text,
+            text,
             sent_at_ms: row.sent_at,
             status,
             reply_to,

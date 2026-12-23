@@ -55,12 +55,12 @@ use tls_codec::{DeserializeBytes, Serialize as _};
 use crate::{
     api::PostResult,
     client::{leaving, meta_key, parse_id, queue_leave, Account, Client, Ctx, Invitee, Op},
-    connector_tools::visible,
     devices::{key_pair_bytes, same_server},
     engine::system_message,
     error::mls,
     keys::{self, DeviceCert, CIPHERSUITE},
     mls::{self as group_ops, MemberInfo},
+    names::one_line,
     provider::Provider,
     settings,
     store::{self, conversation_kind, op_state, AttachmentRow, ConversationRow},
@@ -267,9 +267,7 @@ fn parse_code(text: &str) -> Result<(Vec<u8>, String)> {
 
 /// A name to show, without line breaks and what nobody would see.
 fn clean_name(name: &str) -> String {
-    let name: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-    let name = visible(&name).split_whitespace().collect::<Vec<_>>().join(" ");
-    let name: String = name.chars().take(MAX_NAME_CHARS).collect();
+    let name: String = one_line(name).chars().take(MAX_NAME_CHARS).collect();
     if name.is_empty() {
         "Claude".into()
     } else {
@@ -1193,11 +1191,12 @@ pub(crate) fn can_say(body: &Option<Body>) -> bool {
 }
 
 /// What a connector keeps of what others say: messages, unless they vanish,
-/// and whom to wake for its own.
+/// what people call themselves, and whom to wake for its own.
 pub(crate) fn keeps(body: &Option<Body>) -> bool {
     match body {
         Some(Body::Text(text)) => !text.vanish,
         Some(Body::Reaction(_) | Body::Edit(_) | Body::Delete(_) | Body::VanishMode(_) | Body::Wake(_)) => true,
+        Some(Body::Profile(_)) => true,
         _ => false,
     }
 }

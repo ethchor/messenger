@@ -305,7 +305,8 @@ pub fn tools(sending: bool) -> Vec<Value> {
             "name": "list_chats",
             "title": "List chats",
             "description": "Lists the Messenger chats Claude may see, the latest active first: id, name, who's in it, \
-                            and the last message.",
+                            and the last message. People are named by username; `people` has what they go by, and \
+                            what else they say about themselves, such as a status.",
             "inputSchema": { "type": "object", "additionalProperties": false },
             "annotations": reads("List chats"),
         }),
@@ -314,7 +315,8 @@ pub fn tools(sending: bool) -> Vec<Value> {
             "title": "Read a chat",
             "description": "Reads the newest messages of a chat, oldest first, with replies, reactions and the names of \
                             files. Replies inside threads aren't among them: a message with a thread says how many it \
-                            has, `threads` lists other threads with new replies, and read_thread reads one.",
+                            has, `threads` lists other threads with new replies, and read_thread reads one. `people` \
+                            has what those named by username go by.",
             "inputSchema": schema(
                 json!({
                     "chat": chat, "limit": limit, "before": before, "since": since, "until": until,

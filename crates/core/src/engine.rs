@@ -39,7 +39,8 @@ use crate::{
     media::{self, MAX_ATTACHMENTS},
     mentions,
     mls::{self as group_ops},
-    profile::{apply_profile, share_profile},
+    names::{mark, mark_all},
+    profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
     store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::SyncReport,
@@ -65,7 +66,7 @@ struct Effects {
     typing: Option<(Vec<u8>, String, bool)>,
     /// Someone's shared location changed.
     location: bool,
-    /// Someone's avatar or ink changed.
+    /// Someone's profile changed.
     profiles: bool,
 }
 
@@ -1042,7 +1043,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     if ours && group.epoch().as_u64() > 1 {
         return Ok(id);
     }
-    let who = if ours { "You" } else { inviter.as_ref().map(|i| i.username.as_str()).unwrap_or("Someone") };
+    let who = who(ours, inviter.as_ref());
     let text = match (direct, ours) {
         (true, _) => format!("{who} started this chat"),
         (false, true) => "You made this group".to_string(),
@@ -1164,7 +1165,7 @@ fn process_envelope(
                         system_message(ctx, &conv.id, None, "You left", position)?;
                         return Ok((Step::Moved, Effects::changed()));
                     }
-                    let who = sender.as_ref().map(|s| s.username.as_str()).unwrap_or("Someone");
+                    let who = who(false, sender.as_ref());
                     system_message(ctx, &conv.id, sender.as_ref(), &format!("{who} removed you"), position)?;
                     store::touch_conversation(ctx.conn, &conv.id, 1)?;
                     return Ok((Step::Moved, Effects::new_messages(1)));
@@ -1253,7 +1254,7 @@ fn enter_new_epoch(
 ) -> Result<()> {
     let mine = actor.is_some_and(|(_, ours)| ours);
     let actor = actor.map(|(identity, _)| identity);
-    let who = if mine { "You" } else { actor.map(|a| a.username.as_str()).unwrap_or("Someone") };
+    let who = who(mine, actor);
     let position = Some((conv.epoch, commit_seq));
     let old_mailbox = std::mem::replace(&mut conv.mailbox, group_ops::delivery_id(ctx.provider, group)?);
     conv.cursor = 0;
@@ -1278,13 +1279,7 @@ fn enter_new_epoch(
     if conv.kind == conversation_kind::GROUP && !meta.title.is_empty() && meta.title != conv.title {
         store::set_conversation_meta(ctx.conn, &conv.id, &meta.title, &meta.colour)?;
         conv.title = meta.title.clone();
-        system_message(
-            ctx,
-            &conv.id,
-            actor,
-            &format!("{who} renamed the group “{}”", meta.title),
-            Some((conv.epoch, commit_seq)),
-        )?;
+        system_message(ctx, &conv.id, actor, &format!("{who} renamed the group “{}”", meta.title), position)?;
     }
     note_peer_key(ctx, conv, group)?;
     // Our leave proposal (if any) didn't make it into this epoch; it is
@@ -1303,13 +1298,13 @@ fn enter_new_epoch(
     let leaves = Leaves::of(&members);
     connector::note_leaves(ctx, conv, &members)?;
     if !added.is_empty() && !quiet {
-        system_message(ctx, &conv.id, actor, &format!("{who} added {}", added.join(", ")), position)?;
+        system_message(ctx, &conv.id, actor, &format!("{who} added {}", mark_all(&added)), position)?;
     }
     if !removed.is_empty() && conv.kind != conversation_kind::DEVICES {
-        system_message(ctx, &conv.id, actor, &format!("{who} removed {}", removed.join(", ")), position)?;
+        system_message(ctx, &conv.id, actor, &format!("{who} removed {}", mark_all(&removed)), position)?;
     }
     if !gone.is_empty() && conv.kind != conversation_kind::DEVICES {
-        system_message(ctx, &conv.id, None, &format!("{} left", gone.join(", ")), position)?;
+        system_message(ctx, &conv.id, None, &format!("{} left", mark_all(&gone)), position)?;
     }
     if ended {
         store::touch_conversation(ctx.conn, &conv.id, 0)?;
@@ -1323,17 +1318,28 @@ fn enter_new_epoch(
     }
     // Newcomers (people, or someone's new device) can't read what came
     // before they joined: share our wake token and profile again in this
-    // epoch so they get them too. A connector needs only the first.
+    // epoch so they get them too. A connector takes no calls.
     if (!added.is_empty() || leaves.all > before_leaves.all) && conv.active && !ctx.is_connector() {
         share_wake_token(ctx, conv)?;
+        share_profile(ctx, conv)?;
         if !added.is_empty() || leaves.devices > before_leaves.devices {
-            share_profile(ctx, conv)?;
             calls::share_abilities(ctx, conv)?;
         }
     }
     Ok(())
 }
 
+/// Whoever did something, in a notice about it.
+fn who(us: bool, them: Option<&MemberIdentity>) -> String {
+    match them {
+        _ if us => "You".into(),
+        Some(member) => mark(&member.username),
+        None => "Someone".into(),
+    }
+}
+
+/// A notice in a chat: something that happened, rather than something said.
+/// Usernames in `text` are marked (see names.rs).
 pub(crate) fn system_message(
     ctx: &Ctx<'_>,
     conversation_id: &[u8],
@@ -1539,15 +1545,16 @@ fn apply_content(
         }
         // What another of our devices did with its chats.
         Some(Body::DeviceSync(sync)) if ours => {
+            let profile = profile::own(ctx.conn)?;
             crate::sync::apply_sync(ctx, conv, &sync)?;
-            Ok(Effects::changed())
+            Ok(Effects { profiles: profile::own(ctx.conn)? != profile, ..Effects::changed() })
         }
         Some(Body::Abilities(abilities)) => {
             calls::set_ready(ctx.conn, &sender.account_id, abilities.calls)?;
             Ok(Effects::default())
         }
         Some(Body::Profile(profile)) => {
-            let changed = apply_profile(ctx.conn, sender, &profile, content.sent_at_ms)?;
+            let changed = apply_profile(ctx, sender, sender_key, &profile, content.sent_at_ms)?;
             Ok(Effects { profiles: changed, ..Effects::default() })
         }
         // Vanish mode is for 1:1 chats.
@@ -1563,7 +1570,7 @@ fn apply_content(
                 ctx,
                 &conv.id,
                 Some(sender),
-                &format!("{} {verb} vanish mode", sender.username),
+                &format!("{} {verb} vanish mode", mark(&sender.username)),
                 Some((conv.epoch, seq)),
             )?;
             store::touch_conversation(ctx.conn, &conv.id, 0)?;
@@ -1574,7 +1581,7 @@ fn apply_content(
                 ctx,
                 &conv.id,
                 Some(sender),
-                &format!("{} took a screenshot", sender.username),
+                &format!("{} took a screenshot", mark(&sender.username)),
                 Some((conv.epoch, seq)),
             )?;
             store::touch_conversation(ctx.conn, &conv.id, 0)?;
@@ -1608,8 +1615,11 @@ pub(crate) fn note_peer_key(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGr
     }
     let changed = known.is_some();
     store::set_peer_key(ctx.conn, &conv.id, &key, changed.then(store::now_ms))?;
+    if let Some(peer) = conv.peer_username.as_deref() {
+        profile::trust_only(ctx.conn, peer, &key)?;
+    }
     if changed {
-        let who = conv.peer_username.as_deref().unwrap_or("Their");
+        let who = conv.peer_username.as_deref().map_or_else(|| "them".into(), mark);
         system_message(ctx, &conv.id, None, &format!("Your safety number with {who} changed"), None)?;
     }
     Ok(())
@@ -1620,7 +1630,7 @@ mod tests {
     use messenger_protocol::{
         api::Envelope,
         auth::device_certificate_payload,
-        v1::{Delete, Edit, Text, VanishMode},
+        v1::{Delete, Edit, Profile, Text, VanishMode},
     };
     use openmls::prelude::KeyPackage;
     use openmls_basic_credential::SignatureKeyPair;
@@ -1878,6 +1888,85 @@ mod tests {
         // Unlike a device of hers.
         bob.read(&chat, 6, MessageKind::Application, alice.say(&chat, 30, edit("At eight")));
         assert_eq!(count("text = 'At eight'"), 1);
+    }
+
+    fn goes_by(name: &str, changed_at_ms: i64) -> Body {
+        Body::Profile(Profile { name: name.into(), changed_at_ms, ..Profile::default() })
+    }
+
+    /// What a device shows for someone.
+    fn shown(device: &Device, username: &str) -> String {
+        crate::names::Names::of(&device.conn).unwrap().show(username).to_string()
+    }
+
+    /// One of their devices still has a version from before names. It says
+    /// how they look now and then, and nothing of the rest.
+    #[test]
+    fn an_older_app_takes_no_name_away() {
+        let (phone, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let mac = phone.linked_by(&phone.signer);
+        let (mut group, welcome) = phone.invite(Kind::Group, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        let (commit, welcome) = phone.add(&mut group, &mac);
+        mac.join(&welcome).unwrap();
+        bob.read(&chat, 1, MessageKind::Commit, commit);
+        let mut seq = 0;
+        let mut hears = |from: &Device, body: Body| {
+            seq += 1;
+            bob.read(&chat, seq, MessageKind::Application, from.say(&chat, seq as u8, body));
+            shown(&bob, "alice")
+        };
+        let looks = |avatar: &str| Body::Profile(Profile { avatar: avatar.into(), ..Profile::default() });
+        assert_eq!(hears(&mac, looks("fox")), "alice");
+        assert_eq!(hears(&phone, goes_by("Alice", 50)), "Alice");
+        assert_eq!(hears(&mac, looks("owl")), "Alice");
+        // From two of their devices at once, and in the wrong order.
+        assert_eq!(hears(&mac, goes_by("Ali", 40)), "Alice");
+        assert_eq!(hears(&phone, goes_by("Alice Rao", 50)), "Alice Rao");
+        assert_eq!(hears(&mac, goes_by("", 60)), "alice");
+    }
+
+    /// Someone in a group brings in a device that says it's a friend of ours,
+    /// or us.
+    #[test]
+    fn nobody_in_a_group_can_change_how_someone_else_looks() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let mallory = Device::first(3, "mallory");
+        let (mut group, welcome) = mallory.invite(Kind::Group, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        let mut seq = 0;
+        let mut joins = |fake: &Device| {
+            let (commit, welcome) = mallory.add(&mut group, fake);
+            fake.join(&welcome).unwrap();
+            bob.read(&chat, 1, MessageKind::Commit, commit);
+        };
+        let mut hears = |from: &Device, name: &str| {
+            seq += 1;
+            let said = from.say(&chat, seq as u8, goes_by(name, i64::MAX - 100 + seq as i64));
+            bob.read(&chat, seq, MessageKind::Application, said);
+        };
+        let us = Device::first(2, "bob");
+        joins(&us);
+        hears(&us, "Bobby");
+        assert_eq!(shown(&bob, "bob"), "bob");
+        // With our name, and an id of their own.
+        let namesake = Device::first(9, "bob");
+        joins(&namesake);
+        hears(&namesake, "Bobby");
+        assert_eq!(shown(&bob, "bob"), "bob");
+
+        // Bob doesn't know alice yet.
+        let fake = Device::first(1, "alice");
+        joins(&fake);
+        hears(&fake, "Not Alice");
+        assert_eq!(shown(&bob, "alice"), "Not Alice");
+        // Their own chat says who she is.
+        let (_, welcome) = alice.invite(Kind::Direct, &bob);
+        let theirs = bob.join(&welcome).unwrap();
+        assert_eq!(shown(&bob, "alice"), "alice");
+        bob.read(&theirs, 1, MessageKind::Application, alice.say(&theirs, 1, goes_by("Alice", 5)));
+        hears(&fake, "Not Alice");
+        assert_eq!(shown(&bob, "alice"), "Alice");
     }
 
     /// Anyone can make keys and give them a connector's id, and our name.

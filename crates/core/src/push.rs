@@ -25,6 +25,7 @@ use crate::{
     api::{PostResult, RequestSigner},
     client::{leaving, meta_key, queue_content, Client, Ctx},
     keys,
+    names::Names,
     store::{self, conversation_kind, latest_only, ConversationRow},
     views::MessageNotification,
     Error, Result,
@@ -144,9 +145,11 @@ impl Client {
     /// is handed out once. Messages already read in the app are skipped.
     pub fn take_notifications(&self, limit: u32) -> Result<Vec<MessageNotification>> {
         let mut rows = self.with_tx(|ctx| store::take_notifications(ctx.conn, limit))?;
+        let names;
         // A message that is only files is named by them: "Photo".
         {
             let state = self.lock()?;
+            names = Names::of(&state.conn)?;
             for row in rows.iter_mut().filter(|r| r.text.is_empty()) {
                 if let Some(summary) =
                     crate::media::summary(&store::attachments(&state.conn, &row.conversation_id, &row.content_id)?)
@@ -167,6 +170,7 @@ impl Client {
                         title: "Messenger".into(),
                         is_group: false,
                         sender: String::new(),
+                        sender_name: String::new(),
                         text: "New message".into(),
                         sent_at_ms: row.sent_at,
                         thread_root: None,
@@ -175,8 +179,13 @@ impl Client {
                 MessageNotification {
                     message_id: hex::encode(&row.content_id),
                     conversation_id: hex::encode(&row.conversation_id),
-                    title: if group { row.title } else { row.peer_username.unwrap_or(row.sender_username.clone()) },
+                    title: if group {
+                        row.title
+                    } else {
+                        names.show(row.peer_username.as_ref().unwrap_or(&row.sender_username)).to_string()
+                    },
                     is_group: group,
+                    sender_name: names.show(&row.sender_username).to_string(),
                     sender: row.sender_username,
                     text: row.text,
                     sent_at_ms: row.sent_at,
