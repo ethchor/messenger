@@ -220,11 +220,9 @@ struct ChatView: View {
                     proxy.scrollTo(last, anchor: .bottom)
                 }
             }
-            .onChange(of: composerHeight) { before, now in
-                // It grew over the newest message: that one goes up with it.
-                guard now > before, atBottom, let last = messages.last?.id else { return }
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
-            }
+            .modifier(StaysAtEnd(atEnd: atBottom, under: composerHeight) {
+                if let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
+            })
         }
     }
 
@@ -621,6 +619,34 @@ struct MessageScroll<Content: View>: View {
             onTap()
         })
         #endif
+    }
+}
+
+/// Keeps the end of a chat in sight as what's under it grows: a longer text,
+/// files, or the card with the camera.
+struct StaysAtEnd: ViewModifier {
+    let atEnd: Bool
+    /// How tall what's under the chat is.
+    let under: CGFloat
+    let scroll: () -> Void
+    /// When its end went out of sight, which may be just before what covers
+    /// it is known to have grown.
+    @State private var left = Date.distantPast
+    @State private var settling: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: atEnd) { _, now in if !now { left = .now } }
+            .onChange(of: under) { before, now in
+                guard now > before, atEnd || Date.now.timeIntervalSince(left) < 0.5 else { return }
+                withAnimation(.easeOut(duration: 0.2)) { scroll() }
+                // Again once it has stopped growing, with its real room.
+                settling?.cancel()
+                settling = Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { scroll() } }
+                }
+            }
     }
 }
 

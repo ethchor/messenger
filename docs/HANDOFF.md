@@ -106,11 +106,11 @@ Design assets, all generated from sources in `design/`:
 
 Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). In the apps:
 
-- **Attaching:** a paper clip in the chat and thread composers (photos and videos, the camera on phones, any file); what's picked waits above the text box, which becomes the caption. Holding the microphone records a voice message; sliding left cancels.
+- **Attaching:** a + in the chat and thread composers (photos and videos, the camera on phones, any file); what's picked waits above the text box, which becomes the caption. On phones the camera and the photos are a card where the keyboard would be, which grows when dragged up (`MediaSheet.swift`, `MediaSheet.kt`); the + turns into a × that closes it. Holding the microphone records a voice message; sliding left cancels.
 - **Preparing** strips metadata: photos re-encoded to JPEG (2048 px, no EXIF), videos re-encoded at 720p. Android's videos go through Media3 and then `Mp4Scrubber`, which blanks `udta`, `meta` and `uuid` boxes and creation times in place.
 - **Showing:** a grid of photos and videos in the bubble ("+N" after four), voice messages with a waveform and seeking, files with name and size; a full-screen viewer with zoom, video and sharing (and Save on the Mac). Photos and voice messages are fetched as they arrive, videos and files on a tap.
 - **Sending** runs in the background: `sendPending` after sending, at launch and when a sync reports unsent files, with background time on iPhone and a WorkManager job on Android.
-- On Android, pickers and the camera are registered on `MainActivity` and their answers go to the view model, which keeps each chat's tray: with app lock set to "immediately", the lock screen replaces the chat screen while a picker is open.
+- On Android, the phone's own pickers are registered on `MainActivity` and their answers go to the view model, which keeps each chat's tray: with app lock set to "immediately", the lock screen replaces the chat screen while a picker is open.
 
 ## Next, in order
 

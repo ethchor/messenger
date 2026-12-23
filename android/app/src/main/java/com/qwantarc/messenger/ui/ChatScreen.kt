@@ -236,6 +236,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val links = rememberLinkTyping()
     val appearance = LocalAppearance.current
     val listState = rememberLazyListState()
+    StaysAtEnd(listState)
     val typingNames = state.typing[conversationId].orEmpty()
     val callActions = LocalCallActions.current
     // Someone whose app takes no calls yet: the core says so when it's tried.

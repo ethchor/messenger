@@ -83,6 +83,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     val links = rememberLinkTyping()
     val appearance = LocalAppearance.current
     val listState = rememberLazyListState()
+    StaysAtEnd(listState)
 
     BackHandler { model.closeThread() }
     LaunchedEffect(state.threadMessages.size) {

@@ -22,6 +22,8 @@ struct ThreadView: View {
     @State private var tray = AttachmentTray()
     @State private var links = LinkTyping()
     @State private var opened = OpenedAttachment()
+    @State private var atEnd = false
+    @State private var composerHeight: CGFloat = 0
 
     private var conversation: ConversationSummary? {
         model.conversations.first { $0.id == ref.conversationId }
@@ -50,25 +52,33 @@ struct ThreadView: View {
 
     var body: some View {
         NavigationStack {
-            MessageScroll(onTap: { tray.panel = nil }) {
-                LazyVStack(spacing: 0) {
-                    if let root {
-                        row(root, run: MessageRun())
-                        HStack(spacing: 10) {
-                            Text(replies.count == 1 ? "1 reply" : "\(replies.count) replies")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .fixedSize()
-                            VStack { Divider() }
+            ScrollViewReader { proxy in
+                MessageScroll(onTap: { tray.panel = nil }) {
+                    LazyVStack(spacing: 0) {
+                        if let root {
+                            row(root, run: MessageRun())
+                            HStack(spacing: 10) {
+                                Text(replies.count == 1 ? "1 reply" : "\(replies.count) replies")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
+                                VStack { Divider() }
+                            }
+                            .padding(.vertical, 12)
                         }
-                        .padding(.vertical, 12)
+                        ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
+                            row(reply, run: MessageRun(at: index, in: replies))
+                        }
+                        Color.clear
+                            .frame(height: 1)
+                            .id("end")
+                            .onAppear { atEnd = true }
+                            .onDisappear { atEnd = false }
                     }
-                    ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
-                        row(reply, run: MessageRun(at: index, in: replies))
-                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .modifier(StaysAtEnd(atEnd: atEnd, under: composerHeight) { proxy.scrollTo("end", anchor: .bottom) })
             }
             .safeAreaInset(edge: .bottom) {
                 MessageComposer(
@@ -81,6 +91,7 @@ struct ThreadView: View {
                     onVoiceNote: sendVoiceNote
                 )
                 .disabled(!canSend)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
             }
             .asksBeforeLinks()
             // On the chat's dark sheet, like the chat itself.

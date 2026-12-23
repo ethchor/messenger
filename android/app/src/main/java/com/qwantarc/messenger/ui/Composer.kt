@@ -23,7 +23,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +57,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -315,6 +318,23 @@ internal fun MessageComposer(
     }
     val focus = LocalFocusManager.current
     LaunchedEffect(tray?.panel) { if (tray?.panel != null) focus.clearFocus() }
+}
+
+/**
+ * Keeps the end of a chat in sight as what's under it grows: the keyboard, the
+ * card with the camera, a longer text.
+ */
+@Composable
+internal fun StaysAtEnd(list: LazyListState) {
+    LaunchedEffect(list) {
+        var tall = 0
+        var atEnd = false
+        snapshotFlow { list.layoutInfo.viewportSize.height to !list.canScrollForward }.collect { (now, end) ->
+            val lost = tall - now
+            tall = now
+            if (lost > 0 && atEnd && !end) list.scrollBy(lost.toFloat()) else atEnd = end
+        }
+    }
 }
 
 /** Where the card with the camera or the photos is, if it's open: the composer sits on it as it does on the keyboard. */
