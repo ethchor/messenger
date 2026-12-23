@@ -18,15 +18,16 @@ This is Phase 0 plus the v0.1 apps. Working today:
 - one account on up to five devices: a new phone, Mac or tablet shows a QR code, one you have approves it, and the chats and their history come across; Settings lists and removes them, and Reset identity signs out every other device;
 - 1:1 and group chats, with replies, threads, reactions with any emoji, edits and delete-for-everyone;
 - bold, italic, lists, quotes and code in messages, typed as in WhatsApp;
+- links that ask before they open, with a warning about odd ones; and, once turned on, previews with a title and a picture, videos included;
 - adding and removing members, leaving a group or ending a 1:1 chat, with concurrent changes resolved by the server's ordering rule;
 - one chat per person: a 1:1 chat that was ended and started again carries on with its history, and two people starting one with each other at the same moment end up in one;
 - forwarding, group names and colours, and profile photos as well as drawn stickers or initials;
 - if you like, a name to show instead of your username, your pronouns, what you do, a status that goes by itself, and your local time;
 - a device away longer than the server keeps messages (30 days) is told what it missed: lost messages are noted, a 1:1 chat it can't follow any more starts again with its history, and in a group someone adds it again;
 - vanish mode in 1:1 chats, as on Instagram: swipe up at the end of a chat; messages go once seen and the chat is closed, everything sent in it goes when it's turned off, and screenshots are announced;
-- per-chat actions on each device: mark read or unread, pin (up to 5), archive, mute (8 hours, a week, always), lock behind Face ID or fingerprint, block, clear and delete; none of it leaves the device;
+- per-chat actions on each device: mark read or unread, pin (up to 5), archive, mute (8 hours, a week, always), lock behind Face ID or fingerprint, block, clear and delete; none of it leaves the device, but for the icon a pinned chat can be given, which the person's other devices get too;
 - read receipts and typing indicators, each of which can be turned off (both ways);
-- calls between two people or in a group, with voice or video, turning the camera on and off as you go; end-to-end encrypted, with a code to compare. They need a media server (the live one has none yet), and ring only while the app is running;
+- calls between two people or in a group, with voice or video, turning the camera on and off as you go; end-to-end encrypted, with a code to compare. They need a media server, and ring only while the app is running;
 - live location sharing with a map, for an hour, the day, or until stopped; end-to-end encrypted like messages;
 - photos, videos, voice messages and files, encrypted end to end and kept on the server, or in a bucket such as Cloudflare R2, as blobs nobody but the chat can read; photos and videos lose where, when and on what they were taken before they go;
 - notifications from pushes that carry nothing readable: UnifiedPush on Android, Apple's push service on iPhone and Mac with a paid developer account, and local notifications while the app runs;

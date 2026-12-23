@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyListState
@@ -318,19 +319,31 @@ internal fun MessageComposer(
 }
 
 /**
- * Keeps the end of a chat in sight as what's under it grows: the keyboard, the
- * card with the camera, a longer text.
+ * Keeps the end of a chat in sight as what's under it grows (the keyboard, the
+ * card with the camera, a longer text), and as a message does: one that gets
+ * its link's preview, or a reaction.
  */
 @Composable
 internal fun StaysAtEnd(list: LazyListState) {
     LaunchedEffect(list) {
         var tall = 0
+        var count = 0
         var atEnd = false
-        snapshotFlow { list.layoutInfo.viewportSize.height to !list.canScrollForward }.collect { (now, end) ->
-            val lost = tall - now
-            tall = now
-            if (lost > 0 && atEnd && !end) list.scrollBy(lost.toFloat()) else atEnd = end
-        }
+        snapshotFlow { Triple(list.layoutInfo.viewportSize.height, list.layoutInfo.totalItemsCount, !list.canScrollForward) }
+            .collect { (now, items, end) ->
+                val lost = tall - now
+                // A new message is scrolled to by the chat.
+                val grew = items == count && !list.isScrollInProgress
+                tall = now
+                count = items
+                when {
+                    !atEnd || end -> atEnd = end
+                    lost > 0 -> list.scrollBy(lost.toFloat())
+                    // As far as it goes.
+                    grew -> list.animateScrollBy(now.toFloat())
+                    else -> atEnd = false
+                }
+            }
     }
 }
 

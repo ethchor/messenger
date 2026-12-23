@@ -1,6 +1,7 @@
 package com.qwantarc.messenger.ui
 
 import android.graphics.Typeface
+import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StrikethroughSpan
@@ -8,6 +9,7 @@ import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.text.style.UnderlineSpan
 import android.util.TypedValue
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -200,12 +202,13 @@ internal fun SelectableWords(words: AnnotatedString, color: Color) {
                 setTextColor(color.toArgb())
                 highlightColor = color.copy(alpha = 0.28f).toArgb()
                 setText(words.spanned(), TextView.BufferType.SPANNABLE)
-                post {
-                    requestFocus()
-                    // Its first word, which brings the handles; then the rest.
-                    performLongClick()
-                    onTextContextMenuItem(android.R.id.selectAll)
+                // Chosen the way a screen reader does it, which brings the
+                // handles and the menu without a touch.
+                val all = Bundle().apply {
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                    putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, words.length)
                 }
+                postDelayed({ performAccessibilityAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, all) }, 80)
             }
         },
     )

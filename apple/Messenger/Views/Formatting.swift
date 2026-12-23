@@ -160,11 +160,18 @@ struct SelectableWords: UIViewRepresentable {
         view.attributedText = text
         view.tintColor = tint
         view.alwaysBounceVertical = false
+        let menu = UIEditMenuInteraction(delegate: nil)
+        view.addInteraction(menu)
         Task { @MainActor in
             // Once it's in the window: nothing can be chosen before that.
             for _ in 0..<20 where view.window == nil { try? await Task.sleep(for: .milliseconds(20)) }
             view.becomeFirstResponder()
             view.selectAll(nil)
+            // The menu comes by itself only after a touch.
+            try? await Task.sleep(for: .milliseconds(250))
+            guard view.window != nil, let all = view.selectedTextRange else { return }
+            let first = view.firstRect(for: all)
+            menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: first.midX, y: first.minY)))
         }
         return view
     }
