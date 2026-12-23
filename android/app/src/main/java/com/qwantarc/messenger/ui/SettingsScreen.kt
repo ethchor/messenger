@@ -118,6 +118,26 @@ private const val RESET_IDENTITY = "reset-identity"
 private const val INVITE = "invite"
 private const val STATUS = "status:" // + the page it was opened from
 
+private fun pageOf(place: SettingsPlace): String = when (place) {
+    SettingsPlace.Profile -> PROFILE
+    SettingsPlace.Status -> STATUS + MAIN
+    SettingsPlace.Look -> CHATS
+    SettingsPlace.Notifications -> NOTIFICATIONS
+    SettingsPlace.Keywords -> KEYWORDS
+    SettingsPlace.Privacy -> PRIVACY
+    SettingsPlace.Blocked -> BLOCKED
+    SettingsPlace.Security -> SECURITY
+    SettingsPlace.SafetyNumbers -> SAFETY_NUMBERS
+    SettingsPlace.Devices -> LINKED_DEVICES
+    SettingsPlace.Account -> ACCOUNT
+    SettingsPlace.RecoveryKey -> RECOVERY
+    SettingsPlace.Invite -> INVITE
+    SettingsPlace.ResetIdentity -> RESET_IDENTITY
+    SettingsPlace.Delete -> DELETE_ACCOUNT
+    // Not a page: it's asked about.
+    SettingsPlace.Remove -> MAIN
+}
+
 /** The pages the first page's rows open. */
 private val CATEGORIES = setOf(PROFILE, ACCOUNT, PRIVACY, SECURITY, CHATS, NOTIFICATIONS)
 
@@ -129,6 +149,11 @@ private val CATEGORIES = setOf(PROFILE, ACCOUNT, PRIVACY, SECURITY, CHATS, NOTIF
 fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Unit) {
     val account = state.account ?: return
     var page by rememberSaveable { mutableStateOf(MAIN) }
+    // What's being looked for on the first page; it's there again on the way back.
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    var found by rememberSaveable { mutableStateOf<String?>(null) }
+    // A page that was found leads back to the results, not to the page above it.
+    fun above(parent: String): () -> Unit = { page = if (page == found) MAIN else parent }
 
     when {
         page == SAFETY_NUMBERS -> SafetyNumbersScreen(state, model, onBack = { page = MAIN }) { page = SAFETY_NUMBER + it }
@@ -138,8 +163,8 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
             SafetyNumberScreen(id, title, state, model) { page = SAFETY_NUMBERS }
         }
         page == RECOVERY -> RecoveryKeySettings(state, model) { page = MAIN }
-        page == BLOCKED -> BlockedScreen(model) { page = PRIVACY }
-        page == KEYWORDS -> KeywordsScreen(model) { page = NOTIFICATIONS }
+        page == BLOCKED -> BlockedScreen(model, above(PRIVACY))
+        page == KEYWORDS -> KeywordsScreen(model, back = if (page == found) "You" else "Notifications", onBack = above(NOTIFICATIONS))
         page == DELETE_ACCOUNT -> DeleteAccountPage(account.username, model) { page = MAIN }
         page == LINKED_DEVICES -> LinkedDevicesPage(
             model,
@@ -150,7 +175,7 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
         page == LINK_DEVICE -> LinkDevicePage(state, model) { page = LINKED_DEVICES }
         page == CONNECT_CLAUDE -> LinkDevicePage(state, model, claude = true) { page = LINKED_DEVICES }
         page.startsWith(CONNECTOR) -> ConnectorPage(page.removePrefix(CONNECTOR), state, model) { page = LINKED_DEVICES }
-        page == RESET_IDENTITY -> ResetIdentityPage(model) { page = ACCOUNT }
+        page == RESET_IDENTITY -> ResetIdentityPage(model, above(ACCOUNT))
         page == INVITE -> InvitePage(state, model) { page = MAIN }
         page.startsWith(STATUS) -> {
             val from = page.removePrefix(STATUS)
@@ -170,7 +195,12 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
                 )
             }
         }
-        else -> MainPage(state, account, model, lock, onTurnOnLock, page) { page = it }
+        else -> MainPage(
+            state, account, model, lock, onTurnOnLock, page,
+            query = query,
+            onQuery = { query = it },
+            onFound = { found = it; page = it },
+        ) { found = null; page = it }
     }
 }
 
@@ -183,6 +213,10 @@ private fun MainPage(
     lock: AppLock.State,
     onTurnOnLock: () -> Unit,
     category: String,
+    /** What's being looked for; null while nothing is. */
+    query: String?,
+    onQuery: (String?) -> Unit,
+    onFound: (String) -> Unit,
     open: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -206,7 +240,13 @@ private fun MainPage(
         }
     }
 
-    val back: () -> Unit = { if (category in CATEGORIES) open(MAIN) else model.closeSettings() }
+    val back: () -> Unit = {
+        when {
+            category in CATEGORIES -> open(MAIN)
+            query != null -> onQuery(null)
+            else -> model.closeSettings()
+        }
+    }
     BackHandler(onBack = back)
     val t = tones()
     val appearance = LocalAppearance.current
@@ -234,7 +274,7 @@ private fun MainPage(
             KitCard {
                 SwitchRow("Link previews", checked = state.linkPreviews) { model.setLinkPreviews(it) }
             }
-            KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. Links you’re sent contact nobody until you tap them.")
+            KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. If a link you’re sent came without one, this device asks the site too, but only well-known ones like YouTube. Any other could be the sender’s, so it isn’t contacted until you open the link.")
             TrustedSites(model)
             KitGap()
             KitCard {
@@ -294,20 +334,31 @@ private fun MainPage(
             }
             KitFoot("Only for a stolen device. Your contacts will see a new safety number afterwards.")
         }
-        else -> Box(Modifier.fillMaxSize()) {
+        else -> if (query != null) Box(Modifier.fillMaxSize()) {
+            HomeGround(Modifier.matchParentSize())
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                SearchBar("Search settings", query, onQuery, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) { onQuery(null) }
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp)) {
+                    SettingsResults(query) { place -> if (place == SettingsPlace.Remove) confirmRemove = true else onFound(pageOf(place)) }
+                }
+            }
+        } else Box(Modifier.fillMaxSize()) {
             HomeGround(Modifier.matchParentSize())
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text("You", style = displayStyle(30.sp), color = t.text, modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 4.dp).semantics { heading() })
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("You", style = displayStyle(30.sp), color = t.text, modifier = Modifier.weight(1f).semantics { heading() })
+                    RoundButton(Glyphs.Search, "Search settings") { onQuery("") }
+                }
                 MeCard(account.username, state.online, onEdit = { open(PROFILE) }, onStatus = { open(STATUS + MAIN) })
                 KitLabel("Settings")
                 KitCard(radius = 24.dp, inset = 64.dp) {
                     CategoryRow("Chats and appearance", "Theme, ink, paper", appearance.ink.label, Glyphs.Palette, Palette.TileYellow) { open(CHATS) }
                     CategoryRow("Notifications", "Names and messages, delivery", "", Glyphs.Bell, Palette.TilePeach) { open(NOTIFICATIONS) }
-                    CategoryRow("Privacy", "Read receipts, typing", "", Glyphs.Eye, Palette.TileLavender) { open(PRIVACY) }
+                    CategoryRow("Privacy", "Read receipts, typing, links", "", Glyphs.Eye, Palette.TileLavender) { open(PRIVACY) }
                     CategoryRow("Security", "App lock, panic wipe", if (lock.enabled) "On" else "Off", Glyphs.Lock, Palette.TileMint) { open(SECURITY) }
                     CategoryRow("Linked devices", "Your phone, computer, and Claude", "", Glyphs.Devices, Palette.TileApricot) { open(LINKED_DEVICES) }
                     CategoryRow("Account", "Username, recovery key", "", Glyphs.Key, Palette.TileSky) { open(ACCOUNT) }
@@ -723,143 +774,6 @@ internal fun Group(inset: Dp = 0.dp, outer: Dp = 16.dp, radius: Dp = 20.dp, cont
                 p.place(0, y)
                 y += p.height
                 if (i < placeables.lastIndex) lines += y
-            }
-        }
-    }
-}
-
-
-/**
- * You, at the top of the You tab: a card in your ink with your stamp, your
- * name, and ways to edit or share your profile. The iPhone app draws the
- * same card (MeCard).
- */
-@Composable
-private fun MeCard(username: String, online: Boolean, onEdit: () -> Unit, onStatus: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val name = LocalProfiles.current.bareNameOf(username)
-    val named = name != username
-    val ink = LocalAppearance.current.ink
-    val card by androidx.compose.animation.animateColorAsState(
-        if (ink == Ink.Marigold) Palette.Marigold else ink.pastel,
-        androidx.compose.animation.core.tween(300),
-        label = "card",
-    )
-    var boing by remember { mutableStateOf(0) }
-    var viewingMine by remember { mutableStateOf(false) }
-    val bounce = remember { androidx.compose.animation.core.Animatable(1f) }
-    LaunchedEffect(boing) {
-        if (boing == 0) return@LaunchedEffect
-        bounce.animateTo(0.86f, androidx.compose.animation.core.tween(90))
-        bounce.animateTo(1.1f, androidx.compose.animation.core.tween(120))
-        bounce.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f))
-        // A squash, then your picture full size.
-        viewingMine = true
-    }
-    if (viewingMine) AvatarViewer(if (named) name else "@$username", LocalProfilePhotos.current[username], onDismiss = { viewingMine = false }) { side ->
-        Avatar(username, size = side.value.toInt(), stamp = true)
-    }
-    val shape = RoundedCornerShape(30.dp)
-    Box(
-        Modifier
-            .padding(horizontal = 16.dp)
-            .fillMaxWidth()
-            .clip(shape)
-            .background(card)
-            .drawBehind {
-                    // A faint dotted texture, fading in from the corner.
-                    val gap = 18.dp.toPx()
-                    val r = 1.6.dp.toPx()
-                    var x = gap / 2
-                    while (x < size.width) {
-                        var y = gap / 2
-                        while (y < size.height) {
-                            val fade = ((x / size.width + y / size.height) / 2f).coerceIn(0f, 1f)
-                            drawCircle(Palette.Ink.copy(alpha = 0.11f * fade), r, Offset(x, y))
-                            y += gap
-                        }
-                        x += gap
-                    }
-                },
-    ) {
-        // Your shapes: a heart, a sparkle and a squiggle, faded behind your
-        // name so it reads at any text size. Tap one to squash it.
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = 0.45f }) {
-            ShapeSticker(ShapeKind.Heart, Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 12.dp), size = 60.dp, delayMs = 80, tappable = true)
-            ShapeSticker(ShapeKind.Sparkle, Modifier.align(Alignment.TopEnd).padding(top = 12.dp, end = 84.dp), size = 36.dp, delayMs = 200, phase = -1.2f, tappable = true)
-            ShapeSticker(ShapeKind.Squiggle, Modifier.align(Alignment.TopEnd).padding(top = 92.dp, end = 16.dp), size = 40.dp, delayMs = 300, tappable = true)
-        }
-        Column(
-            Modifier.fillMaxWidth().padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Box(
-                    Modifier
-                        .graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
-                        .clickable(indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, onClickLabel = "Show your picture") { boing++ },
-                ) {
-                    // The stamp sits on a dark offset shadow.
-                    Box(Modifier.padding(top = 6.dp).size(92.dp).background(Palette.Ink, RoundedCornerShape(30.dp)))
-                    Box(
-                        Modifier
-                            .size(92.dp)
-                            .background(Color.White, RoundedCornerShape(30.dp))
-                            .border(2.dp, Palette.Ink, RoundedCornerShape(30.dp)),
-                    ) {
-                        Avatar(username, size = 92, stamp = true)
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(if (named) name else "@$username", color = Palette.Ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.022).em, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    if (named) Text("@$username", color = Palette.Ink.copy(alpha = 0.7f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Row(
-                        Modifier.heightIn(min = 26.dp).background(Color.White.copy(alpha = 0.7f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(Glyphs.Lock, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(12.dp))
-                        Text(if (online) "Sealed · ${ink.label} ink" else "Offline", color = Palette.Ink, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-            MyStatusStrip(username, onStatus)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Palette.Ink)
-                        .clickable(role = Role.Button, onClick = onEdit),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Glyphs.Pencil, contentDescription = null, tint = Palette.Cream, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Edit profile", color = Palette.Cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White)
-                        .border(1.5.dp, Palette.Ink, RoundedCornerShape(50))
-                        .clickable(role = Role.Button) {
-                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(android.content.Intent.EXTRA_TEXT, "Find me on Messenger: @$username")
-                            }
-                            context.startActivity(android.content.Intent.createChooser(send, null))
-                        },
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Glyphs.Share, contentDescription = "Share @$username", tint = Palette.Ink, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Share", color = Palette.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                }
             }
         }
     }

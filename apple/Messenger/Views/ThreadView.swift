@@ -90,6 +90,7 @@ struct ThreadView: View {
                     onVoiceNote: sendVoiceNote
                 )
                 .disabled(!canSend)
+                .messagesFadeBehind(into: Palette.sheet)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { end.bottom = $0 }
             }
             #if os(iOS)

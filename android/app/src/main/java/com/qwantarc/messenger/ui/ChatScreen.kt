@@ -1,5 +1,7 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.ModalBottomSheet
@@ -311,7 +313,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         onDispose { activity.unregisterScreenCaptureCallback(callback) }
     }
 
-    // Light icons over the dark header; the navigation bar's follow the sheet.
+    // The bars' icons follow the chat, which goes up under them.
     val sheetDark = isDark()
     val barsView = androidx.compose.ui.platform.LocalView.current
     DisposableEffect(sheetDark, inVanish) {
@@ -319,28 +321,41 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, barsView) }
         val status = bars?.isAppearanceLightStatusBars
         val nav = bars?.isAppearanceLightNavigationBars
-        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightStatusBars = !sheetDark && !inVanish
         bars?.isAppearanceLightNavigationBars = !sheetDark && !inVanish
         onDispose {
             if (status != null) bars.isAppearanceLightStatusBars = status
             if (nav != null) bars.isAppearanceLightNavigationBars = nav
         }
     }
-    Box(Modifier.fillMaxSize()) {
-        // Behind the header: dark in both modes, with the chat's own paper.
-        CompositionLocalProvider(LocalForceDark provides true) {
-            if (inVanish) {
-                HomeGround(Modifier.matchParentSize(), vanish = true)
-            } else {
-                PaperBackground(appearance.paperFor(conversationId), appearance.ink, Modifier.matchParentSize(), still = true, background = Color(0xFF0F0F11))
-            }
-        }
-        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            CompositionLocalProvider(LocalForceDark provides true) {
-                MessengerTheme(appearance, systemBars = false) {
-                    ChatHeader(conversation, typing = typingNames.isNotEmpty(), online = state.online, onBack = model::closeConversation, onCall = onCall) { showInfo = true }
+    // Light in light mode, dark in dark (and vanish) mode, with the chat's
+    // paper. The messages go up under the header, and fade out behind it.
+    val sheet = if (inVanish) Palette.VanishSheet else chatSheetColor()
+    var headerHeight by remember { mutableIntStateOf(0) }
+    val underHeader = with(androidx.compose.ui.platform.LocalDensity.current) { headerHeight.toDp() }
+    // Who's in the group, for the line under its name.
+    var people by remember(conversationId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(conversationId, conversation?.memberCount) {
+        if (conversation?.kind == ConversationKind.GROUP) people = model.people(conversationId)
+    }
+    val header: @Composable () -> Unit = {
+        Column(
+            Modifier.fillMaxWidth()
+                .drawBehind {
+                    val fade = 22.dp.toPx()
+                    val all = size.height + fade
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to sheet.copy(alpha = 0.96f), (size.height - 8.dp.toPx()) / all to sheet.copy(alpha = 0.9f), 1f to sheet.copy(alpha = 0f), endY = all,
+                        ),
+                        size = size.copy(height = all),
+                    )
                 }
-            }
+                // With the status bar: the messages go up under that too.
+                .onSizeChanged { headerHeight = it.height }
+                .statusBarsPadding(),
+        ) {
+            ChatHeader(conversation, people, typing = typingNames.isNotEmpty(), online = state.online, onBack = model::closeConversation, onCall = onCall) { showInfo = true }
             androidx.compose.animation.AnimatedVisibility(goingOn != null && state.callsOffered) {
                 // What it showed last, while it folds away.
                 var last by remember { mutableStateOf(goingOn) }
@@ -358,22 +373,14 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     Text("No connection. Messages send when you're back", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF5A3E00))
                 }
             }
-            // The messages and the composer sit on a sheet with the chat's
-            // paper: light in light mode, dark in dark (and vanish) mode.
-            val sheet = if (inVanish) Palette.VanishSheet else chatSheetColor()
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                    .background(sheet),
-            ) {
-            CompositionLocalProvider(LocalForceDark provides inVanish) {
-            MessengerTheme(appearance, systemBars = false) {
-            CompositionLocalProvider(LocalOnline provides state.online) {
-            Column(Modifier.fillMaxSize().navigationBarsPadding()) {
             if (inVanish) VanishBanner { model.setVanishMode(conversationId, false) }
+        }
+    }
+    Box(Modifier.fillMaxSize().background(sheet)) {
+        CompositionLocalProvider(LocalForceDark provides inVanish) {
+        MessengerTheme(appearance, systemBars = false) {
+        CompositionLocalProvider(LocalOnline provides state.online) {
+            Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             val liveTouch = rememberLiveTouch()
             Box(Modifier.weight(1f).fillMaxWidth().liveTouch(liveTouch).nestedScroll(vanishScroll)) {
                 if (!inVanish) {
@@ -391,7 +398,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     VanishPullHint(vanishPull, turningOn = !inVanish, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).graphicsLayer { translationY = -vanishLift })
                 }
                 if (state.messages.isEmpty() && conversation?.active == true) {
-                    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.fillMaxSize().padding(top = underHeader), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Box(Modifier.size(140.dp, 101.dp)) {
                             ShapeSticker(ShapeKind.Bubble, Modifier.align(Alignment.BottomStart).offset(x = 11.dp), size = 101.dp, delayMs = 20)
                             ShapeSticker(ShapeKind.Heart, Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = 3.dp), size = 42.dp, delayMs = 220)
@@ -429,7 +436,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                         .pointerInput(Unit) {
                             detectTapGestures { keyboard?.hide(); focusManager.clearFocus(); tray.panel = null }
                         },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = underHeader + 14.dp, bottom = 8.dp),
+                    // A few messages are down by the text box.
+                    verticalArrangement = Arrangement.Bottom,
                 ) {
                     itemsIndexed(state.messages, key = { _, message -> message.id }) { index, message ->
                         val note = fold.notes[message.id]
@@ -524,10 +533,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             if (sharingSheet) LiveLocationSheet(conversationId, state, model) { sharingSheet = false }
             }
             }
-            }
-            }
-            }
-            }
+            header()
+        }
+        }
         }
         ComposerMediaSheet(tray, trayKey, onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null)
     }
@@ -635,6 +643,7 @@ internal fun MessageRow(
     val showToast = LocalShowToast.current
     val context = LocalContext.current
     val pressed = remember { PressedLink() }
+    val holdLink = LocalHoldLink.current
     val mine = message.reactions.firstOrNull { it.mine }?.emoji
     val profiles = LocalProfiles.current
     val dark = isDark()
@@ -741,7 +750,10 @@ internal fun MessageRow(
                                     retrying = true
                                 }
                             },
-                            onLongClick = { if (!message.deleted) menuOpen = true },
+                            onLongClick = {
+                                val link = pressed.link
+                                if (link != null) holdLink(link) else if (!message.deleted) menuOpen = true
+                            },
                             // Double-tap: a heart, with a little burst of them.
                             onDoubleClick = {
                                 if (!message.deleted) {
@@ -836,6 +848,8 @@ internal fun MessageRow(
                             Spacer(Modifier.size(4.dp))
                         }
                         if (preview != null) {
+                            val fill = LocalFillPreview.current
+                            LaunchedEffect(message.id) { fill(conversationId, message) }
                             // Nearly to the bubble's edge, like a picture.
                             LinkPreviewView(
                                 preview,
@@ -857,12 +871,14 @@ internal fun MessageRow(
                 }
                 HeartBurst(hearts, Modifier.align(Alignment.Center))
                 if (menuOpen) {
+                    var selecting by remember { mutableStateOf(false) }
                     MessageMenu(
                         message = message,
                         bubbleColor = bubbleColor,
                         textColor = textColor,
                         shape = shape,
                         mine = mine,
+                        selecting = selecting,
                         onDismiss = { menuOpen = false },
                         onReact = { emoji -> menuOpen = false; onReact(if (mine == emoji) null else emoji) },
                         onMore = { menuOpen = false; onMoreReactions() },
@@ -871,6 +887,7 @@ internal fun MessageRow(
                         if (isGroup) onReplyInThread?.let { replyInThread -> MenuAction("Reply in thread", Glyphs.Thread) { menuOpen = false; replyInThread() } }
                         if (message.text.isNotEmpty()) {
                             MenuAction("Copy", Glyphs.Copy) { menuOpen = false; clipboard.setText(AnnotatedString(message.text)); showToast("Copied") }
+                            MenuAction("Select text", Glyphs.SelectText) { selecting = true }
                         }
                         if (!message.vanish) onForward?.let { forward -> MenuAction("Forward", Glyphs.Share) { menuOpen = false; forward() } }
                         if (message.outgoing && message.text.isNotEmpty()) {
@@ -1647,12 +1664,14 @@ private class VanishPullFeel(density: androidx.compose.ui.unit.Density, private 
 }
 
 /**
- * The top of a chat: a round back button, their stamp, their name in
- * display type, and what they're doing. Tapping the name opens the chat's
- * details. The iPhone app draws the same header (ChatHeader).
+ * The top of a chat, on glass: a round back button, a pill with their picture
+ * and name, and one with the call buttons. Under a group's name are its
+ * people; under someone's, only what's worth saying: their status, or nothing
+ * at all. Tapping the name opens the chat's details. The iPhone app has the
+ * same header (ChatHeader).
  */
 @Composable
-private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, online: Boolean, onBack: () -> Unit, onCall: ((video: Boolean) -> Unit)?, onInfo: () -> Unit) {
+private fun ChatHeader(conversation: ConversationSummary?, people: String?, typing: Boolean, online: Boolean, onBack: () -> Unit, onCall: ((video: Boolean) -> Unit)?, onInfo: () -> Unit) {
     val t = tones()
     val profiles = LocalProfiles.current
     val name = conversation?.let { profiles.nameOf(it) } ?: ""
@@ -1661,49 +1680,90 @@ private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, onli
         !online -> "Waiting for network"
         typing -> "typing…"
         conversation.vanishMode -> "Vanish mode"
-        conversation.kind == ConversationKind.GROUP -> "Group"
-        conversation.active -> "End-to-end encrypted"
-        else -> "This chat has ended"
+        conversation.kind == ConversationKind.GROUP -> people ?: "Group"
+        !conversation.active -> "This chat has ended"
+        else -> profiles.statusOf(conversation.title)?.line().orEmpty()
     }
+    val dark = isDark()
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         Box(
             Modifier
                 .pressScale(source)
-                .size(40.dp)
-                .background(t.text, CircleShape)
+                .size(44.dp)
+                .glass(CircleShape, dark)
                 .clickable(interactionSource = source, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
                 .semantics { contentDescription = "Back" },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Glyphs.Back, contentDescription = null, tint = t.home, modifier = Modifier.size(20.dp))
+            Icon(Glyphs.Back, contentDescription = null, tint = t.text, modifier = Modifier.size(21.dp))
         }
-        Row(
-            Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = onInfo)
-                .semantics(mergeDescendants = true) { contentDescription = "${name.ifEmpty { "Chat" }}, $status. Details" },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (conversation != null) {
-                Avatar(conversation.title, isGroup = conversation.kind == ConversationKind.GROUP, size = 40, stamp = true)
-            }
-            Column {
-                Text(name, style = displayStyle(19.sp), color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(status, fontSize = 12.5.sp, color = if (typing) t.typing else t.secondary, maxLines = 1)
+        // As wide as the name, up to what the buttons leave.
+        Box(Modifier.weight(1f)) {
+            Row(
+                Modifier
+                    .height(44.dp)
+                    .glass(CircleShape, dark)
+                    .clickable(onClick = onInfo)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = listOf(name.ifEmpty { "Chat" }, status).filter { it.isNotEmpty() }.joinToString(", ") + ". Details"
+                    }
+                    .padding(start = 4.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                if (conversation != null) {
+                    Avatar(conversation.title, isGroup = conversation.kind == ConversationKind.GROUP, size = 36)
+                }
+                Column {
+                    Text(name, style = displayStyle(17.sp), color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (status.isNotEmpty()) {
+                        Text(status, fontSize = 12.5.sp, lineHeight = 15.sp, color = if (typing) t.typing else t.text.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
         if (onCall != null) {
-            RoundButton(Glyphs.Video, "Video call $name", size = 42) { onCall(true) }
-            RoundButton(Glyphs.Phone, "Call $name", size = 42) { onCall(false) }
+            if (conversation?.kind == ConversationKind.GROUP) {
+                // One button for both: the names of who's in it need the room.
+                var choosing by remember { mutableStateOf(false) }
+                Row(
+                    Modifier.height(44.dp).glass(CircleShape, dark).clickable(role = androidx.compose.ui.semantics.Role.Button) { choosing = true }
+                        .semantics { contentDescription = "Call $name" }.padding(start = 14.dp, end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(Glyphs.Video, contentDescription = null, tint = t.text, modifier = Modifier.size(22.dp))
+                    Icon(Glyphs.Down, contentDescription = null, tint = t.text, modifier = Modifier.size(14.dp))
+                    PopMenu(choosing, onDismissRequest = { choosing = false }, offset = androidx.compose.ui.unit.DpOffset(0.dp, 14.dp)) {
+                        PopMenuItem("Video call", Glyphs.Video, first = true) { choosing = false; onCall(true) }
+                        PopMenuItem("Voice call", Glyphs.Phone) { choosing = false; onCall(false) }
+                    }
+                }
+            } else {
+                Row(Modifier.height(44.dp).glass(CircleShape, dark).padding(horizontal = 4.dp)) {
+                    HeaderButton(Glyphs.Video, "Video call $name") { onCall(true) }
+                    HeaderButton(Glyphs.Phone, "Call $name") { onCall(false) }
+                }
+            }
         }
     }
+}
+
+/** One of the buttons sharing the glass at the end of the header. */
+@Composable
+private fun HeaderButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Box(
+        Modifier.pressScale(source).size(44.dp)
+            .clickable(interactionSource = source, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = tones().text, modifier = Modifier.size(22.dp)) }
 }
 
 
@@ -1828,6 +1888,8 @@ private fun MessageMenu(
     textColor: Color,
     shape: androidx.compose.ui.graphics.Shape,
     mine: String?,
+    /** The words are there to choose from, instead of the actions. */
+    selecting: Boolean,
     onDismiss: () -> Unit,
     onReact: (String) -> Unit,
     onMore: () -> Unit,
@@ -1853,7 +1915,7 @@ private fun MessageMenu(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Reactions, popping in one after another.
-                Row(
+                if (!selecting) Row(
                     Modifier.shadow(20.dp, CircleShape).clip(CircleShape).background(surface).padding(5.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1884,7 +1946,8 @@ private fun MessageMenu(
                         .shadow(16.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(bubbleColor)
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
-                    Text(
+                    if (selecting) SelectableWords(message.words(LocalProfiles.current, textColor), textColor)
+                    else Text(
                         if (message.text.isNotEmpty()) {
                             message.words(LocalProfiles.current, textColor)
                         } else {
@@ -1902,7 +1965,7 @@ private fun MessageMenu(
                     )
                 }
                 // The actions.
-                Column(
+                if (!selecting) Column(
                     Modifier.width(230.dp)
                         .graphicsLayer {
                             val p = card.value

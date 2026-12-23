@@ -18,11 +18,20 @@ struct SettingsView: View {
     @State private var showReset = false
     @State private var working = false
     @State private var error: String?
+    @State private var searching = false
+    @State private var query = ""
 
     var body: some View {
         Group {
             if let account = model.account, model.phase == .ready {
-                form(account)
+                if searching {
+                    SettingsResults(query: query, lock: lock.methodName, ask: ask) { page($0, account) }
+                        #if os(iOS)
+                        .contentMargins(.bottom, 90, for: .scrollContent)
+                        #endif
+                } else {
+                    form(account)
+                }
             } else {
                 ContentUnavailableView("No account on this device", systemImage: "person.crop.circle.badge.questionmark")
             }
@@ -31,27 +40,44 @@ struct SettingsView: View {
         #if os(iOS)
         // The design's title: "You", large, in the display face.
         .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                Text("You")
-                    .font(.display(30))
-                    .displayTracking(30)
-                    .foregroundStyle(Palette.text)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                // In a sheet; as the You tab there's nothing to close.
-                if isPresented {
-                    Button("Done") { dismiss() }
-                        .font(.system(size: 16, weight: .semibold))
+            HStack(spacing: 12) {
+                if searching {
+                    SearchBar(prompt: "Search settings", query: $query) {
+                        withAnimation(.easeOut(duration: 0.2)) { searching = false; query = "" }
+                    }
+                } else {
+                    Text("You")
+                        .font(.display(30))
+                        .displayTracking(30)
                         .foregroundStyle(Palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    RoundButton(systemImage: "magnifyingglass", label: "Search settings") {
+                        withAnimation(.easeOut(duration: 0.2)) { searching = true }
+                    }
+                    // In a sheet; as the You tab there's nothing to close.
+                    if isPresented {
+                        Button("Done") { dismiss() }
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.text)
+                    }
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.leading, searching ? 16 : 20)
+            .padding(.trailing, 16)
             .padding(.top, 8)
             .padding(.bottom, 8)
             .background(Palette.home.opacity(0.92))
         }
         .toolbar(.hidden, for: .navigationBar)
+        #else
+        .searchable(text: $query, isPresented: $searching, prompt: "Search settings")
         #endif
+        .confirmationDialog("Remove your account from this device?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { Task { await removeFromDevice() } }
+        } message: {
+            Text("You'll leave all your chats on this device. To sign in again you need your recovery key, and old messages won't come back.")
+        }
         .sheet(item: newKeyItem) { item in
             NavigationStack {
                 RecoveryKeyView(recoveryKey: item.key, isReplacement: true) {
@@ -86,7 +112,7 @@ struct SettingsView: View {
                     HomeRow(title: "Notifications", hint: notificationsHint, systemImage: "bell.fill", tint: Palette.tilePeach) {
                         DesignPage("Notifications") { NotificationsSection() }
                     }
-                    HomeRow(title: "Privacy", hint: "Read receipts, typing", systemImage: "eye.fill", tint: Palette.tileLavender) {
+                    HomeRow(title: "Privacy", hint: "Read receipts, typing, links", systemImage: "eye.fill", tint: Palette.tileLavender) {
                         privacyPage
                     }
                     HomeRow(title: "Security", hint: "App lock, panic wipe", value: lock.enabled ? lock.methodName : "Off",
@@ -151,10 +177,37 @@ struct SettingsView: View {
         } message: {
             Text("Your current key stops working the moment you make a new one.")
         }
-        .confirmationDialog("Remove your account from this device?", isPresented: $confirmRemove, titleVisibility: .visible) {
-            Button("Remove", role: .destructive) { Task { await removeFromDevice() } }
-        } message: {
-            Text("You'll leave all your chats on this device. To sign in again you need your recovery key, and old messages won't come back.")
+    }
+
+    // MARK: - Finding a setting
+
+    @ViewBuilder
+    private func page(_ place: SettingsPlace, _ account: AccountInfo) -> some View {
+        switch place {
+        case .profile: profilePage
+        case .status: StatusPage()
+        case .look: lookPage
+        case .notifications: DesignPage("Notifications") { NotificationsSection() }
+        case .keywords: KeywordsView()
+        case .privacy: privacyPage
+        case .blocked: BlockedView()
+        case .security: securityPage
+        case .safetyNumbers: SafetyNumbersView()
+        case .devices: LinkedDevicesView()
+        case .account: accountPage(account)
+        case .recoveryKey: RecoveryKeyPage()
+        case .invite: InvitePage()
+        // Not pages: they're asked about (see `ask`).
+        case .resetIdentity, .remove, .delete: EmptyView()
+        }
+    }
+
+    private func ask(_ place: SettingsPlace) {
+        switch place {
+        case .resetIdentity: showReset = true
+        case .remove: confirmRemove = true
+        case .delete: showDelete = true
+        default: break
         }
     }
 
@@ -201,7 +254,7 @@ struct SettingsView: View {
                 KitToggle("Link previews", isOn: Binding(get: { model.linkPreviews }, set: { on in Task { await model.setLinkPreviews(on) } }))
             }
             .padding(.top, 8)
-            KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. Links you’re sent contact nobody until you tap them.")
+            KitFoot("Shows what links lead to: a title, a few words and a picture. When you write a link, this device gets them from the site, so the site sees your internet address, even before you send. They go along encrypted. If a link you’re sent came without one, this device asks the site too, but only well-known ones like YouTube. Any other could be the sender’s, so it isn’t contacted until you open the link.")
             TrustedSites()
             KitCard {
                 KitLink(label: "Blocked", hint: "People who can't message you") { BlockedView() }
@@ -621,132 +674,5 @@ private struct HomeRow<Destination: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// You, at the top of the You tab: a card in your ink with your stamp,
-/// your name, and ways to edit or share your profile.
-private struct MeCard<Profile: View>: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Appearance.self) private var appearance
-    let username: String
-    let online: Bool
-    @ViewBuilder var profile: () -> Profile
-    @State private var boing = 0
-    @State private var viewingMine = false
-
-    private var named: Bool { model.bareName(username) != username }
-
-    private var cardColor: Color {
-        appearance.ink == .marigold ? Palette.marigold : appearance.ink.pastel
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 16) {
-                MyAvatar(size: 92, stamp: true)
-                    .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(.white))
-                    .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2))
-                    .background(RoundedRectangle(cornerRadius: 30, style: .continuous).fill(Palette.ink).offset(y: 6))
-                    .phaseAnimator([1.0, 0.86, 1.1, 1.0], trigger: boing) { view, scale in
-                        view.scaleEffect(scale)
-                    } animation: { _ in .spring(duration: 0.22, bounce: 0.5) }
-                    // A squash, then your picture full size.
-                    .onTapGesture {
-                        boing += 1
-                        Task {
-                            try? await Task.sleep(for: .milliseconds(220))
-                            viewingMine = true
-                        }
-                    }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("Show your picture")
-                    .avatarViewer($viewingMine) {
-                        AvatarViewer(name: named ? model.bareName(username) : "@\(username)", photo: model.profilePhotos[username]) { side in
-                            MyAvatar(size: side, stamp: true)
-                        }
-                        .environment(model)
-                        .environment(appearance)
-                    }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(named ? model.bareName(username) : "@\(username)")
-                        .font(.system(size: 30, weight: .bold))
-                        .displayTracking(30)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    if named {
-                        Text("@\(username)")
-                            .font(.system(size: 14, weight: .semibold))
-                            .lineLimit(1)
-                            .opacity(0.7)
-                    }
-                    Label(online ? "Sealed · \(appearance.ink.name) ink" : "Offline", systemImage: online ? "lock.fill" : "wifi.slash")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(Capsule().fill(.white.opacity(0.7)))
-                }
-            }
-            MyStatusStrip()
-            HStack(spacing: 8) {
-                NavigationLink {
-                    profile()
-                } label: {
-                    Label("Edit profile", systemImage: "pencil")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.cream)
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(Capsule().fill(Palette.ink))
-                }
-                .buttonStyle(PressScale())
-                ShareLink(item: "@\(username)", message: Text("Find me on Messenger: @\(username)")) {
-                    Label("Share", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(1)
-                        .foregroundStyle(Palette.ink)
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(Capsule().fill(.white))
-                        .overlay(Capsule().strokeBorder(Palette.ink, lineWidth: 1.5))
-                }
-                .buttonStyle(PressScale())
-            }
-        }
-        .foregroundStyle(Palette.ink)
-        .padding(20)
-        .background {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(.clear) // The card colour is the last background, under the shapes.
-                .overlay {
-                    // A faint dotted texture, fading in from the corner.
-                    Canvas { context, size in
-                        var dots = Path()
-                        for x in stride(from: CGFloat(9), to: size.width, by: 18) {
-                            for y in stride(from: CGFloat(9), to: size.height, by: 18) {
-                                dots.addEllipse(in: CGRect(x: x - 1.6, y: y - 1.6, width: 3.2, height: 3.2))
-                            }
-                        }
-                        context.fill(dots, with: .color(Palette.ink.opacity(0.11)))
-                    }
-                    .mask(LinearGradient(colors: [.clear, .black], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                }
-        }
-        // Your shapes: a heart, a sparkle and a squiggle, faded behind your
-        // name so it reads at any text size.
-        .background(alignment: .topTrailing) {
-            ZStack(alignment: .topTrailing) {
-                ShapeSticker(kind: .heart, size: 60, delay: 0.08, tappable: true)
-                    .padding(.top, 8).padding(.trailing, 12)
-                ShapeSticker(kind: .sparkle, size: 36, delay: 0.2, phase: -1.2, tappable: true)
-                    .padding(.top, 12).padding(.trailing, 84)
-                ShapeSticker(kind: .squiggle, size: 40, delay: 0.3, tappable: true)
-                    .padding(.top, 92).padding(.trailing, 16)
-            }
-            .opacity(0.45)
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 30, style: .continuous).fill(cardColor)
-        }
-        .animation(.easeInOut(duration: 0.3), value: appearance.ink)
     }
 }

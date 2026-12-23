@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import SafariServices
+#endif
 
 // Before a link from a message opens. It leaves the app, for a site that
 // could be anyone's: so this shows the whole address and what's odd about it
@@ -22,19 +25,139 @@ private struct AsksBeforeLinks: ViewModifier {
     @Environment(AppModel.self) private var model
     let active: Bool
     @State private var asking: LinkCheck?
+    @State private var hand = LinkInHand()
+    /// The held link, once it's known what to say about it.
+    @State private var held: LinkCheck?
+    /// Chosen in the held link's actions, for when those are gone.
+    @State private var opening: URL?
 
     func body(content: Content) -> some View {
         content
             .environment(\.openURL, OpenURLAction { url in
-                guard active else { return .discarded }
+                // Letting go of a held link counts as a tap on it too.
+                guard active, hand.url == nil else { return .discarded }
                 guard ["http", "https"].contains(url.scheme) else { return .systemAction }
-                Task {
-                    guard let check = await model.checkLink(url.absoluteString) else { return }
-                    if check.ask { asking = check } else { openOutside(url) }
-                }
+                open(url)
                 return .handled
             })
+            .environment(\.linkInHand, hand)
+            .onChange(of: hand.url) { _, url in
+                guard let url else { return }
+                Task {
+                    held = await model.checkLink(url.absoluteString)
+                    if held == nil { hand.url = nil }
+                }
+            }
             .sheet(item: $asking) { LinkQuestion(check: $0) }
+            .sheet(item: $held, onDismiss: {
+                hand.url = nil
+                if let url = opening { open(url) }
+                opening = nil
+            }) { check in
+                LinkActions(check: check) { opening = URL(string: check.url) }
+            }
+    }
+
+    private func open(_ url: URL) {
+        Task {
+            guard let check = await model.checkLink(url.absoluteString) else { return }
+            if check.ask { asking = check } else { openOutside(url) }
+        }
+    }
+}
+
+/// What can be done with a link that's held: see where it goes, open it
+/// (after the usual question), or keep it.
+private struct LinkActions: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let check: LinkCheck
+    let open: () -> Void
+    @State private var contentHeight: CGFloat = 300
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                KitCard(padding: 14) { LinkAddress(check: check) }
+                KitCard {
+                    row("Open link", "arrow.up.right.square", action: open)
+                    KitSeparator()
+                    row("Copy link", "doc.on.doc") {
+                        Clipboard.copy(check.url)
+                        model.showToast("Link copied")
+                    }
+                    #if os(iOS)
+                    KitSeparator()
+                    row("Add to Reading List", "eyeglasses") {
+                        guard let url = URL(string: check.url) else { return }
+                        do {
+                            try SSReadingList.default()?.addItem(with: url, title: nil, previewText: nil)
+                            model.showToast("Added to your Reading List")
+                        } catch {
+                            model.showToast("Couldn’t add it to your Reading List")
+                        }
+                    }
+                    #endif
+                }
+            }
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 16)
+            .padding(.top, 28)
+            .padding(.bottom, 16)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Palette.home.ignoresSafeArea())
+        #if os(iOS)
+        .presentationDetents([.height(contentHeight)])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(30)
+        #else
+        .frame(width: 420, height: contentHeight)
+        #endif
+    }
+
+    private func row(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            dismiss()
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: symbol).font(.system(size: 17, weight: .medium)).frame(width: 24)
+                Text(label).font(.system(size: 16, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 54)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A link's site, and its whole address with the site standing out.
+private struct LinkAddress: View {
+    let check: LinkCheck
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            SiteTile(site: check.site, size: 42)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(check.siteName).font(.system(size: 16, weight: .semibold)).lineLimit(2)
+                Text(address)
+                    .font(.system(size: 14))
+                    .lineLimit(6)
+                    .accessibilityLabel(check.url)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var address: AttributedString {
+        var scheme = AttributedString(check.scheme), host = AttributedString(check.host), page = AttributedString(check.page)
+        scheme.foregroundColor = Palette.secondary
+        host.font = .system(size: 14, weight: .bold)
+        page.foregroundColor = Palette.secondary
+        return scheme + host + page
     }
 }
 
@@ -115,15 +238,7 @@ private struct LinkQuestion: View {
 
     private var site: some View {
         HStack(alignment: .top, spacing: 12) {
-            SiteTile(site: check.site, size: 42)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(check.siteName).font(.system(size: 16, weight: .semibold)).lineLimit(2)
-                Text(address)
-                    .font(.system(size: 14))
-                    .lineLimit(6)
-                    .accessibilityLabel(check.url)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            LinkAddress(check: check)
             Button {
                 Clipboard.copy(check.url)
                 copied = true
@@ -138,15 +253,6 @@ private struct LinkQuestion: View {
             .accessibilityLabel(copied ? "Copied" : "Copy link")
             .padding(.trailing, -8)
         }
-    }
-
-    /// The whole address, with its site standing out.
-    private var address: AttributedString {
-        var scheme = AttributedString(check.scheme), host = AttributedString(check.host), page = AttributedString(check.page)
-        scheme.foregroundColor = Palette.secondary
-        host.font = .system(size: 14, weight: .bold)
-        page.foregroundColor = Palette.secondary
-        return scheme + host + page
     }
 
     private func open() {

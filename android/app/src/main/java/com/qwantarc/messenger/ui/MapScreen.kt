@@ -237,17 +237,17 @@ private fun MapTitle(modifier: Modifier = Modifier) {
     Column(
         modifier.fillMaxWidth()
             .background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                // Light enough that the map shows through, under the status
-                // bar too; just enough to keep the title readable.
-                0f to t.home.copy(alpha = 0.7f), 0.6f to t.home.copy(alpha = 0.45f), 1f to t.home.copy(alpha = 0f),
+                // Nearly solid behind the words, so that the names on the map
+                // don't run through them, and clear just below.
+                0f to t.home.copy(alpha = 0.96f), 0.78f to t.home.copy(alpha = 0.92f), 1f to t.home.copy(alpha = 0f),
             ))
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 18.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 30.dp),
     ) {
         Text("Map", style = displayStyle(30.sp), color = t.text, maxLines = 1, softWrap = false, modifier = Modifier.semantics { heading() })
         Text(
             "Only the people you share with see where you are",
-            fontSize = 13.sp, color = t.secondary,
+            fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = t.text.copy(alpha = 0.8f),
             modifier = Modifier.padding(top = 2.dp),
         )
     }

@@ -192,14 +192,11 @@ struct FormatMenu: View {
         } label: {
             Image(systemName: "textformat")
                 .font(.system(size: 18, weight: .semibold))
-                .frame(width: 46, height: 46)
-                .overlay(Circle().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1.5))
-                .contentShape(Circle())
+                .besideField()
         }
         .menuStyle(.button)
         .buttonStyle(PressScale())
         .menuIndicator(.hidden)
-        .foregroundStyle(.primary)
         .fixedSize()
         .accessibilityLabel("Format")
     }

@@ -463,6 +463,38 @@ final class AppModel {
         return try? await core.run { try client.readLink(url: url) }
     }
 
+    /// Messages whose missing preview was looked for since the app started.
+    @ObservationIgnored private var previewsSought: Set<String> = []
+    @ObservationIgnored private var seekingPreview: Task<Void, Never>?
+    /// Goes up with each one found, whose message is taller from then on.
+    private(set) var previewsFilled = 0
+
+    /// Gets the preview of a message that came without one: whoever wrote it
+    /// has them off. Only for well-known sites (the core sees to that), as
+    /// another could be the sender's own and tell them when it's read.
+    func fillPreview(of message: MessageView, in conversationId: String) {
+        guard linkPreviews, let client, let preview = message.preview, !preview.fromPage, preview.site != .web,
+              !message.vanish, previewsSought.insert(message.id).inserted else { return }
+        let before = seekingPreview
+        seekingPreview = Task {
+            // One after the other: a chat can be full of links.
+            await before?.value
+            let id = message.id
+            guard let draft = try? await core.run({ try client.readLinkOf(conversationId: conversationId, messageId: id) })
+            else { return }
+            let bars = draft.preview.site == .youTube
+            let picture = await Task.detached(priority: .utility) {
+                draft.picture.flatMap { MediaPreparation.linkPicture($0, withoutBars: bars)?.jpeg }
+            }.value
+            let found = NewPreview(url: draft.preview.url, title: draft.preview.title, description: draft.preview.description, picture: picture)
+            guard (try? await core.run({ try client.keepPreview(conversationId: conversationId, messageId: id, preview: found) })) != nil
+            else { return }
+            await loadMessages(conversationId)
+            if let ref = openThread, ref.conversationId == conversationId { await loadThread(ref) }
+            previewsFilled += 1
+        }
+    }
+
     /// The picture that came with a message's link.
     func previewPicture(of messageId: String, in conversationId: String) async -> Data? {
         guard let client else { return nil }
@@ -1152,6 +1184,16 @@ final class AppModel {
         await loadMessages(conversationId)
     }
 
+    /// Who's in a group, in one line: by name, then us. Nil for a chat with
+    /// one person.
+    func people(in conversationId: String) async -> String? {
+        guard conversations.first(where: { $0.id == conversationId })?.kind == .group,
+              let members = try? await members(of: conversationId) else { return nil }
+        let names = members.filter { !$0.isMe }.map { name($0.username) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        // More than fit on a line anyway.
+        return (names.prefix(20) + (members.contains(where: \.isMe) ? ["You"] : [])).joined(separator: ", ")
+    }
+
     func members(of conversationId: String) async throws -> [MemberView] {
         let client = try requireClient()
         return try await core.run { try client.members(conversationId: conversationId) }
@@ -1288,6 +1330,11 @@ extension AppModel {
         if await chatAction({ try $0.setPinned(conversationId: id, pinned: pinned) }) {
             showToast(pinned ? "Pinned to the top" : "Unpinned")
         }
+    }
+
+    /// Picks what's drawn on its card while it's pinned. Nil: the app picks.
+    func setIcon(_ id: String, _ icon: String?) async {
+        _ = await chatAction { try $0.setIcon(conversationId: id, icon: icon) }
     }
 
     func setArchived(_ id: String, _ archived: Bool) async {

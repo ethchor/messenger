@@ -159,6 +159,23 @@ enum Ink: String, CaseIterable, Identifiable {
         }
     }
 
+    /// What runs into the Q on your card (BigQ): the ink at its brightest, a
+    /// light and a deep one, and one beside them.
+    var flow: [Color] {
+        let colors: [UInt32] = switch self {
+        case .marigold: [0xFFD23F, 0xFFE99A, 0xFFA629, 0xFF8A63]
+        case .blueBlack: [0x8FB4FF, 0xD3E1FF, 0x5B86F0, 0xB79BFF]
+        case .teal: [0x63D2BE, 0xB9F0E4, 0x2BA79A, 0x7FC4FF]
+        case .forest: [0x5DC584, 0xB6EFC4, 0x2E9E5E, 0xD9E36A]
+        case .oxblood: [0xF28BA6, 0xFFD0DB, 0xD94F74, 0xFFB26B]
+        case .aubergine: [0xB79BFF, 0xE4DAFF, 0x8A63E8, 0xFF9CCB]
+        case .saffron: [0xFFB35C, 0xFFDFB0, 0xF28A2E, 0xFF8F7A]
+        case .sepia: [0xE5B27C, 0xF7E2C6, 0xC08A50, 0xF2C94C]
+        case .graphite: [0xC5CBD4, 0xF1F3F6, 0x8F98A6, 0x9BB4E6]
+        }
+        return colors.map { Color(rgb: $0) }
+    }
+
     /// The ink named in someone's profile, if it's one we know.
     init?(named name: String?) {
         guard let name, let ink = Ink(rawValue: name) else { return nil }
@@ -238,6 +255,7 @@ final class Appearance {
     private static let paperKey = "appearance.paper"
     private static let chatPapersKey = "appearance.chatPapers"
     private static let themeKey = "appearance.theme"
+    private static let inkedCardKey = "appearance.inkedCard"
 
     /// Light, dark, or as the system is.
     enum Theme: String, CaseIterable {
@@ -266,6 +284,11 @@ final class Appearance {
 
     private(set) var chatPapers: [String: Paper]
 
+    /// Your card on You has your ink in the Q. Otherwise it's black on black.
+    var inkedCard: Bool {
+        didSet { UserDefaults.standard.set(inkedCard, forKey: Self.inkedCardKey) }
+    }
+
     init() {
         let defaults = UserDefaults.standard
         ink = Ink(named: defaults.string(forKey: Self.inkKey)) ?? .marigold
@@ -273,6 +296,7 @@ final class Appearance {
         let stored = defaults.dictionary(forKey: Self.chatPapersKey) as? [String: String] ?? [:]
         chatPapers = stored.compactMapValues(Paper.init(rawValue:))
         theme = defaults.string(forKey: Self.themeKey).flatMap(Theme.init(rawValue:)) ?? .system
+        inkedCard = defaults.bool(forKey: Self.inkedCardKey)
     }
 
     func paper(for conversationId: String) -> Paper {
@@ -287,12 +311,13 @@ final class Appearance {
 
     /// Back to the start, when the account leaves this device.
     func reset() {
-        for key in [Self.inkKey, Self.paperKey, Self.chatPapersKey, Self.themeKey] {
+        for key in [Self.inkKey, Self.paperKey, Self.chatPapersKey, Self.themeKey, Self.inkedCardKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         ink = .marigold
         paper = .plain
         chatPapers = [:]
+        inkedCard = false
         theme = .system
     }
 }
@@ -388,6 +413,10 @@ enum Palette {
     static let sheet = Color(light: 0x141414, dark: 0x1A1A1D)
     /// The chat's sheet: a light notepad in light mode, dark in dark mode.
     static let chatSheet = Color(light: 0xFBF9F3, dark: 0x1A1A1D)
+    /// The field a message is typed in, and the round button beside it: light
+    /// in both modes. On the light chat a hairline keeps them visible.
+    static let field = Color(light: 0xFFFFFF, dark: 0xF7F5EE)
+    static let fieldLine = Color(light: 0xE2DED2, dark: 0xF7F5EE)
     /// Behind the chat's header: dark in both modes.
     static let chatGround = Color(light: 0x141414, dark: 0x0F0F11)
     /// The sheet in vanish mode, and the ground around it.
@@ -504,6 +533,51 @@ struct Stamp<Content: View>: View {
 }
 
 /// A round 46 pt button: outlined, or filled marigold with an outline.
+/// What takes a title's place while something is looked for: a field and a
+/// way out.
+struct SearchBar: View {
+    let prompt: String
+    @Binding var query: String
+    let cancel: () -> Void
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
+                TextField(prompt, text: $query)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Palette.text)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .focused($focused)
+                    .submitLabel(.search)
+                if !query.isEmpty {
+                    Button { query = "" } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Palette.secondary)
+                            .frame(width: 30, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, -8)
+                    .accessibilityLabel("Clear")
+                }
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 46)
+            .background(Palette.surface, in: Capsule())
+            .overlay(Capsule().stroke(Palette.text, lineWidth: 1.5))
+            Button("Cancel", action: cancel)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Palette.text)
+        }
+        .onAppear { focused = true }
+    }
+}
+
 struct RoundButton: View {
     let systemImage: String
     let label: String

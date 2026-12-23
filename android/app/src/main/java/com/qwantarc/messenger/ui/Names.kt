@@ -138,7 +138,11 @@ fun initialOf(name: String): String =
 
 /** "🌴 On leave until 3 Jan" */
 fun PersonStatus.line(now: Long = System.currentTimeMillis()): String =
-    listOf(emoji, text, untilMs?.let { untilWhen(it, now) }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
+    listOf(emoji, words(now)).filter { it.isNotEmpty() }.joinToString(" ")
+
+/** The same without its emoji: "On leave until 3 Jan". */
+fun PersonStatus.words(now: Long = System.currentTimeMillis()): String =
+    listOf(text, untilMs?.let { untilWhen(it, now) }.orEmpty()).filter { it.isNotEmpty() }.joinToString(" ")
 
 /** "until 2:30 PM", "until tomorrow", "until 3 Jan", "until 3 Jan, 9:00 AM". */
 fun untilWhen(ms: Long, now: Long = System.currentTimeMillis()): String {
@@ -252,27 +256,6 @@ private fun Profiles.whenWriting(username: String, now: Long): String {
 }
 
 // ---- about us ----
-
-/** Our status on the card at the top of You, or a way to set one. */
-@Composable
-fun MyStatusStrip(username: String, onOpen: () -> Unit) {
-    val now = everyMinute()
-    val line = LocalProfiles.current.statusOf(username, now)?.line(now)
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 42.dp).clip(RoundedCornerShape(16.dp)).background(Color.White.copy(alpha = 0.7f))
-            .clickable(role = Role.Button, onClickLabel = "Set your status", onClick = onOpen)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            line ?: "🙂 What are you up to?", color = Palette.Ink.copy(alpha = if (line == null) 0.65f else 1f),
-            fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Icon(Glyphs.Forward, contentDescription = null, tint = Palette.Ink.copy(alpha = 0.5f), modifier = Modifier.size(14.dp))
-    }
-}
 
 private data class About(val name: String, val title: String, val pronouns: String)
 

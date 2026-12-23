@@ -54,6 +54,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 
 // The Balanced design's colours, type and pieces. The iPhone and Mac app
 // draws the same ones (Theme.swift), so both look and behave alike.
@@ -166,6 +174,55 @@ fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, tween(140), label = "press")
     return this.scale(scale)
+}
+
+/** What takes a title's place while something is looked for: a field and a way out. */
+@Composable
+internal fun SearchBar(prompt: String, query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, onCancel: () -> Unit) {
+    val t = tones()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(
+        modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            Modifier.weight(1f).height(46.dp).clip(CircleShape).background(t.surface).border(1.5.dp, t.text, CircleShape).padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Glyphs.Search, contentDescription = null, tint = t.secondary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text(prompt, fontSize = 16.sp, color = t.secondary)
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    singleLine = true,
+                    textStyle = TextStyle(fontSize = 16.sp, color = t.text),
+                    cursorBrush = SolidColor(t.text),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = prompt },
+                )
+            }
+            if (query.isEmpty()) {
+                Spacer(Modifier.width(16.dp))
+            } else {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { onQuery("") }.semantics { contentDescription = "Clear" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(Modifier.size(18.dp).background(t.secondary, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Glyphs.Cross, contentDescription = null, tint = t.surface, modifier = Modifier.size(11.dp))
+                    }
+                }
+            }
+        }
+        Text(
+            "Cancel", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = t.text,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onCancel).padding(horizontal = 4.dp, vertical = 12.dp),
+        )
+    }
 }
 
 /** A round 46 dp button: outlined, or filled marigold with an outline. */

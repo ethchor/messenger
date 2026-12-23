@@ -198,7 +198,7 @@ internal val NotificationLevel.title: String
 
 /** Settings → Notifications → Keywords: words that count as a mention of us. */
 @Composable
-internal fun KeywordsScreen(model: AppViewModel, onBack: () -> Unit) {
+internal fun KeywordsScreen(model: AppViewModel, back: String, onBack: () -> Unit) {
     val t = tones()
     val scope = rememberCoroutineScope()
     var words by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -218,7 +218,7 @@ internal fun KeywordsScreen(model: AppViewModel, onBack: () -> Unit) {
         }
     }
 
-    KitPage("Keywords", onBack, back = "Notifications") {
+    KitPage("Keywords", onBack, back = back) {
         KitCard {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(start = 14.dp, end = 10.dp),

@@ -36,7 +36,6 @@ struct ConversationListView: View {
     /// Pinned chats get cards of their own while nothing narrows the list.
     private var showsPinned: Bool { filter == .all && trimmedQuery.isEmpty }
     @State private var confirm: ChatConfirm?
-    @FocusState private var searchFocused: Bool
     /// The list has scrolled under the header: it turns to glass.
     @State private var scrolled = false
     /// Scrolled well down: the title shrinks out of the way.
@@ -379,29 +378,11 @@ extension ConversationListView {
         VStack(alignment: .leading, spacing: 12) {
             #if os(iOS)
             if searching {
-                HStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
-                        TextField("Search names", text: $query)
-                            .font(.system(size: 16))
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                            .focused($searchFocused)
-                            .submitLabel(.search)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(height: 46)
-                    .background(Palette.surface, in: Capsule())
-                    .overlay(Capsule().stroke(Palette.text, lineWidth: 1.5))
-                    Button("Cancel") {
-                        withAnimation(.easeOut(duration: 0.2)) { searching = false; query = "" }
-                    }
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Palette.text)
+                SearchBar(prompt: "Search names", query: $query) {
+                    withAnimation(.easeOut(duration: 0.2)) { searching = false; query = "" }
                 }
                 .padding(.horizontal, 16)
                 .transition(.opacity)
-                .onAppear { searchFocused = true }
             } else {
             HStack(spacing: 8) {
                 Text("Chats")
@@ -999,57 +980,124 @@ enum MainTab: Hashable {
 }
 
 /// A black pill of tabs: the chosen one is a marigold capsule with its name,
-/// the others just icons. Chats carries the unread count.
+/// the others just icons. Chats carries the unread count. The capsule can be
+/// dragged, as in the system's own tab bar: it follows the finger, and the
+/// tab it's let go on opens. Android's MainTabBar does the same.
 struct FloatingTabBar: View {
     @Binding var tab: MainTab
     let unread: Int
-    @Namespace private var pill
+
+    /// A finger on the bar. Until it moves, it's a tap.
+    private struct Touch: Equatable {
+        var x: CGFloat
+        var over: MainTab
+        var drags = false
+    }
+
+    @GestureState(resetTransaction: Transaction(animation: Self.settles)) private var touch: Touch?
+    /// How wide each name is. The places are worked out from it, so the
+    /// capsule and the tabs move as one.
+    @State private var names: [MainTab: CGFloat] = [:]
+
+    private static let tabs: [MainTab] = [.chats, .map, .you]
+    private static let settles = Animation.spring(duration: 0.42, bounce: 0.3)
+    private static let gap: CGFloat = 2
+
+    private var drags: Bool { touch?.drags == true }
+    /// The tab with the capsule.
+    private var shown: MainTab { drags ? touch?.over ?? tab : tab }
+
+    private func width(_ item: MainTab, chosen: MainTab) -> CGFloat {
+        item == chosen ? 68 + (names[item] ?? 40) : 56
+    }
+
+    private func start(of item: MainTab, chosen: MainTab) -> CGFloat {
+        Self.tabs.prefix { $0 != item }.reduce(0) { $0 + width($1, chosen: chosen) + Self.gap }
+    }
+
+    private func item(at x: CGFloat, chosen: MainTab) -> MainTab {
+        Self.tabs.last { x >= start(of: $0, chosen: chosen) } ?? Self.tabs[0]
+    }
+
+    /// Where the capsule begins: under its tab, or under the finger, giving a
+    /// little past the ends.
+    private var capsuleStart: CGFloat {
+        guard let touch, touch.drags else { return start(of: tab, chosen: tab) }
+        let wide = width(shown, chosen: shown)
+        let end = start(of: .you, chosen: shown) + width(.you, chosen: shown) - wide
+        let wanted = touch.x - wide / 2
+        let kept = min(max(wanted, 0), end)
+        return kept + (wanted - kept) * 0.08
+    }
+
+    private func open(_ item: MainTab) {
+        withAnimation(Self.settles) { tab = item }
+    }
+
+    private var tracking: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($touch) { value, touch, transaction in
+                let chosen = touch?.drags == true ? touch?.over ?? tab : tab
+                let drags = touch?.drags == true || abs(value.translation.width) > 5
+                touch = Touch(x: value.location.x, over: item(at: value.location.x, chosen: chosen), drags: drags)
+                transaction.animation = .spring(response: 0.26, dampingFraction: 0.78)
+            }
+            .onEnded { value in
+                let dragged = abs(value.translation.width) > 5
+                open(item(at: value.location.x, chosen: dragged ? shown : tab))
+            }
+    }
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach([MainTab.chats, .map, .you], id: \.self) { item in
-                let active = item == tab
-                Button {
-                    withAnimation(.spring(duration: 0.42, bounce: 0.3)) { tab = item }
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: item.systemImage)
-                            .font(.system(size: 18, weight: .semibold))
-                            .overlay(alignment: .topTrailing) {
-                                if item == .chats && unread > 0 {
-                                    Text(unread > 99 ? "99+" : "\(unread)")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundStyle(Palette.ink)
-                                        .padding(.horizontal, 5)
-                                        .frame(minWidth: 18, minHeight: 18)
-                                        .background(Capsule().fill(Palette.marigold))
-                                        .overlay(Capsule().strokeBorder(Palette.pill, lineWidth: 2))
-                                        .offset(x: 12, y: -8)
-                                }
+        HStack(spacing: Self.gap) {
+            ForEach(Self.tabs, id: \.self) { item in
+                let active = item == shown
+                HStack(spacing: 8) {
+                    Image(systemName: item.systemImage)
+                        .font(.system(size: 18, weight: .semibold))
+                        .overlay(alignment: .topTrailing) {
+                            if item == .chats && unread > 0 {
+                                Text(unread > 99 ? "99+" : "\(unread)")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(Palette.ink)
+                                    .padding(.horizontal, 5)
+                                    .frame(minWidth: 18, minHeight: 18)
+                                    .background(Capsule().fill(Palette.marigold))
+                                    .overlay(Capsule().strokeBorder(Palette.pill, lineWidth: 2))
+                                    // Clear of the name, when that's beside it.
+                                    .offset(x: active ? 5 : 12, y: -8)
                             }
-                        if active {
-                            Text(item.title)
-                                .font(.system(size: 15, weight: .semibold))
-                                .transition(.opacity)
                         }
-                    }
-                    .foregroundStyle(active ? Palette.ink : Color(light: 0xCFCCC2, dark: 0xA3A1A9))
-                    .padding(.leading, 14)
-                    .padding(.trailing, active ? 18 : 14)
-                    .frame(height: 50)
-                    .background {
-                        if active {
-                            Capsule().fill(Palette.marigold).matchedGeometryEffect(id: "pill", in: pill)
-                        }
-                    }
-                    .contentShape(Capsule())
+                        .frame(width: 28)
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .semibold))
+                        .fixedSize()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { names[item] = $0 }
+                        .opacity(active ? 1 : 0)
                 }
-                .buttonStyle(PressScale())
+                .foregroundStyle(active ? Palette.ink : Color(light: 0xCFCCC2, dark: 0xA3A1A9))
+                .padding(.leading, 14)
+                .frame(width: width(item, chosen: shown), height: 50, alignment: .leading)
+                .scaleEffect(drags && active ? 1.08 : touch?.over == item && !drags ? 0.94 : 1)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(item.title)
                 .accessibilityValue(item == .chats && unread > 0 ? "\(unread) unread" : "")
-                .accessibilityAddTraits(active ? .isSelected : [])
+                .accessibilityAddTraits(item == tab ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { open(item) }
             }
         }
+        .background(alignment: .leading) {
+            Capsule()
+                .fill(Palette.marigold)
+                .overlay(Capsule().strokeBorder(.white.opacity(drags ? 0.6 : 0), lineWidth: 1))
+                .frame(width: width(shown, chosen: shown), height: 50)
+                .scaleEffect(drags ? 1.14 : 1)
+                .shadow(color: .black.opacity(drags ? 0.35 : 0), radius: 8, y: 3)
+                .offset(x: capsuleStart)
+        }
+        .contentShape(Rectangle())
+        .gesture(tracking)
+        .sensoryFeedback(.selection, trigger: touch?.over) { old, new in drags && old != nil && new != nil }
         .padding(6)
         .background(Capsule().fill(Palette.pill))
         .overlay(Capsule().strokeBorder(Color(light: 0x141414, dark: 0x2E2E33), lineWidth: 1))
@@ -1117,7 +1165,8 @@ struct ReadableWidth<Content: View>: View {
 
 
 /// Pinned chats as big coloured cards, each with the shape that says how
-/// it's doing: live location, muted, unread, a group, or someone you love.
+/// it's doing (live location, muted, unread, a group, or someone you love),
+/// or the icon picked for it.
 struct PinnedCards: View {
     let chats: [ConversationSummary]
     @Binding var confirm: ChatConfirm?
@@ -1129,7 +1178,7 @@ struct PinnedCards: View {
             HStack(spacing: 12) {
                 ForEach(Array(chats.prefix(5).enumerated()), id: \.element.id) { i, chat in
                     PinnedCard(chat: chat, index: i)
-                        .onTapGesture { open(chat) }
+                        .opensUnlessHeld(held) { open(chat) }
                         .chatActions(chat, confirm: $confirm, held: $held)
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isButton)
@@ -1170,6 +1219,11 @@ struct PinnedCard: View {
         return colour(for: chat.id)
     }
 
+    /// What's on its card: what was picked for it, else what says how it's doing.
+    static func icon(for chat: ConversationSummary, model: AppModel) -> CardIcon {
+        CardIcon(picked: chat.icon) ?? .drawing(shape(for: chat, model: model))
+    }
+
     /// The shape that says how a pinned chat is doing.
     static func shape(for chat: ConversationSummary, model: AppModel) -> ShapeKind {
         if model.sharedLocations.contains(where: { $0.conversationId == chat.id }) { return .squiggle }
@@ -1192,12 +1246,9 @@ struct PinnedCard: View {
     private var muted: Bool { chat.mutedUntilMs != nil }
     private var unread: Bool { chat.unread > 0 }
 
-    private var shape: ShapeKind {
-        if live { return .squiggle }
-        if muted { return .moon }
-        if unread { return .bolt }
-        if chat.kind == .group { return .clover }
-        return .heart
+    /// The moon says a chat is muted. With another icon, a small bell does.
+    private var mutedMark: Text {
+        muted && CardIcon(picked: chat.icon) != nil ? Text(Image(systemName: "bell.slash.fill")).font(.system(size: 11)) + Text(" ") : Text("")
     }
 
     private var preview: String {
@@ -1244,7 +1295,7 @@ struct PinnedCard: View {
                         Text(liveText).font(.system(size: 12.5, weight: .semibold))
                     }
                 }
-                (Text(shortTime(chat.lastActivityMs)).fontWeight(.semibold) + Text(" · " + preview))
+                (mutedMark + Text(shortTime(chat.lastActivityMs)).fontWeight(.semibold) + Text(" · " + preview))
                     .font(.system(size: 13.5))
                     .lineLimit(live ? 1 : 2)
                     .opacity(0.82)
@@ -1254,9 +1305,10 @@ struct PinnedCard: View {
         .padding(14)
         .frame(width: 172, height: 172, alignment: .topLeading)
         .background(alignment: .topTrailing) {
-            ShapeSticker(kind: shape, size: 58, delay: 0.15 + Double(index) * 0.08, phase: Double(index) * -0.7, tappable: false)
+            let icon = Self.icon(for: chat, model: model)
+            CardSticker(icon: icon, size: 58, delay: 0.15 + Double(index) * 0.08, phase: Double(index) * -0.7)
                 .padding(10)
-                .id(shape)
+                .id(icon)
         }
         .background(bg, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -1267,7 +1319,7 @@ struct PinnedCard: View {
         .onAppear {
             withAnimation(.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.34).delay(Double(index) * 0.06)) { shown = true }
         }
-        .accessibilityLabel("\(model.name(of: chat))\(unread ? ", \(chat.unread) unread" : ""). \(preview)")
+        .accessibilityLabel("\(model.name(of: chat))\(unread ? ", \(chat.unread) unread" : "")\(muted ? ", muted" : ""). \(preview)")
     }
 }
 

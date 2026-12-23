@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +63,9 @@ import kotlinx.coroutines.launch
 /** Opens a link once the person agrees, or at once for a site they chose not to be asked about. */
 internal val LocalOpenLink = staticCompositionLocalOf<(String) -> Unit> { {} }
 
+/** For a link that's held: shows what can be done with it. */
+internal val LocalHoldLink = staticCompositionLocalOf<(String) -> Unit> { {} }
+
 @Composable
 internal fun AsksBeforeLinks(model: AppViewModel, content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -75,7 +79,10 @@ internal fun AsksBeforeLinks(model: AppViewModel, content: @Composable () -> Uni
             }
         }
     }
-    CompositionLocalProvider(LocalOpenLink provides open, content = content)
+    var held by remember { mutableStateOf<LinkCheck?>(null) }
+    val hold: (String) -> Unit = remember(model) { { link -> scope.launch { held = model.checkLink(link) } } }
+    CompositionLocalProvider(LocalOpenLink provides open, LocalHoldLink provides hold, content = content)
+    held?.let { check -> LinkActions(check, onOpen = { held = null; open(check.url) }, onDismiss = { held = null }) }
     asking?.let { check ->
         LinkQuestion(
             check,
@@ -89,10 +96,28 @@ internal fun AsksBeforeLinks(model: AppViewModel, content: @Composable () -> Uni
     }
 }
 
+/** What can be done with a link that's held: see where it goes, open it (after the usual question), or copy it. */
 @Composable
-private fun LinkQuestion(check: LinkCheck, onOpen: (dontAsk: Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun LinkActions(check: LinkCheck, onOpen: () -> Unit, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    val showToast = LocalShowToast.current
+    LinkSheet(onDismiss) {
+        KitPanel(radius = 20.dp) { Site(check, copies = false) }
+        KitCard {
+            ActionRow("Open link", Glyphs.ArrowUpRight, onClick = onOpen)
+            ActionRow("Copy link", Glyphs.Copy) {
+                clipboard.setText(AnnotatedString(check.url))
+                showToast("Link copied")
+                onDismiss()
+            }
+        }
+    }
+}
+
+/** A card from the bottom, as tall as what's in it. */
+@Composable
+private fun LinkSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val t = tones()
-    var dontAsk by remember { mutableStateOf(false) }
     ScreenDialog(onDismiss) {
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
@@ -107,43 +132,52 @@ private fun LinkQuestion(check: LinkCheck, onOpen: (dontAsk: Boolean) -> Unit, o
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp).clip(CircleShape).background(t.line))
-                Text(
-                    if (check.risky) "Careful with this link" else "Open this link?",
-                    style = displayStyle(24.sp), color = t.text, modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
-                )
-                KitPanel(radius = 20.dp) { Site(check) }
-                check.warnings.forEach { warning ->
-                    Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(
-                            Glyphs.Warning, contentDescription = null, tint = if (check.risky) t.danger else Color(0xFFD98E04),
-                            modifier = Modifier.padding(top = 1.dp).size(18.dp),
-                        )
-                        Text(warning, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = t.text)
-                    }
-                }
-                Text(
-                    "It opens outside Messenger, and it could be unsafe. Open it only if you trust it.",
-                    fontSize = 15.sp, lineHeight = 21.sp, color = t.secondary, modifier = Modifier.padding(horizontal = 4.dp),
-                )
-                if (check.warnings.isEmpty()) {
-                    KitCard { SwitchRow("Don’t ask again for ${check.siteName}", checked = dontAsk) { dontAsk = it } }
-                }
-                Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (check.risky) {
-                        Choice("Open anyway", color = t.danger) { onOpen(false) }
-                        Choice("Don’t open", main = true, onClick = onDismiss)
-                    } else {
-                        Choice("Cancel", color = t.text, onClick = onDismiss)
-                        Choice("Open", main = true) { onOpen(dontAsk) }
-                    }
-                }
+                content()
             }
         }
     }
 }
 
 @Composable
-private fun Site(check: LinkCheck) {
+private fun LinkQuestion(check: LinkCheck, onOpen: (dontAsk: Boolean) -> Unit, onDismiss: () -> Unit) {
+    val t = tones()
+    var dontAsk by remember { mutableStateOf(false) }
+    LinkSheet(onDismiss) {
+        Text(
+            if (check.risky) "Careful with this link" else "Open this link?",
+            style = displayStyle(24.sp), color = t.text, modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
+        )
+        KitPanel(radius = 20.dp) { Site(check) }
+        check.warnings.forEach { warning ->
+            Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    Glyphs.Warning, contentDescription = null, tint = if (check.risky) t.danger else Color(0xFFD98E04),
+                    modifier = Modifier.padding(top = 1.dp).size(18.dp),
+                )
+                Text(warning, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, color = t.text)
+            }
+        }
+        Text(
+            "It opens outside Messenger, and it could be unsafe. Open it only if you trust it.",
+            fontSize = 15.sp, lineHeight = 21.sp, color = t.secondary, modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        if (check.warnings.isEmpty()) {
+            KitCard { SwitchRow("Don’t ask again for ${check.siteName}", checked = dontAsk) { dontAsk = it } }
+        }
+        Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (check.risky) {
+                Choice("Open anyway", color = t.danger) { onOpen(false) }
+                Choice("Don’t open", main = true, onClick = onDismiss)
+            } else {
+                Choice("Cancel", color = t.text, onClick = onDismiss)
+                Choice("Open", main = true) { onOpen(dontAsk) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Site(check: LinkCheck, copies: Boolean = true) {
     val t = tones()
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -162,7 +196,7 @@ private fun Site(check: LinkCheck) {
                 modifier = Modifier.semantics { contentDescription = check.url },
             )
         }
-        IconButton(onClick = { clipboard.setText(AnnotatedString(check.url)); copied = true }, modifier = Modifier.size(36.dp)) {
+        if (copies) IconButton(onClick = { clipboard.setText(AnnotatedString(check.url)); copied = true }, modifier = Modifier.size(36.dp)) {
             Icon(
                 if (copied) Glyphs.Checked else Glyphs.Copy, contentDescription = if (copied) "Copied" else "Copy link",
                 tint = t.secondary, modifier = Modifier.size(20.dp),

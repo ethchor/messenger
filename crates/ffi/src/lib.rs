@@ -458,6 +458,9 @@ pub struct ConversationSummary {
     pub leaving: bool,
     /// Pinned to the top; pinned chats come first in `conversations()`.
     pub pinned: bool,
+    /// What we picked for its card while it's pinned: the name of one of the
+    /// app's drawings, or an emoji. Nil: the app picks.
+    pub icon: Option<String>,
     /// In Archived rather than the main list.
     pub archived: bool,
     /// Muted until this time (ms; `i64::MAX` for always), or not muted.
@@ -963,6 +966,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             active: c.active,
             leaving: c.leaving,
             pinned: c.pinned,
+            icon: c.icon,
             archived: c.archived,
             muted_until_ms: c.muted_until_ms,
             locked: c.locked,
@@ -1352,6 +1356,13 @@ impl MessengerClient {
         Ok(self.inner.set_pinned(&conversation_id, pinned)?)
     }
 
+    /// Picks what's drawn on a chat's card while it's pinned, here and on our
+    /// other devices: the name of one of the app's drawings, or an emoji.
+    /// Nil leaves it to the app.
+    pub fn set_icon(&self, conversation_id: String, icon: Option<String>) -> Result<()> {
+        Ok(self.inner.set_icon(&conversation_id, icon.as_deref())?)
+    }
+
     pub fn set_archived(&self, conversation_id: String, archived: bool) -> Result<()> {
         Ok(self.inner.set_archived(&conversation_id, archived)?)
     }
@@ -1458,6 +1469,21 @@ impl MessengerClient {
     pub fn read_link(&self, url: String) -> Result<LinkDraft> {
         let draft = self.inner.read_link(&url)?;
         Ok(LinkDraft { preview: draft.preview.into(), picture: draft.picture })
+    }
+
+    /// Reads the page behind the link in a message that came without a
+    /// preview. Only for well-known sites, and nothing else is contacted: a
+    /// site of the sender's own could tell when it's read, and where. As slow
+    /// as `read_link`. `None` when there's nothing to read, nothing was
+    /// found, or previews are off.
+    pub fn read_link_of(&self, conversation_id: String, message_id: String) -> Result<Option<LinkDraft>> {
+        let draft = self.inner.read_link_of(&conversation_id, &message_id)?;
+        Ok(draft.map(|draft| LinkDraft { preview: draft.preview.into(), picture: draft.picture }))
+    }
+
+    /// Keeps what `read_link_of` found with its message, on this device only.
+    pub fn keep_preview(&self, conversation_id: String, message_id: String, preview: NewPreview) -> Result<()> {
+        Ok(self.inner.keep_preview(&conversation_id, &message_id, preview.into())?)
     }
 
     /// The picture of a message's preview: a small JPEG from whoever sent it.

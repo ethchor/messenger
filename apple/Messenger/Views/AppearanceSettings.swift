@@ -88,25 +88,19 @@ func inkBinding(model: AppModel, appearance: Appearance) -> Binding<Ink> {
     )
 }
 
-/// You → Profile: how everyone sees you, what you say about yourself, the
-/// avatar style, and your colour.
+/// You → Profile: the card from You, your avatar, what you say about yourself,
+/// and your colour.
 struct ProfilePage: View {
     @Environment(AppModel.self) private var model
     @Environment(Appearance.self) private var appearance
-    @State private var boing = 0
-
-    private var me: String { model.account?.username ?? "" }
-
-    private var named: Bool { model.bareName(me) != me }
-
-    private var cardColor: Color {
-        appearance.ink == .marigold ? Palette.marigold : appearance.ink.pastel
-    }
+    /// Whether the ways to change your avatar are open, below it.
+    @State private var editing = false
 
     var body: some View {
-        hero
+        MeCard(username: model.account?.username ?? "", online: model.isOnline)
+        avatar
+        if editing { AvatarStylePicker().transition(.opacity) }
         AboutYouCard()
-        AvatarStylePicker()
         KitCard(radius: 24, padding: 14) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
@@ -116,7 +110,7 @@ struct ProfilePage: View {
                 }
                 .font(.system(size: 13, weight: .semibold))
                 InkSwatches(ink: inkBinding(model: model, appearance: appearance))
-                Text("Tints your bubbles and your profile card. Friends see your avatar in it too.")
+                Text("Tints your bubbles, and the Q on your card when you tap it. Friends see your avatar in it too.")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -124,66 +118,32 @@ struct ProfilePage: View {
         }
     }
 
-    private var hero: some View {
-        VStack(spacing: 10) {
-            MyAvatar(size: 120, stamp: true)
-                .background(RoundedRectangle(cornerRadius: 38, style: .continuous).fill(.white))
-                .overlay(RoundedRectangle(cornerRadius: 38, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2))
-                .background(RoundedRectangle(cornerRadius: 38, style: .continuous).fill(Palette.ink).offset(y: 7))
-                .phaseAnimator([1.0, 0.86, 1.1, 1.0], trigger: boing) { view, scale in
-                    view.scaleEffect(scale)
-                } animation: { _ in .spring(duration: 0.22, bounce: 0.5) }
-                .onTapGesture { boing += 1 }
-                .accessibilityLabel("Your avatar")
-                .accessibilityAddTraits(.isButton)
-            Text(named ? model.bareName(me) : "@\(me)")
-                .font(.display(28, weight: 700))
-                .displayTracking(28)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .padding(.top, 6)
-            if named {
-                Text("@\(me)").font(.system(size: 14.5, weight: .semibold))
-            }
-            Text("This is how everyone sees you")
-                .font(.system(size: 13.5))
-        }
-        .foregroundStyle(Palette.ink)
-        .frame(maxWidth: .infinity)
-        .padding(.top, 22)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 18)
-        .background {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(cardColor)
-                .overlay {
-                    // Dots that fade in away from the avatar.
-                    Canvas { context, size in
-                        var dots = Path()
-                        for x in stride(from: CGFloat(9), to: size.width, by: 18) {
-                            for y in stride(from: CGFloat(9), to: size.height, by: 18) {
-                                dots.addEllipse(in: CGRect(x: x - 1.6, y: y - 1.6, width: 3.2, height: 3.2))
-                            }
-                        }
-                        context.fill(dots, with: .color(Palette.ink.opacity(0.11)))
+    private var avatar: some View {
+        KitCard(radius: 24, padding: 14) {
+            Button { withAnimation(.snappy) { editing.toggle() } } label: {
+                HStack(spacing: 14) {
+                    MyAvatar(size: 64, stamp: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your avatar")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Palette.text)
+                        Text("How others see you")
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .mask(RadialGradient(colors: [.clear, .black], center: UnitPoint(x: 0.5, y: 0.42), startRadius: 50, endRadius: 190))
-                    .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(editing ? "Done" : "Edit")
+                        .font(.system(size: 14.5, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 15)
+                        .frame(height: 34)
+                        .overlay(Capsule().strokeBorder(Palette.text, lineWidth: 1.5))
                 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
-        .overlay(alignment: .topTrailing) {
-            ShapeSticker(kind: .heart, size: 48, delay: 0.08, tappable: true).padding(.top, 18).padding(.trailing, 22)
-        }
-        .overlay(alignment: .topLeading) {
-            ShapeSticker(kind: .sparkle, size: 32, delay: 0.18, tappable: true).padding(.top, 30).padding(.leading, 26)
-        }
-        .overlay(alignment: .bottomLeading) {
-            ShapeSticker(kind: .clover, size: 36, delay: 0.28, tappable: true).padding(.bottom, 28).padding(.leading, 40)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            ShapeSticker(kind: .bolt, size: 26, delay: 0.36, phase: -1, tappable: true).padding(.bottom, 40).padding(.trailing, 44)
-        }
-        .animation(.easeInOut(duration: 0.3), value: appearance.ink)
     }
 }
 

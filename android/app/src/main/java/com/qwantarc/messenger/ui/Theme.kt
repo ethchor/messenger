@@ -68,6 +68,19 @@ enum class Ink(val id: String, val label: String, val light: Color, val dark: Co
         Graphite -> Color(0xFFD9DCE2)
     }
 
+    /** What runs into the Q on your card ([BigQ]): the ink at its brightest, a light and a deep one, and one beside them. */
+    val flow: List<Color> get() = when (this) {
+        Marigold -> listOf(0xFFFFD23F, 0xFFFFE99A, 0xFFFFA629, 0xFFFF8A63)
+        BlueBlack -> listOf(0xFF8FB4FF, 0xFFD3E1FF, 0xFF5B86F0, 0xFFB79BFF)
+        Teal -> listOf(0xFF63D2BE, 0xFFB9F0E4, 0xFF2BA79A, 0xFF7FC4FF)
+        Forest -> listOf(0xFF5DC584, 0xFFB6EFC4, 0xFF2E9E5E, 0xFFD9E36A)
+        Oxblood -> listOf(0xFFF28BA6, 0xFFFFD0DB, 0xFFD94F74, 0xFFFFB26B)
+        Aubergine -> listOf(0xFFB79BFF, 0xFFE4DAFF, 0xFF8A63E8, 0xFFFF9CCB)
+        Saffron -> listOf(0xFFFFB35C, 0xFFFFDFB0, 0xFFF28A2E, 0xFFFF8F7A)
+        Sepia -> listOf(0xFFE5B27C, 0xFFF7E2C6, 0xFFC08A50, 0xFFF2C94C)
+        Graphite -> listOf(0xFFC5CBD4, 0xFFF1F3F6, 0xFF8F98A6, 0xFF9BB4E6)
+    }.map { Color(it) }
+
     /** The bubbles you send, with [onBubble] text on them. Marigold is bright in both modes, with dark text. */
     fun bubble(dark: Boolean) = when {
         this == Marigold -> if (dark) darkBubble else Color(0xFFFFD23F)
@@ -144,6 +157,10 @@ class Appearance(context: Context) {
     var chatPapers by mutableStateOf(loadChatPapers())
         private set
 
+    /** Your card on You has your ink in the Q. Otherwise it's black on black. */
+    var inkedCard by mutableStateOf(prefs.getBoolean(KEY_INKED_CARD, false))
+        private set
+
     init {
         ThemeSetting.choice = ThemeChoice.byId(prefs.getString(KEY_THEME, null))
     }
@@ -166,6 +183,11 @@ class Appearance(context: Context) {
         prefs.edit().putString(KEY_PAPER, value.id).apply()
     }
 
+    fun changeInkedCard(value: Boolean) {
+        inkedCard = value
+        prefs.edit().putBoolean(KEY_INKED_CARD, value).apply()
+    }
+
     fun paperFor(conversationId: String): Paper = chatPapers[conversationId] ?: paper
 
     /** A paper for one chat, or null to follow the default. */
@@ -180,6 +202,7 @@ class Appearance(context: Context) {
         ink = Ink.Marigold
         paper = Paper.Plain
         chatPapers = emptyMap()
+        inkedCard = false
         ThemeSetting.choice = ThemeChoice.System
     }
 
@@ -194,6 +217,7 @@ class Appearance(context: Context) {
         const val KEY_PAPER = "paper"
         const val KEY_CHAT_PAPERS = "chatPapers"
         const val KEY_THEME = "theme"
+        const val KEY_INKED_CARD = "inkedCard"
     }
 }
 

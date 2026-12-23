@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyListState
@@ -318,19 +319,31 @@ internal fun MessageComposer(
 }
 
 /**
- * Keeps the end of a chat in sight as what's under it grows: the keyboard, the
- * card with the camera, a longer text.
+ * Keeps the end of a chat in sight as what's under it grows (the keyboard, the
+ * card with the camera, a longer text), and as a message does: one that gets
+ * its link's preview, or a reaction.
  */
 @Composable
 internal fun StaysAtEnd(list: LazyListState) {
     LaunchedEffect(list) {
         var tall = 0
+        var count = 0
         var atEnd = false
-        snapshotFlow { list.layoutInfo.viewportSize.height to !list.canScrollForward }.collect { (now, end) ->
-            val lost = tall - now
-            tall = now
-            if (lost > 0 && atEnd && !end) list.scrollBy(lost.toFloat()) else atEnd = end
-        }
+        snapshotFlow { Triple(list.layoutInfo.viewportSize.height, list.layoutInfo.totalItemsCount, !list.canScrollForward) }
+            .collect { (now, items, end) ->
+                val lost = tall - now
+                // A new message is scrolled to by the chat.
+                val grew = items == count && !list.isScrollInProgress
+                tall = now
+                count = items
+                when {
+                    !atEnd || end -> atEnd = end
+                    lost > 0 -> list.scrollBy(lost.toFloat())
+                    // As far as it goes.
+                    grew -> list.animateScrollBy(now.toFloat())
+                    else -> atEnd = false
+                }
+            }
     }
 }
 
@@ -356,15 +369,17 @@ private fun AttachButton(enabled: Boolean, tray: AttachmentTray) {
     Box(
         Modifier
             .size(46.dp)
+            // Solid, like the field beside it.
             .clip(CircleShape)
-            .border(1.5.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), CircleShape)
+            .background(if (isDark()) Palette.Cream else Color.White)
+            .border(1.dp, if (isDark()) Color.Transparent else Color(0xFFE2DED2), CircleShape)
             .clickable(enabled = enabled, role = Role.Button) {
                 if (tray.panel == MediaSide.Choices) tray.backToText() else tray.panel = MediaSide.Choices
             }
             .semantics { contentDescription = "Attach" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Glyphs.Plus, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(20.dp))
+        Icon(Glyphs.Plus, contentDescription = null, tint = Palette.Ink.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(20.dp))
     }
 }
 

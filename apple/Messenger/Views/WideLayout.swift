@@ -47,7 +47,8 @@ struct CompactPinnedCards: View {
                 .frame(maxWidth: .infinity, minHeight: 112, maxHeight: 112, alignment: .topLeading)
                 .background(Color(rgb: PinnedCard.colour(for: chat, model: model)), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(alignment: .topTrailing) {
-                    ShapeSticker(kind: PinnedCard.shape(for: chat, model: model), size: 38, delay: 0.1 + Double(i) * 0.05).padding(8)
+                    let icon = PinnedCard.icon(for: chat, model: model)
+                    CardSticker(icon: icon, size: 38, delay: 0.1 + Double(i) * 0.05).padding(8).id(icon)
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if chat.unreadForUs > 0 { MentionBadge(count: Int(chat.unreadForUs)).padding(10) }
@@ -58,7 +59,7 @@ struct CompactPinnedCards: View {
                     }
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                .onTapGesture { open(chat) }
+                .opensUnlessHeld(held) { open(chat) }
                 .chatActions(chat, confirm: $confirm, held: $held)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)

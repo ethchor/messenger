@@ -3,8 +3,12 @@
 //! Off until they're turned on, on each device. Whoever writes a link makes
 //! its preview: their device reads the page (`pages.rs`) and sends what it
 //! says along in the message, encrypted like the rest. So the site sees
-//! their internet address and nobody else's; the people who get the message
-//! contact it only when they open the link.
+//! their internet address, and not that of the people who get the message.
+//!
+//! When a message comes without one, the reader's device makes it, if
+//! previews are on there: only for the sites in `sites.rs`, and it contacts
+//! nothing else for it. On a site of their own, whoever sends a link could
+//! see when it's read and from which address; YouTube doesn't tell them.
 //!
 //! What arrives is the sender's word for what's behind a link. It's shown
 //! only for a link that's in the text and always with the site's address,
@@ -23,7 +27,7 @@ use crate::{
     formatting,
     links::{self, Link},
     pages::{self, words, Web, MAX_DESCRIPTION, MAX_TITLE},
-    sites::{Address, Site},
+    sites::{for_a_reader, Address, Site},
     store,
 };
 
@@ -102,19 +106,48 @@ impl Client {
         if link_to_preview(url).as_deref() != Some(url) {
             return Err(Error::InvalidInput("not a link".into()));
         }
-        let web = Web::new();
-        let page = pages::read(url, &|address, want| web.get(address, want)).unwrap_or_else(|e| {
-            log::info!("no preview: {e}");
-            None
-        });
-        let mut preview = link_from_address(url);
-        let Some(page) = page else {
-            return Ok(LinkDraft { preview, picture: None });
+        Ok(draft(url, read(url, &Web::new())))
+    }
+
+    /// Reads the page behind the link in a message that came without a
+    /// preview: whoever wrote it has them off, or it wasn't read in time.
+    /// Only for the sites in `sites.rs`, and nothing else is contacted for it
+    /// (see `for_a_reader` there, and `Web::known_sites`), so that nobody can
+    /// send a link to learn when it's read, or where. Not for a message that
+    /// vanishes. `None` when there's nothing to read, or nothing was found.
+    pub fn read_link_of(&self, conversation_id: &str, message_id: &str) -> Result<Option<LinkDraft>> {
+        let conversation = self.chat_id(conversation_id)?;
+        let content_id = parse_id(message_id)?;
+        let text = {
+            let state = self.lock()?;
+            if !on(&state.conn)? || of_message(&state.conn, &conversation, &content_id)?.is_some() {
+                return Ok(None);
+            }
+            store::forwardable_text(&state.conn, &conversation, &content_id)?
         };
-        preview.title = page.title;
-        preview.description = page.description;
-        preview.from_page = true;
-        Ok(LinkDraft { preview, picture: page.picture })
+        // The one the message shows (see `shown`).
+        let link = text.and_then(|text| links_in(&text).into_iter().next()).map(|link| link.address);
+        let Some((url, address)) = link.and_then(|url| for_a_reader(&url).map(|address| (url, address))) else {
+            return Ok(None);
+        };
+        let found = draft(&url, read(&address, &Web::known_sites()));
+        Ok(Some(found).filter(|draft| draft.preview.from_page))
+    }
+
+    /// Keeps what `read_link_of` found with its message, on this device only.
+    /// The picture is a small JPEG by now.
+    pub fn keep_preview(&self, conversation_id: &str, message_id: &str, preview: NewPreview) -> Result<()> {
+        let conversation = self.chat_id(conversation_id)?;
+        let content_id = parse_id(message_id)?;
+        let state = self.lock()?;
+        // It may have been edited or deleted in the meantime.
+        let Some(text) = store::forwardable_text(&state.conn, &conversation, &content_id)? else {
+            return Ok(());
+        };
+        if let Some(preview) = to_send(&state.conn, &text, Some(preview))? {
+            keep(&state.conn, &conversation, &content_id, &text, Some(&preview))?;
+        }
+        Ok(())
     }
 
     /// The picture of a message's preview, a small JPEG.
@@ -129,6 +162,25 @@ impl Client {
         );
         Ok(picture.optional()?.flatten())
     }
+}
+
+fn read(address: &str, web: &Web) -> Option<pages::Page> {
+    pages::read(address, &|address, want| web.get(address, want)).unwrap_or_else(|e| {
+        log::info!("no preview: {e}");
+        None
+    })
+}
+
+/// What was found behind `url`, or what its address tells if that's nothing.
+fn draft(url: &str, page: Option<pages::Page>) -> LinkDraft {
+    let mut preview = link_from_address(url);
+    let Some(page) = page else {
+        return LinkDraft { preview, picture: None };
+    };
+    preview.title = page.title;
+    preview.description = page.description;
+    preview.from_page = true;
+    LinkDraft { preview, picture: page.picture }
 }
 
 pub(crate) fn on(conn: &Connection) -> Result<bool> {

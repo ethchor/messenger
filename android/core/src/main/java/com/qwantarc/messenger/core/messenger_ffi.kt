@@ -781,6 +781,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_join_call(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_keep_preview(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_keywords(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation(
@@ -829,6 +831,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_read_link(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_read_link_of(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_recover(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo(
@@ -876,6 +880,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_connector(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_icon(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_link_previews(
     ): Int
@@ -1039,6 +1045,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_join_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_keep_preview(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`preview`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_keywords(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_leave_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1087,6 +1095,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_read_link(`ptr`: Long,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_read_link_of(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_recover(`ptr`: Long,`username`: RustBuffer.ByValue,`recoveryKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_refresh_profile_photo(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1134,6 +1144,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_connector(`ptr`: Long,`id`: RustBuffer.ByValue,`chats`: RustBuffer.ByValue,`maySend`: Byte,`withEarlier`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_icon(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`icon`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_link_previews(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1493,6 +1505,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_join_call() and 0xFFFF) != 44671) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_keep_preview() and 0xFFFF) != 16332) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_keywords() and 0xFFFF) != 16947) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1565,6 +1580,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_read_link() and 0xFFFF) != 26327) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_read_link_of() and 0xFFFF) != 52911) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_recover() and 0xFFFF) != 2511) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1635,6 +1653,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() and 0xFFFF) != 13900) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_icon() and 0xFFFF) != 51862) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_link_previews() and 0xFFFF) != 60380) {
@@ -2418,6 +2439,11 @@ public interface MessengerClientInterface {
     fun `joinCall`(`callId`: kotlin.String)
     
     /**
+     * Keeps what `read_link_of` found with its message, on this device only.
+     */
+    fun `keepPreview`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `preview`: NewPreview)
+    
+    /**
      * Words that count as a mention of us in a group. Only our own devices
      * know them.
      */
@@ -2525,6 +2551,15 @@ public interface MessengerClientInterface {
      * while previews are off.
      */
     fun `readLink`(`url`: kotlin.String): LinkDraft
+    
+    /**
+     * Reads the page behind the link in a message that came without a
+     * preview. Only for well-known sites, and nothing else is contacted: a
+     * site of the sender's own could tell when it's read, and where. As slow
+     * as `read_link`. `None` when there's nothing to read, nothing was
+     * found, or previews are off.
+     */
+    fun `readLinkOf`(`conversationId`: kotlin.String, `messageId`: kotlin.String): LinkDraft?
     
     fun `recover`(`username`: kotlin.String, `recoveryKey`: kotlin.String): AccountInfo
     
@@ -2648,6 +2683,13 @@ public interface MessengerClientInterface {
      * that's no longer in `chats` is erased from its computer.
      */
     fun `setConnector`(`id`: kotlin.String, `chats`: List<kotlin.String>, `maySend`: kotlin.Boolean, `withEarlier`: kotlin.Boolean)
+    
+    /**
+     * Picks what's drawn on a chat's card while it's pinned, here and on our
+     * other devices: the name of one of the app's drawings, or an emoji.
+     * Nil leaves it to the app.
+     */
+    fun `setIcon`(`conversationId`: kotlin.String, `icon`: kotlin.String?)
     
     fun `setLinkPreviews`(`on`: kotlin.Boolean)
     
@@ -3616,6 +3658,25 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Keeps what `read_link_of` found with its message, on this device only.
+     */
+    @Throws(MessengerException::class)override fun `keepPreview`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `preview`: NewPreview)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_keep_preview(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),
+        FfiConverterTypeNewPreview.lower(`preview`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Words that count as a mention of us in a group. Only our own devices
      * know them.
      */
@@ -4017,6 +4078,29 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterString.lower(`url`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Reads the page behind the link in a message that came without a
+     * preview. Only for well-known sites, and nothing else is contacted: a
+     * site of the sender's own could tell when it's read, and where. As slow
+     * as `read_link`. `None` when there's nothing to read, nothing was
+     * found, or previews are off.
+     */
+    @Throws(MessengerException::class)override fun `readLinkOf`(`conversationId`: kotlin.String, `messageId`: kotlin.String): LinkDraft? {
+            return FfiConverterOptionalTypeLinkDraft.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_read_link_of(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),_status)
 }
     }
     )
@@ -4458,6 +4542,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterSequenceString.lower(`chats`),
         FfiConverterBoolean.lower(`maySend`),
         FfiConverterBoolean.lower(`withEarlier`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Picks what's drawn on a chat's card while it's pinned, here and on our
+     * other devices: the name of one of the app's drawings, or an emoji.
+     * Nil leaves it to the app.
+     */
+    @Throws(MessengerException::class)override fun `setIcon`(`conversationId`: kotlin.String, `icon`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_icon(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterOptionalString.lower(`icon`),_status)
 }
     }
     
@@ -5607,6 +5711,12 @@ data class ConversationSummary (
     var `pinned`: kotlin.Boolean
     , 
     /**
+     * What we picked for its card while it's pinned: the name of one of the
+     * app's drawings, or an emoji. Nil: the app picks.
+     */
+    var `icon`: kotlin.String?
+    , 
+    /**
      * In Archived rather than the main list.
      */
     var `archived`: kotlin.Boolean
@@ -5685,6 +5795,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterBoolean.read(buf),
@@ -5713,6 +5824,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.allocationSize(value.`active`) +
             FfiConverterBoolean.allocationSize(value.`leaving`) +
             FfiConverterBoolean.allocationSize(value.`pinned`) +
+            FfiConverterOptionalString.allocationSize(value.`icon`) +
             FfiConverterBoolean.allocationSize(value.`archived`) +
             FfiConverterOptionalLong.allocationSize(value.`mutedUntilMs`) +
             FfiConverterBoolean.allocationSize(value.`locked`) +
@@ -5740,6 +5852,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.write(value.`active`, buf)
             FfiConverterBoolean.write(value.`leaving`, buf)
             FfiConverterBoolean.write(value.`pinned`, buf)
+            FfiConverterOptionalString.write(value.`icon`, buf)
             FfiConverterBoolean.write(value.`archived`, buf)
             FfiConverterOptionalLong.write(value.`mutedUntilMs`, buf)
             FfiConverterBoolean.write(value.`locked`, buf)
@@ -8627,6 +8740,38 @@ public object FfiConverterOptionalTypeCallMedia: FfiConverterRustBuffer<CallMedi
         } else {
             buf.put(1)
             FfiConverterTypeCallMedia.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeLinkDraft: FfiConverterRustBuffer<LinkDraft?> {
+    override fun read(buf: ByteBuffer): LinkDraft? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLinkDraft.read(buf)
+    }
+
+    override fun allocationSize(value: LinkDraft?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLinkDraft.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LinkDraft?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLinkDraft.write(value, buf)
         }
     }
 }

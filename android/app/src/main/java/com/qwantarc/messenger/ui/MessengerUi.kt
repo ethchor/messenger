@@ -1,5 +1,9 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.animation.fadeIn
@@ -21,12 +25,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusRequester
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -156,7 +155,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
         val canGo = timeUp && state.phase != Phase.Starting && state.phase !is Phase.Failed
         LaunchedEffect(canGo) { if (canGo) gone = true }
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalShowToast provides model::showToast, LocalPreviewPicture provides model::previewPicture) {
+            CompositionLocalProvider(LocalShowToast provides model::showToast, LocalPreviewPicture provides model::previewPicture, LocalFillPreview provides model::fillPreview) {
                 AsksBeforeLinks(model) { Screens(state, model, lock, onTurnOnLock) }
                 // Once, before the system asks: what notifications mean here.
                 val context = LocalContext.current
@@ -348,37 +347,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // The big title, the round buttons, and the filter chips.
             if (searching) {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        Modifier.weight(1f).height(46.dp).clip(CircleShape).background(t.surface).border(1.5.dp, t.text, CircleShape).padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Glyphs.Search, contentDescription = null, tint = t.secondary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(1f)) {
-                            if (query.isEmpty()) Text("Search names", fontSize = 16.sp, color = t.secondary)
-                            BasicTextField(
-                                value = query,
-                                onValueChange = { query = it },
-                                singleLine = true,
-                                textStyle = TextStyle(fontSize = 16.sp, color = t.text),
-                                cursorBrush = SolidColor(t.text),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                                modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search chats" },
-                            )
-                        }
-                    }
-                    Text(
-                        "Cancel", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = t.text,
-                        modifier = Modifier.clickable { searching = false; query = "" }.padding(horizontal = 4.dp, vertical = 12.dp),
-                    )
-                }
+                SearchBar("Search names", query, { query = it }, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp)) { searching = false; query = "" }
             } else Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -905,7 +874,7 @@ private fun fnv1a(text: String): UInt {
     return hash
 }
 
-/** Pinned chats as big coloured cards, each with the shape that says how it's doing. */
+/** Pinned chats as big coloured cards, each with the shape that says how it's doing, or the icon picked for it. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun PinnedCards(
@@ -932,13 +901,16 @@ private fun PinnedCards(
             val live = sharing != null
             val muted = chat.mutedUntilMs != null
             val unread = chat.unread > 0u
-            val shape = when {
-                live -> ShapeKind.Squiggle
-                muted -> ShapeKind.Moon
-                unread -> ShapeKind.Bolt
-                chat.kind == ConversationKind.GROUP -> ShapeKind.Clover
-                else -> ShapeKind.Heart
-            }
+            val picked = CardIcon.of(chat.icon)
+            val icon = picked ?: CardIcon.Drawing(
+                when {
+                    live -> ShapeKind.Squiggle
+                    muted -> ShapeKind.Moon
+                    unread -> ShapeKind.Bolt
+                    chat.kind == ConversationKind.GROUP -> ShapeKind.Clover
+                    else -> ShapeKind.Heart
+                },
+            )
             val last = chat.lastMessage
             val preview = when {
                 chat.locked -> "Locked chat"
@@ -956,10 +928,10 @@ private fun PinnedCards(
                         .clip(RoundedCornerShape(26.dp))
                         .background(bg)
                         .combinedClickable(onClick = { onOpen(chat) }, onLongClick = { onLongClick(chat) })
-                        .semantics(mergeDescendants = true) { contentDescription = state.profiles.nameOf(chat) + (if (unread) ", ${chat.unread} unread" else "") + (if (chat.unreadForUs > 0u) ", ${chat.unreadForUs} for you" else "") + ". " + preview },
+                        .semantics(mergeDescendants = true) { contentDescription = state.profiles.nameOf(chat) + (if (unread) ", ${chat.unread} unread" else "") + (if (chat.unreadForUs > 0u) ", ${chat.unreadForUs} for you" else "") + (if (muted) ", muted" else "") + ". " + preview },
                 ) {
-                    key(shape) {
-                        ShapeSticker(shape, Modifier.align(Alignment.TopEnd).padding(10.dp), size = 58.dp, delayMs = 150 + i * 80, phase = i * -0.7f)
+                    key(icon) {
+                        CardSticker(icon, Modifier.align(Alignment.TopEnd).padding(10.dp), size = 58.dp, delayMs = 150 + i * 80, phase = i * -0.7f)
                     }
                     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                         Box {
@@ -983,13 +955,21 @@ private fun PinnedCards(
                                 Spacer(Modifier.width(5.dp))
                                 Text(liveAwayText(sharing, me), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
                             }
+                            // The moon says a chat is muted. With another icon, a small bell does.
+                            val bell = muted && picked != null
                             Text(
                                 buildAnnotatedString {
+                                    if (bell) { appendInlineContent("bell"); append(" ") }
                                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(shortTime(chat.lastActivityMs)) }
                                     append(" · $preview")
                                 },
                                 fontSize = 13.5.sp, lineHeight = 17.sp, color = Palette.Ink.copy(alpha = 0.82f),
                                 maxLines = if (live) 1 else 2, overflow = TextOverflow.Ellipsis,
+                                inlineContent = mapOf(
+                                    "bell" to InlineTextContent(Placeholder(13.sp, 13.sp, PlaceholderVerticalAlign.TextCenter)) {
+                                        Icon(Glyphs.BellSlash, contentDescription = null, tint = Palette.Ink.copy(alpha = 0.82f), modifier = Modifier.fillMaxSize())
+                                    },
+                                ),
                             )
                         }
                     }

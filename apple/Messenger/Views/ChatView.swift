@@ -15,6 +15,16 @@ struct ChatView: View {
     @Environment(Appearance.self) private var appearance
     let conversationId: String
 
+    /// The iPhone since iOS 26: the messages go up under the header, which is
+    /// glass. Elsewhere they're on a sheet, with the header above it.
+    private var underGlass: Bool {
+        if #available(iOS 26, *) { return !wideChat }
+        return false
+    }
+    /// How wide the chat is, and who's in the group: for the header.
+    @State private var width: CGFloat = 390
+    @State private var people: String?
+
     @State private var draft = ""
     @State private var replyTo: MessageView?
     @State private var editing: MessageView?
@@ -133,7 +143,7 @@ struct ChatView: View {
     /// The messages, with the vanish pull at their end.
     private var messageList: some View {
         ScrollViewReader { proxy in
-            MessageScroll(onTap: { tray.panel = nil }) {
+            MessageScroll(ownTopFade: underGlass, onTap: { tray.panel = nil }) {
                 LazyVStack(spacing: 0) {
                     let fold = VanishFold(messages)
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
@@ -230,6 +240,9 @@ struct ChatView: View {
         // Letting go of a link after holding its message doesn't open it: the
         // message's own menu is there.
         .asksBeforeLinks(active: held == nil)
+        .overlay(alignment: .top) {
+            if underGlass { MessagesFadeUnderHeader(ground: inVanish ? Palette.vanishSheet : Palette.chatSheet) }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if inVanish {
                 VanishBanner { Task { await model.setVanishMode(conversationId, false) } }
@@ -246,6 +259,7 @@ struct ChatView: View {
                 }
                 composer
             }
+            .messagesFadeBehind(into: inVanish ? Palette.vanishSheet : Palette.chatSheet)
             .animation(.easeInOut(duration: 0.2), value: typingNames)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { end.bottom = $0 }
         }
@@ -266,14 +280,14 @@ struct ChatView: View {
                     )
                 }
             }
-            .ignoresSafeArea(edges: .bottom)
+            .ignoresSafeArea(edges: underGlass ? .all : .bottom)
         }
         // Messages scrolled up go under the sheet's rounded top, not past it.
         .mask {
-            UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
-                .ignoresSafeArea(edges: .bottom)
+            UnevenRoundedRectangle(topLeadingRadius: underGlass ? 0 : 30, topTrailingRadius: underGlass ? 0 : 30, style: .continuous)
+                .ignoresSafeArea(edges: underGlass ? .all : .bottom)
         }
-        .padding(.top, 6)
+        .padding(.top, underGlass ? 0 : 6)
         // Wide screens: the sheet sits in from the edges, as designed.
         .padding(.horizontal, wideChat ? 16 : 0)
     }
@@ -344,23 +358,35 @@ struct ChatView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarColorScheme(underGlass && !inVanish ? nil : .dark, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .task(id: conversation?.memberCount) { people = await model.people(in: conversationId) }
         #endif
         .toolbar {
             // As designed: by the back button, not in the middle.
             ChatHeaderItem {
-                ChatHeader(conversation: conversation, typing: !typingNames.isEmpty) { showInfo = true }
-                    // Its own size, so the status line isn't cut short.
-                    .fixedSize()
-                    .environment(\.colorScheme, .dark)
+                if underGlass {
+                    // What the back button and the call buttons leave. Room for
+                    // those is kept from the start: they come a moment later,
+                    // and where a long name took it they'd be put away in a
+                    // menu.
+                    AtMost(width: width - (conversation?.kind == .group ? 180 : 212)) {
+                        ChatHeader(conversation: conversation, typing: !typingNames.isEmpty, people: people, pill: true) { showInfo = true }
+                    }
+                } else {
+                    ChatHeader(conversation: conversation, typing: !typingNames.isEmpty) { showInfo = true }
+                        // Its own size, so the status line isn't cut short.
+                        .fixedSize()
+                        .environment(\.colorScheme, .dark)
+                }
             }
             #if os(iOS)
             // The header names the chat; nothing in the middle as well.
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             #endif
             if canCall {
-                CallButtonItems(name: chatName, call: call)
+                CallButtonItems(name: chatName, isGroup: conversation?.kind == .group, tint: underGlass ? Palette.text : nil, call: call)
             }
             #if os(macOS)
             DetailsButtonItem { showInfo.toggle() }
@@ -599,6 +625,9 @@ extension MessageView: Identifiable {}
 /// above it would become an inset, which macOS 27 covers like the toolbar,
 /// hiding the messages under it.
 struct MessageScroll<Content: View>: View {
+    /// Messages fade under the header (`MessagesFadeUnderHeader`), so the
+    /// system isn't to add its own blur: that one ends in a line.
+    var ownTopFade = false
     /// A tap on the chat, which puts away what's open under the composer.
     var onTap: () -> Void = {}
     @ViewBuilder var content: Content
@@ -611,6 +640,7 @@ struct MessageScroll<Content: View>: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .defaultScrollAnchor(.bottom)
+        .modifier(NoTopBlur(on: ownTopFade))
         #if os(iOS)
         // The keyboard follows a drag down the chat and goes; a tap on the
         // chat (not in the field) puts it away too.
@@ -620,6 +650,18 @@ struct MessageScroll<Content: View>: View {
             onTap()
         })
         #endif
+    }
+}
+
+private struct NoTopBlur: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            content.scrollEdgeEffectHidden(on, for: .top)
+        } else {
+            content
+        }
     }
 }
 
@@ -639,9 +681,11 @@ final class ChatEnd {
     var bottom: CGFloat = 0
 }
 
-/// Keeps the end of a chat in sight as what's under it grows: a longer text,
-/// files, the keyboard, or the card that takes its place.
+/// Keeps the end of a chat in sight as what's under it grows (a longer text,
+/// files, the keyboard, or the card that takes its place), and as a message
+/// gets its link's preview.
 struct StaysAtEnd: ViewModifier {
+    @Environment(AppModel.self) private var model
     let end: ChatEnd
     let scroll: () -> Void
     @State private var settling: Task<Void, Never>?
@@ -649,15 +693,20 @@ struct StaysAtEnd: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: end.bottom) { before, now in
-                guard now < before, end.inSight || Date.now.timeIntervalSince(end.left) < 0.5 else { return }
-                withAnimation(.easeOut(duration: 0.2)) { scroll() }
-                // Again once it has stopped growing, with its real room.
-                settling?.cancel()
-                settling = Task {
-                    try? await Task.sleep(for: .milliseconds(350))
-                    if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { scroll() } }
-                }
+                if now < before { stay() }
             }
+            .onChange(of: model.previewsFilled) { stay() }
+    }
+
+    private func stay() {
+        guard end.inSight || Date.now.timeIntervalSince(end.left) < 0.5 else { return }
+        withAnimation(.easeOut(duration: 0.2)) { scroll() }
+        // Again once it has stopped growing, with its real room.
+        settling?.cancel()
+        settling = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { scroll() } }
+        }
     }
 }
 
@@ -925,6 +974,7 @@ struct MessageRow: View {
                     .padding(.horizontal, -9)
                     .padding(.top, message.replyTo != nil || message.forwarded ? 0 : -3)
                     .padding(.bottom, 2)
+                    .task(id: message.id) { model.fillPreview(of: message, in: conversationId) }
             }
             if message.deleted || !message.text.isEmpty {
                 // Not selectable: selecting text takes the long press (and
@@ -1409,8 +1459,9 @@ final class VanishLatch {
 
 /// The top of a chat: their stamp, their name in display type, and what
 /// they're doing. Tapping it opens the chat's details.
-/// The chat's header in the toolbar: leading, beside the back button, and
-/// without the glass capsule toolbar items get on iOS 26 and macOS 26.
+/// The chat's header in the toolbar: leading, beside the back button. The
+/// glass capsule toolbar items get since iOS 26 and macOS 26 is for the
+/// iPhone, where the messages go by under it.
 #if os(macOS)
 /// Chat details, at the far end of the toolbar.
 struct DetailsButtonItem: ToolbarContent {
@@ -1435,17 +1486,45 @@ struct DetailsButtonItem: ToolbarContent {
 /// Call the other person, or everyone in a group, at the far end of the toolbar.
 struct CallButtonItems: ToolbarContent {
     let name: String
+    var isGroup = false
+    /// Like the back button beside them, where they're on glass.
+    var tint: Color?
     let call: (_ video: Bool) -> Void
 
     var body: some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
-            button("Video call \(name)", "video") { call(true) }
-            button("Call \(name)", "phone") { call(false) }
+            #if os(iOS)
+            if isGroup {
+                // One button for both: the names of who's in it need the room.
+                Menu {
+                    Button { call(true) } label: { Label("Video call", systemImage: "video") }
+                    Button { call(false) } label: { Label("Voice call", systemImage: "phone") }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "video")
+                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold))
+                    }
+                }
+                .tint(tint)
+                .accessibilityLabel("Call \(name)")
+            } else {
+                buttons
+            }
+            #else
+            buttons
+            #endif
         }
     }
 
+    @ViewBuilder private var buttons: some View {
+        button("Video call \(name)", "video") { call(true) }
+        button("Call \(name)", "phone") { call(false) }
+    }
+
     private func button(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(label, systemImage: symbol) }.help(label)
+        Button(action: action) { Label(label, systemImage: symbol) }
+            .tint(tint)
+            .help(label)
     }
 }
 
@@ -1468,10 +1547,32 @@ struct ChatHeaderItem<Header: View>: ToolbarContent {
     }
 }
 
+/// As wide as its content, up to a width: a toolbar asks how wide something
+/// wants to be, and takes a long name at its word.
+private struct AtMost: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let own = content.sizeThatFits(.unspecified)
+        return own.width <= width ? own : content.sizeThatFits(ProposedViewSize(width: max(width, 0), height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 struct ChatHeader: View {
     @Environment(AppModel.self) private var model
     let conversation: ConversationSummary?
     let typing: Bool
+    /// The people in a group, for the line under its name.
+    var people: String?
+    /// A pill of glass with a round picture, as on the iPhone. There, what's
+    /// under the name is only what's worth saying: someone's status, or
+    /// nothing at all.
+    var pill = false
     let action: () -> Void
 
     private var name: String { conversation.map { model.name(of: $0) } ?? "" }
@@ -1481,37 +1582,78 @@ struct ChatHeader: View {
         if !model.isOnline { return "Waiting for network" }
         if typing { return "typing…" }
         if conversation.vanishMode { return "Vanish mode" }
-        if conversation.kind == .group { return "Group" }
-        return conversation.active ? "End-to-end encrypted" : "This chat has ended"
+        if conversation.kind == .group { return people ?? "Group" }
+        if !conversation.active { return "This chat has ended" }
+        return pill ? model.status(conversation.title)?.line() ?? "" : "End-to-end encrypted"
     }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                if let conversation {
-                    Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: 40, stamp: true)
+            if pill {
+                words
+                    // Room for the picture, and after the name.
+                    .padding(.leading, 4 + 36 + 7)
+                    .padding(.trailing, 16)
+                    .frame(height: 44)
+                    .modifier(GlassPill())
+                    // On the glass, not in it: glass brightens what's in it,
+                    // and a photo would come out pale.
+                    .overlay(alignment: .leading) { picture(36).padding(.leading, 4) }
+                    // The toolbar leaves 12 after the back button.
+                    .padding(.leading, -4)
+                    .contentShape(Capsule())
+            } else {
+                HStack(spacing: 10) {
+                    picture(40)
+                    words
                 }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(name)
-                        .font(.display(19))
-                        .displayTracking(19)
-                        .lineLimit(1)
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(typing ? Color(light: 0x2E9E5B, dark: 0x5DD08A) : Palette.secondary)
-                        .lineLimit(1)
-                        .contentTransition(.opacity)
-                }
+                .contentShape(Rectangle())
             }
-            .foregroundStyle(Palette.text)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(name.isEmpty ? "Chat" : name), \(status). Details")
+        .accessibilityLabel([name.isEmpty ? "Chat" : name, status].filter { !$0.isEmpty }.joined(separator: ", ") + ". Details")
         .animation(.easeOut(duration: 0.2), value: typing)
+    }
+
+    @ViewBuilder private func picture(_ size: CGFloat) -> some View {
+        if let conversation {
+            Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: size, stamp: !pill)
+        }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name)
+                .font(.display(pill ? 17 : 19))
+                .displayTracking(pill ? 17 : 19)
+                .lineLimit(1)
+            if !status.isEmpty {
+                Text(status)
+                    .font(pill ? .system(size: 12.5) : .caption)
+                    .foregroundStyle(typing ? Color(light: 0x2E9E5B, dark: 0x5DD08A) : pill ? Palette.text.opacity(0.75) : Palette.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.opacity)
+            }
+        }
+        .foregroundStyle(Palette.text)
     }
 }
 
+/// The glass under a chat's name. Its own, not the toolbar's, which leaves no
+/// room after the name.
+private struct GlassPill: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            content.background(.regularMaterial, in: Capsule())
+        }
+        #else
+        content
+        #endif
+    }
+}
 
 /// Five hearts that float up and out from the middle of a bubble, then go.
 struct HeartBurst: View {
@@ -1594,6 +1736,8 @@ struct MessageHoldOverlay: View {
     let close: () -> Void
 
     @State private var shown = false
+    /// The words are there to choose from, instead of the actions.
+    @State private var selecting = false
     private static let quick = ["❤️", "😂", "👍", "😮", "😢", "🙏"]
 
     private var dark: Bool { scheme == .dark }
@@ -1623,11 +1767,8 @@ struct MessageHoldOverlay: View {
             .accessibilityLabel("Close message menu")
 
             VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 10) {
-                reactionPill
-                (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16), color: onBubble))
-                    .font(.system(size: 16))
-                    .lineSpacing(2)
-                    .lineLimit(8)
+                if !selecting { reactionPill.transition(.opacity) }
+                words
                     .foregroundStyle(onBubble)
                     .padding(.vertical, 9)
                     .padding(.horizontal, 12)
@@ -1636,13 +1777,32 @@ struct MessageHoldOverlay: View {
                     .frame(maxWidth: 300, alignment: message.outgoing ? .trailing : .leading)
                     .scaleEffect(shown ? 1.02 : 0.94)
                     .animation(.timingCurve(0.2, 0.9, 0.3, 1.2, duration: 0.26), value: shown)
-                actionCard
+                if !selecting { actionCard }
             }
             .frame(maxWidth: .infinity, alignment: message.outgoing ? .trailing : .leading)
             .padding(.horizontal, 14)
             .padding(.top, 170)
         }
         .onAppear { shown = true }
+    }
+
+    @ViewBuilder private var words: some View {
+        #if os(iOS)
+        if selecting {
+            SelectableWords(text: message.selectable(model, color: UIColor(onBubble)), tint: UIColor(onBubble))
+        } else {
+            shortWords
+        }
+        #else
+        shortWords
+        #endif
+    }
+
+    private var shortWords: some View {
+        (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16), color: onBubble))
+            .font(.system(size: 16))
+            .lineSpacing(2)
+            .lineLimit(8)
     }
 
     private var reactionPill: some View {
@@ -1702,6 +1862,9 @@ struct MessageHoldOverlay: View {
                     Clipboard.copy(message.text)
                     model.showToast("Copied")
                 }
+                row("Select text", "selection.pin.in.out", closes: false) {
+                    withAnimation(.easeOut(duration: 0.2)) { selecting = true }
+                }
             }
             if !message.vanish && !message.system {
                 row("Forward", "arrowshape.turn.up.right") { forward() }
@@ -1723,9 +1886,9 @@ struct MessageHoldOverlay: View {
         .animation(.timingCurve(0.2, 0.9, 0.3, 1.1, duration: 0.24), value: shown)
     }
 
-    private func row(_ title: String, _ symbol: String, danger: Bool = false, last: Bool = false, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, _ symbol: String, danger: Bool = false, last: Bool = false, closes: Bool = true, action: @escaping () -> Void) -> some View {
         Button {
-            close()
+            if closes { close() }
             action()
         } label: {
             HStack {

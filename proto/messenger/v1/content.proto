@@ -160,6 +160,9 @@ message Setting {
     // Part of how we appear to others: `item` is which part, a byte (see
     // core's profile.rs). `value` is a Profile with only that part in it.
     PROFILE = 5;
+    // What's drawn on a chat's card while it's pinned: `item` is the chat's
+    // id; `value` is the name of one of the apps' drawings, or an emoji.
+    ICON = 6;
   }
   Kind kind = 1;
   bytes item = 2;

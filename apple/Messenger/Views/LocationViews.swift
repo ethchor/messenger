@@ -190,23 +190,28 @@ struct PeopleMapView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Map").font(.display(30)).displayTracking(30).foregroundStyle(Palette.text).lineLimit(1)
                         Text("Only the people you share with see where you are")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Palette.secondary)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Palette.text.opacity(0.8))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.top, 6)
                     .padding(.bottom, 14)
-                    // Light enough that the map shows through, under the
-                    // status bar too; just enough to keep the title readable.
+                    // Blurred behind the words, so that the names on the map
+                    // don't run through them, and clear just below.
                     .background {
-                        LinearGradient(
-                            stops: [.init(color: Palette.home.opacity(0.7), location: 0),
-                                    .init(color: Palette.home.opacity(0.45), location: 0.6),
-                                    .init(color: Palette.home.opacity(0), location: 1)],
-                            startPoint: .top, endPoint: .bottom
-                        )
-                        .ignoresSafeArea()
+                        Rectangle()
+                            .fill(.regularMaterial)
+                            .overlay(Palette.home.opacity(0.4))
+                            .mask {
+                                VStack(spacing: 0) {
+                                    Color.black
+                                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 32)
+                                }
+                            }
+                            .padding(.bottom, -20)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
                     }
                 }
             }
