@@ -194,9 +194,10 @@ struct MentionPicker: View {
 
 @MainActor
 extension MessageView {
-    /// The text, with its mentions bold and what's for us bolder and on
-    /// marigold. A mention shows the name we know the person by.
-    func words(_ model: AppModel, font: Font = .body) -> Text {
+    /// The text, with its mentions bold, what's for us bolder and on marigold,
+    /// and its links underlined. A mention shows the name we know the person
+    /// by.
+    func words(_ model: AppModel, font: Font = .body, opensLinks: Bool = true) -> Text {
         guard !runs.isEmpty else { return Text(text) }
         var whole = AttributedString()
         for run in runs {
@@ -208,14 +209,25 @@ extension MessageView {
             } else if run.mention != nil {
                 piece.font = font.weight(.semibold)
             }
+            if let link = run.link {
+                piece.underlineStyle = .single
+                // No language: the system would hyphenate a long address, and
+                // the hyphen looks like part of it.
+                piece.languageIdentifier = "zxx"
+                if opensLinks { piece.link = URL(string: link) }
+            }
             whole.append(piece)
         }
         return Text(whole)
     }
 
-    /// The text as it's read out: a mention is the person's name.
+    /// The text as it's read out: a mention is the person's name, a link the
+    /// site it goes to.
     func spokenWords(_ model: AppModel) -> String {
-        runs.isEmpty ? text : runs.map { run in run.mention.map { model.name($0) } ?? run.text }.joined()
+        runs.isEmpty ? text : runs.map { run in
+            if let site = run.link.flatMap({ URL(string: $0)?.host() }) { return "link to \(site)" }
+            return run.mention.map { model.name($0) } ?? run.text
+        }.joined()
     }
 }
 

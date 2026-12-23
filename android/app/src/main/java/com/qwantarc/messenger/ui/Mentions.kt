@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -179,29 +180,38 @@ internal fun NotifyAllDialog(people: Int, onSend: () -> Unit, onDismiss: () -> U
 // ---- in a message ----
 
 /**
- * The text, with its mentions bold and what's for us bolder and on marigold.
- * A mention shows the name we know the person by.
+ * The text, with its mentions bold, what's for us bolder and on marigold, and
+ * its links underlined. A mention shows the name we know the person by.
  */
 internal fun MessageView.words(profiles: Profiles): AnnotatedString {
     if (runs.isEmpty()) return AnnotatedString(text)
     return buildAnnotatedString {
         for (run in runs) {
+            val start = length
             val piece = run.mention?.let { "@" + profiles.nameOf(it) } ?: run.text
             when {
                 run.forUs -> withStyle(SpanStyle(fontWeight = FontWeight.ExtraBold, color = Palette.Ink, background = Palette.Marigold)) { append(piece) }
                 run.mention != null -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(piece) }
                 else -> append(piece)
             }
+            run.link?.let { link ->
+                addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, length)
+                addStringAnnotation(LINK, link, start, length)
+            }
         }
     }
 }
 
-/** For TalkBack: a mention is read as the person's name. */
+/** For TalkBack: a mention is read as the person's name, a link as the site it goes to. */
 internal fun Modifier.spokenWords(message: MessageView, profiles: Profiles): Modifier =
     if (message.runs.isEmpty()) {
         this
     } else {
-        semantics { contentDescription = message.runs.joinToString("") { run -> run.mention?.let { profiles.nameOf(it) } ?: run.text } }
+        semantics {
+            contentDescription = message.runs.joinToString("") { run ->
+                run.link?.let { "link to ${siteOf(it)}" } ?: run.mention?.let { profiles.nameOf(it) } ?: run.text
+            }
+        }
     }
 
 // ---- on a chat ----

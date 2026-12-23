@@ -217,6 +217,9 @@ struct ChatView: View {
     /// The sheet: the messages, the composer, and the chat's paper.
     private var sheet: some View {
         messageList
+        // Letting go of a link after holding its message doesn't open it: the
+        // message's own menu is there.
+        .environment(\.openURL, OpenURLAction { _ in held == nil ? .systemAction : .discarded })
         .safeAreaInset(edge: .top, spacing: 0) {
             if inVanish {
                 VanishBanner { Task { await model.setVanishMode(conversationId, false) } }
@@ -881,7 +884,7 @@ struct MessageRow: View {
                 if message.deleted {
                     Text("Message deleted").italic()
                 } else {
-                    message.words(model).accessibilityLabel(message.spokenWords(model))
+                    MessageWords(message: message, color: message.outgoing ? appearance.ink.onBubble : Palette.text)
                 }
             }
             if !timeOnPictures {
@@ -1572,7 +1575,7 @@ struct MessageHoldOverlay: View {
 
             VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 10) {
                 reactionPill
-                (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16)))
+                (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16), opensLinks: false))
                     .font(.system(size: 16))
                     .lineSpacing(2)
                     .lineLimit(8)

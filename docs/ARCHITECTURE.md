@@ -125,6 +125,12 @@ What people say about themselves (a picture, a name, pronouns, what they do, a s
 - A name takes the place of the username on screen and nowhere else. `names.rs` decides what shows, and adds the username where a name could be somebody else's. A notice in a chat ("maya added sam") keeps the usernames, marked, so it reads with whatever they're called now.
 - A photo is an encrypted file like any other. Those go after 30 days on the server, so a device of ours puts it up again every two weeks.
 
+## Links
+
+- Links aren't sent as anything special: each device finds them in the text it shows (`links.rs`). They open in the site's own app, or in the browser. Nothing is fetched before someone taps.
+- Only `http` and `https`, and `https` where the text doesn't say. An address written without either counts when its ending is a common one ("youtube.com", "wa.me/…"), so file names and "ok.in" don't.
+- A link opens the address you can read. Text with characters that hide or turn around what's written has no links, and neither does a site's name that mixes in letters from another alphabet, or anything that looks like an email address or a sign-in inside an address.
+
 ## Files
 
 Photos, videos, voice notes and other files travel outside MLS, as encrypted blobs on the server; the message that carries them holds what's needed to fetch and open them.
