@@ -48,7 +48,7 @@ class CallService : Service() {
         if (!watching) {
             watching = true
             scope.launch {
-                Calls.ongoing.distinctUntilChangedBy { it?.call?.state }.collect { call ->
+                Calls.ongoing.distinctUntilChangedBy { it?.call?.run { state to video } }.collect { call ->
                     if (call == null) {
                         stopSelf()
                     } else if (Notifier.allowed(this@CallService)) {

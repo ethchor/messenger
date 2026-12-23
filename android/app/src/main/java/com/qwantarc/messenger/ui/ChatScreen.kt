@@ -132,10 +132,12 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.AttachmentRef
 import com.qwantarc.messenger.LocationSharingService
 import com.qwantarc.messenger.UiState
+import com.qwantarc.messenger.calls.Calls
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentView
 import com.qwantarc.messenger.core.ConversationKind
@@ -236,8 +238,15 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val typingNames = state.typing[conversationId].orEmpty()
     val callActions = LocalCallActions.current
     // Someone whose app takes no calls yet: the core says so when it's tried.
-    val canCall = state.callsOffered && canSend && conversation?.kind == ConversationKind.DIRECT && !conversation.blocked
-    val onCall: (() -> Unit)? = if (canCall && callActions != null) ({ callActions.call(conversationId) }) else null
+    val canCall = state.callsOffered && canSend && conversation != null && !conversation.blocked
+    val callsElsewhere by Calls.elsewhere.collectAsStateWithLifecycle()
+    val goingOn = callsElsewhere[conversationId]
+    // Set to whether it's with video: a call that waits for a yes, since it
+    // rings a whole group.
+    var ringEveryone by remember { mutableStateOf<Boolean?>(null) }
+    val onCall: ((Boolean) -> Unit)? = if (!canCall || callActions == null) null else { video ->
+        if (conversation?.kind == ConversationKind.GROUP && goingOn == null) ringEveryone = video else callActions.call(conversationId, video)
+    }
 
     BackHandler { model.closeConversation() }
     LaunchedEffect(state.messages.size) {
@@ -301,6 +310,12 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 MessengerTheme(appearance, systemBars = false) {
                     ChatHeader(conversation, typing = typingNames.isNotEmpty(), online = state.online, onBack = model::closeConversation, onCall = onCall) { showInfo = true }
                 }
+            }
+            androidx.compose.animation.AnimatedVisibility(goingOn != null && state.callsOffered) {
+                // What it showed last, while it folds away.
+                var last by remember { mutableStateOf(goingOn) }
+                if (goingOn != null) last = goingOn
+                last?.let { call -> GoingOn(call) { callActions?.call(conversationId, call.video) } }
             }
             androidx.compose.animation.AnimatedVisibility(!state.online) {
                 Row(
@@ -520,6 +535,21 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
+    }
+
+    ringEveryone?.let { video ->
+        AlertDialog(
+            onDismissRequest = { ringEveryone = null },
+            title = { Text("Call everyone in ${conversation?.title ?: "this group"}?") },
+            text = { Text("It rings for everyone who hasn't muted the group.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    ringEveryone = null
+                    callActions?.call(conversationId, video)
+                }) { Text(if (video) "Video call" else "Call") }
+            },
+            dismissButton = { TextButton(onClick = { ringEveryone = null }) { Text("Cancel") } },
         )
     }
 
@@ -1566,7 +1596,7 @@ private class VanishPullFeel(density: androidx.compose.ui.unit.Density, private 
  * details. The iPhone app draws the same header (ChatHeader).
  */
 @Composable
-private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, online: Boolean, onBack: () -> Unit, onCall: (() -> Unit)?, onInfo: () -> Unit) {
+private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, online: Boolean, onBack: () -> Unit, onCall: ((video: Boolean) -> Unit)?, onInfo: () -> Unit) {
     val t = tones()
     val status = when {
         conversation == null -> ""
@@ -1611,7 +1641,10 @@ private fun ChatHeader(conversation: ConversationSummary?, typing: Boolean, onli
                 Text(status, fontSize = 12.5.sp, color = if (typing) t.typing else t.secondary, maxLines = 1)
             }
         }
-        if (onCall != null) RoundButton(Glyphs.Phone, "Call ${conversation?.title ?: ""}", size = 42, onClick = onCall)
+        if (onCall != null) {
+            RoundButton(Glyphs.Video, "Video call ${conversation?.title ?: ""}", size = 42) { onCall(true) }
+            RoundButton(Glyphs.Phone, "Call ${conversation?.title ?: ""}", size = 42) { onCall(false) }
+        }
     }
 }
 
