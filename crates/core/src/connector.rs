@@ -592,6 +592,19 @@ fn note_for(conn: &Db, connector: &Known) -> Result<Note> {
     })
 }
 
+/// The request with this hash, among what was left in its mailbox. Anyone who
+/// saw the code could leave something else there, but not with the same hash.
+fn request_among<'a>(
+    crypto: &CryptoProvider,
+    hash: &[u8],
+    left: impl IntoIterator<Item = &'a [u8]>,
+) -> Option<Vec<u8>> {
+    let channel = requests(hash);
+    left.into_iter()
+        .filter_map(|payload| channel.open(crypto, payload))
+        .find(|bytes| Sha256::digest(bytes).as_slice() == hash)
+}
+
 impl Client {
     /// Who shows `code`, asking to be let in. Fails if it isn't a
     /// connector's code, or is too old.
@@ -609,18 +622,10 @@ impl Client {
         Ok(hash)
     }
 
-    /// The request with this hash. Anyone who saw the code could leave
-    /// something else there, but not with the same hash.
     fn request_by(&self, hash: &[u8]) -> Result<Request> {
         let old = || Error::InvalidInput("that code is too old; show a new one on the computer".into());
-        let channel = requests(hash);
-        let request = self
-            .look_in(&channel.mailbox, 0)?
-            .into_iter()
-            .flat_map(|batch| batch.messages)
-            .filter_map(|m| channel.open(&self.crypto, &m.payload))
-            .find(|bytes| Sha256::digest(bytes).as_slice() == hash)
-            .ok_or_else(old)?;
+        let left = self.look_in(&requests(hash).mailbox, 0)?.map(|batch| batch.messages).unwrap_or_default();
+        let request = request_among(&self.crypto, hash, left.iter().map(|m| m.payload.as_slice())).ok_or_else(old)?;
         let request: Request = serde_json::from_slice(&request).map_err(|_| {
             Error::InvalidInput("that computer's connector is newer than this app; update the app".into())
         })?;
@@ -1690,4 +1695,44 @@ fn new_invitation(ctx: &Ctx<'_>, link: &mut Link) -> Result<()> {
     link.invitations.push(Invitation { key_package, hash_ref, made_at_ms: ctx.now, replaced_at_ms: None });
     link.used = false;
     Ok(())
+}
+
+/// Connects this database's owner, for the engine's tests, with only `chat`
+/// on its list.
+#[cfg(test)]
+pub(crate) fn connect_for_test(conn: &Db, chat: &[u8]) -> Result<()> {
+    let link = Link {
+        secret: vec![1; 32],
+        connected_at_ms: 1,
+        synced_at_ms: 1,
+        note: Note { v: VERSION, version: 1, chats: vec![hex::encode(chat)], may_send: true, ..Default::default() },
+        notes_to: 0,
+        lost_notes: false,
+        asked_for_note_ms: 0,
+        history: Vec::new(),
+        invitations: Vec::new(),
+        used: false,
+        hello_at_ms: 1,
+        missing: Default::default(),
+    };
+    save_link(conn, &link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Someone who saw the code before we scanned it leaves a request of
+    /// their own under it, to be let in instead.
+    #[test]
+    fn nobody_can_put_another_request_under_a_code() {
+        let crypto = CryptoProvider::new().unwrap();
+        let ours = br#"{"name":"Claude on a Mac"}"#;
+        let hash = Sha256::digest(ours).to_vec();
+        let leave = |request: &[u8]| requests(&hash).seal(&crypto, request).unwrap();
+        let (theirs, ours_left) = (leave(br#"{"name":"Claude on a PC"}"#), leave(ours));
+        let found = |left: &[&[u8]]| request_among(&crypto, &hash, left.iter().copied());
+        assert_eq!(found(&[&[7; 300], &theirs, &ours_left]).unwrap(), ours);
+        assert!(found(&[&[7; 300], &theirs]).is_none());
+    }
 }

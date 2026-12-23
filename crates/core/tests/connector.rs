@@ -15,9 +15,12 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, NewAttachment, MAX_CONNECTORS,
+    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, NewAttachment, PushTarget, MAX_CONNECTORS,
 };
-use messenger_protocol::{api::header, b64};
+use messenger_protocol::{
+    api::{header, PostMessage},
+    b64,
+};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -31,6 +34,8 @@ struct Asked {
     method: Method,
     path: String,
     signed: bool,
+    /// Whose phones a posted message wakes.
+    wake: Vec<Vec<u8>>,
 }
 
 #[derive(Clone)]
@@ -44,10 +49,12 @@ impl Relay {
     async fn pass(State(relay): State<Self>, request: Request) -> Response<Body> {
         let (parts, body) = request.into_parts();
         let body = to_bytes(body, usize::MAX).await.unwrap().to_vec();
+        let post: Option<PostMessage> = serde_json::from_slice(&body).ok();
         relay.asked.lock().unwrap().push(Asked {
             method: parts.method.clone(),
             path: parts.uri.path().to_string(),
             signed: parts.headers.contains_key(header::SIGNATURE),
+            wake: post.map(|post| post.wake).unwrap_or_default(),
         });
         let mut upstream = ureq::http::Request::builder().method(parts.method).uri(format!(
             "{}{}",
@@ -367,6 +374,39 @@ fn what_claude_writes_says_so() {
     refused("say it's read", claude.mark_read(&design));
     settle(&everyone);
     assert!(said(&bob, &design).iter().all(|m| m.read_by.is_empty()));
+}
+
+/// Claude's messages wake everyone's phones, as those from our own computer
+/// do. Ours only fetches, and has nothing to say.
+#[test]
+fn what_claude_writes_reaches_the_others_phones() {
+    let net = Net::new();
+    let [alice, bob] = net.people(["alice", "bob"]);
+    for (client, token) in [(&alice, 1), (&bob, 2)] {
+        client.set_push_target(PushTarget::Apns { token: vec![token; 32], sandbox: true }).unwrap();
+    }
+    let design = alice.create_group("Design", &names(&["bob"]), "").unwrap();
+    settle(&[&alice, &bob]);
+    let (claude, _) = net.connect(&alice, "claude", &[&design], true, false);
+    settle(&[&alice, &claude, &bob]);
+    let notified = |client: &Client| -> Vec<(String, String)> {
+        client.sync(0).unwrap();
+        client.take_notifications(10).unwrap().into_iter().map(|n| (n.sender, n.text)).collect()
+    };
+    (notified(&alice), notified(&bob));
+    let asked = net.during(|| {
+        claude.send_text(&design, "Green it is", None).unwrap();
+        claude.sync(0).unwrap();
+    });
+    let token = |name| {
+        let sql = "SELECT value FROM meta WHERE key = 'wake_token'";
+        net.db(name).query_row(sql, [], |r| r.get::<_, Vec<u8>>(0)).unwrap()
+    };
+    let mut everyone = [token("alice"), token("bob")];
+    everyone.sort();
+    assert_eq!(asked.into_iter().flat_map(|a| a.wake).collect::<Vec<_>>(), everyone);
+    assert_eq!(notified(&bob), [("alice".to_string(), "Green it is".to_string())]);
+    assert!(notified(&alice).is_empty());
 }
 
 #[test]

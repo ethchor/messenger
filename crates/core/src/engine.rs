@@ -1620,7 +1620,7 @@ mod tests {
     use messenger_protocol::{
         api::Envelope,
         auth::device_certificate_payload,
-        v1::{Delete, Edit, Text},
+        v1::{Delete, Edit, Text, VanishMode},
     };
     use openmls::prelude::KeyPackage;
     use openmls_basic_credential::SignatureKeyPair;
@@ -1664,8 +1664,17 @@ mod tests {
 
         /// A device that says it's linked to `self`, vouched for by `voucher`.
         fn linked_by(&self, voucher: &SignatureKeyPair) -> Self {
+            self.let_in(voucher, |_| vec![7; 16])
+        }
+
+        /// A connector that says it's `self`'s, vouched for by `voucher`.
+        fn connector_by(&self, voucher: &SignatureKeyPair) -> Self {
+            self.let_in(voucher, keys::connector_id)
+        }
+
+        fn let_in(&self, voucher: &SignatureKeyPair, id: impl Fn(&[u8]) -> Vec<u8>) -> Self {
             let signer = keys::new_signer().unwrap();
-            let (device_id, intro_inbox) = (vec![7; 16], vec![8; 32]);
+            let (device_id, intro_inbox) = (id(signer.public()), vec![8; 32]);
             let payload =
                 device_certificate_payload(&self.account.account_id, &device_id, signer.public(), &intro_inbox);
             let device = keys::DeviceCert {
@@ -1728,6 +1737,18 @@ mod tests {
 
         fn join(&self, welcome: &[u8]) -> Result<Vec<u8>> {
             self.with(|ctx| savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, welcome)))
+        }
+
+        /// Says something in a chat, whatever its own app would allow.
+        fn say(&self, chat: &[u8], id: u8, body: Body) -> Vec<u8> {
+            let content = Content { id: vec![id; CONTENT_ID_LEN], sent_at_ms: 1, body: Some(body) };
+            let framed = padding::pad(&content.encode_to_vec());
+            self.with(|ctx| {
+                let mut group = group_ops::load_group(ctx.provider, chat)?;
+                let message = group.create_message(ctx.provider, ctx.signer, &framed).map_err(mls)?;
+                message.tls_serialize_detached().map_err(mls)
+            })
+            .unwrap()
         }
 
         /// Reads one message of a chat, as if fetched from the server.
@@ -1798,25 +1819,81 @@ mod tests {
             .unwrap();
         let unread = phone.number("SELECT unread FROM conversations");
 
-        let mut group = fake.with(|ctx| group_ops::load_group(ctx.provider, &chat)).unwrap();
         let bodies = [
             Body::Text(Text { text: "I quit".into(), ..Text::default() }),
             Body::Edit(Edit { target: mine.clone(), text: "I'm out".into(), ..Edit::default() }),
             Body::Delete(Delete { target: mine }),
         ];
         for (seq, body) in (1..).zip(bodies) {
-            let content = Content { id: vec![10 + seq as u8; CONTENT_ID_LEN], sent_at_ms: 1, body: Some(body) };
-            let framed = padding::pad(&content.encode_to_vec());
-            let message = fake
-                .with(|ctx| {
-                    let message = group.create_message(ctx.provider, ctx.signer, &framed).map_err(mls)?;
-                    message.tls_serialize_detached().map_err(mls)
-                })
-                .unwrap();
-            phone.read(&chat, seq, MessageKind::Application, message);
+            phone.read(&chat, seq, MessageKind::Application, fake.say(&chat, 10 + seq as u8, body));
         }
         assert_eq!(phone.number("SELECT outgoing FROM messages WHERE text = 'I quit'"), 0);
         assert_eq!(phone.number("SELECT count(*) FROM messages WHERE text = 'See you there' AND deleted = 0"), 1);
         assert_eq!(phone.number("SELECT unread FROM conversations"), unread + 1);
+    }
+
+    /// Someone who took over the computer Claude runs on has its keys. It's
+    /// still a connector to everyone, and so is what they can do with it.
+    #[test]
+    fn a_connector_brings_nobody_into_anything() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let claude = alice.connector_by(&alice.signer);
+        for (kind, other) in [(Kind::Devices, &alice), (Kind::Group, &alice), (Kind::Group, &bob), (Kind::Direct, &bob)]
+        {
+            assert!(other.join(&claude.invite(kind, other).1).is_err(), "{kind:?}");
+        }
+        // Unlike a linked device.
+        let mac = alice.linked_by(&alice.signer);
+        bob.join(&mac.invite(Kind::Group, &bob).1).unwrap();
+        alice.join(&mac.invite(Kind::Devices, &alice).1).unwrap();
+    }
+
+    #[test]
+    fn a_connector_changes_nothing_that_was_said() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let claude = alice.connector_by(&alice.signer);
+        let (mut group, welcome) = alice.invite(Kind::Direct, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        let (commit, welcome) = alice.add(&mut group, &claude);
+        bob.read(&chat, 1, MessageKind::Commit, commit);
+        connector::connect_for_test(&claude.conn, &chat).unwrap();
+        claude.join(&welcome).unwrap();
+
+        let text = |text: &str| Body::Text(Text { text: text.into(), ..Text::default() });
+        let edit =
+            |text: &str| Body::Edit(Edit { target: vec![20; CONTENT_ID_LEN], text: text.into(), ..Edit::default() });
+        bob.read(&chat, 1, MessageKind::Application, alice.say(&chat, 20, text("At seven")));
+        let bodies = [
+            edit("At nine"),
+            Body::Delete(Delete { target: vec![20; CONTENT_ID_LEN] }),
+            Body::VanishMode(VanishMode { on: true }),
+            text("From Claude"),
+        ];
+        for (seq, body) in (2..).zip(bodies) {
+            bob.read(&chat, seq, MessageKind::Application, claude.say(&chat, 20 + seq as u8, body));
+        }
+        let count = |what: &str| bob.number(&format!("SELECT count(*) FROM messages WHERE {what} AND deleted = 0"));
+        assert_eq!((count("text = 'At seven'"), count("text = 'From Claude'")), (1, 1));
+        assert!(!store::is_vanish(&bob.conn, &chat).unwrap());
+        // Unlike a device of hers.
+        bob.read(&chat, 6, MessageKind::Application, alice.say(&chat, 30, edit("At eight")));
+        assert_eq!(count("text = 'At eight'"), 1);
+    }
+
+    /// Anyone can make keys and give them a connector's id, and our name.
+    #[test]
+    fn a_connector_is_ours_only_if_we_let_it_in() {
+        let phone = Device::first(1, "alice");
+        let stranger = Device::first(2, "mallory");
+        let what = |other: &Device| {
+            let Account { account_id, username, device, .. } = &other.account;
+            let credential = keys::credential(account_id, username, &other.signer, device.as_ref());
+            let (identity, key) = (keys::identity_of(&credential.credential).unwrap(), other.signer.public());
+            assert!(keys::is_connector(&identity, key));
+            phone.with(|ctx| Ok((ctx.is_ours(&identity, key), ctx.is_our_device(&identity, key)))).unwrap()
+        };
+        assert_eq!(what(&phone.connector_by(&phone.signer)), (true, false));
+        assert_eq!(what(&phone.connector_by(&stranger.signer)), (false, false));
+        assert_eq!(what(&stranger.connector_by(&stranger.signer)), (false, false));
     }
 }
