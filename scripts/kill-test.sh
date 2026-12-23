@@ -55,12 +55,14 @@ for point in commit-created commit-accepted commit-merge; do
   m --data "$WORK/alice" sync >/dev/null
   m --data "$WORK/bob" sync >/dev/null
 
-  if ! m --data "$WORK/bob" show alice | grep -q "survived $point"; then
+  # Not `grep -q`, which stops reading at the first match: a client still
+  # printing would then fail, and the test with it.
+  if ! m --data "$WORK/bob" show alice | grep "survived $point" >/dev/null; then
     echo "FAIL ($point): bob did not get alice's message" >&2
     m --data "$WORK/bob" show alice >&2 || true
     exit 1
   fi
-  if ! m --data "$WORK/alice" show bob | grep -q "welcome back"; then
+  if ! m --data "$WORK/alice" show bob | grep "welcome back" >/dev/null; then
     echo "FAIL ($point): alice did not get bob's reply" >&2
     m --data "$WORK/alice" show bob >&2 || true
     exit 1
