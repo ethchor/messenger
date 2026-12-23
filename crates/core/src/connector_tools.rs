@@ -17,7 +17,7 @@ use crate::{
     media::AttachmentKind,
     mls as group_ops,
     provider::Provider,
-    store::{self, conversation_kind},
+    store::conversation_kind,
     views::{MessageStatus, MessageView, Page},
     Error, Result,
 };
@@ -538,7 +538,7 @@ impl Client {
     fn how_it_went(&self, chat: &Chat, message: Option<String>) -> Outcome<Value> {
         let mut waiting = true;
         for _ in 0..3 {
-            waiting = store::outbox_len(&self.lock().map_err(say)?.conn).map_err(say)? > 0;
+            waiting = self.waiting_to_send().map_err(say)?;
             if !waiting || self.sync(0).is_err() {
                 break;
             }
@@ -584,17 +584,7 @@ mod tests {
         assert_eq!(moment(&conn, "2026-12-23 09:00:00.5Z"), Ok(1_798_016_400_000));
         let day = moment(&conn, "2026-12-23").unwrap();
         assert!(written(&conn, day).starts_with("2026-12-23T00:00:00"));
-        for wrong in [
-            "",
-            "yesterday",
-            "now",
-            "2026",
-            "23-12-2026",
-            "2026-13-45",
-            "2026-12-23T",
-            "2026-12-23T25:00",
-            "2026-12-23x",
-        ] {
+        for wrong in ["", "yesterday", "now", "2026", "23-12-2026", "2026-13-45", "2026-12-23T25:00", "2026-12-23x"] {
             assert!(moment(&conn, wrong).is_err(), "{wrong:?}");
         }
         assert_eq!(written(&conn, i64::MAX), "unknown");

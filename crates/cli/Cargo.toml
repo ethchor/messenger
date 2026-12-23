@@ -11,8 +11,25 @@ name = "messenger"
 path = "src/main.rs"
 
 [dependencies]
-messenger-core = { workspace = true, features = ["fault-injection"] }
+messenger-core.workspace = true
+messenger-protocol.workspace = true
 clap.workspace = true
 anyhow.workspace = true
 base64.workspace = true
 hex.workspace = true
+getrandom.workspace = true
+serde_json.workspace = true
+qrcodegen = "1.8"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+
+[dev-dependencies]
+messenger-server.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+
+[features]
+# `sync` and the like can be told to stop half way, for scripts/kill-test.sh.
+# Not in what's handed out: this is also the program Claude runs.
+fault-injection = ["messenger-core/fault-injection"]

@@ -1421,6 +1421,11 @@ impl Client {
         }
     }
 
+    /// Whether something is still waiting to go out.
+    pub fn waiting_to_send(&self) -> Result<bool> {
+        Ok(store::outbox_len(&self.lock()?.conn)? > 0)
+    }
+
     pub(crate) fn flush_quietly(&self) {
         if let Err(e) = self.flush() {
             log::info!("send deferred: {e}");
