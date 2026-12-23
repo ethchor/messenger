@@ -11,6 +11,8 @@ struct ConversationListView: View {
     #if os(iOS)
     /// The camera or the photos, in a card over the list.
     @State private var taking: MediaSide?
+    /// Taken or picked there, for once the card has gone.
+    @State private var taken: PendingCapture.Source?
     @State private var picked: [PHAsset] = []
     #else
     @State private var usingCamera = false
@@ -266,7 +268,11 @@ struct ConversationListView: View {
             }
         }
         #if os(iOS)
-        .sheet(isPresented: Binding(get: { taking != nil }, set: { if !$0 { taking = nil } }), onDismiss: { picked = [] }) {
+        .sheet(isPresented: Binding(get: { taking != nil }, set: { if !$0 { taking = nil } }), onDismiss: {
+            picked = []
+            captured = taken
+            taken = nil
+        }) {
             MediaSheet(
                 side: $taking,
                 free: MediaLimits.files - picked.count,
@@ -361,10 +367,10 @@ enum ChatFilter: CaseIterable {
 
 extension ConversationListView {
     #if os(iOS)
-    /// On to the chat it's for, once the card has gone so the next can come up.
+    /// On to the chat it's for, once the card has gone.
     private func sendTo(_ source: PendingCapture.Source) {
+        taken = source
         taking = nil
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { captured = source }
     }
     #endif
 

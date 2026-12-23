@@ -1,5 +1,6 @@
 #if os(iOS)
 import AVFoundation
+import os
 import UIKit
 
 /// The camera for photos and videos to send, live in a card under the
@@ -52,6 +53,10 @@ final class SnapCamera {
     @ObservationIgnored private var turned: NSKeyValueObservation?
     @ObservationIgnored private var listening: [NSObjectProtocol] = []
     @ObservationIgnored private var isOpen = false
+    /// What it's running on.
+    @ObservationIgnored private var device: AVCaptureDevice?
+    /// When it last started again after an error.
+    @ObservationIgnored private var startedAgain: Date?
     /// Thrown away rather than sent once it ends.
     @ObservationIgnored private var dropsVideo = false
 
@@ -69,7 +74,7 @@ final class SnapCamera {
         default: return state = .denied
         }
         // Closed again while it asked.
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !isOpen else { return }
         isOpen = true
         listen()
         await use(front: isFront)
@@ -87,6 +92,7 @@ final class SnapCamera {
         listening = []
         turned = nil
         turning = nil
+        device = nil
         films = false
         state = .starting
         core.stop()
@@ -98,33 +104,40 @@ final class SnapCamera {
     }
 
     private func use(front: Bool) async {
-        guard let camera = await core.start(front: front) else { return state = isOpen ? .busy : .starting }
-        guard isOpen else { return core.stop() }
-        isFront = camera.position == .front
-        hasFlash = core.hasFlash
-        follow(camera)
-        state = .ready
+        switch await core.start(front: front, films: films) {
+        case .overtaken: break
+        case .failed: state = .busy
+        case .running(let camera, let flash):
+            device = camera
+            isFront = camera.position == .front
+            hasFlash = flash
+            follow(camera)
+            state = .ready
+        }
+    }
+
+    /// After an error. If that comes right back, it's left at that.
+    private func startAgain() {
+        if let startedAgain, startedAgain.timeIntervalSinceNow > -3 { return state = .busy }
+        startedAgain = .now
+        Task { await use(front: isFront) }
     }
 
     private func listen() {
-        let center = NotificationCenter.default
-        let session = core.session
-        listening = [
-            center.addObserver(forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.state = .busy }
-            },
-            center.addObserver(forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { if self?.isOpen == true { self?.state = .ready } }
-            },
-            center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self, self.isOpen else { return }
-                    Task { await self.use(front: self.isFront) }
+        // Not with the main queue here: whoever posts would wait for it, and
+        // that's the camera's own queue.
+        func on(_ name: Notification.Name, of object: AnyObject? = nil, _ act: @escaping @MainActor @Sendable (SnapCamera) -> Void) -> NSObjectProtocol {
+            NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { [weak self] _ in
+                Task { @MainActor in
+                    if let self, self.isOpen { act(self) }
                 }
-            },
-            center.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.core.focus(at: nil) }
-            },
+            }
+        }
+        listening = [
+            on(AVCaptureSession.wasInterruptedNotification, of: core.session) { $0.state = .busy },
+            on(AVCaptureSession.interruptionEndedNotification, of: core.session) { if $0.device != nil { $0.state = .ready } },
+            on(AVCaptureSession.runtimeErrorNotification, of: core.session) { $0.startAgain() },
+            on(AVCaptureDevice.subjectAreaDidChangeNotification) { $0.core.focus(at: nil) },
         ]
     }
 
@@ -135,7 +148,7 @@ final class SnapCamera {
     /// The layer that shows it, so photos can be cut to what's seen there.
     func show(on layer: AVCaptureVideoPreviewLayer) {
         self.layer = layer
-        if let camera = core.current { follow(camera) }
+        if let device { follow(device) }
     }
 
     /// Keeps the picture upright however the phone is held.
@@ -225,7 +238,18 @@ extension AppFiles {
 }
 
 /// The session and its parts, all touched on one queue, away from the screen.
+///
+/// The screen never waits for that queue, and the queue never for the screen:
+/// with both, the app stands still.
 private final class SnapSession: NSObject, @unchecked Sendable {
+    enum Start {
+        case running(AVCaptureDevice, hasFlash: Bool)
+        /// It can't be had.
+        case failed
+        /// It was stopped, or started anew, before it was ready.
+        case overtaken
+    }
+
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "messenger.camera")
     private let photos = AVCapturePhotoOutput()
@@ -236,9 +260,9 @@ private final class SnapSession: NSObject, @unchecked Sendable {
     private var takers: [Int64: PhotoTaker] = [:]
     private var recorded: ((Bool) -> Void)?
     private var zoomedFrom: CGFloat?
-
-    var current: AVCaptureDevice? { queue.sync { camera?.device } }
-    var hasFlash: Bool { queue.sync { photos.supportedFlashModes.contains(.on) } }
+    /// Starts and stops, counted. When some are waiting for the queue, only
+    /// the last is worth doing.
+    private let asked = OSAllocatedUnfairLock(initialState: 0)
 
     /// The back's lenses as one, so it zooms through them and focuses close
     /// up; else the plain one.
@@ -257,17 +281,31 @@ private final class SnapSession: NSObject, @unchecked Sendable {
         return CGFloat(truncating: first)
     }
 
-    /// Runs on the front or back camera; nil when it can't be had.
-    func start(front: Bool) async -> AVCaptureDevice? {
-        await withCheckedContinuation { done in
-            queue.async { done.resume(returning: self.begin(front: front)) }
+    private func ask() -> Int { asked.withLock { $0 += 1; return $0 } }
+    private func isLast(_ turn: Int) -> Bool { asked.withLock { $0 == turn } }
+
+    /// Runs on the front or back camera. Asked for on the main actor, as
+    /// stopping is, so they're done in the order they were asked for.
+    @MainActor
+    func start(front: Bool, films: Bool) async -> Start {
+        let turn = ask()
+        let start: Start = await withCheckedContinuation { done in
+            queue.async {
+                guard self.isLast(turn) else { return done.resume(returning: .overtaken) }
+                let camera = self.begin(front: front, films: films)
+                done.resume(returning: camera.map { .running($0, hasFlash: self.photos.supportedFlashModes.contains(.on)) } ?? .failed)
+            }
         }
+        return isLast(turn) ? start : .overtaken
     }
 
-    private func begin(front: Bool) -> AVCaptureDevice? {
-        guard let device = Self.camera(front: front) ?? Self.camera(front: !front),
-              let input = try? AVCaptureDeviceInput(device: device) else { return nil }
+    private func begin(front: Bool, films: Bool) -> AVCaptureDevice? {
+        guard let device = Self.camera(front: front) ?? Self.camera(front: !front) else { return nil }
+        // Closed and opened again at once: it's still on.
+        if session.isRunning, camera?.device == device, films == session.outputs.contains(movies) { return device }
+        guard let input = try? AVCaptureDeviceInput(device: device) else { return nil }
         session.beginConfiguration()
+        if !films { leaveMovies() }
         let before = camera
         if let before { session.removeInput(before) }
         guard session.canAddInput(input) else {
@@ -287,8 +325,11 @@ private final class SnapSession: NSObject, @unchecked Sendable {
         return session.isRunning ? device : nil
     }
 
+    @MainActor
     func stop() {
+        let turn = ask()
         queue.async {
+            guard self.isLast(turn) else { return }
             if self.session.isRunning { self.session.stopRunning() }
             self.session.beginConfiguration()
             self.session.inputs.forEach(self.session.removeInput)
@@ -374,10 +415,7 @@ private final class SnapSession: NSObject, @unchecked Sendable {
                         self.sound = input
                     }
                 } else {
-                    self.session.removeOutput(self.movies)
-                    if let sound = self.sound { self.session.removeInput(sound) }
-                    self.sound = nil
-                    self.session.sessionPreset = .photo
+                    self.leaveMovies()
                 }
                 self.session.commitConfiguration()
                 // A change of quality goes back to the widest lens.
@@ -385,6 +423,15 @@ private final class SnapSession: NSObject, @unchecked Sendable {
                 done.resume()
             }
         }
+    }
+
+    /// Back to photos, while it's being set up.
+    private func leaveMovies() {
+        guard session.outputs.contains(movies) else { return }
+        session.removeOutput(movies)
+        if let sound { session.removeInput(sound) }
+        sound = nil
+        session.sessionPreset = .photo
     }
 
     func record(to file: URL, angle: CGFloat?, light: Bool, longest: TimeInterval, done: @escaping (Bool) -> Void) {

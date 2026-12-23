@@ -446,6 +446,8 @@ private struct AttachMenu: View {
     var conversationId: String?
     @Environment(AppModel.self) private var model
     @State private var open = false
+    /// Picked on the sheet, for once that has gone.
+    @State private var chosen: AttachSheet.Choice?
     @State private var choosingFiles = false
     #if os(macOS)
     @State private var choosingPhotos = false
@@ -467,22 +469,10 @@ private struct AttachMenu: View {
         .foregroundStyle(.primary)
         .disabled(tray.room == 0 && tray.panel == nil)
         .accessibilityLabel(tray.panel == nil ? "Attach" : "Close")
-        .sheet(isPresented: $open) {
+        .sheet(isPresented: $open, onDismiss: goOn) {
             AttachSheet(conversationId: conversationId) { choice in
+                chosen = choice
                 open = false
-                // Once the sheet has gone, so the picker can come up.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                    switch choice {
-                    case .files: choosingFiles = true
-                    #if os(iOS)
-                    case .photos: tray.panel = .photos
-                    case .camera: tray.panel = .camera
-                    #else
-                    case .photos: choosingPhotos = true
-                    case .camera: break
-                    #endif
-                    }
-                }
             }
             .environment(model)
             #if os(iOS)
@@ -507,6 +497,24 @@ private struct AttachMenu: View {
         #endif
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { tray.add(files: urls) }
+        }
+    }
+
+    /// The sheet has gone: opens what was picked on it. Any sooner and that
+    /// would open, close and open again.
+    private func goOn() {
+        let choice = chosen
+        chosen = nil
+        switch choice {
+        case .files: choosingFiles = true
+        #if os(iOS)
+        case .photos: tray.panel = .photos
+        case .camera: tray.panel = .camera
+        #else
+        case .photos: choosingPhotos = true
+        case .camera: break
+        #endif
+        case nil: break
         }
     }
 }
