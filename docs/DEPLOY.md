@@ -135,6 +135,15 @@ Open the disk image and drag Messenger onto Applications.
 - A downloaded copy isn't notarized (that takes a paid Apple developer account), so macOS won't open it at first. Try to open it once, then go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
 - Without a team, each new build is signed differently, so macOS asks for location and notification access again. To stop that, sign with your team: set `MESSENGER_MAC_SIGN_IDENTITY = Apple Development` in your `Signing.local.xcconfig` (see step 2 of the iPhone setup).
 
+### Claude Desktop's extension
+
+```sh
+scripts/make-mcpb.sh
+# → build/Messenger-for-Claude-0.1.0.mcpb, for Apple silicon and Intel
+```
+
+Or download `claude-extension` from the **Release builds** workflow. It lets Claude into the chats someone picks for it: [CONNECT-CLAUDE.md](CONNECT-CLAUDE.md). It isn't signed with an Apple developer account either, so macOS asks about its Keychain item again after each new version. With the paid account, `SIGN_AS="Developer ID Application: …" scripts/make-mcpb.sh` signs it.
+
 ## 4. iPhone with a free Apple ID
 
 You need a Mac with Xcode and your Apple ID, and the iPhone on the same Wi‑Fi (or a cable). No paid developer account. These steps follow Xcode 27; older versions call Device Hub "Devices and Simulators".
