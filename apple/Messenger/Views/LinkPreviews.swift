@@ -106,6 +106,8 @@ struct LinkPreviewView: View {
                     }
                 }
                 .multilineTextAlignment(.leading)
+                // As many lines as they need, up to their limits.
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if hasPicture && !wide {
                     PagePicture(messageId: messageId, conversationId: conversationId)
@@ -133,6 +135,7 @@ struct LinkPreviewView: View {
                 }
             }
             .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "arrow.up.right")
                 .font(.caption.weight(.bold))
