@@ -907,30 +907,3 @@ extension View {
         }
     }
 }
-
-/// Behind a chat's header, as in WhatsApp: messages that go up under it blur
-/// and fade into the chat's ground, so the name and the buttons stay clear.
-struct MessagesFadeUnderHeader: View {
-    var ground: Color
-
-    var body: some View {
-        // As far down as the header, and what's under it, reach; then a fade.
-        Color.clear
-            .frame(height: 22)
-            .background {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .overlay(ground.opacity(0.72))
-                    .mask {
-                        VStack(spacing: 0) {
-                            Color.black
-                            LinearGradient(colors: [.black, .black.opacity(0.55), .clear], startPoint: .top, endPoint: .bottom)
-                                .frame(height: 40)
-                        }
-                    }
-                    .ignoresSafeArea(edges: .top)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}

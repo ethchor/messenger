@@ -198,58 +198,60 @@ struct AddPeopleView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScreenHeader(title: "Add people", back: { dismiss() }) {
-                Button { Task { await add() } } label: {
-                    Group {
-                        if working { ProgressView().tint(Palette.cream) } else { Text("Add") }
-                    }
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(picked.isEmpty ? Palette.secondary : Palette.cream)
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
-                    .background(picked.isEmpty ? Palette.line : Palette.ink, in: Capsule())
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if let error {
+                    Text(error).font(.system(size: 13)).foregroundStyle(Palette.danger).padding(.horizontal, 6)
                 }
-                .buttonStyle(PressScale())
-                .disabled(picked.isEmpty || working)
-            }
-            ComposeSearchField(text: $query)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let error {
-                        Text(error).font(.system(size: 13)).foregroundStyle(Palette.danger).padding(.horizontal, 6)
-                    }
-                    KitCard(radius: 24) {
-                        ForEach(Array(people.enumerated()), id: \.element) { i, name in
-                            if i > 0 { KitSeparator() }
-                            let on = picked.contains(name)
-                            Button {
-                                if let at = picked.firstIndex(of: name) { picked.remove(at: at) } else { picked.append(name) }
-                                if typed == name { query = "" }
-                            } label: {
-                                HStack(spacing: 14) {
-                                    Avatar(title: name, size: 44, stamp: true)
-                                    VStack(alignment: .leading, spacing: 1) {
-                                        Text(model.bareName(name)).font(.system(size: 16, weight: .semibold))
-                                        Text("@\(name)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
-                                    }
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    PickTick(on: on)
+                KitCard(radius: 24) {
+                    ForEach(Array(people.enumerated()), id: \.element) { i, name in
+                        if i > 0 { KitSeparator() }
+                        let on = picked.contains(name)
+                        Button {
+                            if let at = picked.firstIndex(of: name) { picked.remove(at: at) } else { picked.append(name) }
+                            if typed == name { query = "" }
+                        } label: {
+                            HStack(spacing: 14) {
+                                Avatar(title: name, size: 44, stamp: true)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(model.bareName(name)).font(.system(size: 16, weight: .semibold))
+                                    Text("@\(name)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
                                 }
-                                .foregroundStyle(Palette.text)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                                .contentShape(Rectangle())
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                PickTick(on: on)
                             }
-                            .buttonStyle(.plain)
+                            .foregroundStyle(Palette.text)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
                         }
-                    }
-                    if people.isEmpty {
-                        Text("Type a username to add someone you don't chat with yet.")
-                            .font(.system(size: 13)).foregroundStyle(Palette.secondary).padding(.horizontal, 6)
+                        .buttonStyle(.plain)
                     }
                 }
-                .padding(16)
+                if people.isEmpty {
+                    Text("Type a username to add someone you don't chat with yet.")
+                        .font(.system(size: 13)).foregroundStyle(Palette.secondary).padding(.horizontal, 6)
+                }
+            }
+            .padding([.horizontal, .bottom], 16)
+        }
+        .pageHeader {
+            VStack(spacing: 0) {
+                ScreenHeader(title: "Add people", back: { dismiss() }) {
+                    Button { Task { await add() } } label: {
+                        Group {
+                            if working { ProgressView().tint(Palette.cream) } else { Text("Add") }
+                        }
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(picked.isEmpty ? Palette.secondary : Palette.cream)
+                        .padding(.horizontal, 14)
+                        .frame(height: 36)
+                        .background(picked.isEmpty ? Palette.line : Palette.ink, in: Capsule())
+                    }
+                    .buttonStyle(PressScale())
+                    .disabled(picked.isEmpty || working)
+                }
+                ComposeSearchField(text: $query)
             }
         }
         .background(Palette.home.ignoresSafeArea())

@@ -233,75 +233,76 @@ struct NewChatView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                ScreenHeader(title: "New chat") { dismiss() }
-                ComposeSearchField(text: $query, focused: $searching)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(spacing: 12) {
-                            Button { newGroup = true } label: {
-                                ShapeCard(title: "New group", detail: "Friends, family, the hike crew", colour: Palette.green, shape: .clover)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        Button { newGroup = true } label: {
+                            ShapeCard(title: "New group", detail: "Friends, family, the hike crew", colour: Palette.green, shape: .clover)
+                        }
+                        .buttonStyle(PressScale())
+                        if inviteOnly == true {
+                            Button { inviting = true } label: {
+                                ShapeCard(title: "Invite a friend", detail: "A code to sign up with, and @\(me)", colour: Palette.marigold, shape: .heart, delay: 0.12)
                             }
                             .buttonStyle(PressScale())
-                            if inviteOnly == true {
-                                Button { inviting = true } label: {
-                                    ShapeCard(title: "Invite a friend", detail: "A code to sign up with, and @\(me)", colour: Palette.marigold, shape: .heart, delay: 0.12)
-                                }
-                                .buttonStyle(PressScale())
-                            } else {
-                                ShareLink(item: "Find me on Messenger: @\(me)") {
-                                    ShapeCard(title: "Invite a friend", detail: "Share @\(me) so they find you", colour: Palette.marigold, shape: .heart, delay: 0.12)
-                                }
-                                .buttonStyle(PressScale())
+                        } else {
+                            ShareLink(item: "Find me on Messenger: @\(me)") {
+                                ShapeCard(title: "Invite a friend", detail: "Share @\(me) so they find you", colour: Palette.marigold, shape: .heart, delay: 0.12)
                             }
+                            .buttonStyle(PressScale())
                         }
-                        .padding(.horizontal, 16)
-                        lookupCard
-                        if !matching.isEmpty {
-                            Text(name.isEmpty ? "Recent" : "Matches")
-                                .font(.display(20))
-                                .padding(.horizontal, 22)
-                                .padding(.top, 2)
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(alignment: .top, spacing: 14) {
-                                    ForEach(matching.prefix(10), id: \.id) { chat in
-                                        Button { open(chat) } label: {
-                                            VStack(spacing: 8) {
-                                                LiftedAvatar(username: chat.title)
-                                                Text(model.name(of: chat))
-                                                    .font(.system(size: 13, weight: .semibold))
-                                                    .lineLimit(1)
-                                                    .fixedSize()
-                                                    .frame(maxWidth: 80)
-                                            }
+                    }
+                    .padding(.horizontal, 16)
+                    lookupCard
+                    if !matching.isEmpty {
+                        Text(name.isEmpty ? "Recent" : "Matches")
+                            .font(.display(20))
+                            .padding(.horizontal, 22)
+                            .padding(.top, 2)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .top, spacing: 14) {
+                                ForEach(matching.prefix(10), id: \.id) { chat in
+                                    Button { open(chat) } label: {
+                                        VStack(spacing: 8) {
+                                            LiftedAvatar(username: chat.title)
+                                            Text(model.name(of: chat))
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .lineLimit(1)
+                                                .fixedSize()
+                                                .frame(maxWidth: 80)
                                         }
-                                        .buttonStyle(PressScale())
                                     }
-                                }
-                                .padding(.horizontal, 16)
-                                .padding(.top, 2)
-                                .padding(.bottom, 8)
-                            }
-                            Text("Everyone you chat with")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Palette.secondary)
-                                .padding(.horizontal, 22)
-                            KitCard(radius: 24) {
-                                ForEach(Array(byName(matching).enumerated()), id: \.element.id) { i, chat in
-                                    if i > 0 { KitSeparator() }
-                                    Button { open(chat) } label: { personRow(chat) }
-                                        .buttonStyle(.plain)
+                                    .buttonStyle(PressScale())
                                 }
                             }
                             .padding(.horizontal, 16)
+                            .padding(.top, 2)
+                            .padding(.bottom, 8)
                         }
-                        Text("No phone numbers, no contact upload. Friends find each other by the exact username they share.")
-                            .font(.system(size: 13))
+                        Text("Everyone you chat with")
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Palette.secondary)
                             .padding(.horizontal, 22)
+                        KitCard(radius: 24) {
+                            ForEach(Array(byName(matching).enumerated()), id: \.element.id) { i, chat in
+                                if i > 0 { KitSeparator() }
+                                Button { open(chat) } label: { personRow(chat) }
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.top, 14)
-                    .padding(.bottom, 30)
+                    Text("No phone numbers, no contact upload. Friends find each other by the exact username they share.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.secondary)
+                        .padding(.horizontal, 22)
+                }
+                .padding(.bottom, 30)
+            }
+            .pageHeader {
+                VStack(spacing: 0) {
+                    ScreenHeader(title: "New chat") { dismiss() }
+                    ComposeSearchField(text: $query, focused: $searching)
                 }
             }
             .background(Palette.home.ignoresSafeArea())
@@ -500,52 +501,53 @@ struct NewGroupView: View {
     }
 
     private var pickStep: some View {
-        VStack(spacing: 0) {
-            ScreenHeader(title: "New group", back: close) {
-                Button { if !picked.isEmpty { naming = true } } label: {
-                    Text("Next")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(picked.isEmpty ? Palette.secondary : Palette.cream)
-                        .padding(.horizontal, 14)
-                        .frame(height: 36)
-                        .background(picked.isEmpty ? Palette.line : Palette.ink, in: Capsule())
-                }
-                .buttonStyle(PressScale())
-                .disabled(picked.isEmpty)
-            }
-            whoCard
-                .padding(.horizontal, 16)
-                .padding(.top, 2)
-                .padding(.bottom, 14)
-            ComposeSearchField(text: $query)
-            ScrollView {
-                KitCard(radius: 24) {
-                    ForEach(Array(people.enumerated()), id: \.element) { i, name in
-                        if i > 0 { KitSeparator() }
-                        let on = picked.contains(name)
-                        Button { toggle(name) } label: {
-                            HStack(spacing: 14) {
-                                Avatar(title: name, size: 44, stamp: true)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(model.bareName(name)).font(.system(size: 16, weight: .semibold))
-                                    Text("@\(name)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                PickTick(on: on)
+        ScrollView {
+            KitCard(radius: 24) {
+                ForEach(Array(people.enumerated()), id: \.element) { i, name in
+                    if i > 0 { KitSeparator() }
+                    let on = picked.contains(name)
+                    Button { toggle(name) } label: {
+                        HStack(spacing: 14) {
+                            Avatar(title: name, size: 44, stamp: true)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(model.bareName(name)).font(.system(size: 16, weight: .semibold))
+                                Text("@\(name)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
                             }
-                            .foregroundStyle(Palette.text)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(on ? Color(light: 0xFFF7DA, dark: 0x2A2615) : .clear)
-                            .contentShape(Rectangle())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            PickTick(on: on)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(on ? Color(light: 0xFFF7DA, dark: 0x2A2615) : .clear)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 30)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 30)
+        }
+        .pageHeader {
+            VStack(spacing: 0) {
+                ScreenHeader(title: "New group", back: close) {
+                    Button { if !picked.isEmpty { naming = true } } label: {
+                        Text("Next")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(picked.isEmpty ? Palette.secondary : Palette.cream)
+                            .padding(.horizontal, 14)
+                            .frame(height: 36)
+                            .background(picked.isEmpty ? Palette.line : Palette.ink, in: Capsule())
+                    }
+                    .buttonStyle(PressScale())
+                    .disabled(picked.isEmpty)
+                }
+                whoCard
+                    .padding(.horizontal, 16)
+                    .padding(.top, 2)
+                    .padding(.bottom, 14)
+                ComposeSearchField(text: $query)
             }
         }
     }

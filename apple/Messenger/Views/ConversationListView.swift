@@ -36,8 +36,6 @@ struct ConversationListView: View {
     /// Pinned chats get cards of their own while nothing narrows the list.
     private var showsPinned: Bool { filter == .all && trimmedQuery.isEmpty }
     @State private var confirm: ChatConfirm?
-    /// The list has scrolled under the header: it turns to glass.
-    @State private var scrolled = false
     /// Scrolled well down: the title shrinks out of the way.
     @State private var scrolledFar = false
 
@@ -78,7 +76,6 @@ struct ConversationListView: View {
                             .foregroundStyle(Palette.secondary)
                     }
                     .padding(.horizontal, 20)
-                    .padding(.top, 10)
                     .padding(.bottom, 4)
                     .clearRow()
                     pinnedCards(pins)
@@ -185,14 +182,12 @@ struct ConversationListView: View {
             // These two are for the list alone, so they come before the
             // header: its filters scroll too, and the room kept for the
             // floating tabs pushed them up over the title.
-            .modifier(ScrolledFlag(scrolled: $scrolled, far: $scrolledFar))
+            .modifier(ScrolledFar(far: $scrolledFar))
             #if os(iOS)
             .contentMargins(.bottom, 90, for: .scrollContent)
             #endif
             // The header sits on top and the list starts right under it.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                listHeader
-            }
+            .pageHeader { listHeader }
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
             #endif
@@ -424,23 +419,6 @@ extension ConversationListView {
             }
         }
         .padding(.top, 8)
-        .padding(.bottom, 6)
-        .background {
-            ZStack {
-                if scrolled {
-                    Rectangle().fill(.ultraThinMaterial)
-                    Palette.home.opacity(0.82)
-                } else {
-                    Palette.home
-                }
-            }
-            .mask {
-                LinearGradient(colors: [.black, .black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-            }
-            .padding(.bottom, scrolled ? -34 : 0)
-            .ignoresSafeArea()
-            .animation(.easeInOut(duration: 0.3), value: scrolled)
-        }
     }
 
     /// No chat was picked for it.
@@ -1142,6 +1120,7 @@ struct SendToChatView: View {
                 }
             }
         }
+        .softEdge()
         #if os(macOS)
         .frame(width: 380, height: 420)
         #endif
@@ -1324,7 +1303,6 @@ struct PinnedCard: View {
 }
 
 
-/// Sets `scrolled` once a list has moved a few points (iOS 18 and macOS 15 on).
 private extension View {
     /// A list row with nothing of the list's own: no background, no line, no insets.
     func clearRow() -> some View {
@@ -1334,17 +1312,15 @@ private extension View {
     }
 }
 
-private struct ScrolledFlag: ViewModifier {
-    @Binding var scrolled: Bool
+/// Whether a list has scrolled well down (iOS 18 and macOS 15 on).
+private struct ScrolledFar: ViewModifier {
     @Binding var far: Bool
     func body(content: Content) -> some View {
         if #available(iOS 18, macOS 15, *) {
-            content.onScrollGeometryChange(for: Int.self) { geo in
-                let y = geo.contentOffset.y + geo.contentInsets.top
-                return y > 44 ? 2 : (y > 4 ? 1 : 0)
-            } action: { _, level in
-                scrolled = level > 0
-                far = level > 1
+            content.onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentOffset.y + geo.contentInsets.top > 44
+            } action: { _, now in
+                far = now
             }
         } else {
             content

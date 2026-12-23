@@ -182,51 +182,48 @@ struct PeopleMapView: View {
                 }
             }
             #if os(iOS)
-            // As the Map tab: the big title and a reassurance, over the map.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if !isPresented {
+            // The big title and a reassurance, over the map.
+            .mapHeader {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
                     // The promise as a line under the title, so neither
                     // wraps at large text sizes.
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Map").font(.display(30)).displayTracking(30).foregroundStyle(Palette.text).lineLimit(1)
+                            .accessibilityAddTraits(.isHeader)
                         Text("Only the people you share with see where you are")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Palette.text.opacity(0.8))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 6)
-                    .padding(.bottom, 14)
-                    // Blurred behind the words, so that the names on the map
-                    // don't run through them, and clear just below.
-                    .background {
-                        Rectangle()
-                            .fill(.regularMaterial)
-                            .overlay(Palette.home.opacity(0.4))
-                            .mask {
-                                VStack(spacing: 0) {
-                                    Color.black
-                                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 32)
-                                }
-                            }
-                            .padding(.bottom, -20)
-                            .ignoresSafeArea()
-                            .allowsHitTesting(false)
+                    // In a sheet; as the Map tab there's nothing to close.
+                    if isPresented {
+                        Button("Done") { dismiss() }
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Palette.text)
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, isPresented ? 18 : 6)
+                .padding(.bottom, 14)
+                // A map is busier than a page, so its colours step back
+                // behind the words as well.
+                .background {
+                    LinearGradient(colors: [0.6, 0.5, 0].map { Palette.home.opacity($0) }, startPoint: .top, endPoint: .bottom)
+                        .padding(.bottom, -36)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(false)
+                }
             }
-            .toolbar(isPresented ? .visible : .hidden, for: .navigationBar)
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             #endif
             .navigationTitle("Map")
+            #if os(macOS)
             .toolbar {
-                // In a sheet on the Mac; as the iPhone's Map tab there's nothing to close.
-                if isPresented {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                    }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
             }
+            #endif
             .onChange(of: selection) { _, name in
                 guard let name, let person = model.sharedLocations.first(where: { $0.username == name }) else { return }
                 withAnimation {

@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 #endif
 
-/// The parts of a settings page, as designed: the grid ground, a glass
-/// header with "‹ You" and a centred title, and white cards with a hairline.
+/// The parts of a settings page, as designed: the grid ground, a header with
+/// "‹ You" and a centred title, and white cards with a hairline.
 enum Kit {
     /// The hairline around cards.
     static let cardLine = Color(light: 0xE4E0D4, dark: 0x2A2A2F)
@@ -34,14 +34,13 @@ struct DesignPage<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) { content }
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
                 .padding(.bottom, 40)
                 .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
         }
         .background { HomeGround().ignoresSafeArea() }
         #if os(iOS)
-        .safeAreaInset(edge: .top, spacing: 0) { header }
+        .pageHeader { header }
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .background(PopGesture())
@@ -78,8 +77,6 @@ struct DesignPage<Content: View>: View {
         .padding(.leading, 4)
         .padding(.trailing, 8)
         .padding(.top, 4)
-        .padding(.bottom, 8)
-        .background(.ultraThinMaterial)
     }
 }
 

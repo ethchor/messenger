@@ -17,6 +17,7 @@ struct MessengerApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .softEdge()
                 .lockable()
                 .environment(model)
                 .environment(lock)

@@ -39,7 +39,7 @@ struct SettingsView: View {
         .navigationTitle("You")
         #if os(iOS)
         // The design's title: "You", large, in the display face.
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .pageHeader {
             HStack(spacing: 12) {
                 if searching {
                     SearchBar(prompt: "Search settings", query: $query) {
@@ -66,8 +66,6 @@ struct SettingsView: View {
             .padding(.leading, searching ? 16 : 20)
             .padding(.trailing, 16)
             .padding(.top, 8)
-            .padding(.bottom, 8)
-            .background(Palette.home.opacity(0.92))
         }
         .toolbar(.hidden, for: .navigationBar)
         #else
@@ -93,6 +91,7 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showReset) {
             NavigationStack { ResetIdentityView() }
+                .softEdge()
                 #if os(macOS)
                 .frame(minWidth: 480, minHeight: 460)
                 #endif
@@ -163,7 +162,6 @@ struct SettingsView: View {
                     .padding(.horizontal, 20)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
             .padding(.bottom, 24)
             .frame(maxWidth: 640)
             .frame(maxWidth: .infinity)
@@ -574,6 +572,7 @@ struct DeleteAccountView: View {
                 }
             }
         }
+        .softEdge()
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 420)
         #endif
