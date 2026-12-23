@@ -13,7 +13,7 @@ Status: **being built.** The server, the core, and voice and video calls inside 
 
 ## How it works today
 
-The apps make calls to each other while they're running: between two people or in a group, with voice or video. What isn't there yet is ringing an iPhone or Mac whose app is closed, and the phone's own call screen (step 4). The live server has calls off until its media server is switched on.
+The apps make calls to each other while they're running: between two people or in a group, with voice or video. What isn't there yet is ringing an iPhone or Mac whose app is closed, and the phone's own call screen (step 4). The live server has calls on since 23 December; they connect while its media machine runs.
 
 Chats are MLS groups ([ARCHITECTURE.md](ARCHITECTURE.md)); the server stores and orders their encrypted messages per mailbox, and wakes devices with pushes that carry nothing.
 
