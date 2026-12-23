@@ -25,9 +25,9 @@ use crate::{
     sites::{Address, Site},
 };
 
-/// How much of a page is read. What's wanted is in its head, which on the
-/// heaviest shops takes most of this.
-const MAX_PAGE_BYTES: u64 = 512 * 1024;
+/// How much of a page is read, once unpacked. What's wanted is in its head,
+/// which on the heaviest, Google Play's, takes most of this.
+const MAX_PAGE_BYTES: u64 = 1536 * 1024;
 const MAX_ANSWER_BYTES: u64 = 64 * 1024;
 /// The largest picture fetched, to make a small one of.
 const MAX_PICTURE_BYTES: u64 = 4 * 1024 * 1024;
@@ -47,7 +47,7 @@ pub(crate) struct Page {
 /// What's being fetched, and so how much of it is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Want {
-    /// As far as the end of its head.
+    /// As far as the end of its head, or further if that has no title.
     Page,
     /// A site's answer about one of its pages (oEmbed).
     Answer,
@@ -82,6 +82,7 @@ impl Web {
         let mut body = Vec::new();
         let mut reader = response.body_mut().as_reader().take(limit);
         let mut chunk = [0; 16 * 1024];
+        let mut past_its_head = false;
         loop {
             match reader.read(&mut chunk) {
                 Ok(0) => break,
@@ -89,8 +90,13 @@ impl Web {
                     // The end of the head may lie across two chunks.
                     let seen = body.len().saturating_sub(8);
                     body.extend_from_slice(&chunk[..count]);
-                    if want == Want::Page && find_ignoring_case(&body[seen..], b"</head").is_some() {
-                        break;
+                    let ends =
+                        want == Want::Page && !past_its_head && find_ignoring_case(&body[seen..], b"</head").is_some();
+                    if ends {
+                        past_its_head = Head::of(&decoded(&body)).title.is_empty();
+                        if !past_its_head {
+                            break;
+                        }
                     }
                 }
                 // Half a page may say enough; half a picture doesn't.
@@ -156,13 +162,24 @@ pub(crate) fn read(address: &str, get: Get<'_>) -> Result<Option<Page>> {
         Site::WhatsApp if !matches!(at.host, "chat.whatsapp.com" | "whatsapp.com") => return Ok(None),
         // These tell nothing to anyone who isn't signed in.
         Site::TikTok | Site::Reddit => return Ok(None),
-        Site::YouTube if matches!(at.what().as_str(), "Video" | "Short" | "Live" | "Playlist") => video(address, get)?,
+        // These only talk about themselves, and would see who may be joining.
+        Site::GoogleMeet | Site::Zoom | Site::Teams => return Ok(None),
+        // These turn away whatever isn't a browser.
+        Site::Imdb | Site::Medium | Site::Quora | Site::StackOverflow | Site::Swiggy | Site::Zomato => return Ok(None),
+        Site::YouTube | Site::YouTubeMusic
+            if matches!(at.what().as_str(), "Video" | "Short" | "Live" | "Playlist" | "Song") =>
+        {
+            video(address, get)?
+        }
         Site::X if at.path.contains(&"status") => post(address, get)?,
         Site::X => return Ok(None),
         Site::Spotify if !at.what().is_empty() => song(address, &at, get)?,
         // Its picture is a map of where the address isn't about, but where
         // whoever asks seems to be.
-        Site::Maps => (place(address, get)?, None),
+        Site::GoogleMaps | Site::AppleMaps => (place(address, get)?, None),
+        Site::Wikipedia if at.what() == "Article" => article(&at, get)?,
+        Site::Pinterest if at.path.contains(&"pin") => pin(address, get)?,
+        Site::SoundCloud if matches!(at.what().as_str(), "Track" | "Playlist") => track(address, get)?,
         _ => any(address, &at, get)?,
     };
     page.title = words(&page.title, MAX_TITLE);
@@ -226,12 +243,48 @@ fn song(address: &str, at: &Address<'_>, get: Get<'_>) -> Result<Described> {
     Ok((page, secure(&text_of(&answer, "thumbnail_url"), address)))
 }
 
+/// Its name, and its first lines.
+fn article(at: &Address<'_>, get: Get<'_>) -> Result<Described> {
+    // "hi.m.wikipedia.org" has the same ones, for phones.
+    let host = at.host.replace(".m.wikipedia.org", ".wikipedia.org");
+    let name = at.path[1..].join("%2F");
+    let body = get(&format!("https://{host}/api/rest_v1/page/summary/{name}"), Want::Answer)?.body;
+    let answer: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|e| Error::Network(format!("not an answer: {e}")))?;
+    let page = Page { title: text_of(&answer, "title"), description: text_of(&answer, "extract"), picture: None };
+    // As it was uploaded can be larger than any phone needs.
+    let whole = &answer["originalimage"];
+    let small = whole["width"].as_u64().is_some_and(|width| width <= 2000);
+    let picture = text_of(if small { whole } else { &answer["thumbnail"] }, "source");
+    Ok((page, secure(&picture, "")))
+}
+
+fn pin(address: &str, get: Get<'_>) -> Result<Described> {
+    let answer = answer("https://www.pinterest.com/oembed.json", address, "", get)?;
+    let page = Page { title: text_of(&answer, "title"), description: text_of(&answer, "author_name"), picture: None };
+    // The same picture, in the size its page has.
+    let picture = text_of(&answer, "thumbnail_url").replacen("/236x/", "/736x/", 1);
+    Ok((page, secure(&picture, address)))
+}
+
+/// "Flickermood by Forss" is Flickermood, and under it Forss.
+fn track(address: &str, get: Get<'_>) -> Result<Described> {
+    let answer = answer("https://soundcloud.com/oembed", address, "&format=json", get)?;
+    let author = text_of(&answer, "author_name");
+    let title = text_of(&answer, "title");
+    let title = title.strip_suffix(&format!(" by {author}")).unwrap_or(&title).to_string();
+    Ok((Page { title, description: author, picture: None }, secure(&text_of(&answer, "thumbnail_url"), address)))
+}
+
 /// A place's name is in the address its short one leads to.
 fn place(address: &str, get: Get<'_>) -> Result<Page> {
     let name = |address: &str| {
         let at = Address::new(address);
         let mut parts = at.path.iter().skip_while(|p| **p != "place").skip(1);
-        parts.next().filter(|p| at.site() == Site::Maps && !p.starts_with('@')).map(|p| unquoted(&p.replace('+', " ")))
+        parts
+            .next()
+            .filter(|p| at.site() == Site::GoogleMaps && !p.starts_with('@'))
+            .map(|p| unquoted(&p.replace('+', " ")))
     };
     let title = match name(address) {
         Some(name) => Some(name),
@@ -244,9 +297,13 @@ fn place(address: &str, get: Get<'_>) -> Result<Page> {
 /// Any other site: what its page has for the previews of other apps.
 fn any(address: &str, at: &Address<'_>, get: Get<'_>) -> Result<Described> {
     let fetched = get(address, Want::Page)?;
+    if asks_to_sign_in(&Address::new(&fetched.address)) && !asks_to_sign_in(at) {
+        return Ok(Described::default());
+    }
     let head = Head::of(&decoded(&fetched.body));
     let site = at.name();
-    let title = without_the_site(&words(&head.title, usize::MAX), &site, at.host, &head.site_name);
+    let title = words(&head.title, usize::MAX);
+    let title = without_the_site(without_the_usual(&title, at.site()), &site, at.host, &head.site_name);
     let mut picture = head.picture.and_then(|p| secure(&p, &fetched.address));
     let mut page = Page { title, description: head.description, picture: None };
     if at.site() == Site::GitHub {
@@ -267,6 +324,26 @@ fn any(address: &str, at: &Address<'_>, get: Get<'_>) -> Result<Described> {
         picture = picture.filter(|p| Address::new(p).host != "static.whatsapp.net");
     }
     Ok((page, picture))
+}
+
+/// Whether it's where sites send those they don't know, which says nothing of
+/// the page behind it.
+fn asks_to_sign_in(at: &Address<'_>) -> bool {
+    matches!(at.host, "accounts.google.com" | "login.microsoftonline.com" | "login.live.com")
+        || at.path.first().is_some_and(|first| matches!(*first, "login" | "login.php" | "signin" | "authwall"))
+}
+
+/// What some sites have around every title.
+fn without_the_usual(title: &str, site: Site) -> &str {
+    let (before, after) = match site {
+        Site::Netflix => ("Watch ", " | Netflix Official Site"),
+        Site::GooglePlay => ("", " - Apps on Google Play"),
+        Site::AppleMusic => ("", " on Apple Music"),
+        Site::Snapchat => ("", " on Snapchat"),
+        _ => return title,
+    };
+    let title = title.strip_suffix(after).unwrap_or(title);
+    title.strip_prefix(before).unwrap_or(title)
 }
 
 /// What the head of a page says it is.
@@ -299,7 +376,8 @@ impl Head {
             }
             let name = &rest[..rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '/')).unwrap_or(rest.len())];
             let name = name.to_ascii_lowercase();
-            if matches!(&*name, "/head" | "body") {
+            // Some pages only say it further on.
+            if matches!(&*name, "/head" | "body") && titles.iter().any(|title| !title.trim().is_empty()) {
                 break;
             }
             let (attributes, after) = attributes(&rest[name.len()..]);
@@ -716,9 +794,9 @@ mod tests {
             </head><body><meta property="og:title" content="nor that"></body>"#;
         assert_eq!(
             reading(
-                "https://en.wikipedia.org/wiki/Bengaluru",
+                "https://en.wikipedia.org/w/index.php?title=Bengaluru",
                 &[
-                    ("https://en.wikipedia.org/wiki/Bengaluru", html),
+                    ("https://en.wikipedia.org/w/index.php?title=Bengaluru", html),
                     ("https://upload.example.org/b.jpg?a=1&b=2", "JPEG")
                 ]
             ),
@@ -729,6 +807,87 @@ mod tests {
         let two = [("https://a.com/x", "<title>Hello</title><meta property=og:image content=/no.png>")];
         assert_eq!(reading("https://a.com/x", &two), page("Hello", "", false));
         assert_eq!(reading("https://a.com/x", &[("https://a.com/x", "<h1>Hello</h1>")]), None);
+    }
+
+    #[test]
+    fn what_a_page_is_called_can_come_after_its_head() {
+        let late = "<head><script>'</head>'</script></head><body><svg><title>Menu</title></svg>
+            <meta property=og:title content='NASA on Snapchat'><meta property=og:description content=Hello></body>";
+        let address = "https://www.snapchat.com/@nasa";
+        assert_eq!(reading(address, &[(address, late)]), page("NASA", "Hello", false));
+    }
+
+    #[test]
+    fn a_sign_in_page_says_nothing() {
+        let address = "https://docs.google.com/document/d/1/edit";
+        let asked = RefCell::default();
+        let away = [(address, "-> https://accounts.google.com/v3/signin?continue=x")];
+        assert_eq!(read(address, &from(&away, &asked)).unwrap(), None);
+        assert!(!asks_to_sign_in(&Address::new("https://example.com/news/login")));
+    }
+
+    #[test]
+    fn an_article_is_its_name_first_lines_and_picture() {
+        let answer = |width: u32| {
+            serde_json::json!({ "title": "AC/DC", "extract": "AC/DC are a rock band.",
+                "thumbnail": { "source": "https://thumb.example.org/small.jpg", "width": 330 },
+                "originalimage": { "source": "https://thumb.example.org/whole.jpg", "width": width } })
+            .to_string()
+        };
+        let ask = "https://en.wikipedia.org/api/rest_v1/page/summary/AC%2FDC";
+        for (width, picture) in
+            [(960, "https://thumb.example.org/whole.jpg"), (6000, "https://thumb.example.org/small.jpg")]
+        {
+            for address in ["https://en.wikipedia.org/wiki/AC/DC", "https://en.m.wikipedia.org/wiki/AC/DC#History"] {
+                assert_eq!(
+                    reading(address, &[(ask, &answer(width)), (picture, "JPEG")]),
+                    page("AC/DC", "AC/DC are a rock band.", true)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_pin_and_a_track_are_what_their_sites_answer() {
+        let pin = r#"{"title":"Next stop","author_name":"Kent","thumbnail_url":"https://i.pinimg.com/236x/a.jpg"}"#;
+        assert_eq!(
+            reading(
+                "https://in.pinterest.com/pin/12/",
+                &[
+                    ("https://www.pinterest.com/oembed.json?url=https%3A%2F%2Fin.pinterest.com%2Fpin%2F12%2F", pin),
+                    ("https://i.pinimg.com/736x/a.jpg", "JPEG"),
+                ]
+            ),
+            page("Next stop", "Kent", true)
+        );
+        let track = r#"{"title":"Flickermood by Forss","author_name":"Forss","description":"<a>x</a>"}"#;
+        assert_eq!(
+            reading(
+                "https://soundcloud.com/forss/a",
+                &[("https://soundcloud.com/oembed?url=https%3A%2F%2Fsoundcloud.com%2Fforss%2Fa&format=json", track)]
+            ),
+            page("Flickermood", "Forss", false)
+        );
+    }
+
+    #[test]
+    fn a_repository_is_its_name_and_what_its_about() {
+        let html = "<title>GitHub - rust-lang/rust: Safe and fast</title><meta name=description content='Safe and fast - rust-lang/rust'>";
+        let address = "https://github.com/rust-lang/rust";
+        assert_eq!(reading(address, &[(address, html)]), page("rust-lang/rust", "Safe and fast", false));
+    }
+
+    #[test]
+    fn what_a_site_puts_around_every_title_is_left_out() {
+        for (address, title, shown) in [
+            ("https://www.netflix.com/in/title/1", "Watch Stranger Things | Netflix Official Site", "Stranger Things"),
+            ("https://play.google.com/store/apps/details?id=a", "WhatsApp - Apps on Google Play", "WhatsApp"),
+            ("https://music.apple.com/in/album/a/1", "1989 by Taylor Swift on Apple Music", "1989 by Taylor Swift"),
+            ("https://www.twitch.tv/shroud", "shroud - Twitch", "shroud"),
+        ] {
+            let html = format!("<title>{title}</title>");
+            assert_eq!(reading(address, &[(address, &html)]), page(shown, "", false));
+        }
     }
 
     #[test]
@@ -784,6 +943,10 @@ mod tests {
             "https://www.tiktok.com/@a/video/1",
             "https://www.reddit.com/r/rust/",
             "https://x.com/jack",
+            "https://meet.google.com/abc-defg-hij",
+            "https://us05web.zoom.us/j/1?pwd=a",
+            "https://teams.microsoft.com/l/meetup-join/1",
+            "https://stackoverflow.com/questions/1/a-b",
             "http://example.com/plain",
         ] {
             let asked = RefCell::default();

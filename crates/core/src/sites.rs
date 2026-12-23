@@ -10,6 +10,7 @@ pub enum Site {
     /// Any other site: a globe and its address.
     Web,
     YouTube,
+    YouTubeMusic,
     X,
     WhatsApp,
     Instagram,
@@ -20,7 +21,8 @@ pub enum Site {
     Reddit,
     LinkedIn,
     Telegram,
-    Maps,
+    GoogleMaps,
+    AppleMaps,
     Discord,
     Threads,
     Snapchat,
@@ -35,8 +37,11 @@ pub enum Site {
     Zomato,
     Swiggy,
     Wikipedia,
-    /// Docs, Sheets, Slides and Forms too.
     GoogleDrive,
+    GoogleDocs,
+    GoogleSheets,
+    GoogleSlides,
+    GoogleForms,
     GoogleMeet,
     Zoom,
     Teams,
@@ -51,10 +56,11 @@ pub enum Site {
 
 impl Site {
     /// Nothing for any other site: it goes by its address.
-    pub(crate) fn called(self) -> &'static str {
+    fn called(self) -> &'static str {
         match self {
             Site::Web => "",
             Site::YouTube => "YouTube",
+            Site::YouTubeMusic => "YouTube Music",
             Site::X => "X",
             Site::WhatsApp => "WhatsApp",
             Site::Instagram => "Instagram",
@@ -65,7 +71,8 @@ impl Site {
             Site::Reddit => "Reddit",
             Site::LinkedIn => "LinkedIn",
             Site::Telegram => "Telegram",
-            Site::Maps => "Google Maps",
+            Site::GoogleMaps => "Google Maps",
+            Site::AppleMaps => "Apple Maps",
             Site::Discord => "Discord",
             Site::Threads => "Threads",
             Site::Snapchat => "Snapchat",
@@ -81,6 +88,10 @@ impl Site {
             Site::Swiggy => "Swiggy",
             Site::Wikipedia => "Wikipedia",
             Site::GoogleDrive => "Google Drive",
+            Site::GoogleDocs => "Google Docs",
+            Site::GoogleSheets => "Google Sheets",
+            Site::GoogleSlides => "Google Slides",
+            Site::GoogleForms => "Google Forms",
             Site::GoogleMeet => "Google Meet",
             Site::Zoom => "Zoom",
             Site::Teams => "Microsoft Teams",
@@ -134,9 +145,8 @@ impl<'a> Address<'a> {
     pub fn site(&self) -> Site {
         let first = self.path.first().copied().unwrap_or_default();
         match self.host {
-            "youtube.com" | "m.youtube.com" | "music.youtube.com" | "youtu.be" | "youtube-nocookie.com" => {
-                Site::YouTube
-            }
+            "youtube.com" | "m.youtube.com" | "youtu.be" | "youtube-nocookie.com" => Site::YouTube,
+            "music.youtube.com" => Site::YouTubeMusic,
             "x.com" | "mobile.x.com" | "twitter.com" | "mobile.twitter.com" => Site::X,
             "wa.me" | "whatsapp.com" | "chat.whatsapp.com" | "api.whatsapp.com" | "web.whatsapp.com" => Site::WhatsApp,
             "instagram.com" | "m.instagram.com" | "instagr.am" | "ig.me" => Site::Instagram,
@@ -147,8 +157,9 @@ impl<'a> Address<'a> {
             "reddit.com" | "old.reddit.com" | "new.reddit.com" | "m.reddit.com" | "redd.it" => Site::Reddit,
             "linkedin.com" | "in.linkedin.com" | "lnkd.in" => Site::LinkedIn,
             "t.me" | "telegram.me" => Site::Telegram,
-            "maps.apple.com" | "maps.google.com" | "maps.google.co.in" | "maps.app.goo.gl" => Site::Maps,
-            "google.com" | "google.co.in" | "goo.gl" if first == "maps" => Site::Maps,
+            "maps.google.com" | "maps.google.co.in" | "maps.app.goo.gl" => Site::GoogleMaps,
+            "google.com" | "google.co.in" | "goo.gl" if first == "maps" => Site::GoogleMaps,
+            "maps.apple.com" | "maps.apple" => Site::AppleMaps,
             // What people upload is under others of its names, and is anyone's.
             "discord.com" | "discord.gg" | "discord.gift" | "discordapp.com" | "ptb.discord.com"
             | "canary.discord.com" => Site::Discord,
@@ -167,7 +178,15 @@ impl<'a> Address<'a> {
             "zomato.com" | "link.zomato.com" | "zoma.to" => Site::Zomato,
             "swiggy.com" => Site::Swiggy,
             "wikipedia.org" => Site::Wikipedia,
-            "drive.google.com" | "docs.google.com" | "forms.gle" => Site::GoogleDrive,
+            "docs.google.com" => match first {
+                "document" => Site::GoogleDocs,
+                "spreadsheets" => Site::GoogleSheets,
+                "presentation" => Site::GoogleSlides,
+                "forms" => Site::GoogleForms,
+                _ => Site::GoogleDrive,
+            },
+            "forms.gle" => Site::GoogleForms,
+            "drive.google.com" => Site::GoogleDrive,
             "meet.google.com" => Site::GoogleMeet,
             "zoom.us" | "zoom.com" => Site::Zoom,
             "teams.microsoft.com" | "teams.live.com" => Site::Teams,
@@ -198,22 +217,10 @@ impl<'a> Address<'a> {
 
     /// What it's called: "YouTube", or for any other site its address.
     pub fn name(&self) -> String {
-        let first = self.path.first().copied().unwrap_or_default();
-        let name = match self.site() {
-            Site::Web => self.host,
-            Site::YouTube if self.host == "music.youtube.com" => "YouTube Music",
-            Site::Maps if self.host.ends_with("apple.com") => "Apple Maps",
-            Site::GoogleDrive => match first {
-                "document" => "Google Docs",
-                "spreadsheets" => "Google Sheets",
-                "presentation" => "Google Slides",
-                "forms" => "Google Forms",
-                _ if self.host == "forms.gle" => "Google Forms",
-                _ => Site::GoogleDrive.called(),
-            },
-            site => site.called(),
-        };
-        name.to_string()
+        match self.site() {
+            Site::Web => self.host.to_string(),
+            site => site.called().to_string(),
+        }
     }
 
     /// What's there, as far as the address tells: "Video", "Post by @jack".
@@ -223,7 +230,8 @@ impl<'a> Address<'a> {
         let first = path.first().copied().unwrap_or_default();
         match self.site() {
             Site::Web => String::new(),
-            Site::YouTube => match path {
+            Site::YouTubeMusic if first == "watch" => "Song".into(),
+            Site::YouTube | Site::YouTubeMusic => match path {
                 [_] if self.host == "youtu.be" => "Video".into(),
                 ["watch"] if self.value("v").is_some() => "Video".into(),
                 ["live", _] => "Live".into(),
@@ -338,7 +346,7 @@ impl<'a> Address<'a> {
                 }
                 _ => String::new(),
             },
-            Site::Maps => {
+            Site::GoogleMaps | Site::AppleMaps => {
                 let path = if first == "maps" { &path[1..] } else { path };
                 match path {
                     ["dir", ..] => "Directions".into(),
@@ -396,31 +404,37 @@ impl<'a> Address<'a> {
             Site::Hotstar if path.contains(&"sports") => "Sport".into(),
             Site::Imdb if path.contains(&"title") => "Film or series".into(),
             Site::Imdb if path.contains(&"name") => "Person".into(),
-            Site::Amazon if path.contains(&"dp") || path.contains(&"product") || first == "d" => "Product".into(),
+            Site::Amazon if path.contains(&"dp") || path.contains(&"product") || first == "d" => {
+                let name = path.iter().position(|p| *p == "dp").and_then(|at| path.get(at.checked_sub(1)?));
+                name.and_then(|name| title_in(name)).unwrap_or_else(|| "Product".into())
+            }
             Site::Amazon if path.contains(&"wishlist") => "Wish list".into(),
             Site::Flipkart if path.contains(&"p") || (first == "s" && self.host == "dl.flipkart.com") => {
                 "Product".into()
             }
             Site::Zomato => match path {
                 ["r", _] if self.host == "zoma.to" => "Restaurant".into(),
-                [_, _, "info" | "order" | "menu" | "reviews" | "photos" | "book", ..] => "Restaurant".into(),
+                [_, name, "info" | "order" | "menu" | "reviews" | "photos" | "book", ..] => {
+                    title_in(name).unwrap_or_else(|| "Restaurant".into())
+                }
                 _ => String::new(),
             },
             Site::Swiggy => match path {
-                ["restaurants", _, ..] | ["city", _, _, ..] => "Restaurant".into(),
+                // "blue-tokai-baner-rest123"
+                ["restaurants", name, ..] | ["city", _, name, ..] => {
+                    let name = name.rsplit_once("-rest").map_or(*name, |(name, _)| name);
+                    title_in(name).unwrap_or_else(|| "Restaurant".into())
+                }
                 ["instamart", ..] => "Instamart".into(),
                 _ => String::new(),
             },
             Site::Wikipedia if first == "wiki" => "Article".into(),
-            Site::GoogleDrive => match self.name().as_str() {
-                "Google Docs" => "Document".into(),
-                "Google Sheets" => "Spreadsheet".into(),
-                "Google Slides" => "Presentation".into(),
-                "Google Forms" => "Form".into(),
-                _ if path.contains(&"folders") => "Folder".into(),
-                _ if matches!(first, "file" | "open") => "File".into(),
-                _ => String::new(),
-            },
+            Site::GoogleDocs => "Document".into(),
+            Site::GoogleSheets => "Spreadsheet".into(),
+            Site::GoogleSlides => "Presentation".into(),
+            Site::GoogleForms => "Form".into(),
+            Site::GoogleDrive if path.contains(&"folders") => "Folder".into(),
+            Site::GoogleDrive if matches!(first, "file" | "open") => "File".into(),
             Site::GoogleMeet => match path {
                 [code] if code.len() == 12 && code.matches('-').count() == 2 => "Meeting".into(),
                 ["lookup", _] => "Meeting".into(),
@@ -469,23 +483,27 @@ impl<'a> Address<'a> {
                 _ => String::new(),
             },
             Site::Medium => match path {
-                [name, _] if name.starts_with('@') => {
-                    handle(&name[1..]).map_or("Article".into(), |name| format!("Article by {name}"))
-                }
                 [name] if name.starts_with('@') => handle(&name[1..]).unwrap_or_default(),
                 ["tag" | "m" | "me" | "search", ..] => String::new(),
-                [_, _] => "Article".into(),
+                [_, story] => {
+                    // It ends in a number of its own: "a-story-1a2b3c4d5e6f".
+                    let code = |end: &str| end.len() >= 8 && end.bytes().all(|b| b.is_ascii_hexdigit());
+                    let name = story.rsplit_once('-').filter(|(_, end)| code(end)).map_or(*story, |(name, _)| name);
+                    title_in(name).unwrap_or_else(|| "Article".into())
+                }
                 _ => String::new(),
             },
             Site::Quora => match path {
                 ["profile", ..] => "Profile".into(),
                 ["topic" | "spaces" | "search" | "about" | "contact" | "answer" | "following", ..] => String::new(),
-                [_, "answer", _] => "Answer".into(),
-                [_] => "Question".into(),
+                [question, "answer", _] => title_in(question).unwrap_or_else(|| "Answer".into()),
+                [question] => title_in(question).unwrap_or_else(|| "Question".into()),
                 _ => String::new(),
             },
             Site::StackOverflow => match path {
-                ["questions" | "q", number, ..] if number.bytes().all(|b| b.is_ascii_digit()) => "Question".into(),
+                ["questions" | "q", number, name @ ..] if number.bytes().all(|b| b.is_ascii_digit()) => {
+                    name.first().and_then(|name| title_in(name)).unwrap_or_else(|| "Question".into())
+                }
                 ["a", _, ..] => "Answer".into(),
                 ["users", _, ..] => "Profile".into(),
                 _ => String::new(),
@@ -497,6 +515,7 @@ impl<'a> Address<'a> {
             | Site::Amazon
             | Site::Flipkart
             | Site::Wikipedia
+            | Site::GoogleDrive
             | Site::AppStore => String::new(),
         }
     }
@@ -506,6 +525,16 @@ impl<'a> Address<'a> {
 fn plain(name: &str) -> Option<&str> {
     let ok = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.');
     (!name.is_empty() && name.len() <= 100 && name.bytes().all(ok)).then_some(name)
+}
+
+/// The title many addresses have in them: "why-is-the-sky-blue". Not a
+/// single word, which may be a code.
+fn title_in(part: &str) -> Option<String> {
+    let ok = part.len() <= 150 && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let words: Vec<&str> = part.split('-').filter(|word| !word.is_empty()).collect();
+    let mut title = words.join(" ");
+    title.get_mut(..1)?.make_ascii_uppercase();
+    (ok && words.len() > 1).then_some(title)
 }
 
 fn handle(name: &str) -> Option<String> {
@@ -542,7 +571,7 @@ mod tests {
             ("https://youtu.be/dQw4w9WgXcQ?si=abc", Site::YouTube, "YouTube", "Video"),
             ("https://m.youtube.com/shorts/abc", Site::YouTube, "YouTube", "Short"),
             ("https://www.youtube.com/@MrBeast", Site::YouTube, "YouTube", "@MrBeast"),
-            ("https://music.youtube.com/watch?v=abc", Site::YouTube, "YouTube Music", "Video"),
+            ("https://music.youtube.com/watch?v=abc", Site::YouTubeMusic, "YouTube Music", "Song"),
             ("https://www.youtube.com/", Site::YouTube, "YouTube", ""),
             ("https://x.com/jack/status/20", Site::X, "X", "Post by @jack"),
             ("https://twitter.com/jack/status/20?s=20", Site::X, "X", "Post by @jack"),
@@ -576,10 +605,10 @@ mod tests {
             ("https://www.linkedin.com/in/someone/", Site::LinkedIn, "LinkedIn", "Profile"),
             ("https://t.me/durov/123", Site::Telegram, "Telegram", "Post in @durov"),
             ("https://t.me/+AbC", Site::Telegram, "Telegram", "Group invite"),
-            ("https://maps.app.goo.gl/abc", Site::Maps, "Google Maps", "Map"),
-            ("https://www.google.com/maps/place/India+Gate/@28.6,77.2,17z", Site::Maps, "Google Maps", "Place"),
-            ("https://www.google.com/maps/dir/A/B", Site::Maps, "Google Maps", "Directions"),
-            ("https://maps.apple.com/?ll=1,2", Site::Maps, "Apple Maps", "Map"),
+            ("https://maps.app.goo.gl/abc", Site::GoogleMaps, "Google Maps", "Map"),
+            ("https://www.google.com/maps/place/India+Gate/@28.6,77.2,17z", Site::GoogleMaps, "Google Maps", "Place"),
+            ("https://www.google.com/maps/dir/A/B", Site::GoogleMaps, "Google Maps", "Directions"),
+            ("https://maps.apple.com/?ll=1,2", Site::AppleMaps, "Apple Maps", "Map"),
             ("https://discord.gg/python", Site::Discord, "Discord", "Server invite"),
             ("https://discord.com/invite/python", Site::Discord, "Discord", "Server invite"),
             ("https://discord.com/channels/1/2/3", Site::Discord, "Discord", "Message"),
@@ -598,17 +627,25 @@ mod tests {
             ("https://www.amazon.in/gp/video/detail/0ABC", Site::PrimeVideo, "Prime Video", "Film or series"),
             ("https://www.hotstar.com/in/shows/a/1", Site::Hotstar, "JioHotstar", "Series"),
             ("https://m.imdb.com/title/tt0111161/", Site::Imdb, "IMDb", "Film or series"),
-            ("https://www.amazon.in/Some-Thing/dp/B0ABC?ref=x", Site::Amazon, "Amazon", "Product"),
+            (
+                "https://www.amazon.in/Apple-iPhone-15-128-GB/dp/B0ABC?ref=x",
+                Site::Amazon,
+                "Amazon",
+                "Apple iPhone 15 128 GB",
+            ),
+            ("https://www.amazon.in/dp/B0ABC", Site::Amazon, "Amazon", "Product"),
             ("https://www.amazon.co.uk/gp/product/B0ABC", Site::Amazon, "Amazon", "Product"),
             ("https://amzn.in/d/abc", Site::Amazon, "Amazon", "Product"),
             ("https://www.flipkart.com/a-phone/p/itm1?pid=2", Site::Flipkart, "Flipkart", "Product"),
-            ("https://www.zomato.com/pune/a-place-baner/order", Site::Zomato, "Zomato", "Restaurant"),
-            ("https://www.swiggy.com/city/pune/a-place-rest1", Site::Swiggy, "Swiggy", "Restaurant"),
+            ("https://www.zomato.com/pune/a-place-baner/order", Site::Zomato, "Zomato", "A place baner"),
+            ("https://www.zomato.com/pune", Site::Zomato, "Zomato", ""),
+            ("https://www.swiggy.com/city/pune/a-place-rest1", Site::Swiggy, "Swiggy", "A place"),
             ("https://en.wikipedia.org/wiki/Rust", Site::Wikipedia, "Wikipedia", "Article"),
             ("https://hi.m.wikipedia.org/wiki/A", Site::Wikipedia, "Wikipedia", "Article"),
-            ("https://docs.google.com/document/d/1/edit", Site::GoogleDrive, "Google Docs", "Document"),
-            ("https://docs.google.com/spreadsheets/d/1/edit#gid=0", Site::GoogleDrive, "Google Sheets", "Spreadsheet"),
-            ("https://forms.gle/abc", Site::GoogleDrive, "Google Forms", "Form"),
+            ("https://docs.google.com/document/d/1/edit", Site::GoogleDocs, "Google Docs", "Document"),
+            ("https://docs.google.com/spreadsheets/d/1/edit#gid=0", Site::GoogleSheets, "Google Sheets", "Spreadsheet"),
+            ("https://forms.gle/abc", Site::GoogleForms, "Google Forms", "Form"),
+            ("https://docs.google.com/presentation/d/1/edit", Site::GoogleSlides, "Google Slides", "Presentation"),
             ("https://drive.google.com/drive/folders/1", Site::GoogleDrive, "Google Drive", "Folder"),
             ("https://drive.google.com/file/d/1/view", Site::GoogleDrive, "Google Drive", "File"),
             ("https://meet.google.com/abc-defg-hij", Site::GoogleMeet, "Google Meet", "Meeting"),
@@ -619,9 +656,18 @@ mod tests {
             ("https://music.apple.com/in/album/a/1?i=2", Site::AppleMusic, "Apple Music", "Song"),
             ("https://music.apple.com/in/playlist/a/pl.1", Site::AppleMusic, "Apple Music", "Playlist"),
             ("https://soundcloud.com/forss/flickermood", Site::SoundCloud, "SoundCloud", "Track"),
-            ("https://medium.com/@someone/a-story-1a2b", Site::Medium, "Medium", "Article by @someone"),
-            ("https://www.quora.com/What-is-Rust", Site::Quora, "Quora", "Question"),
-            ("https://stackoverflow.com/questions/1/a-b", Site::StackOverflow, "Stack Overflow", "Question"),
+            ("https://medium.com/@someone/a-story-1a2b3c4d5e6f", Site::Medium, "Medium", "A story"),
+            ("https://medium.com/@someone/1a2b3c4d5e6f", Site::Medium, "Medium", "Article"),
+            ("https://medium.com/@someone", Site::Medium, "Medium", "@someone"),
+            ("https://www.quora.com/What-is-Rust", Site::Quora, "Quora", "What is Rust"),
+            ("https://www.quora.com/What-is-Rust/answer/A-B", Site::Quora, "Quora", "What is Rust"),
+            (
+                "https://stackoverflow.com/questions/1/why-is-it-so",
+                Site::StackOverflow,
+                "Stack Overflow",
+                "Why is it so",
+            ),
+            ("https://stackoverflow.com/q/1/22", Site::StackOverflow, "Stack Overflow", "Question"),
             ("https://www.google.com/search?q=maps", Site::Web, "google.com", ""),
             ("https://goo.gl/abc", Site::Web, "goo.gl", ""),
             ("http://localhost:8080/x", Site::Web, "localhost", ""),
@@ -664,6 +710,8 @@ mod tests {
             ("https://github.com/a%20b/c", ""),
             ("https://t.me/%2B1", ""),
             ("https://www.reddit.com/r/%F0%9F%98%80/", ""),
+            ("https://www.quora.com/%E2%80%AEwhat-is-this", "Question"),
+            ("https://www.quora.com/-", "Question"),
         ] {
             assert_eq!(Address::new(address).what(), what, "{address}");
         }

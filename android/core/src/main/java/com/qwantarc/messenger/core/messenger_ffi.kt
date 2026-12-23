@@ -7709,6 +7709,7 @@ enum class LinkSite {
      */
     WEB,
     YOU_TUBE,
+    YOU_TUBE_MUSIC,
     X,
     WHATS_APP,
     INSTAGRAM,
@@ -7719,7 +7720,8 @@ enum class LinkSite {
     REDDIT,
     LINKED_IN,
     TELEGRAM,
-    MAPS,
+    GOOGLE_MAPS,
+    APPLE_MAPS,
     DISCORD,
     THREADS,
     SNAPCHAT,
@@ -7734,10 +7736,11 @@ enum class LinkSite {
     ZOMATO,
     SWIGGY,
     WIKIPEDIA,
-    /**
-     * Docs, Sheets, Slides and Forms too.
-     */
     GOOGLE_DRIVE,
+    GOOGLE_DOCS,
+    GOOGLE_SHEETS,
+    GOOGLE_SLIDES,
+    GOOGLE_FORMS,
     GOOGLE_MEET,
     ZOOM,
     TEAMS,

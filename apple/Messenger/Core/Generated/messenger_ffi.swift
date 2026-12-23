@@ -6500,6 +6500,7 @@ public enum LinkSite: Equatable, Hashable {
      */
     case web
     case youTube
+    case youTubeMusic
     case x
     case whatsApp
     case instagram
@@ -6510,7 +6511,8 @@ public enum LinkSite: Equatable, Hashable {
     case reddit
     case linkedIn
     case telegram
-    case maps
+    case googleMaps
+    case appleMaps
     case discord
     case threads
     case snapchat
@@ -6525,10 +6527,11 @@ public enum LinkSite: Equatable, Hashable {
     case zomato
     case swiggy
     case wikipedia
-    /**
-     * Docs, Sheets, Slides and Forms too.
-     */
     case googleDrive
+    case googleDocs
+    case googleSheets
+    case googleSlides
+    case googleForms
     case googleMeet
     case zoom
     case teams
@@ -6564,77 +6567,89 @@ public struct FfiConverterTypeLinkSite: FfiConverterRustBuffer {
         
         case 2: return .youTube
         
-        case 3: return .x
+        case 3: return .youTubeMusic
         
-        case 4: return .whatsApp
+        case 4: return .x
         
-        case 5: return .instagram
+        case 5: return .whatsApp
         
-        case 6: return .facebook
+        case 6: return .instagram
         
-        case 7: return .tikTok
+        case 7: return .facebook
         
-        case 8: return .spotify
+        case 8: return .tikTok
         
-        case 9: return .gitHub
+        case 9: return .spotify
         
-        case 10: return .reddit
+        case 10: return .gitHub
         
-        case 11: return .linkedIn
+        case 11: return .reddit
         
-        case 12: return .telegram
+        case 12: return .linkedIn
         
-        case 13: return .maps
+        case 13: return .telegram
         
-        case 14: return .discord
+        case 14: return .googleMaps
         
-        case 15: return .threads
+        case 15: return .appleMaps
         
-        case 16: return .snapchat
+        case 16: return .discord
         
-        case 17: return .pinterest
+        case 17: return .threads
         
-        case 18: return .twitch
+        case 18: return .snapchat
         
-        case 19: return .netflix
+        case 19: return .pinterest
         
-        case 20: return .primeVideo
+        case 20: return .twitch
         
-        case 21: return .hotstar
+        case 21: return .netflix
         
-        case 22: return .imdb
+        case 22: return .primeVideo
         
-        case 23: return .amazon
+        case 23: return .hotstar
         
-        case 24: return .flipkart
+        case 24: return .imdb
         
-        case 25: return .zomato
+        case 25: return .amazon
         
-        case 26: return .swiggy
+        case 26: return .flipkart
         
-        case 27: return .wikipedia
+        case 27: return .zomato
         
-        case 28: return .googleDrive
+        case 28: return .swiggy
         
-        case 29: return .googleMeet
+        case 29: return .wikipedia
         
-        case 30: return .zoom
+        case 30: return .googleDrive
         
-        case 31: return .teams
+        case 31: return .googleDocs
         
-        case 32: return .googlePlay
+        case 32: return .googleSheets
         
-        case 33: return .appStore
+        case 33: return .googleSlides
         
-        case 34: return .appleMusic
+        case 34: return .googleForms
         
-        case 35: return .soundCloud
+        case 35: return .googleMeet
         
-        case 36: return .medium
+        case 36: return .zoom
         
-        case 37: return .quora
+        case 37: return .teams
         
-        case 38: return .stackOverflow
+        case 38: return .googlePlay
+        
+        case 39: return .appStore
+        
+        case 40: return .appleMusic
+        
+        case 41: return .soundCloud
+        
+        case 42: return .medium
+        
+        case 43: return .quora
+        
+        case 44: return .stackOverflow
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -6652,148 +6667,172 @@ public struct FfiConverterTypeLinkSite: FfiConverterRustBuffer {
             writeInt(&buf, Int32(2))
         
         
-        case .x:
+        case .youTubeMusic:
             writeInt(&buf, Int32(3))
         
         
-        case .whatsApp:
+        case .x:
             writeInt(&buf, Int32(4))
         
         
-        case .instagram:
+        case .whatsApp:
             writeInt(&buf, Int32(5))
         
         
-        case .facebook:
+        case .instagram:
             writeInt(&buf, Int32(6))
         
         
-        case .tikTok:
+        case .facebook:
             writeInt(&buf, Int32(7))
         
         
-        case .spotify:
+        case .tikTok:
             writeInt(&buf, Int32(8))
         
         
-        case .gitHub:
+        case .spotify:
             writeInt(&buf, Int32(9))
         
         
-        case .reddit:
+        case .gitHub:
             writeInt(&buf, Int32(10))
         
         
-        case .linkedIn:
+        case .reddit:
             writeInt(&buf, Int32(11))
         
         
-        case .telegram:
+        case .linkedIn:
             writeInt(&buf, Int32(12))
         
         
-        case .maps:
+        case .telegram:
             writeInt(&buf, Int32(13))
         
         
-        case .discord:
+        case .googleMaps:
             writeInt(&buf, Int32(14))
         
         
-        case .threads:
+        case .appleMaps:
             writeInt(&buf, Int32(15))
         
         
-        case .snapchat:
+        case .discord:
             writeInt(&buf, Int32(16))
         
         
-        case .pinterest:
+        case .threads:
             writeInt(&buf, Int32(17))
         
         
-        case .twitch:
+        case .snapchat:
             writeInt(&buf, Int32(18))
         
         
-        case .netflix:
+        case .pinterest:
             writeInt(&buf, Int32(19))
         
         
-        case .primeVideo:
+        case .twitch:
             writeInt(&buf, Int32(20))
         
         
-        case .hotstar:
+        case .netflix:
             writeInt(&buf, Int32(21))
         
         
-        case .imdb:
+        case .primeVideo:
             writeInt(&buf, Int32(22))
         
         
-        case .amazon:
+        case .hotstar:
             writeInt(&buf, Int32(23))
         
         
-        case .flipkart:
+        case .imdb:
             writeInt(&buf, Int32(24))
         
         
-        case .zomato:
+        case .amazon:
             writeInt(&buf, Int32(25))
         
         
-        case .swiggy:
+        case .flipkart:
             writeInt(&buf, Int32(26))
         
         
-        case .wikipedia:
+        case .zomato:
             writeInt(&buf, Int32(27))
         
         
-        case .googleDrive:
+        case .swiggy:
             writeInt(&buf, Int32(28))
         
         
-        case .googleMeet:
+        case .wikipedia:
             writeInt(&buf, Int32(29))
         
         
-        case .zoom:
+        case .googleDrive:
             writeInt(&buf, Int32(30))
         
         
-        case .teams:
+        case .googleDocs:
             writeInt(&buf, Int32(31))
         
         
-        case .googlePlay:
+        case .googleSheets:
             writeInt(&buf, Int32(32))
         
         
-        case .appStore:
+        case .googleSlides:
             writeInt(&buf, Int32(33))
         
         
-        case .appleMusic:
+        case .googleForms:
             writeInt(&buf, Int32(34))
         
         
-        case .soundCloud:
+        case .googleMeet:
             writeInt(&buf, Int32(35))
         
         
-        case .medium:
+        case .zoom:
             writeInt(&buf, Int32(36))
         
         
-        case .quora:
+        case .teams:
             writeInt(&buf, Int32(37))
         
         
-        case .stackOverflow:
+        case .googlePlay:
             writeInt(&buf, Int32(38))
+        
+        
+        case .appStore:
+            writeInt(&buf, Int32(39))
+        
+        
+        case .appleMusic:
+            writeInt(&buf, Int32(40))
+        
+        
+        case .soundCloud:
+            writeInt(&buf, Int32(41))
+        
+        
+        case .medium:
+            writeInt(&buf, Int32(42))
+        
+        
+        case .quora:
+            writeInt(&buf, Int32(43))
+        
+        
+        case .stackOverflow:
+            writeInt(&buf, Int32(44))
         
         }
     }

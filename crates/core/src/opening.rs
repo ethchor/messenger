@@ -60,7 +60,7 @@ impl Client {
             return Err(Error::InvalidInput("there's something odd about this link".into()));
         }
         if check.ask {
-            sites.push(known_as(&Address::new(url)));
+            sites.push(check.site_name);
             store::meta_set(&state.conn, meta_key::TRUSTED_SITES, sites.join("\n").as_bytes())?;
         }
         Ok(())
@@ -82,15 +82,6 @@ fn trusted(conn: &Connection) -> Result<Vec<String>> {
     Ok(sites.lines().map(str::to_string).collect())
 }
 
-/// What stands for a link's site among the trusted ones: all of YouTube's
-/// addresses are YouTube, and "a.example.com" isn't "b.example.com".
-fn known_as(at: &Address<'_>) -> String {
-    match at.site() {
-        Site::Web => at.host.to_string(),
-        site => site.called().to_string(),
-    }
-}
-
 fn check(url: &str, trusted: &[String]) -> Result<LinkCheck> {
     let scheme = ["https://", "http://"].into_iter().find(|s| url.starts_with(s));
     let scheme = scheme.ok_or_else(|| Error::InvalidInput("not a web address".into()))?;
@@ -105,7 +96,7 @@ fn check(url: &str, trusted: &[String]) -> Result<LinkCheck> {
         page: page.to_string(),
         site: at.site(),
         site_name: at.name(),
-        ask: !odd.is_empty() || !trusted.contains(&known_as(&at)),
+        ask: !odd.is_empty() || !trusted.contains(&at.name()),
         risky: odd.iter().any(|odd| odd.risky),
         warnings: odd.into_iter().map(|odd| odd.what).collect(),
     })
@@ -143,7 +134,7 @@ fn odd(url: &str, page: &str) -> Vec<Odd> {
         None => {}
     }
     let short = SHORT.contains(&at.host) || within(at.host, SHORT_UNDER);
-    if short && !matches!(at.site(), Site::Maps | Site::Spotify) {
+    if short && !matches!(at.site(), Site::GoogleMaps | Site::Spotify) {
         add(false, "It’s a short link, which doesn’t show where it leads.".into());
     }
     if url.starts_with("http://") {
@@ -714,13 +705,14 @@ mod tests {
         let trusted = ["YouTube".to_string(), "docs.example.com".to_string(), "LinkedIn".to_string()];
         for (url, ask) in [
             ("https://youtu.be/abc", false),
-            ("https://music.youtube.com/watch?v=1", false),
+            ("https://m.youtube.com/watch?v=1", false),
             ("https://docs.example.com/a", false),
             ("https://www.linkedin.com/in/a", false),
             // Not the same site.
             ("https://example.com/a", true),
             ("https://evil.docs.example.com/a", true),
             ("https://x.com/jack", true),
+            ("https://music.youtube.com/watch?v=1", true),
             // The same site, but odd.
             ("https://www.youtube.com/redirect?q=https%3A%2F%2Fevil.com", true),
             ("http://docs.example.com/a", true),
