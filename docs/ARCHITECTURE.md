@@ -27,7 +27,7 @@ The core owns all client state, including what the screens show (chat list, time
 - Signing up takes an invite code unless the server is started with `--sign-up open`. Whoever runs the server makes the first codes (`messenger-server invite`); anyone signed up can make more, ten waiting at a time. A code works once, for a week. The server keeps only its SHA-256 and deletes it once it's used, so it doesn't keep who invited whom. A sign-up checks the username before the code, so an app retrying a sign-up whose answer it lost learns its account exists, and recovers it, rather than that its code was used.
 - At sign-up the app generates a 64-character recovery key and registers an Ed25519 key derived from it. The recovery key can later move the account to a new device. Contacts then see a new safety number, and old history is not restored.
 - A lost recovery key can be replaced from Settings. The request is signed by the device key, and by the new recovery key to prove the device holds it. The old key stops working at once.
-- Each MLS credential carries `{account_id, username}`, and a linked device's carries its device id and certificate. Key packages are checked on upload: the leaf key must be the registered device key, and the credential must name the account. They are checked again by whoever adds the person, and every member's certificate is checked on joining.
+- Each MLS credential carries `{account_id, username}`, and a linked device's carries its device id and certificate. Key packages are checked on upload: the leaf key must be the registered device key, and the credential must name the account. They are checked again by whoever adds the person, and every member's certificate is checked on joining. They also expire: the server gives out the newest first and never an expired one, and counts only those from the last two weeks, so devices send new ones in time.
 
 ## Linked devices
 
@@ -183,7 +183,7 @@ The calls anyone can make without signing in are rate-limited per client address
 
 - The limits are kept in memory only. Each client is counted by its address (an IPv6 address by its /64), hashed under a key made when the server starts, so no address is stored, logged or kept across restarts.
 - Behind the Cloudflare Tunnel or Caddy every connection comes from the proxy, so the server takes the client's address from `CF-Connecting-IP`, or else the last `X-Forwarded-For` entry. It believes those only on a connection from a loopback or private address, so nobody connecting directly can pose as someone else.
-- Each device's one-time key packages go out at most 6 at once and then 2 an hour, whoever asks. Past that, a claim gets the device's last-resort package, which isn't used up. So nobody can run someone's key packages out faster than their device tops them up (to 20, when it finds fewer than 8, checking every six hours), and they stay reachable throughout.
+- Each device's one-time key packages go out at most 6 at once and then 2 an hour, whoever asks. Past that, a claim gets the device's last-resort package, which isn't used up. So nobody can run someone's key packages out faster than their device tops them up (to 20, when it finds fewer than 8 from the last two weeks, checking every six hours), and they stay reachable throughout.
 
 ## Known gaps
 

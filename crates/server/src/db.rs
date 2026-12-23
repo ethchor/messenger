@@ -172,6 +172,10 @@ pub const PAGE_SIZE: usize = 100;
 pub const MAX_FETCH_BYTES: usize = 8 * 1024 * 1024;
 /// Most key packages one account may have stored.
 pub const MAX_KEY_PACKAGES: i64 = 200;
+/// One-time key packages older than this don't count, so their device sends
+/// new ones. They stay valid for longer (28 days from older apps): whoever was
+/// away still has to be able to check one when they read who it brought in.
+pub const KEY_PACKAGE_FRESH_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -411,6 +415,14 @@ pub fn store_key_packages(
     last_resort: Option<&[u8]>,
 ) -> rusqlite::Result<Result<(), String>> {
     let tx = conn.transaction()?;
+    let now = now_ms();
+    if !key_packages.is_empty() {
+        // New ones take the place of the old.
+        tx.execute(
+            "DELETE FROM key_packages WHERE device_id = ?1 AND last_resort = 0 AND created_at < ?2",
+            params![device_id, now - KEY_PACKAGE_FRESH_MS],
+        )?;
+    }
     let existing: i64 = tx.query_row(
         "SELECT COUNT(*) FROM key_packages WHERE device_id = ?1 AND last_resort = 0",
         params![device_id],
@@ -419,7 +431,6 @@ pub fn store_key_packages(
     if existing + key_packages.len() as i64 > MAX_KEY_PACKAGES {
         return Ok(Err(format!("at most {MAX_KEY_PACKAGES} key packages may be stored")));
     }
-    let now = now_ms();
     for data in key_packages {
         tx.execute(
             "INSERT INTO key_packages (account_id, device_id, data, last_resort, created_at) VALUES (?1, ?2, ?3, 0, ?4)",
@@ -437,42 +448,45 @@ pub fn store_key_packages(
     Ok(Ok(()))
 }
 
-/// (regular key packages stored, whether a last-resort one exists)
+/// (regular key packages that aren't old, whether a last-resort one exists)
 pub fn key_package_count(conn: &Connection, device_id: &[u8]) -> rusqlite::Result<(u32, bool)> {
     conn.query_row(
-        "SELECT COALESCE(SUM(last_resort = 0), 0), COALESCE(MAX(last_resort), 0) FROM key_packages WHERE device_id = ?1",
-        params![device_id],
+        "SELECT COALESCE(SUM(last_resort = 0 AND created_at >= ?2), 0), COALESCE(MAX(last_resort), 0)
+         FROM key_packages WHERE device_id = ?1",
+        params![device_id, now_ms() - KEY_PACKAGE_FRESH_MS],
         |row| Ok((row.get::<_, i64>(0)? as u32, row.get::<_, i64>(1)? == 1)),
     )
 }
 
-/// Hands out the oldest regular key package and deletes it, or the last-resort
+/// Hands out the newest regular key package and deletes it, or the last-resort
 /// one (kept) when none are left, or when `one_time` is false because this
-/// device's regular ones are going out too fast.
-pub fn claim_key_package(conn: &mut Connection, device_id: &[u8], one_time: bool) -> rusqlite::Result<Option<Vec<u8>>> {
+/// device's regular ones are going out too fast. Key packages expire, and an
+/// expired one can't add anyone: only one that's still `valid` goes out. When
+/// the newest isn't, the older ones aren't either.
+pub fn claim_key_package(
+    conn: &mut Connection,
+    device_id: &[u8],
+    one_time: bool,
+    valid: impl Fn(&[u8]) -> bool,
+) -> rusqlite::Result<Option<Vec<u8>>> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let regular: Option<(i64, Vec<u8>)> = if one_time {
-        tx.query_row(
-            "SELECT id, data FROM key_packages WHERE device_id = ?1 AND last_resort = 0 ORDER BY id LIMIT 1",
-            params![device_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?
-    } else {
-        None
+    let newest = |last_resort: bool| -> rusqlite::Result<Option<(i64, Vec<u8>)>> {
+        let found = tx
+            .query_row(
+                "SELECT id, data FROM key_packages WHERE device_id = ?1 AND last_resort = ?2 ORDER BY id DESC LIMIT 1",
+                params![device_id, last_resort],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        Ok(found.filter(|(_, data): &(i64, Vec<u8>)| valid(data)))
     };
+    let regular = if one_time { newest(false)? } else { None };
     let data = match regular {
         Some((id, data)) => {
             tx.execute("DELETE FROM key_packages WHERE id = ?1", params![id])?;
             Some(data)
         }
-        None => tx
-            .query_row(
-                "SELECT data FROM key_packages WHERE device_id = ?1 AND last_resort = 1 ORDER BY id DESC LIMIT 1",
-                params![device_id],
-                |row| row.get(0),
-            )
-            .optional()?,
+        None => newest(true)?.map(|(_, data)| data),
     };
     tx.commit()?;
     Ok(data)
@@ -1049,13 +1063,60 @@ mod tests {
             .unwrap();
         assert_eq!(key_package_count(&conn, &device).unwrap(), (2, true));
         // Held back: the last resort goes out, and the regular ones stay.
-        assert_eq!(claim_key_package(&mut conn, &device, false).unwrap().unwrap(), b"lr");
+        assert_eq!(claim_key_package(&mut conn, &device, false, |_| true).unwrap().unwrap(), b"lr");
         assert_eq!(key_package_count(&conn, &device).unwrap(), (2, true));
-        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"kp1");
-        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"kp2");
-        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"lr");
-        assert_eq!(claim_key_package(&mut conn, &device, true).unwrap().unwrap(), b"lr");
+        // The newest first: it stays valid the longest.
+        assert_eq!(claim_key_package(&mut conn, &device, true, |_| true).unwrap().unwrap(), b"kp2");
+        assert_eq!(claim_key_package(&mut conn, &device, true, |_| true).unwrap().unwrap(), b"kp1");
+        assert_eq!(claim_key_package(&mut conn, &device, true, |_| true).unwrap().unwrap(), b"lr");
+        assert_eq!(claim_key_package(&mut conn, &device, true, |_| true).unwrap().unwrap(), b"lr");
         assert_eq!(key_package_count(&conn, &device).unwrap(), (0, true));
+    }
+
+    #[test]
+    fn expired_key_packages_never_go_out() {
+        let mut conn = memory();
+        let alice = person("alice", 1);
+        assert!(insert_account(&conn, &alice).unwrap());
+        let device = first_device(&conn, &alice).unwrap().unwrap().device_id;
+        store_key_packages(&mut conn, &alice.account_id, &device, &[b"old".to_vec(), b"new".to_vec()], Some(b"lr"))
+            .unwrap()
+            .unwrap();
+        // The regular ones have expired: the last resort goes out.
+        let regular_expired = |data: &[u8]| data == b"lr";
+        assert_eq!(claim_key_package(&mut conn, &device, true, regular_expired).unwrap().unwrap(), b"lr");
+        // It has too: there's nothing to give.
+        assert_eq!(claim_key_package(&mut conn, &device, true, |_| false).unwrap(), None);
+        // Neither used any up.
+        assert_eq!(key_package_count(&conn, &device).unwrap(), (2, true));
+    }
+
+    #[test]
+    fn new_key_packages_take_the_place_of_old_ones() {
+        let mut conn = memory();
+        let alice = person("alice", 1);
+        assert!(insert_account(&conn, &alice).unwrap());
+        let device = first_device(&conn, &alice).unwrap().unwrap().device_id;
+        let kept = |conn: &Connection| -> i64 {
+            conn.query_row("SELECT COUNT(*) FROM key_packages", [], |row| row.get(0)).unwrap()
+        };
+        store_key_packages(&mut conn, &alice.account_id, &device, &[b"a".to_vec(), b"b".to_vec()], Some(b"lr"))
+            .unwrap()
+            .unwrap();
+        conn.execute("UPDATE key_packages SET created_at = created_at - ?1", params![KEY_PACKAGE_FRESH_MS + 1000])
+            .unwrap();
+        // They don't count any more, so the device sends new ones; until it
+        // does they can go out.
+        assert_eq!(key_package_count(&conn, &device).unwrap(), (0, true));
+        assert_eq!(claim_key_package(&mut conn, &device, true, |_| true).unwrap().unwrap(), b"b");
+        // A new last-resort one alone leaves them.
+        store_key_packages(&mut conn, &alice.account_id, &device, &[], Some(b"lr2")).unwrap().unwrap();
+        assert_eq!(kept(&conn), 2);
+        store_key_packages(&mut conn, &alice.account_id, &device, &[b"c".to_vec()], None).unwrap().unwrap();
+        assert_eq!(key_package_count(&conn, &device).unwrap(), (1, true));
+        assert_eq!(kept(&conn), 2);
+        assert_eq!(claim_key_package(&mut conn, &device, true, |_| true).unwrap().unwrap(), b"c");
+        assert_eq!(claim_key_package(&mut conn, &device, true, |_| true).unwrap().unwrap(), b"lr2");
     }
 
     #[test]
@@ -1196,7 +1257,7 @@ mod tests {
             .unwrap()
             .unwrap();
         store_key_packages(&mut conn, &account.account_id, &second, &[b"second".to_vec()], None).unwrap().unwrap();
-        assert_eq!(claim_key_package(&mut conn, &second, true).unwrap().unwrap(), b"second");
+        assert_eq!(claim_key_package(&mut conn, &second, true, |_| true).unwrap().unwrap(), b"second");
         assert_eq!(key_package_count(&conn, &first.device_id).unwrap(), (1, false));
 
         // Invitations to any device's inbox wake the account; each device has its own push.
@@ -1258,8 +1319,8 @@ mod tests {
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO key_packages (account_id, data, last_resort, created_at) VALUES (?1, x'01', 0, 1)",
-            params![vec![1u8; 16]],
+            "INSERT INTO key_packages (account_id, data, last_resort, created_at) VALUES (?1, x'01', 0, ?2)",
+            params![vec![1u8; 16], now_ms()],
         )
         .unwrap();
         conn.execute("INSERT INTO push_targets VALUES (?1, 'apns', '{}', 1)", params![vec![1u8; 16]]).unwrap();
