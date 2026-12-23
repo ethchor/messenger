@@ -26,6 +26,7 @@ struct MessageComposer: View {
     @State private var hint: String?
     @State private var lineHeight: CGFloat = 46
     @State private var mentions = MentionTyping()
+    @FocusState private var typing: Bool
     /// Words are selected in the text.
     @State private var selecting = false
 
@@ -115,6 +116,19 @@ struct MessageComposer: View {
                         .onKeyPress(.return) { pickSelected() ? .handled : .ignored }
                         .onKeyPress(.tab) { pickSelected(orFirst: true) ? .handled : .ignored }
                         .onChange(of: text) { old, new in textChanged(from: old, to: new) }
+                        .focused($typing)
+                        .overlay {
+                            // The keyboard takes the camera's place.
+                            if tray?.panel != nil {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        tray?.panel = nil
+                                        typing = true
+                                    }
+                                    .accessibilityHidden(true)
+                            }
+                        }
                 }
                 if showsMicrophone {
                     microphone
@@ -147,6 +161,10 @@ struct MessageComposer: View {
         .onChange(of: holding) { _, held in
             if held { startRecording() } else { stopRecording() }
         }
+        .onChange(of: tray?.panel == nil) { _, closed in if !closed { typing = false } }
+        #if os(iOS)
+        .modifier(OnMediaSheet(tray: tray))
+        #endif
         .onDisappear {
             if recorder.isRecording { recorder.cancel() }
         }
@@ -163,6 +181,7 @@ struct MessageComposer: View {
 
     private func send() {
         guard canSend else { return }
+        tray?.panel = nil
         onSend()
     }
 
@@ -274,6 +293,9 @@ private struct RecordingBar: View {
 
 // MARK: - Files for the next message
 
+/// What to add photos and videos with: the camera, or those there are.
+enum MediaSide { case camera, photos }
+
 /// Files picked for the next message, made ready to send as soon as they're
 /// picked. They go with the message, its text as their caption.
 @MainActor
@@ -282,6 +304,8 @@ final class AttachmentTray {
     struct Item: Identifiable {
         let id = UUID()
         var state: State
+        /// What it is in the photo library, if it's from there.
+        var photo: PhotosPickerItem?
     }
 
     enum State {
@@ -297,6 +321,9 @@ final class AttachmentTray {
 
     private(set) var items: [Item] = []
 
+    /// What's open under the composer to add to it. iPhone and iPad only.
+    var panel: MediaSide?
+
     var isEmpty: Bool { items.isEmpty }
     var hasFiles: Bool { items.contains { $0.state.file != nil } }
 
@@ -309,7 +336,20 @@ final class AttachmentTray {
 
     func add(_ picked: [PhotosPickerItem]) {
         for item in picked.prefix(room) {
-            prepare { try await Self.load(item) }
+            prepare(item) { try await Self.load(item) }
+        }
+    }
+
+    /// What's in it from the photo library, as picked there. What's picked
+    /// is added at once, and what's no longer picked goes.
+    var picked: [PhotosPickerItem] {
+        get { items.compactMap(\.photo) }
+        set {
+            let before = picked
+            for item in items {
+                if let photo = item.photo, !newValue.contains(photo) { remove(item.id) }
+            }
+            add(newValue.filter { !before.contains($0) })
         }
     }
 
@@ -318,30 +358,6 @@ final class AttachmentTray {
             prepare { try await Task.detached(priority: .userInitiated) { try MediaPreparation.file(at: url) }.value }
         }
     }
-
-    #if os(iOS)
-    func add(_ shot: CameraPicker.Shot) {
-        guard room > 0 else { return }
-        switch shot {
-        case .photo(let image):
-            prepare {
-                try await Task.detached(priority: .userInitiated) {
-                    guard let data = image.jpegData(compressionQuality: 0.95) else { throw MediaError.unreadable }
-                    return try MediaPreparation.photo(data)
-                }.value
-            }
-        case .video(let url):
-            // The camera's file may go once the picker closes: keep it here.
-            let copy = AppFiles.outgoingFile(extension: url.pathExtension.isEmpty ? "mov" : url.pathExtension)
-            let moved = (try? FileManager.default.moveItem(at: url, to: copy)) != nil
-            prepare {
-                guard moved else { throw MediaError.unreadable }
-                defer { try? FileManager.default.removeItem(at: copy) }
-                return try await MediaPreparation.video(at: copy)
-            }
-        }
-    }
-    #endif
 
     func remove(_ id: UUID) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
@@ -363,8 +379,8 @@ final class AttachmentTray {
         AppFiles.remove(take())
     }
 
-    private func prepare(_ work: @escaping () async throws -> PreparedFile) {
-        let item = Item(state: .preparing)
+    private func prepare(_ photo: PhotosPickerItem? = nil, _ work: @escaping () async throws -> PreparedFile) {
+        let item = Item(state: .preparing, photo: photo)
         items.append(item)
         Task {
             let state: State
@@ -423,37 +439,41 @@ private struct AttachMenu: View {
     var conversationId: String?
     @Environment(AppModel.self) private var model
     @State private var open = false
-    @State private var choosingPhotos = false
     @State private var choosingFiles = false
+    #if os(macOS)
+    @State private var choosingPhotos = false
     @State private var picked: [PhotosPickerItem] = []
-    #if os(iOS)
-    @State private var usingCamera = false
     #endif
 
     var body: some View {
-        Button { open = true } label: {
+        // With the camera or the photos open, it closes them.
+        Button { if tray.panel == nil { open = true } else { tray.panel = nil } } label: {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .semibold))
+                .rotationEffect(.degrees(tray.panel == nil ? 0 : 45))
+                .animation(.spring(duration: 0.3), value: tray.panel == nil)
                 .frame(width: 46, height: 46)
                 .overlay(Circle().strokeBorder(Color.secondary.opacity(0.6), lineWidth: 1.5))
                 .contentShape(Circle())
         }
         .buttonStyle(PressScale())
         .foregroundStyle(.primary)
-        .disabled(tray.room == 0)
-        .accessibilityLabel("Attach")
+        .disabled(tray.room == 0 && tray.panel == nil)
+        .accessibilityLabel(tray.panel == nil ? "Attach" : "Close")
         .sheet(isPresented: $open) {
             AttachSheet(conversationId: conversationId) { choice in
                 open = false
                 // Once the sheet has gone, so the picker can come up.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                     switch choice {
-                    case .photos: choosingPhotos = true
                     case .files: choosingFiles = true
-                    case .camera:
-                        #if os(iOS)
-                        usingCamera = true
-                        #endif
+                    #if os(iOS)
+                    case .photos: tray.panel = .photos
+                    case .camera: tray.panel = .camera
+                    #else
+                    case .photos: choosingPhotos = true
+                    case .camera: break
+                    #endif
                     }
                 }
             }
@@ -464,6 +484,7 @@ private struct AttachMenu: View {
             .presentationDragIndicator(.visible)
             #endif
         }
+        #if os(macOS)
         .photosPicker(
             isPresented: $choosingPhotos,
             selection: $picked,
@@ -476,15 +497,10 @@ private struct AttachMenu: View {
             tray.add(items)
             picked = []
         }
+        #endif
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { tray.add(files: urls) }
         }
-        #if os(iOS)
-        .fullScreenCover(isPresented: $usingCamera) {
-            CameraPicker { shot in tray.add(shot) }
-                .ignoresSafeArea()
-        }
-        #endif
     }
 }
 
@@ -501,7 +517,7 @@ private struct AttachSheet: View {
 
     private var hasCamera: Bool {
         #if os(iOS)
-        CameraPicker.isAvailable
+        SnapCamera.exists
         #else
         false
         #endif
@@ -586,8 +602,10 @@ private struct AttachSheet: View {
 /// + for more, and a line on what's stripped. It rises 30 pt from 0.96.
 private struct TrayStrip: View {
     let tray: AttachmentTray
+    #if os(macOS)
     @State private var picking = false
     @State private var picked: [PhotosPickerItem] = []
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -619,7 +637,13 @@ private struct TrayStrip: View {
                             .transition(.scale(scale: 0.6).combined(with: .opacity))
                     }
                     if tray.room > 0 {
-                        Button { picking = true } label: {
+                        Button {
+                            #if os(iOS)
+                            tray.panel = .photos
+                            #else
+                            picking = true
+                            #endif
+                        } label: {
                             Text("+")
                                 .font(.system(size: 28))
                                 .foregroundStyle(Color(rgb: 0xA3A1A9))
@@ -645,12 +669,14 @@ private struct TrayStrip: View {
             insertion: .modifier(active: TrayRise(progress: 0), identity: TrayRise(progress: 1)),
             removal: .opacity.animation(.easeIn(duration: 0.25))
         ))
+        #if os(macOS)
         .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: tray.room, matching: .any(of: [.images, .videos]))
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             tray.add(items)
             picked = []
         }
+        #endif
     }
 }
 
@@ -721,14 +747,10 @@ private struct TrayTile: View {
 }
 
 #if os(iOS)
-/// The camera, for a photo or a video to send.
+/// The whole screen's camera, for a profile photo. For what's sent it's in a
+/// card: see MediaSheet.swift.
 struct CameraPicker: UIViewControllerRepresentable {
-    enum Shot {
-        case photo(UIImage)
-        case video(URL)
-    }
-
-    let onShot: (Shot) -> Void
+    let onPhoto: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 
     static var isAvailable: Bool {
@@ -738,8 +760,7 @@ struct CameraPicker: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
-        picker.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
-        picker.videoQuality = .typeHigh
+        picker.mediaTypes = [UTType.image.identifier]
         picker.delegate = context.coordinator
         return picker
     }
@@ -759,11 +780,7 @@ struct CameraPicker: UIViewControllerRepresentable {
             _ picker: UIImagePickerController,
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
-            if let url = info[.mediaURL] as? URL {
-                parent.onShot(.video(url))
-            } else if let image = info[.originalImage] as? UIImage {
-                parent.onShot(.photo(image))
-            }
+            if let image = info[.originalImage] as? UIImage { parent.onPhoto(image) }
             parent.dismiss()
         }
 
@@ -774,15 +791,17 @@ struct CameraPicker: UIViewControllerRepresentable {
 }
 #endif
 
-/// A photo or video from the chats' camera button (or, with no camera, the
-/// library), on its way to the chat it was sent to.
+/// Photos and videos from the chats' camera button, on their way to the chat
+/// they're for.
 struct PendingCapture {
     enum Source {
         #if os(iOS)
-        case camera(CameraPicker.Shot)
+        /// A video just taken, in a file of ours.
+        case video(URL)
         case library([PhotosPickerItem])
         #endif
-        /// A photo as JPEG: the Mac's camera, or an iPhone's through Continuity Camera.
+        /// A photo just taken, as JPEG. The Mac's can be an iPhone's, through
+        /// Continuity Camera.
         case photo(Data)
     }
 
@@ -794,7 +813,12 @@ extension AttachmentTray {
     func add(_ source: PendingCapture.Source) {
         switch source {
         #if os(iOS)
-        case .camera(let shot): add(shot)
+        case .video(let file):
+            guard room > 0 else { return AppFiles.delete(file) }
+            prepare {
+                defer { AppFiles.delete(file) }
+                return try await MediaPreparation.video(at: file)
+            }
         case .library(let items): add(items)
         #endif
         case .photo(let data):

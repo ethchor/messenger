@@ -135,7 +135,7 @@ struct ChatView: View {
     /// The messages, with the vanish pull at their end.
     private var messageList: some View {
         ScrollViewReader { proxy in
-            MessageScroll {
+            MessageScroll(onTap: { tray.panel = nil }) {
                 LazyVStack(spacing: 0) {
                     let fold = VanishFold(messages)
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
@@ -600,6 +600,8 @@ extension MessageView: Identifiable {}
 /// above it would become an inset, which macOS 27 covers like the toolbar,
 /// hiding the messages under it.
 struct MessageScroll<Content: View>: View {
+    /// A tap on the chat, which puts away what's open under the composer.
+    var onTap: () -> Void = {}
     @ViewBuilder var content: Content
     @State private var height: CGFloat = 0
 
@@ -616,6 +618,7 @@ struct MessageScroll<Content: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .simultaneousGesture(TapGesture().onEnded {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            onTap()
         })
         #endif
     }

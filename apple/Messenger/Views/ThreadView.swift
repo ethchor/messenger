@@ -50,7 +50,7 @@ struct ThreadView: View {
 
     var body: some View {
         NavigationStack {
-            MessageScroll {
+            MessageScroll(onTap: { tray.panel = nil }) {
                 LazyVStack(spacing: 0) {
                     if let root {
                         row(root, run: MessageRun())
