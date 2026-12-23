@@ -315,6 +315,15 @@ fn archived_tables() -> Vec<Table> {
         ("mentions", "conversation_id, content_id, start, length, kind, account_id, username", IN_CHATS.into()),
         ("for_us", "conversation_id, content_id, why", IN_CHATS.into()),
         ("via", "conversation_id, content_id, what", IN_CHATS.into()),
+        (
+            "link_previews",
+            "conversation_id, content_id, url, title, description, width, height, picture",
+            // As with the messages they're of.
+            format!(
+                "{IN_CHATS} AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.vanish = 1 \
+                 AND m.conversation_id = link_previews.conversation_id AND m.content_id = link_previews.content_id)"
+            ),
+        ),
         ("settings", "kind, item, value, changed_at", "1".into()),
     ]
 }
@@ -389,7 +398,7 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "messages" => Some(("receipt_sent, notified", "1, 1")),
         "attachments" => Some(("state", "2")),
         "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
-        | "for_us" | "via" | "settings" => Some(("", "")),
+        | "for_us" | "via" | "link_previews" | "settings" => Some(("", "")),
         _ => None,
     }
 }

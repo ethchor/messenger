@@ -646,6 +646,69 @@ pub struct MessageView {
     /// What its sender wrote it with, such as "Claude": shown as "with
     /// Claude" next to the time.
     pub via: Option<String>,
+    /// What a link in the text leads to: a card, or a chip when nobody read
+    /// the page. Only with link previews on.
+    pub preview: Option<LinkPreview>,
+}
+
+/// Where a link goes, for its look and its icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LinkSite {
+    /// Any site without a look of its own.
+    Web,
+    YouTube,
+    X,
+    WhatsApp,
+    Instagram,
+    Facebook,
+    TikTok,
+    Spotify,
+    GitHub,
+    Reddit,
+    LinkedIn,
+    Telegram,
+    Maps,
+}
+
+/// What's shown with a link in a message.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LinkPreview {
+    /// What opens when it's tapped: a link in the message's text.
+    pub url: String,
+    pub site: LinkSite,
+    /// "YouTube", or the site's address: "en.wikipedia.org".
+    pub site_name: String,
+    /// What the page is called, or what the address tells ("Video", "Chat
+    /// with +91 98765 43210"). Empty when that's nothing.
+    pub title: String,
+    /// A line or two about it. Maybe empty.
+    pub description: String,
+    /// The size of its picture (see `preview_picture`); 0 without one.
+    pub width: u32,
+    pub height: u32,
+    /// Whether the sender's device read the page: a card. If not, a chip.
+    pub from_page: bool,
+}
+
+/// What reading a link found, for whoever is writing it.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LinkDraft {
+    /// As it'll be shown, but for its picture.
+    pub preview: LinkPreview,
+    /// The site's own picture: any size, any format. The app makes a JPEG
+    /// of at most `max_preview_picture()` bytes out of it.
+    pub picture: Option<Vec<u8>>,
+}
+
+/// A preview to send along with a message.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct NewPreview {
+    pub url: String,
+    pub title: String,
+    pub description: String,
+    /// A JPEG of at most `max_preview_picture()` bytes; a larger one is
+    /// left out.
+    pub picture: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -810,12 +873,42 @@ impl From<core::MessageView> for MessageView {
             vanish: m.vanish,
             forwarded: m.forwarded,
             via: m.via,
+            preview: m.preview.map(Into::into),
             thread: m.thread.map(|t| ThreadSummary {
                 reply_count: t.reply_count,
                 unread_count: t.unread_count,
                 last_reply_at_ms: t.last_reply_at_ms,
                 participants: t.participants,
             }),
+        }
+    }
+}
+
+impl From<core::LinkPreview> for LinkPreview {
+    fn from(p: core::LinkPreview) -> Self {
+        Self {
+            url: p.url,
+            site: match p.site {
+                core::Site::Web => LinkSite::Web,
+                core::Site::YouTube => LinkSite::YouTube,
+                core::Site::X => LinkSite::X,
+                core::Site::WhatsApp => LinkSite::WhatsApp,
+                core::Site::Instagram => LinkSite::Instagram,
+                core::Site::Facebook => LinkSite::Facebook,
+                core::Site::TikTok => LinkSite::TikTok,
+                core::Site::Spotify => LinkSite::Spotify,
+                core::Site::GitHub => LinkSite::GitHub,
+                core::Site::Reddit => LinkSite::Reddit,
+                core::Site::LinkedIn => LinkSite::LinkedIn,
+                core::Site::Telegram => LinkSite::Telegram,
+                core::Site::Maps => LinkSite::Maps,
+            },
+            site_name: p.site_name,
+            title: p.title,
+            description: p.description,
+            width: p.width,
+            height: p.height,
+            from_page: p.from_page,
         }
     }
 }
@@ -1132,6 +1225,30 @@ impl MessengerClient {
         })?)
     }
 
+    /// Whether this device shows and makes previews of links. Off until the
+    /// user turns it on: making one tells the site their internet address.
+    pub fn link_previews(&self) -> Result<bool> {
+        Ok(self.inner.link_previews()?)
+    }
+
+    pub fn set_link_previews(&self, on: bool) -> Result<()> {
+        Ok(self.inner.set_link_previews(on)?)
+    }
+
+    /// Reads the page behind `link_to_preview(text)` for whoever is writing
+    /// `text`. Takes as long as the site does, half a minute at worst; never
+    /// wait for it to send. Fails when there's no way to show anything, and
+    /// while previews are off.
+    pub fn read_link(&self, url: String) -> Result<LinkDraft> {
+        let draft = self.inner.read_link(&url)?;
+        Ok(LinkDraft { preview: draft.preview.into(), picture: draft.picture })
+    }
+
+    /// The picture of a message's preview: a small JPEG from whoever sent it.
+    pub fn preview_picture(&self, conversation_id: String, message_id: String) -> Result<Option<Vec<u8>>> {
+        Ok(self.inner.preview_picture(&conversation_id, &message_id)?)
+    }
+
     /// Call as the draft changes: true while there's text, false when it's
     /// cleared. Throttled; sending a message also ends it.
     pub fn set_typing(&self, conversation_id: String, typing: bool) -> Result<()> {
@@ -1176,13 +1293,31 @@ impl MessengerClient {
         Ok(self.inner.remove_member(&conversation_id, &username)?)
     }
 
-    pub fn send_text(&self, conversation_id: String, text: String, reply_to: Option<String>) -> Result<String> {
-        Ok(self.inner.send_text(&conversation_id, &text, reply_to.as_deref())?)
+    /// Sends a message, maybe as a reply to `reply_to`, maybe with a preview
+    /// of a link in it.
+    #[uniffi::method(default(preview = None))]
+    pub fn send_text(
+        &self,
+        conversation_id: String,
+        text: String,
+        reply_to: Option<String>,
+        preview: Option<NewPreview>,
+    ) -> Result<String> {
+        let preview = preview.map(Into::into);
+        Ok(self.inner.send_with_preview(&conversation_id, &text, reply_to.as_deref(), false, preview)?)
     }
 
     /// Replies in the thread under `message_id` (or the thread it's in).
-    pub fn reply_in_thread(&self, conversation_id: String, message_id: String, text: String) -> Result<String> {
-        Ok(self.inner.reply_in_thread(&conversation_id, &message_id, &text)?)
+    #[uniffi::method(default(preview = None))]
+    pub fn reply_in_thread(
+        &self,
+        conversation_id: String,
+        message_id: String,
+        text: String,
+        preview: Option<NewPreview>,
+    ) -> Result<String> {
+        let preview = preview.map(Into::into);
+        Ok(self.inner.send_with_preview(&conversation_id, &text, Some(&message_id), true, preview)?)
     }
 
     /// Sends files with `caption` as their text, maybe as a reply to
@@ -1539,6 +1674,24 @@ impl MessengerClient {
 
 /// Version of the Rust core, for the app's About screen.
 /// How many chats can be pinned.
+impl From<NewPreview> for core::NewPreview {
+    fn from(p: NewPreview) -> Self {
+        Self { url: p.url, title: p.title, description: p.description, picture: p.picture }
+    }
+}
+
+/// The link in a draft that gets a preview: the first one.
+#[uniffi::export]
+pub fn link_to_preview(text: String) -> Option<String> {
+    core::link_to_preview(&text)
+}
+
+/// The largest picture that goes along with a link, in bytes.
+#[uniffi::export]
+pub fn max_preview_picture() -> u32 {
+    core::MAX_PREVIEW_PICTURE as u32
+}
+
 #[uniffi::export]
 pub fn max_pinned() -> u32 {
     core::MAX_PINNED

@@ -30,10 +30,13 @@ mod lock;
 mod media;
 mod mentions;
 mod mls;
+mod pages;
+mod previews;
 mod profile;
 mod provider;
 mod push;
 mod settings;
+mod sites;
 mod store;
 mod sync;
 mod vanish;
@@ -52,7 +55,9 @@ pub use media::{AttachmentKind, NewAttachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_B
 pub use mentions::{mention_being_typed, NotificationLevel, TextRun, MAX_KEYWORDS};
 pub use messenger_protocol::api::{PushInfo, PushTarget, ServerInfo};
 pub use messenger_protocol::invite::normalize_invite;
+pub use previews::{link_to_preview, LinkDraft, LinkPreview, NewPreview, MAX_PREVIEW_PICTURE};
 pub use profile::{PersonProfile, Profile};
+pub use sites::Site;
 pub use views::{
     AccountInfo, AttachmentState, AttachmentView, ChatCheck, ConversationKind, ConversationSummary, Invite, MemberView,
     MessageNotification, MessageStatus, MessageView, PrivacySettings, ReactionSummary, Registration, ReplyPreview,

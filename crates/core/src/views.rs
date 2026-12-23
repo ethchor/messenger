@@ -13,6 +13,7 @@ use crate::{
     media::{self, AttachmentKind},
     mentions::{self, NotificationLevel, TextRun},
     mls::{self as group_ops},
+    previews::{self, LinkPreview},
     provider::Provider,
     store::{self, conversation_kind, message_status},
     Error, Result,
@@ -278,6 +279,9 @@ pub struct MessageView {
     /// What its sender wrote it with, such as "Claude" (see connector.rs).
     /// The apps show "with Claude" next to the time.
     pub via: Option<String>,
+    /// What a link in the text leads to. Only with previews on, and never
+    /// with files (see previews.rs).
+    pub preview: Option<LinkPreview>,
 }
 
 #[derive(Debug, Clone)]
@@ -652,6 +656,8 @@ struct MessageViews<'a> {
     forwarded: std::collections::HashSet<Vec<u8>>,
     /// What messages were written with, for those that say.
     via: HashMap<Vec<u8>, i32>,
+    /// Previews that came with messages. `None` while they're off.
+    previews: Option<HashMap<Vec<u8>, previews::Kept>>,
     me: Vec<u8>,
 }
 
@@ -696,6 +702,7 @@ impl<'a> MessageViews<'a> {
             vanish,
             forwarded,
             via,
+            previews: previews::in_chat(conn, conversation_id)?,
             me: me.to_vec(),
         })
     }
@@ -764,7 +771,7 @@ impl<'a> MessageViews<'a> {
         if status == MessageStatus::Sent && !read_by.is_empty() && read_by.len() >= needed {
             status = MessageStatus::Read;
         }
-        let attachments = store::attachments(self.conn, self.conversation_id, &row.content_id)
+        let attachments: Vec<AttachmentView> = store::attachments(self.conn, self.conversation_id, &row.content_id)
             .map(|rows| rows.into_iter().map(AttachmentView::from).collect())
             .unwrap_or_default();
         // A reply to a message that is only files names them: "Photo".
@@ -781,8 +788,13 @@ impl<'a> MessageViews<'a> {
         let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
         let links = if row.system { Vec::new() } else { links::find(&row.text) };
         let runs = mentions::runs(&row.text, &found, &links, &self.me, row.outgoing);
+        let preview = match &self.previews {
+            Some(kept) if attachments.is_empty() => previews::shown(&links, kept.get(&row.content_id)),
+            _ => None,
+        };
         MessageView {
             runs,
+            preview,
             vanish: self.vanish.contains(&row.content_id),
             forwarded: self.forwarded.contains(&row.content_id),
             via: self.via.get(&row.content_id).map(|what| match Via::try_from(*what) {

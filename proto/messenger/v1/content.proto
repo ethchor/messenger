@@ -65,12 +65,28 @@ message Text {
   // Who the text mentions, in a group. The text itself says "@maya", which
   // is what clients without mentions show. At most 100.
   repeated Mention mentions = 7;
+  // What a link in the text leads to, read by the sender's device if they
+  // have previews on. Nobody else's contacts the site for it.
+  LinkPreview preview = 9;
   // What wrote it for the sender, who let it: shown as "with Claude".
   enum Via {
     NOTHING = 0;
     CLAUDE = 1;
   }
   Via via = 10;
+}
+
+// What's behind a link: a title, a few words and a picture. Shown with the
+// site's own address, which every device works out itself.
+message LinkPreview {
+  // One of the links in the text, as the reader's device finds it there too.
+  // A preview of anything else is dropped.
+  string url = 1;
+  // At most 200 and 300 characters.
+  string title = 2;
+  string description = 3;
+  // A small JPEG, or nothing. At most 48 KB.
+  bytes picture = 4;
 }
 
 // "@maya" or "@everyone" in a message's text. Receivers leave out one that

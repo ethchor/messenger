@@ -6,12 +6,14 @@
 //! - [`padding`]: length hiding for application messages (Padmé).
 //! - [`invite`]: invite codes, for servers that let people in by invitation.
 //! - [`mcp`]: what Claude's apps speak to a connector.
+//! - [`net`]: which addresses are on the public internet.
 
 pub mod api;
 pub mod auth;
 pub mod b64;
 pub mod invite;
 pub mod mcp;
+pub mod net;
 pub mod padding;
 
 /// Protobuf types generated from `proto/messenger/v1/content.proto`.

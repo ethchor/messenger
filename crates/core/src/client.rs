@@ -39,6 +39,7 @@ use crate::{
     keys::{self, RecoveryKey, CIPHERSUITE},
     mentions,
     mls::{self as group_ops},
+    previews::{self, NewPreview},
     provider::Provider,
     store::{self, conversation_kind, message_status, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::{AccountInfo, Invite, PrivacySettings, Registration},
@@ -78,6 +79,8 @@ pub(crate) mod meta_key {
     /// When our photo last went up, in ms.
     pub const PROFILE_PHOTO_AT: &str = "profile_photo_at";
     pub const TYPING_INDICATORS: &str = "typing_indicators";
+    /// Show and make previews of links. Off unless it's there and true.
+    pub const LINK_PREVIEWS: &str = "link_previews";
     /// The folder this device's files were in when the app last opened (see
     /// media::follow_files).
     pub const MEDIA_FOLDER: &str = "media_folder";
@@ -1184,18 +1187,37 @@ impl Client {
     /// Sends a message to the chat, maybe as a reply to `reply_to`. Returns
     /// its id.
     pub fn send_text(&self, conversation_id: &str, text: &str, reply_to: Option<&str>) -> Result<String> {
-        self.send_message(conversation_id, text, reply_to, false, false)
+        self.send_message(conversation_id, text, reply_to, false, false, None)
+    }
+
+    /// Sends a message as `send_text` does, or as `reply_in_thread` does if
+    /// it's `in_thread`, with a preview of a link in it. It goes without
+    /// one if the preview isn't right, or previews are off.
+    pub fn send_with_preview(
+        &self,
+        conversation_id: &str,
+        text: &str,
+        reply_to: Option<&str>,
+        in_thread: bool,
+        preview: Option<NewPreview>,
+    ) -> Result<String> {
+        self.send_message(conversation_id, text, reply_to, in_thread, false, preview)
     }
 
     /// Replies in the thread under `message_id` (or the thread it's in).
     /// Returns the reply's id.
     pub fn reply_in_thread(&self, conversation_id: &str, message_id: &str, text: &str) -> Result<String> {
-        self.send_message(conversation_id, text, Some(message_id), true, false)
+        self.send_message(conversation_id, text, Some(message_id), true, false, None)
     }
 
-    /// A forwarded copy of a text message.
-    pub(crate) fn send_forwarded_text(&self, conversation_id: &str, text: &str) -> Result<String> {
-        self.send_message(conversation_id, text, None, false, true)
+    /// A forwarded copy of a text message, with the preview it had.
+    pub(crate) fn send_forwarded_text(
+        &self,
+        conversation_id: &str,
+        text: &str,
+        preview: Option<NewPreview>,
+    ) -> Result<String> {
+        self.send_message(conversation_id, text, None, false, true, preview)
     }
 
     fn send_message(
@@ -1205,6 +1227,7 @@ impl Client {
         reply_to: Option<&str>,
         in_thread: bool,
         forwarded: bool,
+        preview: Option<NewPreview>,
     ) -> Result<String> {
         let text = text.trim_end();
         if text.trim().is_empty() {
@@ -1226,6 +1249,7 @@ impl Client {
             let found = if forwarded { Vec::new() } else { mentions::in_our_text(ctx, &conv, text)? };
             // What a connector sends says so.
             let via = if ctx.is_connector() { Via::Claude } else { Via::Nothing };
+            let preview = previews::to_send(ctx.conn, text, preview.clone())?;
             let content = Content {
                 id: content_id.clone(),
                 sent_at_ms,
@@ -1237,6 +1261,7 @@ impl Client {
                     vanish,
                     forwarded,
                     mentions: mentions::to_proto(&found),
+                    preview: preview.clone(),
                     via: via.into(),
                 })),
             };
@@ -1261,6 +1286,7 @@ impl Client {
                 },
             )?;
             mentions::keep(ctx.conn, &conv.id, &content_id, &found)?;
+            previews::keep(ctx.conn, &conv.id, &content_id, text, preview.as_ref())?;
             if via != Via::Nothing {
                 store::set_via(ctx.conn, &conv.id, &content_id, via.into())?;
             }
@@ -1315,6 +1341,7 @@ impl Client {
                 false => mentions::in_our_text(ctx, conv, text)?,
             };
             mentions::keep(ctx.conn, &conv.id, &target, &found)?;
+            previews::edited(ctx.conn, &conv.id, &target, text)?;
             if let Body::Edit(edit) = body {
                 edit.mentions = mentions::to_proto(&found);
             }
