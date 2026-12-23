@@ -170,7 +170,7 @@ message Status {
   ```
 
   Each person's latest vote counts, from whichever of their devices. A poll has 2 to 10 options and can't be edited, since the votes would then be for something else; deleting it takes the votes along. Votes show who cast them: every MLS message proves its sender, so an anonymous poll would need a scheme of its own.
-- **Formatting** stays plain text with markers: `*bold*`, `_italic_`, `~strike~`, `` `code` ``, code blocks between ` ``` ` lines, `>` quotes, and `-` or `1.` lists, as in WhatsApp and Slack. The core parses it into spans the apps draw, so all three platforms agree, and older apps show the markers. The Mac takes ⌘B and ⌘I; phones offer them for selected text.
+- **Formatting** stays plain text with marks: `*bold*`, `_italic_`, `~struck out~`, `` `code` ``, code blocks, quotes and lists, as in WhatsApp and Slack (built: [ARCHITECTURE.md](ARCHITECTURE.md#formatting)).
 - **Links** can be tapped (built: [ARCHITECTURE.md](ARCHITECTURE.md#links)). The parser for formatting leaves them whole.
 - **Link previews** are off by default and made by the sender (built: [ARCHITECTURE.md](ARCHITECTURE.md#links)). Their device fetches the page and puts its title, description and a small picture in the message (`Text.preview = 9`), as Signal does. The site sees the sender's address; the people reading never contact it.
 
@@ -613,7 +613,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 ## Building it, in order
 
-Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), and step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)).
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)) and formatting.
 
 | Step | What |
 |---|---|

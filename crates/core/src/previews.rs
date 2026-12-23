@@ -20,6 +20,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::{
     client::{meta_key, parse_id, Client},
     error::{Error, Result},
+    formatting,
     links::{self, Link},
     pages::{self, words, Web, MAX_DESCRIPTION, MAX_TITLE},
     sites::{Address, Site},
@@ -75,9 +76,9 @@ pub struct NewPreview {
     pub picture: Option<Vec<u8>>,
 }
 
-/// The link in a draft that gets the preview: the first.
+/// The link in a draft that gets the preview: the first, but none in code.
 pub fn link_to_preview(text: &str) -> Option<String> {
-    links::find(text).into_iter().next().map(|link| link.address)
+    links_in(text).into_iter().next().map(|link| link.address)
 }
 
 impl Client {
@@ -150,7 +151,7 @@ pub(crate) struct Kept {
 /// if it isn't for a link in there, or says nothing.
 fn checked(text: &str, preview: &v1::LinkPreview) -> Option<Kept> {
     let title = words(&preview.title, MAX_TITLE);
-    if title.is_empty() || !links::find(text).iter().any(|link| link.address == preview.url) {
+    if title.is_empty() || !links_in(text).iter().any(|link| link.address == preview.url) {
         return None;
     }
     let size = jpeg_size(&preview.picture)
@@ -221,7 +222,7 @@ pub(crate) fn edited(conn: &Connection, conversation_id: &[u8], content_id: &[u8
             |r| r.get(0),
         )
         .optional()?;
-    if url.is_some_and(|url| !links::find(text).iter().any(|link| link.address == url)) {
+    if url.is_some_and(|url| !links_in(text).iter().any(|link| link.address == url)) {
         forget(conn, conversation_id, content_id)?;
     }
     Ok(())
@@ -266,6 +267,13 @@ pub(crate) fn in_chat(conn: &Connection, conversation_id: &[u8]) -> Result<Optio
         Ok((r.get(0)?, kept))
     })?;
     Ok(Some(rows.collect::<rusqlite::Result<_>>()?))
+}
+
+/// The links in a text that a preview can be about. Not the ones in code:
+/// those are there to be copied, and only reading one could set something off.
+pub(crate) fn links_in(text: &str) -> Vec<Link> {
+    let code = formatting::code(text);
+    links::find(text).into_iter().filter(|link| !code.iter().any(|c| c.contains(&link.start))).collect()
 }
 
 /// What to show with a message that has these links in its text.
@@ -386,6 +394,16 @@ mod tests {
         let kept = checked(text, &preview(text, "YouTube", vec![])).unwrap();
         let shown = shown(&links::find(text), Some(&kept)).unwrap();
         assert_eq!((shown.site, &*shown.site_name, shown.from_page), (Site::Web, "evil.com", true));
+    }
+
+    #[test]
+    fn a_link_in_code_gets_no_preview() {
+        let code = "Run `curl https://api.example.com/delete/1`";
+        assert_eq!(link_to_preview(code), None);
+        assert_eq!(shown(&links_in(code), None), None);
+        assert_eq!(checked(code, &preview("https://api.example.com/delete/1", "T", vec![])), None);
+        assert_eq!(link_to_preview(&format!("{code} as on x.com/jack")).as_deref(), Some("https://x.com/jack"));
+        assert_eq!(link_to_preview("```\nhttps://a.example.com\n```"), None);
     }
 
     #[test]

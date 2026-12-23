@@ -1,8 +1,9 @@
 import SwiftUI
 
-// Mentions: picking someone after "@", how a mention looks in a message and
-// on a chat's row, what a group notifies for, and keywords. The core finds
-// the mentions in a text; these screens only draw what it says.
+// Mentions: picking someone after "@", the mark on a chat's row, what a group
+// notifies for, and keywords. How one looks in a message is in
+// Formatting.swift. The core finds the mentions in a text; these screens only
+// draw what it says.
 
 // MARK: - While typing
 
@@ -187,47 +188,6 @@ struct MentionPicker: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-}
-
-// MARK: - In a message
-
-@MainActor
-extension MessageView {
-    /// The text, with its mentions bold, what's for us bolder and on marigold,
-    /// and its links underlined. A mention shows the name we know the person
-    /// by.
-    func words(_ model: AppModel, font: Font = .body, opensLinks: Bool = true) -> Text {
-        guard !runs.isEmpty else { return Text(text) }
-        var whole = AttributedString()
-        for run in runs {
-            var piece = AttributedString(run.mention.map { "@\(model.name($0))" } ?? run.text)
-            if run.forUs {
-                piece.font = font.weight(.heavy)
-                piece.foregroundColor = Palette.ink
-                piece.backgroundColor = Palette.marigold
-            } else if run.mention != nil {
-                piece.font = font.weight(.semibold)
-            }
-            if let link = run.link {
-                piece.underlineStyle = .single
-                // No language: the system would hyphenate a long address, and
-                // the hyphen looks like part of it.
-                piece.languageIdentifier = "zxx"
-                if opensLinks { piece.link = URL(string: link) }
-            }
-            whole.append(piece)
-        }
-        return Text(whole)
-    }
-
-    /// The text as it's read out: a mention is the person's name, a link the
-    /// site it goes to.
-    func spokenWords(_ model: AppModel) -> String {
-        runs.isEmpty ? text : runs.map { run in
-            if let site = run.link.flatMap({ URL(string: $0)?.host() }) { return "link to \(site)" }
-            return run.mention.map { model.name($0) } ?? run.text
-        }.joined()
     }
 }
 

@@ -72,7 +72,7 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
         .filter { state.profiles.isCalled(it, q) }
     val visual = message.attachments.count { it.kind == AttachmentKind.PHOTO || it.kind == AttachmentKind.VIDEO }
     val quote = when {
-        message.text.isNotEmpty() -> message.text
+        message.text.isNotEmpty() -> message.textInShort
         visual > 1 -> "Album · $visual items"
         message.attachments.any { it.kind == AttachmentKind.VIDEO } -> "Video"
         message.attachments.any { it.kind == AttachmentKind.PHOTO } -> "Photo"

@@ -18,7 +18,6 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var replyTo: MessageView?
     @State private var editing: MessageView?
-    @State private var editText = ""
     @State private var showInfo = false
     @State private var reactingTo: MessageView?
     @State private var tray = AttachmentTray()
@@ -124,10 +123,7 @@ struct ChatView: View {
             onOpenThread: { openThread(message) },
             onReact: { emoji in Task { await model.react(to: message, in: conversationId, emoji: emoji) } },
             onMoreReactions: { reactingTo = message },
-            onEdit: {
-                editText = message.text
-                editing = message
-            },
+            onEdit: { editing = message },
             onDelete: { Task { await model.delete(message, in: conversationId) } },
             onHold: { held = message },
             onOpenAttachment: { opened.open($0, of: message, in: conversationId) }
@@ -319,10 +315,7 @@ struct ChatView: View {
                     reply: { replyTo = message },
                     thread: { openThread(message) },
                     forward: { forwardingHeld = message },
-                    edit: {
-                        editText = message.text
-                        editing = message
-                    },
+                    edit: { editing = message },
                     delete: { Task { await model.delete(message, in: conversationId) } },
                     close: { withAnimation(.easeOut(duration: 0.2)) { held = nil } }
                 )
@@ -452,16 +445,10 @@ struct ChatView: View {
         } message: { _ in
             Text("It rings for everyone who hasn't muted the group.")
         }
-        .alert("Edit message", isPresented: editingShown) {
-            TextField("Message", text: $editText)
-            Button("Save") {
-                if let message = editing {
-                    let text = editText
-                    Task { await model.edit(message, in: conversationId, text: text) }
-                }
-                editing = nil
+        .sheet(item: $editing) { message in
+            EditMessageSheet(message: message) { text in
+                Task { await model.edit(message, in: conversationId, text: text) }
             }
-            Button("Cancel", role: .cancel) { editing = nil }
         }
     }
 
@@ -479,10 +466,6 @@ struct ChatView: View {
 
     private var ringEveryoneShown: Binding<Bool> {
         Binding(get: { ringEveryone != nil }, set: { if !$0 { ringEveryone = nil } })
-    }
-
-    private var editingShown: Binding<Bool> {
-        Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })
     }
 
     private var composer: some View {
@@ -1601,7 +1584,7 @@ struct MessageHoldOverlay: View {
 
             VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 10) {
                 reactionPill
-                (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16), opensLinks: false))
+                (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16), color: onBubble))
                     .font(.system(size: 16))
                     .lineSpacing(2)
                     .lineLimit(8)

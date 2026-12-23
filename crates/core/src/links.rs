@@ -54,12 +54,23 @@ pub(crate) fn find(text: &str) -> Vec<Link> {
     }
     let mut before = None;
     let mut next = 0;
+    // The marks for bold and the like that this line has had so far (see
+    // formatting.rs).
+    let mut marks = Vec::new();
     for (at, c) in text.char_indices() {
         let prior = before.replace(c);
-        if at < next || !c.is_ascii_alphanumeric() {
+        if at < next {
             continue;
         }
-        let (length, address) = address_at(&text[at..], prior);
+        match c {
+            '\n' => marks.clear(),
+            '*' | '_' | '~' if !prior.is_some_and(char::is_alphanumeric) && !marks.contains(&c) => marks.push(c),
+            _ => {}
+        }
+        if !c.is_ascii_alphanumeric() {
+            continue;
+        }
+        let (length, address) = address_at(&text[at..], prior, &marks);
         next = at + length;
         if let Some(address) = address {
             found.push(Link { start: at, end: next, address });
@@ -72,8 +83,9 @@ pub(crate) fn find(text: &str) -> Vec<Link> {
 }
 
 /// The address `text` starts with, if it does, and how much of the text it
-/// is, or how much to skip. `before` is the character in front of it.
-fn address_at(text: &str, before: Option<char>) -> (usize, Option<String>) {
+/// is, or how much to skip. `before` is the character in front of it, and
+/// `marks` those for bold and the like that may end behind it.
+fn address_at(text: &str, before: Option<char>, marks: &[char]) -> (usize, Option<String>) {
     const NOT_ONE: (usize, Option<String>) = (0, None);
     let scheme = ["https://", "http://"].into_iter().find(|s| {
         // "xhttps://" isn't one.
@@ -122,7 +134,7 @@ fn address_at(text: &str, before: Option<char>) -> (usize, Option<String>) {
         if hides_more(&text[end..]) {
             return (end, None);
         }
-        end = site + trimmed(&text[site..end], before).len();
+        end = site + trimmed(&text[site..end], marks).len();
     }
     if end > MAX_LENGTH {
         return (end, None);
@@ -229,7 +241,7 @@ fn looks_like_a_site(host: &str, with_page: bool) -> bool {
 }
 
 /// A page without the punctuation that belongs to the sentence around it.
-fn trimmed(page: &str, before: Option<char>) -> &str {
+fn trimmed<'a>(page: &'a str, marks: &[char]) -> &'a str {
     let count = |c: char| page.chars().filter(|&p| p == c).count();
     // Closing brackets without an opening one: "(see example.com/a)".
     let mut spare =
@@ -238,8 +250,8 @@ fn trimmed(page: &str, before: Option<char>) -> &str {
     while let Some(last) = page.chars().next_back() {
         let bracket = spare.iter_mut().find(|(close, spare)| *close == last && *spare > 0);
         let mark = matches!(last, '.' | ',' | ';' | ':' | '!' | '?' | '\'')
-            // "*example.com/a*" is bold.
-            || (matches!(last, '*' | '_' | '~') && before == Some(last));
+            // "*see example.com/a*" is bold.
+            || marks.contains(&last);
         match bracket {
             Some((_, spare)) => *spare -= 1,
             None if mark => {}
@@ -328,6 +340,8 @@ mod tests {
             ("“https://example.com/a”", "https://example.com/a"),
             ("<https://example.com/a>", "https://example.com/a"),
             ("*https://example.com/a*", "https://example.com/a"),
+            ("_at last: https://example.com/a_b_, and more", "https://example.com/a_b"),
+            ("snake_case https://example.com/a_", "https://example.com/a_"),
             ("_https://example.com/a_", "https://example.com/a"),
             ("https://example.com/a_", "https://example.com/a_"),
             ("https://example.com: a site", "https://example.com"),

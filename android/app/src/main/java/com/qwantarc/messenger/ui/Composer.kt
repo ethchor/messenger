@@ -193,7 +193,12 @@ internal fun MessageComposer(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (tray != null && trayKey != null && !recorder.recording) {
+            if (enabled && !field.selection.collapsed && !recorder.recording) {
+                FormatButton(field) {
+                    typed = it
+                    onDraftChange(it.text)
+                }
+            } else if (tray != null && trayKey != null && !recorder.recording) {
                 AttachButton(enabled = enabled && tray.room > 0, trayKey = trayKey, pickers = pickers, onLocation = onLocation)
             }
             if (recorder.recording) {

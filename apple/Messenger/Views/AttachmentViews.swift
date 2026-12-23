@@ -22,7 +22,7 @@ extension MessageView {
     /// The text, or what was sent when there's none: "Photo", "Voice message"…
     /// (the same words the core uses in the chat list).
     var previewText: String {
-        guard text.isEmpty, let first = attachments.first else { return text }
+        guard text.isEmpty, let first = attachments.first else { return textInShort }
         let n = attachments.count
         guard attachments.allSatisfy({ $0.kind == first.kind }) else { return "\(n) attachments" }
         switch first.kind {

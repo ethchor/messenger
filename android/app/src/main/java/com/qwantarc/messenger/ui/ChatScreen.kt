@@ -848,14 +848,11 @@ internal fun MessageRow(
                             )
                             Spacer(Modifier.size(6.dp))
                         }
-                        if (message.deleted || message.text.isNotEmpty()) {
-                            Text(
-                                if (message.deleted) AnnotatedString("Message deleted") else remember(message, profiles) { message.words(profiles) },
-                                color = textColor,
-                                fontStyle = if (message.deleted) FontStyle.Italic else FontStyle.Normal,
-                                onTextLayout = { pressed.layout = it },
-                                modifier = Modifier.padding(start = 14.dp, end = 12.dp).then(with(pressed) { Modifier.findsLink() }).spokenWords(message, profiles),
-                            )
+                        val inBubble = Modifier.padding(start = 14.dp, end = 12.dp)
+                        if (message.deleted) {
+                            Text("Message deleted", color = textColor, fontStyle = FontStyle.Italic, modifier = inBubble)
+                        } else if (message.text.isNotEmpty()) {
+                            MessageParts(message, textColor, pressed, inBubble)
                         }
                         if (!timeOnPictures) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp))
                     }
@@ -1891,7 +1888,7 @@ private fun MessageMenu(
                 ) {
                     Text(
                         if (message.text.isNotEmpty()) {
-                            message.words(LocalProfiles.current)
+                            message.words(LocalProfiles.current, textColor)
                         } else {
                             AnnotatedString(
                                 when (message.attachments.firstOrNull()?.kind) {

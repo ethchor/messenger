@@ -9,9 +9,10 @@ use sha2::{Digest, Sha512};
 
 use crate::{
     client::{leaving, parse_id, Client},
+    formatting::{self, TextBlock},
     links,
     media::{self, AttachmentKind},
-    mentions::{self, NotificationLevel, TextRun},
+    mentions::{self, NotificationLevel},
     mls::{self as group_ops},
     names::Names,
     previews::{self, LinkPreview},
@@ -259,10 +260,11 @@ pub struct MessageView {
     pub outgoing: bool,
     /// Membership notices ("alice added bob").
     pub system: bool,
+    /// As it was typed.
     pub text: String,
-    /// The text in pieces, when it mentions someone, uses one of our keywords
-    /// or has a link in it: draw these instead. Otherwise empty.
-    pub runs: Vec<TextRun>,
+    /// The text in parts, when there's more to draw than that: something
+    /// bold, a list, a mention, a link. Draw these instead. Otherwise empty.
+    pub blocks: Vec<TextBlock>,
     pub sent_at_ms: i64,
     pub status: MessageStatus,
     pub reply_to: Option<ReplyPreview>,
@@ -286,6 +288,13 @@ pub struct MessageView {
     /// What a link in the text leads to. Only with previews on, and never
     /// with files (see previews.rs).
     pub preview: Option<LinkPreview>,
+}
+
+impl MessageView {
+    /// Whether the text mentions us or uses one of our keywords.
+    pub fn for_us(&self) -> bool {
+        self.blocks.iter().flat_map(|b| &b.runs).any(|r| r.for_us)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -376,7 +385,7 @@ impl Client {
             let (last_message, last_sender) = match preview {
                 Some((_, sender, true, _, _)) => (Some("Message deleted".to_string()), Some(sender)),
                 Some((text, _, _, true, _)) => (Some(names.fill(&text)), None),
-                Some((text, sender, _, _, _)) => (Some(text), Some(sender)),
+                Some((text, sender, _, _, _)) => (Some(formatting::plain(&text)), Some(sender)),
                 None => (None, None),
             };
             let direct = c.kind == conversation_kind::DIRECT;
@@ -782,27 +791,32 @@ impl<'a> MessageViews<'a> {
         let attachments: Vec<AttachmentView> = store::attachments(self.conn, self.conversation_id, &row.content_id)
             .map(|rows| rows.into_iter().map(AttachmentView::from).collect())
             .unwrap_or_default();
-        // A reply to a message that is only files names them: "Photo".
+        // What it answers, in short. Of only files, it names them: "Photo".
         let mut reply_to = row.reply_to;
-        if let Some(reply) = reply_to.as_mut().filter(|r| r.text.is_empty()) {
-            if let Some(summary) = hex::decode(&reply.id)
+        if let Some(reply) = &mut reply_to {
+            let files = hex::decode(&reply.id)
                 .ok()
+                .filter(|_| reply.text.is_empty())
                 .and_then(|id| store::attachments(self.conn, self.conversation_id, &id).ok())
-                .and_then(|rows| media::summary(&rows))
-            {
-                reply.text = summary;
-            }
+                .and_then(|rows| media::summary(&rows));
+            reply.text = files.unwrap_or_else(|| formatting::plain(&reply.text));
         }
-        let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
-        let links = if row.system { Vec::new() } else { links::find(&row.text) };
-        let runs = mentions::runs(&row.text, &found, &links, &self.me, row.outgoing);
+        let blocks = if row.system {
+            Vec::new()
+        } else {
+            let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
+            let special = mentions::special(&row.text, &found, &links::find(&row.text), &self.me, row.outgoing);
+            formatting::blocks(&row.text, &special)
+        };
         let preview = match &self.previews {
-            Some(kept) if attachments.is_empty() => previews::shown(&links, kept.get(&row.content_id)),
+            Some(kept) if attachments.is_empty() && !row.system => {
+                previews::shown(&previews::links_in(&row.text), kept.get(&row.content_id))
+            }
             _ => None,
         };
         let text = if row.system { self.names.fill(&row.text) } else { row.text };
         MessageView {
-            runs,
+            blocks,
             preview,
             vanish: self.vanish.contains(&row.content_id),
             forwarded: self.forwarded.contains(&row.content_id),

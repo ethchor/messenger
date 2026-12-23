@@ -18,8 +18,8 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    AttachmentKind, Client, Error, MessageView, NewAttachment, NotificationLevel, Profile, PushTarget, Status,
-    MUTED_FOREVER,
+    AttachmentKind, BlockKind, Client, Error, MessageView, NewAttachment, NotificationLevel, Profile, PushTarget,
+    Status, TextBlock, TextRun, MUTED_FOREVER,
 };
 use messenger_protocol::{api::PostMessage, v1::Profile as ProfileMessage};
 use prost::Message as _;
@@ -201,14 +201,19 @@ fn message(client: &Client, group: &str, id: &str) -> MessageView {
     messages.into_iter().find(|m| m.id == id).unwrap()
 }
 
+/// The pieces a message's text is drawn in. None: just as it is.
+fn pieces(message: MessageView) -> Vec<TextRun> {
+    message.blocks.into_iter().flat_map(|b| b.runs).collect()
+}
+
 /// Who a message mentions, as `client` sees it.
 fn mentioned(client: &Client, group: &str, id: &str) -> Vec<String> {
-    message(client, group, id).runs.into_iter().filter_map(|r| r.mention).collect()
+    pieces(message(client, group, id)).into_iter().filter_map(|r| r.mention).collect()
 }
 
 /// What in a message makes it for `client`.
 fn marked(client: &Client, group: &str, id: &str) -> Vec<String> {
-    message(client, group, id).runs.into_iter().filter(|r| r.for_us).map(|r| r.text).collect()
+    pieces(message(client, group, id)).into_iter().filter(|r| r.for_us).map(|r| r.text).collect()
 }
 
 /// (unread, of those for us, on the app's icon)
@@ -247,7 +252,8 @@ fn a_mention_reaches_the_person_it_names() {
         assert_eq!(marked(client, &group, &id).concat(), own);
         let message = message(client, &group, &id);
         assert_eq!(message.text, text);
-        assert_eq!(message.runs.iter().map(|r| r.text.as_str()).collect::<String>(), text);
+        assert_eq!(message.for_us(), !own.is_empty());
+        assert_eq!(pieces(message).iter().map(|r| r.text.as_str()).collect::<String>(), text);
         let unread = u32::from(!std::ptr::eq(client, &alice));
         assert_eq!(counts(client, &group), (unread, u32::from(!own.is_empty()), unread));
     }
@@ -266,7 +272,7 @@ fn a_mention_reaches_the_person_it_names() {
     settle(&everyone);
     for client in [&alice, &bob, &dave] {
         assert_eq!(mentioned(client, &group, &id), ["alice"]);
-        assert!(message(client, &group, &plain).runs.is_empty());
+        assert!(message(client, &group, &plain).blocks.is_empty());
     }
 
     // In a 1:1 chat everything is for the other person, and nothing is marked.
@@ -274,8 +280,72 @@ fn a_mention_reaches_the_person_it_names() {
     settle(&everyone);
     let id = alice.send_text(&chat, "@bob hello", None).unwrap();
     settle(&everyone);
-    assert!(message(&bob, &chat, &id).runs.is_empty());
+    assert!(message(&bob, &chat, &id).blocks.is_empty());
     assert_eq!(counts(&bob, &chat), (1, 0, 1));
+}
+
+#[test]
+fn text_can_have_bold_words_lists_and_code() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    read(&everyone, &group);
+
+    // It goes out as it was typed, and everyone draws the same.
+    let text = "*Today*, @bob:\n- read _the notes_\n- run `make @carol`";
+    let id = alice.send_text(&group, text, None).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        let message = message(client, &group, &id);
+        assert_eq!(message.text, text);
+        let said = |b: &TextBlock| b.runs.iter().map(|r| r.text.as_str()).collect::<String>();
+        let parts: Vec<(BlockKind, &str, String)> =
+            message.blocks.iter().map(|b| (b.kind, b.marker.as_str(), said(b))).collect();
+        assert_eq!(
+            parts,
+            [
+                (BlockKind::Text, "", "Today, @bob:".to_string()),
+                (BlockKind::Item, "•", "read the notes".to_string()),
+                (BlockKind::Item, "•", "run make @carol".to_string()),
+            ]
+        );
+        let styled: Vec<TextRun> =
+            pieces(message).into_iter().filter(|r| r.bold || r.italic || r.strike || r.code).collect();
+        let run = |text: &str| TextRun { text: text.into(), ..Default::default() };
+        assert_eq!(
+            styled,
+            [
+                TextRun { bold: true, ..run("Today") },
+                TextRun { italic: true, ..run("the notes") },
+                TextRun { code: true, ..run("make @carol") },
+            ]
+        );
+        // A name in code is only code.
+        assert_eq!(mentioned(client, &group, &id), ["bob"]);
+    }
+    assert_eq!((counts(&bob, &group).1, counts(&carol, &group).1), (1, 0));
+
+    // In short it has no marks: in the list, a notification, an answer to it.
+    let short = "Today, @bob:\n- read the notes\n- run make @carol";
+    assert_eq!(notified(&bob), [short]);
+    assert_eq!(bob.conversation(&group).unwrap().last_message.as_deref(), Some(short));
+    let answer = bob.send_text(&group, "On it", Some(&id)).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(message(client, &group, &answer).reply_to.unwrap().text, short);
+    }
+
+    // Edited, and forwarded to a 1:1 chat.
+    alice.edit_message(&group, &id, "~Today~ tomorrow").unwrap();
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.forward_message(&group, &id, std::slice::from_ref(&chat)).unwrap();
+    settle(&everyone);
+    let copy = bob.messages(&chat, 5).unwrap().pop().unwrap();
+    for message in [message(&bob, &group, &id), copy] {
+        assert_eq!(message.text, "~Today~ tomorrow");
+        let looks: Vec<(String, bool)> = pieces(message).into_iter().map(|r| (r.text, r.strike)).collect();
+        assert_eq!(looks, [("Today".to_string(), true), (" tomorrow".to_string(), false)]);
+    }
 }
 
 #[test]
@@ -447,7 +517,7 @@ fn keywords_count_as_a_mention() {
     let own = bob.send_text(&group, "design review it is", None).unwrap();
     settle(&everyone);
     for client in [&bob, &mac] {
-        assert!(message(client, &group, &own).runs.is_empty());
+        assert!(message(client, &group, &own).blocks.is_empty());
     }
 
     // Taken out, it's a word like any other from then on.
@@ -456,7 +526,7 @@ fn keywords_count_as_a_mention() {
     let id = alice.send_text(&group, "Another design review", None).unwrap();
     settle(&everyone);
     assert_eq!(bob.keywords().unwrap(), ["robert"]);
-    assert!(message(&bob, &group, &id).runs.is_empty());
+    assert!(message(&bob, &group, &id).blocks.is_empty());
     assert!(notified(&bob).is_empty());
 
     for word in ["", "   ", "!?", &"long".repeat(20)] {
@@ -581,7 +651,7 @@ fn an_edit_changes_who_is_mentioned() {
     // Deleted, it's for nobody.
     alice.delete_message(&group, &id).unwrap();
     settle(&everyone);
-    assert!(message(&bob, &group, &id).runs.is_empty());
+    assert!(message(&bob, &group, &id).blocks.is_empty());
     assert_eq!(counts(&bob, &group).1, 0);
 }
 
@@ -623,7 +693,7 @@ fn captions_mention_and_forwarded_copies_dont() {
         settle(&everyone);
         for client in everyone {
             let copy = message(client, &group, &copy);
-            assert!(copy.forwarded && copy.runs.is_empty(), "{copy:?}");
+            assert!(copy.forwarded && copy.blocks.is_empty(), "{copy:?}");
         }
         assert_eq!(counts(&bob, &group).1, 0);
     }

@@ -26,7 +26,7 @@ internal const val LINK = "link"
 
 /** Where the text's links go, in order. */
 internal val MessageView.links: List<String>
-    get() = runs.mapNotNull { it.link }
+    get() = blocks.flatMap { it.runs }.mapNotNull { it.link }
 
 /** The site a link goes to: "youtube.com". */
 internal fun siteOf(link: String): String = Uri.parse(link).host ?: link
@@ -47,7 +47,6 @@ internal fun openLink(context: Context, link: String) {
 internal class PressedLink {
     var link: String? = null
         private set
-    var layout: TextLayoutResult? = null
 
     /** For the bubble, around the text: a new touch, on no link so far. */
     fun Modifier.forgetsLink(): Modifier = pointerInput(Unit) {
@@ -65,11 +64,11 @@ internal class PressedLink {
         }
     }
 
-    /** For the text itself. */
-    fun Modifier.findsLink(): Modifier = pointerInput(Unit) {
+    /** For each part of the text itself, laid out as [layout] says. */
+    fun Modifier.findsLink(layout: () -> TextLayoutResult?): Modifier = pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            link = layout?.linkAt(down.position)
+            link = layout()?.linkAt(down.position)
         }
     }
 }
