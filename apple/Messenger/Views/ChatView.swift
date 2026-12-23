@@ -31,6 +31,8 @@ struct ChatView: View {
     @State private var held: MessageView?
     @State private var forwardingHeld: MessageView?
     @State private var atBottom = false
+    /// How tall the composer is, with what sits on it.
+    @State private var composerHeight: CGFloat = 0
     /// The pull counts only if it began at the end of the chat.
     @State private var pullTracking: Bool?
     @State private var pull = VanishPullFeel()
@@ -222,6 +224,11 @@ struct ChatView: View {
                     proxy.scrollTo(last, anchor: .bottom)
                 }
             }
+            .onChange(of: composerHeight) { before, now in
+                // It grew over the newest message: that one goes up with it.
+                guard now > before, atBottom, let last = messages.last?.id else { return }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
+            }
         }
     }
 
@@ -248,6 +255,7 @@ struct ChatView: View {
                 composer
             }
             .animation(.easeInOut(duration: 0.2), value: typingNames)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         // The messages and the composer sit on a sheet with the chat's
         // paper: light in light mode, dark in dark mode (and in vanish mode).
