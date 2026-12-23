@@ -596,7 +596,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 ## Building it, in order
 
-Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)) and 1b, the connector on your computer.
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)) and 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)).
 
 | Step | What |
 |---|---|
