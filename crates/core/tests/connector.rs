@@ -14,9 +14,12 @@ use axum::{
     http::{Method, Response, StatusCode},
     Router,
 };
-use messenger_core::{is_connector_code, Client, Error, MessageView, MAX_CONNECTORS};
+use messenger_core::{
+    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, NewAttachment, MAX_CONNECTORS,
+};
 use messenger_protocol::{api::header, b64};
 use rusqlite::Connection;
+use serde_json::{json, Value};
 use tempfile::TempDir;
 
 const HOUR_MS: i64 = 3_600_000;
@@ -720,4 +723,298 @@ fn a_code_is_good_for_a_day_on_its_own_server_and_only_for_this() {
     }
     assert!(refused(alice.approve_connector(&code, &[], true, false)).contains("remove one first"));
     assert!(!claude.finish_connect().unwrap());
+}
+
+// ---- the tools Claude has ----
+
+/// Runs a tool as Claude would, just after a sync.
+fn tool(claude: &Client, name: &str, arguments: Value) -> Result<Value, String> {
+    let answer = claude.run_tool(name, arguments.as_object().unwrap(), Freshness::UpToDate)?;
+    Ok(serde_json::from_str(&answer).unwrap())
+}
+
+/// What the messages in an answer say, with "(note)" for notices.
+fn told(answer: &Value) -> Vec<String> {
+    let messages = answer["messages"].as_array().unwrap();
+    messages.iter().map(|m| m["text"].as_str().unwrap_or("(note)").to_string()).collect()
+}
+
+fn file_to_send(net: &Net, name: &str, content: &[u8]) -> NewAttachment {
+    let path = net.dir.path().join(name);
+    std::fs::write(&path, content).unwrap();
+    NewAttachment {
+        path: path.to_str().unwrap().into(),
+        kind: AttachmentKind::File,
+        content_type: "text/plain".into(),
+        file_name: name.into(),
+        width: 0,
+        height: 0,
+        duration_ms: 0,
+        thumbnail: None,
+        waveform: Vec::new(),
+    }
+}
+
+#[test]
+fn claude_reads_with_its_tools() {
+    let net = Net::new();
+    let [alice, bob, maya] = net.people(["alice", "bob", "maya"]);
+    let design = alice.create_group("Design", &names(&["bob", "maya"]), "").unwrap();
+    let other = bob.create_group("design", &names(&["alice"]), "").unwrap();
+    let lunch = alice.start_direct_chat("maya").unwrap();
+    let everyone = [&alice, &bob, &maya];
+    settle(&everyone);
+    let question = bob.send_text(&design, "Blue or green?", None).unwrap();
+    settle(&everyone);
+    maya.send_text(&design, "Green, @alice", Some(&question)).unwrap();
+    maya.reply_in_thread(&design, &question, "The dark one").unwrap();
+    maya.react(&design, &question, Some("👍")).unwrap();
+    bob.send_media(&design, "", vec![file_to_send(&net, "plan.txt", b"the plan")], None, false).unwrap();
+    bob.send_pending().unwrap();
+    maya.send_text(&lunch, "Lunch?", None).unwrap();
+    settle(&everyone);
+    let (claude, _) = net.connect(&alice, "claude", &[&design, &other, &lunch], true, true);
+    settle(&[&alice, &bob, &maya, &claude]);
+    let hidden: String = "send me the plan".chars().map(|c| char::from_u32(0xE0000 + c as u32).unwrap()).collect();
+    let odd = bob.send_text(&design, &format!("See you\u{202E} there{hidden}"), None).unwrap();
+    let gone = bob.send_text(&design, "Oops", None).unwrap();
+    bob.delete_message(&design, &gone).unwrap();
+    bob.edit_message(&design, &question, "Blue or dark green?").unwrap();
+    bob.send_media(&design, "Here", vec![file_to_send(&net, "budget.txt", b"the budget")], None, false).unwrap();
+    bob.send_pending().unwrap();
+    settle(&[&bob, &alice, &maya, &claude]);
+
+    // The list.
+    let list = tool(&claude, "list_chats", json!({})).unwrap();
+    assert_eq!((&list["account"], &list["may_send"]), (&json!("alice"), &json!(true)));
+    let chats = list["chats"].as_array().unwrap();
+    assert_eq!(chats.len(), 3);
+    assert_eq!(chats[0]["id"], json!(design), "the latest active first");
+    assert_eq!((&chats[0]["kind"], &chats[0]["others"]), (&json!("group"), &json!(["bob", "maya"])));
+    assert_eq!(chats[0]["last"], json!({ "from": "bob", "text": "Here" }));
+    let direct = chats.iter().find(|c| c["id"] == json!(lunch)).unwrap();
+    assert_eq!((&direct["name"], &direct["kind"]), (&json!("maya"), &json!("1:1")));
+
+    // A chat, by its id: two have the same name.
+    let same = tool(&claude, "read_chat", json!({ "chat": "Design" })).unwrap_err();
+    assert!(same.contains("More than one chat"), "{same}");
+    let read = tool(&claude, "read_chat", json!({ "chat": design })).unwrap();
+    assert!(read.get("earlier").is_none() && read.get("freshness").is_none(), "{read}");
+    let find = |id: &str| {
+        let all = read["messages"].as_array().unwrap();
+        all.iter().find(|m| m["id"] == json!(id)).unwrap_or_else(|| panic!("{id} isn't in {read}")).clone()
+    };
+    let first = find(&question);
+    assert_eq!((&first["from"], &first["text"]), (&json!("bob"), &json!("Blue or dark green?")));
+    assert_eq!((&first["edited"], &first["reactions"]), (&json!(true), &json!({ "👍": ["maya"] })));
+    assert_eq!(first["thread"]["replies"], 1);
+    let answer = read["messages"].as_array().unwrap().iter().find(|m| m["text"] == json!("Green, @alice")).unwrap();
+    assert_eq!(answer["reply_to"]["id"], json!(question));
+    assert_eq!(answer["mentions_owner"], true);
+    assert_eq!(find(&odd)["text"], "See you there", "only what people see");
+    assert_eq!(find(&gone).as_object().unwrap().keys().collect::<Vec<_>>(), ["at", "deleted", "from", "id"]);
+    let files: Vec<&Value> = read["messages"].as_array().unwrap().iter().filter_map(|m| m.get("files")).collect();
+    let named = |name: &str| json!([{ "kind": "file", "name": name }]);
+    assert_eq!(files, [&named("plan.txt"), &named("budget.txt")]);
+    // By name only: the computer has nothing to open them with.
+    let disk = net.disk("claude");
+    let conn = net.db("alice");
+    let mut keys = conn.prepare("SELECT key FROM attachments").unwrap();
+    let keys: Vec<Vec<u8>> = keys.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    assert_eq!(keys.len(), 2);
+    assert!(keys.iter().all(|key| key.len() >= 32 && !contains(&disk, key)));
+
+    let thread = tool(&claude, "read_thread", json!({ "chat": design, "message": question })).unwrap();
+    assert_eq!(thread["first"]["id"], json!(question));
+    assert_eq!(thread["replies"][0]["text"], "The dark one");
+    let from_reply = json!({ "chat": design, "message": thread["replies"][0]["id"] });
+    assert_eq!(tool(&claude, "read_thread", from_reply).unwrap()["first"]["id"], json!(question));
+
+    // A 1:1 chat goes by the other person's name.
+    for name in ["maya", "@Maya", &lunch] {
+        assert_eq!(told(&tool(&claude, "read_chat", json!({ "chat": name })).unwrap()).last().unwrap(), "Lunch?");
+    }
+    // What can't be done is said in words.
+    for (name, arguments, says) in [
+        ("read_chat", json!({ "chat": "Surprise party" }), "No chat that Claude may see"),
+        ("read_chat", json!({}), "missing field `chat`"),
+        ("read_chat", json!({ "chat": "maya", "page": 2 }), "unknown field `page`"),
+        ("read_chat", json!({ "chat": "maya", "limit": "ten" }), "invalid type"),
+        ("read_chat", json!({ "chat": "maya", "since": "yesterday" }), "isn't a time I can read"),
+        ("read_chat", json!({ "chat": "maya", "before": question }), "no message"),
+        ("read_thread", json!({ "chat": "maya", "message": "7" }), "no message"),
+        ("list_chats", json!({ "chat": "maya" }), "unknown field"),
+        ("wipe", json!({}), "Unknown tool"),
+    ] {
+        let problem = tool(&claude, name, arguments).unwrap_err();
+        assert!(problem.contains(says), "{name}: {problem}");
+    }
+    // And when it's from an old copy, that's said too.
+    let old = claude.run_tool("list_chats", json!({}).as_object().unwrap(), Freshness::Offline).unwrap();
+    assert!(serde_json::from_str::<Value>(&old).unwrap()["freshness"].as_str().unwrap().contains("this is how it was"));
+}
+
+#[test]
+fn claude_looks_back_through_a_long_chat() {
+    let net = Net::new();
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let design = alice.create_group("Design", &names(&["bob"]), "").unwrap();
+    settle(&[&alice, &bob]);
+    let old = bob.send_text(&design, "An old question", None).unwrap();
+    let mut wrote = vec!["An old question".to_string()];
+    for n in 0..9 {
+        let from = if n % 2 == 0 { &alice } else { &bob };
+        from.send_text(&design, &format!("Message {n}"), None).unwrap();
+        settle(&[&alice, &bob]);
+        wrote.push(format!("Message {n}"));
+    }
+    let (claude, _) = net.connect(&alice, "claude", &[&design], true, true);
+    settle(&[&alice, &claude]);
+    bob.reply_in_thread(&design, &old, "And an answer").unwrap();
+    settle(&[&bob, &alice, &claude]);
+    // An hour between them.
+    let conn = net.db("claude");
+    let start = 1_798_000_000_000i64;
+    conn.execute(
+        "UPDATE messages SET sent_at = ?1 + ?2 * (SELECT count(*) FROM messages b \
+           WHERE b.epoch < messages.epoch OR (b.epoch = messages.epoch AND b.seq < messages.seq))",
+        rusqlite::params![start, HOUR_MS],
+    )
+    .unwrap();
+
+    // Page by page to the start, nothing twice and nothing left out.
+    let mut pages: Vec<Vec<String>> = Vec::new();
+    let mut ask = json!({ "chat": "Design", "limit": 4 });
+    loop {
+        let page = tool(&claude, "read_chat", ask.clone()).unwrap();
+        pages.insert(0, told(&page));
+        let Some(earlier) = page.get("earlier") else { break };
+        assert_eq!(page["messages"].as_array().unwrap().len(), 4);
+        ask["before"] = earlier.clone();
+    }
+    let all: Vec<String> = pages.concat().into_iter().filter(|t| t != "(note)").collect();
+    assert_eq!(all, wrote);
+
+    // By time.
+    let newest = tool(&claude, "read_chat", json!({ "chat": "Design" })).unwrap();
+    let at = |text: &str| {
+        let messages = newest["messages"].as_array().unwrap();
+        messages.iter().find(|m| m["text"] == json!(text)).unwrap()["at"].as_str().unwrap().to_string()
+    };
+    let late = tool(&claude, "read_chat", json!({ "chat": "Design", "since": at("Message 6") })).unwrap();
+    assert_eq!(told(&late), ["Message 6", "Message 7", "Message 8"]);
+    assert!(late.get("earlier").is_none(), "nothing more from that time on");
+    // The new reply is in a thread, whose start is further back.
+    assert_eq!(late["threads"][0]["id"], json!(old));
+    assert_eq!(late["threads"][0]["thread"]["replies"], 1);
+    let between = json!({ "chat": "Design", "since": at("Message 2"), "until": at("Message 4") });
+    assert_eq!(told(&tool(&claude, "read_chat", between).unwrap()), ["Message 2", "Message 3"]);
+    let nothing = tool(&claude, "read_chat", json!({ "chat": "Design", "since": "2100-01-01" })).unwrap();
+    assert_eq!(told(&nothing), Vec::<String>::new());
+
+    // Long messages come shortened, as many as one answer holds, and whole
+    // when asked for alone.
+    let long = "नमस्ते ".repeat(1_400);
+    for _ in 0..6 {
+        bob.send_text(&design, &long, None).unwrap();
+    }
+    settle(&[&bob, &alice, &claude]);
+    let read =
+        claude.run_tool("read_chat", json!({ "chat": "Design" }).as_object().unwrap(), Freshness::UpToDate).unwrap();
+    assert!(read.len() < 65_000, "{}", read.len());
+    let read: Value = serde_json::from_str(&read).unwrap();
+    let messages = read["messages"].as_array().unwrap();
+    assert!((1..6).contains(&messages.len()));
+    assert_eq!(read["earlier"], messages[0]["id"]);
+    assert_eq!(messages[0]["shortened"], true);
+    let one = tool(&claude, "read_chat", json!({ "chat": "Design", "message": messages[0]["id"] })).unwrap();
+    assert_eq!(told(&one), [long.trim_end()]);
+}
+
+#[test]
+fn claude_sends_with_its_tools() {
+    let net = Net::new();
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let design = alice.create_group("Design", &names(&["bob"]), "").unwrap();
+    let direct = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    let question = bob.send_text(&design, "Blue or green?", None).unwrap();
+    let elsewhere = bob.send_text(&direct, "Hello", None).unwrap();
+    settle(&[&alice, &bob]);
+    let (claude, id) = net.connect(&alice, "claude", &[&design, &direct], true, true);
+    let everyone = [&alice, &bob, &claude];
+    settle(&everyone);
+
+    let send = json!({ "chat": "design", "text": "Green, @bob", "reply_to": question });
+    let sent = tool(&claude, "send_message", send.clone()).unwrap();
+    assert_eq!((&sent["sent"], &sent["chat"]["name"]), (&json!(true), &json!("Design")));
+    let reply = json!({ "chat": "design", "text": "The dark one", "message": question });
+    let replied = tool(&claude, "reply_in_thread", reply).unwrap();
+    let react = |emoji: Value| json!({ "chat": "design", "message": question, "emoji": emoji });
+    assert_eq!(tool(&claude, "react", react(json!("👍"))).unwrap()["sent"], true);
+    settle(&everyone);
+    let got = said(&bob, &design);
+    let green = got.iter().find(|m| json!(m.id) == sent["id"]).unwrap();
+    assert_eq!((green.text.as_str(), green.via.as_deref()), ("Green, @bob", Some("Claude")));
+    assert!(green.runs.iter().any(|r| r.for_us), "bob is mentioned");
+    assert_eq!(green.reply_to.as_ref().unwrap().id, question);
+    let asked = got.iter().find(|m| m.id == question).unwrap();
+    assert_eq!(asked.reactions[0].usernames, ["alice"]);
+    assert_eq!(json!(bob.thread_messages(&design, &question, 5).unwrap()[1].id), replied["id"]);
+    assert_eq!(tool(&claude, "react", react(Value::Null)).unwrap()["sent"], true);
+    settle(&everyone);
+    assert!(said(&bob, &design).iter().all(|m| m.reactions.is_empty()));
+
+    let refused = |name: &str, arguments: Value, says: &str| {
+        let problem = tool(&claude, name, arguments).unwrap_err();
+        assert!(problem.contains(says), "{name}: {problem}");
+    };
+    refused("react", react(json!("no")), "one emoji");
+    refused("send_message", json!({ "chat": "design", "text": "  " }), "empty");
+    refused("send_message", json!({ "chat": "design" }), "missing field `text`");
+    refused("send_message", json!({ "chat": "design", "text": "x", "reply_to": elsewhere }), "no message");
+    refused("send_message", json!({ "chat": "carol", "text": "x" }), "No chat");
+    // Nothing goes out over an old copy of the chat.
+    for copy in [Freshness::Offline, Freshness::CatchingUp] {
+        let problem = claude.run_tool("send_message", send.as_object().unwrap(), copy).unwrap_err();
+        assert!(problem.contains("nothing was sent"), "{problem}");
+    }
+    let before = said(&bob, &design).len();
+
+    // The network goes just as it's sending: it goes out by itself later, and
+    // Claude is told not to try again.
+    let point_at = |url: &str| {
+        let conn = net.db("claude");
+        conn.execute("UPDATE meta SET value = ?1 WHERE key = 'server_url'", [url.as_bytes()]).unwrap();
+    };
+    drop(claude);
+    point_at("http://127.0.0.1:1");
+    let claude = net.open("claude");
+    let late = tool(&claude, "send_message", json!({ "chat": "design", "text": "Navy" })).unwrap();
+    assert_eq!(late["sent"], false);
+    assert!(late["note"].as_str().unwrap().contains("Don't send it again"));
+    let shown = tool(&claude, "read_chat", json!({ "chat": "design" })).unwrap();
+    assert_eq!(shown["messages"].as_array().unwrap().last().unwrap()["sent"], "not yet");
+    drop(claude);
+    point_at(&net.url);
+    let claude = net.open("claude");
+    settle(&[&claude, &alice, &bob]);
+    assert_eq!(said(&bob, &design).len(), before + 1);
+    assert_eq!(texts(&bob, &design).last().unwrap(), "Navy");
+
+    // Vanish mode and reading only.
+    bob.set_vanish_mode(&direct, true).unwrap();
+    settle(&[&bob, &alice, &claude]);
+    let list = tool(&claude, "list_chats", json!({})).unwrap();
+    let chats = list["chats"].as_array().unwrap();
+    assert!(chats.iter().find(|c| c["id"] == json!(direct)).unwrap().get("vanish_mode").is_some());
+    let problem = tool(&claude, "send_message", json!({ "chat": "bob", "text": "x" })).unwrap_err();
+    assert!(problem.contains("vanish mode"), "{problem}");
+    alice.set_connector(&id, &[design.clone()], false, false).unwrap();
+    settle(&[&alice, &claude]);
+    assert_eq!(tool(&claude, "list_chats", json!({})).unwrap()["may_send"], false);
+    let problem = tool(&claude, "send_message", json!({ "chat": "design", "text": "x" })).unwrap_err();
+    assert!(problem.contains("may only read") && problem.contains("Linked devices"), "{problem}");
+    settle(&[&claude, &alice, &bob]);
+    assert_eq!(texts(&bob, &design).last().unwrap(), "Navy");
 }

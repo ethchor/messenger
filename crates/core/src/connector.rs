@@ -1122,6 +1122,9 @@ pub struct Connection {
     pub chats: u32,
     pub chats_joined: u32,
     pub connected_at_ms: i64,
+    /// When it last heard all there was from the server; 0 before the first
+    /// time.
+    pub synced_at_ms: i64,
     /// It missed what it may do now, and serves nothing until one of our
     /// devices has told it again.
     pub out_of_touch: bool,
@@ -1144,6 +1147,7 @@ struct Link {
     #[serde(with = "b64")]
     secret: Vec<u8>,
     connected_at_ms: i64,
+    synced_at_ms: i64,
     /// The newest note, and how far they were read.
     note: Note,
     notes_to: u64,
@@ -1402,6 +1406,7 @@ impl Client {
         let link = Link {
             secret: answer.secret,
             connected_at_ms: now,
+            synced_at_ms: 0,
             history: note.history.take().into_iter().collect(),
             note,
             notes_to: 0,
@@ -1445,6 +1450,7 @@ impl Client {
             chats: link.note.chats.len() as u32,
             chats_joined: open_chats(&state.conn)?.len() as u32,
             connected_at_ms: link.connected_at_ms,
+            synced_at_ms: link.synced_at_ms,
             out_of_touch: link.lost_notes,
         }))
     }
@@ -1506,6 +1512,11 @@ impl Client {
             }
         }
         self.fetch_earlier();
+        self.with_tx(|ctx| {
+            let mut link = link(ctx.conn)?;
+            link.synced_at_ms = ctx.now;
+            save_link(ctx.conn, &link)
+        })?;
         self.say_hello()?;
         report.pending_outbox = store::outbox_len(&self.lock()?.conn)?;
         report.updated_conversations.sort();

@@ -1470,6 +1470,12 @@ pub struct NewMessage<'a> {
 /// Newest first in the server's order; unsent messages count as newest.
 pub const MESSAGE_ORDER_DESC: &str = "(m.seq IS NULL) DESC, m.epoch DESC, m.seq DESC, m.local_id DESC";
 
+/// The same order as something to compare: what's in an SQL row value for the
+/// message called `name` in a query.
+pub fn place_of(name: &str) -> String {
+    format!("({name}.seq IS NULL), COALESCE({name}.epoch, 0), COALESCE({name}.seq, 0), {name}.local_id")
+}
+
 /// Inserts a message; returns `false` if one with the same content id exists.
 pub fn insert_message(conn: &Connection, m: &NewMessage<'_>) -> Result<bool> {
     let changed = conn.execute(

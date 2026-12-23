@@ -455,8 +455,84 @@ impl Client {
         let mut views = MessageViews::new(&state.conn, &me, &id)?;
         views.threads = thread_summaries(&state.conn, &id)?;
         let filter = format!("NOT ({})", store::IN_KNOWN_THREAD);
-        let mut out = views.query(&filter, None, limit)?;
+        let mut out = views.query(&filter, &[], limit)?;
         out.reverse();
+        Ok(out)
+    }
+
+    /// Part of a chat or of a thread, oldest first, for looking back through
+    /// it: the last `limit` messages that fit `page`. `true` if there are more
+    /// before them.
+    pub(crate) fn message_page(&self, conversation_id: &str, page: &Page<'_>) -> Result<(Vec<MessageView>, bool)> {
+        let id = self.chat_id(conversation_id)?;
+        let state = self.lock()?;
+        let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
+        let mut views = MessageViews::new(&state.conn, &me, &id)?;
+        let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+        let mut filter = match page.thread {
+            Some(message) => {
+                let root = store::thread_root_of(&state.conn, &id, &parse_id(message)?)?;
+                args.push(Box::new(root.ok_or(Error::InvalidInput("no such message".into()))?));
+                "m.thread_root = ?3".to_string()
+            }
+            None => {
+                views.threads = thread_summaries(&state.conn, &id)?;
+                format!("NOT ({})", store::IN_KNOWN_THREAD)
+            }
+        };
+        if let Some(before) = page.before {
+            args.push(Box::new(parse_id(before)?));
+            filter += &format!(
+                " AND ({}) < (SELECT {} FROM messages b WHERE b.conversation_id = ?1 AND b.content_id = ?{})",
+                store::place_of("m"),
+                store::place_of("b"),
+                args.len() + 2
+            );
+        }
+        for (limit, comparison) in [(page.since_ms, ">="), (page.until_ms, "<")] {
+            if let Some(limit) = limit {
+                args.push(Box::new(limit));
+                filter += &format!(" AND m.sent_at {comparison} ?{}", args.len() + 2);
+            }
+        }
+        let args: Vec<&dyn rusqlite::ToSql> = args.iter().map(|a| a.as_ref()).collect();
+        let mut out = views.query(&filter, &args, page.limit.saturating_add(1))?;
+        let more = out.len() > page.limit as usize;
+        out.truncate(page.limit as usize);
+        out.reverse();
+        Ok((out, more))
+    }
+
+    /// One message, with how many replies hang off it.
+    pub(crate) fn message(&self, conversation_id: &str, message_id: &str) -> Result<Option<MessageView>> {
+        let id = self.chat_id(conversation_id)?;
+        let message = parse_id(message_id)?;
+        let state = self.lock()?;
+        let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
+        let mut views = MessageViews::new(&state.conn, &me, &id)?;
+        views.threads = thread_summaries(&state.conn, &id)?;
+        Ok(views.query("m.content_id = ?3", &[&message], 1)?.pop())
+    }
+
+    /// The messages whose threads had a reply since `since_ms`, the latest
+    /// reply first.
+    pub(crate) fn threads_since(&self, conversation_id: &str, since_ms: i64) -> Result<Vec<MessageView>> {
+        let id = self.chat_id(conversation_id)?;
+        let state = self.lock()?;
+        let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
+        let mut views = MessageViews::new(&state.conn, &me, &id)?;
+        views.threads = thread_summaries(&state.conn, &id)?;
+        let mut recent: Vec<(i64, Vec<u8>)> = views
+            .threads
+            .iter()
+            .filter(|(_, thread)| thread.last_reply_at_ms >= since_ms)
+            .map(|(root, thread)| (thread.last_reply_at_ms, root.clone()))
+            .collect();
+        recent.sort_by(|a, b| b.cmp(a));
+        let mut out = Vec::new();
+        for (_, root) in recent {
+            out.extend(views.query("m.content_id = ?3", &[&root], 1)?);
+        }
         Ok(out)
     }
 
@@ -470,7 +546,7 @@ impl Client {
         let root =
             store::thread_root_of(&state.conn, &id, &target)?.ok_or(Error::InvalidInput("no such message".into()))?;
         let mut views = MessageViews::new(&state.conn, &me, &id)?;
-        let mut out = views.query("m.thread_root = ?3", Some(&root), limit)?;
+        let mut out = views.query("m.thread_root = ?3", &[&root], limit)?;
         out.reverse();
         // Replies all answer the first message: no need to quote it on each.
         let root_hex = hex::encode(&root);
@@ -479,10 +555,11 @@ impl Client {
                 reply.reply_to = None;
             }
         }
-        let mut first = views.query("m.content_id = ?3", Some(&root), 1)?;
+        let mut first = views.query("m.content_id = ?3", &[&root], 1)?;
         first.extend(out);
         Ok(first)
     }
+
     pub fn members(&self, conversation_id: &str) -> Result<Vec<MemberView>> {
         let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
@@ -541,6 +618,21 @@ impl Client {
         let digits = all.as_bytes().chunks(5).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(" ");
         Ok(SafetyNumber { digits, qr_payload: all })
     }
+}
+
+/// Which part of a chat to read (see [`Client::message_page`]).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Page<'a> {
+    /// The thread this message is in, or starts. Otherwise the chat itself,
+    /// without what's in threads.
+    pub thread: Option<&'a str>,
+    /// Only what comes before this message.
+    pub before: Option<&'a str>,
+    /// Only what was sent from this time on, and before this one, by the
+    /// senders' clocks.
+    pub since_ms: Option<i64>,
+    pub until_ms: Option<i64>,
+    pub limit: u32,
 }
 
 /// Builds message views for one conversation: the reactions and read
@@ -607,8 +699,9 @@ impl<'a> MessageViews<'a> {
         })
     }
 
-    /// Messages matching `filter` (SQL on `m`; `?3` is `arg`), newest first.
-    fn query(&mut self, filter: &str, arg: Option<&[u8]>, limit: u32) -> Result<Vec<MessageView>> {
+    /// Messages matching `filter` (SQL on `m`; `args` are `?3` and up),
+    /// newest first.
+    fn query(&mut self, filter: &str, args: &[&dyn rusqlite::ToSql], limit: u32) -> Result<Vec<MessageView>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT m.content_id, m.sender_username, m.outgoing, m.system, m.text, m.sent_at, m.status, m.reply_to, \
                     m.edited_at, m.deleted, r.sender_username, r.text, r.deleted, m.recipients \
@@ -644,14 +737,9 @@ impl<'a> MessageViews<'a> {
                 recipients: r.get(13)?,
             })
         };
-        let rows = match arg {
-            Some(arg) => stmt
-                .query_map(params![self.conversation_id, limit, arg], read)?
-                .collect::<rusqlite::Result<Vec<_>>>()?,
-            None => {
-                stmt.query_map(params![self.conversation_id, limit], read)?.collect::<rusqlite::Result<Vec<_>>>()?
-            }
-        };
+        let mut all: Vec<&dyn rusqlite::ToSql> = vec![&self.conversation_id, &limit];
+        all.extend(args);
+        let rows = stmt.query_map(all.as_slice(), read)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows.into_iter().map(|row| self.view(row)).collect())
     }
 
