@@ -807,7 +807,7 @@ fn whom_a_message_is_for_is_woken_even_when_not_everyone_can_be() {
     // 150 more whose devices alice could wake, all ahead of the real ones.
     let conn = net.db("alice");
     for n in 0..150u8 {
-        let (account, token) = ([[0, n]; 8].concat(), [[0, n]; 16].concat());
+        let (account, token) = ([vec![0; 15], vec![n]].concat(), [[0, n]; 16].concat());
         conn.execute(
             "INSERT INTO wake_tokens (conversation_id, account_id, device_id, username, token, updated_at) \
              SELECT DISTINCT conversation_id, ?1, x'', 'extra', substr(?2, 1, length(token)), 0 FROM wake_tokens",

@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.util.Consumer
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.Observer
 import java.io.File
@@ -145,14 +146,14 @@ class SnapCamera(private val context: Context, private val owner: LifecycleOwner
     }
 
     fun flip() {
-        if (recording) return
+        if (recording || taking) return
         front = !front
         use()
     }
 
     /** Between photos and videos. */
     fun film(on: Boolean) {
-        if (recording || films == on) return
+        if (recording || taking || films == on) return
         films = on
         use()
     }
@@ -266,31 +267,36 @@ class SnapCamera(private val context: Context, private val owner: LifecycleOwner
         taker.targetRotation = held
         val file = MediaFiles.newOutgoingFile(context, "mp4")
         val where = FileOutputOptions.Builder(file).setDurationLimitMillis(LONGEST_MS).build()
-        val ready = taker.output.prepareRecording(context, where)
-        if (flash == Flash.On && hasFlash) camera?.cameraControl?.enableTorch(true)
-        recording = true
-        recordedMs = 0
-        running = (if (sound) ready.withAudioEnabled() else ready).start(main) { event ->
+        fun ended(video: File?) {
+            if (!closed) camera?.cameraControl?.enableTorch(false)
+            running = null
+            recording = false
+            if (video == null) file.delete()
+            if (!dropsVideo) done(video)
+        }
+        val listener = Consumer<VideoRecordEvent> { event ->
             when (event) {
                 is VideoRecordEvent.Status -> recordedMs = event.recordingStats.recordedDurationNanos / 1_000_000
                 is VideoRecordEvent.Finalize -> {
-                    if (!closed) camera?.cameraControl?.enableTorch(false)
-                    running = null
-                    recording = false
                     // Stopped at the longest, or as the app went away: what's there is good.
                     val good = event.error in setOf(
                         VideoRecordEvent.Finalize.ERROR_NONE,
                         VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED,
                         VideoRecordEvent.Finalize.ERROR_SOURCE_INACTIVE,
                     )
-                    if (good && !dropsVideo && file.length() > 0) {
-                        done(file)
-                    } else {
-                        file.delete()
-                        if (!dropsVideo) done(null)
-                    }
+                    ended(file.takeIf { good && !dropsVideo && it.length() > 0 })
                 }
             }
+        }
+        if (flash == Flash.On && hasFlash) camera?.cameraControl?.enableTorch(true)
+        recording = true
+        recordedMs = 0
+        try {
+            val ready = taker.output.prepareRecording(context, where)
+            running = (if (sound) ready.withAudioEnabled() else ready).start(main, listener)
+        } catch (e: RuntimeException) {
+            // Such as a phone that can't record sound with it.
+            ended(null)
         }
     }
 

@@ -1,6 +1,7 @@
 package com.qwantarc.messenger.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -12,6 +13,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,6 +74,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -86,6 +91,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -99,6 +105,7 @@ import com.qwantarc.messenger.media.MediaSide
 import com.qwantarc.messenger.media.RecentMedia
 import com.qwantarc.messenger.media.Recents
 import com.qwantarc.messenger.media.SnapCamera
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -155,11 +162,12 @@ internal fun BoxScope.MediaSheet(
     val scope = rememberCoroutineScope()
     val height = remember { Animatable(0f) }
     // What it showed last, while it goes away.
-    var shown by remember { mutableStateOf(side) }
+    var last by remember { mutableStateOf<MediaSide?>(null) }
+    val shown = side ?: last
     var recording by remember { mutableStateOf(false) }
     val tellHeight by rememberUpdatedState(onHeight)
     DisposableEffect(Unit) { onDispose { tellHeight(0f) } }
-    if (side == null && shown == null) return
+    if (shown == null) return
     val top = WindowInsets.statusBars.getTop(density) + with(density) { 10.dp.toPx() }
     BoxWithConstraints(Modifier.matchParentSize()) {
         val full = constraints.maxHeight.toFloat()
@@ -168,25 +176,58 @@ internal fun BoxScope.MediaSheet(
         val settling = remember { spring<Float>(dampingRatio = 0.88f, stiffness = 380f) }
         LaunchedEffect(side, full) {
             if (side != null) {
-                shown = side
+                last = side
                 if (height.value < small) height.animateTo(small, settling)
             } else {
                 height.animateTo(0f, tween(220))
-                shown = null
+                last = null
             }
         }
         LaunchedEffect(small) { snapshotFlow { min(height.value, small) }.collect { tellHeight(it) } }
         BackHandler(enabled = side != null) { if (!recording) onSide(null) }
 
+        val flick = with(density) { 350.dp.toPx() }
         fun go(to: Float) = scope.launch { height.animateTo(to, settling) }
+        fun moveBy(by: Float) = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            height.snapTo((height.value + by).coerceIn(if (recording) small else 0f, large))
+        }
         fun settle(speed: Float) {
             val now = height.value
             when {
-                speed < -900 -> go(large)
-                speed > 900 -> if (now > small * 1.15f) go(small) else if (recording) go(small) else onSide(null)
+                speed < -flick -> go(large)
+                speed > flick -> if (now > small * 1.15f || recording) go(small) else onSide(null)
                 now < small * 0.6f && !recording -> onSide(null)
                 now < (small + large) / 2 -> go(small)
                 else -> go(large)
+            }
+        }
+        // Scrolling the photos up makes the card grow first; pulling them down from their top makes it shrink.
+        val withPhotos = remember(small, large) {
+            object : NestedScrollConnection {
+                private var moved = false
+
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y >= 0f || height.value >= large) return Offset.Zero
+                    val by = min(-available.y, large - height.value)
+                    moved = true
+                    moveBy(by)
+                    return Offset(0f, -by)
+                }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                    moved = true
+                    moveBy(-available.y)
+                    return Offset(0f, available.y)
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (!moved) return Velocity.Zero
+                    moved = false
+                    if (height.value >= large) return Velocity.Zero
+                    settle(available.y)
+                    return available
+                }
             }
         }
 
@@ -212,13 +253,13 @@ internal fun BoxScope.MediaSheet(
                 .clip(RoundedCornerShape(34.dp, 34.dp, bottomCorner, bottomCorner))
                 .background(if (photos) tones().surface else Color.Black)
                 .draggable(
-                    rememberDraggableState { by -> scope.launch { height.snapTo((height.value - by).coerceIn(if (recording) small else 0f, large)) } },
+                    rememberDraggableState { by -> moveBy(-by) },
                     Orientation.Vertical,
                     onDragStopped = { settle(it) },
                 ),
         ) {
             if (photos) {
-                PhotosSide(picked, free, onPicked, onClose = { onSide(null) }, onCamera = { onSide(MediaSide.Camera) }, onSearch, onNext)
+                PhotosSide(picked, free, onPicked, onClose = { onSide(null) }, onCamera = { onSide(MediaSide.Camera) }, onSearch, onNext, Modifier.nestedScroll(withPhotos))
             } else {
                 CameraSide(
                     free,
@@ -243,6 +284,7 @@ internal fun BoxScope.MediaSheet(
 
 // ---- the camera ----
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BoxScope.CameraSide(
     free: Int,
@@ -319,9 +361,7 @@ private fun BoxScope.CameraSide(
     }
     when {
         callHasCamera -> NoPicture("Your call is using the camera.")
-        !allowed -> NoPicture("To take photos and videos here, allow Messenger to use the camera.", "Open Settings") {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-        }
+        !allowed -> NoPicture("To take photos and videos here, allow Messenger to use the camera.", "Open Settings") { openAppSettings(context) }
         camera.state == SnapCamera.State.Missing -> NoPicture("There’s no camera here.")
         camera.state == SnapCamera.State.Busy -> NoPicture("Something else is using the camera.")
     }
@@ -476,6 +516,7 @@ private fun BoxScope.PhotosSide(
     onCamera: () -> Unit,
     onSearch: () -> Unit,
     onNext: (() -> Unit)?,
+    scrolls: Modifier,
 ) {
     val context = LocalContext.current
     val t = tones()
@@ -517,13 +558,19 @@ private fun BoxScope.PhotosSide(
                     if (access == Recents.Access.None) "To see your photos here, allow Messenger to show them. They stay on your phone until you send one." else "No photos or videos yet.",
                     fontSize = 15.sp, color = t.secondary, textAlign = TextAlign.Center,
                 )
-                if (access == Recents.Access.None) MarigoldButton("Choose photos", onClick = onSearch)
+                if (access == Recents.Access.None) {
+                    MarigoldButton("Choose photos", onClick = onSearch)
+                    Text(
+                        "Open Settings", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = t.text,
+                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { openAppSettings(context) }.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
             }
         } else {
             LazyVerticalGrid(
                 GridCells.Fixed(3),
-                Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(bottom = 76.dp),
+                Modifier.fillMaxWidth().weight(1f).then(scrolls),
+                contentPadding = PaddingValues(bottom = bottomRoom() + 60.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -575,6 +622,11 @@ private fun PhotoTile(media: RecentMedia, order: Int, onClick: () -> Unit) {
             ) { Text("$order", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Palette.Ink) }
         }
     }
+}
+
+/** Where the camera and the photos can be allowed after all. */
+private fun openAppSettings(context: Context) {
+    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
 }
 
 // ---- buttons ----

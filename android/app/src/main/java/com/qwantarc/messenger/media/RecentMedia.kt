@@ -12,6 +12,7 @@ import android.util.LruCache
 import android.util.Size
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 
 /** A photo or a video on the phone. */
@@ -27,6 +28,10 @@ object Recents {
     enum class Access { None, Some, All }
 
     private const val MOST = 600
+
+    /** A few pictures at a time: those flicked past are dropped before their turn. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val loading = Dispatchers.IO.limitedParallelism(4)
 
     /** By their file: about four screens of them. */
     private val kept = object : LruCache<Uri, Bitmap>(24 * 1024) {
@@ -79,7 +84,7 @@ object Recents {
 
     fun keptThumbnail(media: RecentMedia): Bitmap? = kept[media.uri]
 
-    suspend fun thumbnail(context: Context, media: RecentMedia, side: Int): Bitmap? = kept[media.uri] ?: withContext(Dispatchers.IO) {
+    suspend fun thumbnail(context: Context, media: RecentMedia, side: Int): Bitmap? = kept[media.uri] ?: withContext(loading) {
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 context.contentResolver.loadThumbnail(media.uri, Size(side, side), null)
