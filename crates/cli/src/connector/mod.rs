@@ -10,6 +10,7 @@ mod page;
 mod serve;
 
 use std::{
+    convert::Infallible,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -20,6 +21,8 @@ use messenger_core::{Client, FolderLock};
 use key::Key;
 use page::Shown;
 
+/// The server the apps start with.
+const USUAL_SERVER: &str = "https://qchat.qwantarc.com";
 const HOUR_MS: i64 = 3_600_000;
 /// How long a code is shown. It's good for a day; one that's about to run out
 /// helps nobody.
@@ -30,10 +33,10 @@ const LOOK: Duration = Duration::from_secs(2);
 #[derive(Debug, clap::Args)]
 pub struct Args {
     /// The server your account is on.
-    #[arg(long, env = "MESSENGER_CONNECTOR_SERVER", default_value = "https://qchat.qwantarc.com")]
+    #[arg(long, env = "MESSENGER_CONNECTOR_SERVER", default_value = USUAL_SERVER, value_parser = server)]
     server: String,
     /// Offer Claude only the tools that read.
-    #[arg(long)]
+    #[arg(long, env = "MESSENGER_CONNECTOR_READ_ONLY", value_parser = read_only)]
     read_only: bool,
     /// Where this connection keeps its copy of the chats. By default a folder
     /// among your applications' data.
@@ -66,8 +69,31 @@ enum Command {
     Forget,
 }
 
+/// A setting of the extension's, as Claude Desktop passes it on. How it passes
+/// on one nobody filled in isn't written down: as nothing, as "null", or as
+/// the placeholder in the manifest.
+fn filled_in(text: &str) -> Option<&str> {
+    Some(text.trim()).filter(|text| !matches!(*text, "" | "null" | "undefined") && !text.starts_with("${"))
+}
+
+fn server(text: &str) -> Result<String, Infallible> {
+    Ok(match filled_in(text) {
+        None => USUAL_SERVER.into(),
+        Some(address) if address.contains("://") => address.into(),
+        Some(name) => format!("https://{name}"),
+    })
+}
+
+/// Anything but a plain no is a yes: Claude then does less.
+fn read_only(text: &str) -> Result<bool, Infallible> {
+    let no = |text: &str| ["false", "no", "off", "0"].contains(&text.to_ascii_lowercase().as_str());
+    Ok(filled_in(text).is_some_and(|text| !no(text)))
+}
+
 /// Where a connection lives, and how it's to behave.
 struct Place {
+    /// How to run this program for the same connection, in a terminal.
+    itself: String,
     dir: PathBuf,
     server: String,
     key: Key,
@@ -85,8 +111,9 @@ struct Visit {
 
 impl Place {
     fn new(args: &Args) -> Result<Self> {
-        let dir = args.data.clone().map_or_else(usual_dir, Ok)?;
+        let dir = std::path::absolute(args.data.clone().map_or_else(usual_dir, Ok)?)?;
         Ok(Self {
+            itself: itself(args),
             key: Key::of(&dir, args.key_file.clone()),
             server: args.server.clone(),
             name: args.name.clone().unwrap_or_else(|| format!("Claude on {}", computer_name())),
@@ -165,7 +192,10 @@ fn connect(place: &Place) -> Result<()> {
     let visit = place.visit_now()?;
     let client = &visit.client;
     if let Some(connection) = client.connection()? {
-        println!("This computer is connected to @{} already. To start over: messenger mcp forget", connection.username);
+        println!(
+            "This computer is connected to @{} already. To start over: {} forget",
+            connection.username, place.itself
+        );
         return Ok(());
     }
     let (code, good_until_ms) = code_for(client, &place.name)?;
@@ -182,14 +212,14 @@ fn connect(place: &Place) -> Result<()> {
         std::thread::sleep(LOOK);
     }
     let_in(client);
-    describe(client)?;
+    describe(place, client)?;
     let username = client.connection()?.map(|c| c.username).unwrap_or_default();
     page::show(&place.dir, &Shown::Connected { username: &username })
 }
 
 fn status(place: &Place) -> Result<()> {
     if !place.used() {
-        println!("This computer isn't connected. To connect it: messenger mcp connect");
+        println!("This computer isn't connected. To connect it: {} connect", place.itself);
         return Ok(());
     }
     let visit = place.visit_now()?;
@@ -198,12 +228,12 @@ fn status(place: &Place) -> Result<()> {
             println!("({e})");
         }
     }
-    describe(&visit.client)
+    describe(place, &visit.client)
 }
 
-fn describe(client: &Client) -> Result<()> {
+fn describe(place: &Place, client: &Client) -> Result<()> {
     let Some(connection) = client.connection()? else {
-        println!("This computer isn't connected. To connect it: messenger mcp connect");
+        println!("This computer isn't connected. To connect it: {} connect", place.itself);
         return Ok(());
     };
     println!(
@@ -259,6 +289,32 @@ fn forget(place: &Place) -> Result<()> {
     place.key.forget()
 }
 
+/// The command that runs this program for the same connection. Whoever
+/// installed the extension has no `messenger` to type: it's where Claude
+/// Desktop put it.
+fn itself(args: &Args) -> String {
+    let word = |text: &std::ffi::OsStr| {
+        let text = text.to_string_lossy();
+        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-:".contains(c);
+        if text.chars().all(plain) {
+            text.into_owned()
+        } else {
+            format!("'{}'", text.replace('\'', r"'\''"))
+        }
+    };
+    let mut command = std::env::current_exe().map_or_else(|_| "messenger".into(), |exe| word(exe.as_os_str()));
+    command += " mcp";
+    if args.server != USUAL_SERVER {
+        command += &format!(" --server {}", word(args.server.as_ref()));
+    }
+    for (flag, path) in [("--data", &args.data), ("--key-file", &args.key_file)] {
+        if let Some(path) = path {
+            command += &format!(" {flag} {}", word(path.as_os_str()));
+        }
+    }
+    command
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -304,4 +360,33 @@ fn computer_name() -> String {
         None
     };
     name.or_else(|| said("hostname", &[])).unwrap_or_else(|| "this computer".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use messenger_protocol::mcp;
+
+    use super::*;
+
+    /// What people see before they install the extension is what they get.
+    #[test]
+    fn the_extension_lists_the_tools_it_has() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!("../../mcpb/manifest.json")).unwrap();
+        let said = |tool: &serde_json::Value| (tool["name"].clone(), tool["description"].clone());
+        let listed: Vec<_> = manifest["tools"].as_array().unwrap().iter().map(said).collect();
+        assert_eq!(listed, mcp::tools(true).iter().map(said).collect::<Vec<_>>());
+        assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
+        assert_eq!(manifest["user_config"]["server"]["default"], USUAL_SERVER);
+    }
+
+    #[test]
+    fn a_setting_nobody_filled_in() {
+        for nothing in ["", " ", "null", "${user_config.server}"] {
+            assert_eq!(server(nothing).unwrap(), USUAL_SERVER);
+            assert!(!read_only(nothing).unwrap());
+        }
+        assert_eq!(server(" chat.example.org ").unwrap(), "https://chat.example.org");
+        assert_eq!(server("http://127.0.0.1:18090").unwrap(), "http://127.0.0.1:18090");
+        assert!(read_only("true").unwrap() && !read_only("False").unwrap());
+    }
 }

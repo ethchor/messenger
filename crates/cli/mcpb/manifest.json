@@ -1,0 +1,89 @@
+{
+  "manifest_version": "0.3",
+  "name": "messenger",
+  "display_name": "Messenger",
+  "version": "0.1.0",
+  "description": "Read and answer your Messenger chats, only the ones you pick.",
+  "long_description": "Ask Claude what you missed, what was decided, or to answer for you.\n\nThe first time, a page opens with a code. Scan it in Messenger under **You › Linked devices › Connect Claude**, and pick the chats Claude may see. It can see no others, it never marks anything as read, and what it sends says \"with Claude\". You can change the chats or end it in the app at any time.\n\nThis extension keeps an encrypted copy of those chats on this Mac. What Claude reads from them goes to Anthropic, like anything you ask Claude about.",
+  "author": {
+    "name": "Messenger",
+    "url": "https://github.com/ethchor/messenger"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ethchor/messenger"
+  },
+  "homepage": "https://github.com/ethchor/messenger",
+  "documentation": "https://github.com/ethchor/messenger/blob/main/docs/CONNECT-CLAUDE.md",
+  "support": "https://github.com/ethchor/messenger/issues",
+  "privacy_policies": [
+    "https://github.com/ethchor/messenger/blob/main/docs/CONNECT-CLAUDE.md#what-goes-where"
+  ],
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/messenger",
+    "mcp_config": {
+      "command": "${__dirname}/server/messenger",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "MESSENGER_CONNECTOR_SERVER": "${user_config.server}",
+        "MESSENGER_CONNECTOR_READ_ONLY": "${user_config.read_only}"
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "list_chats",
+      "description": "Lists the Messenger chats Claude may see, the latest active first: id, name, who's in it, and the last message."
+    },
+    {
+      "name": "read_chat",
+      "description": "Reads the newest messages of a chat, oldest first, with replies, reactions and the names of files. Replies inside threads aren't among them: a message with a thread says how many it has, `threads` lists other threads with new replies, and read_thread reads one."
+    },
+    {
+      "name": "read_thread",
+      "description": "Reads a thread: the message it hangs off, then its newest replies, oldest first."
+    },
+    {
+      "name": "send_message",
+      "description": "Sends a message to a chat, as the person and marked \"with Claude\". Everyone in the chat gets it at once. It can't be unsent from here."
+    },
+    {
+      "name": "reply_in_thread",
+      "description": "Sends a reply in the thread under a message, starting the thread if there's none, as the person and marked \"with Claude\". It can't be unsent from here."
+    },
+    {
+      "name": "react",
+      "description": "Puts the person's reaction on a message, in place of the one they have there, or takes it away. The others see it."
+    }
+  ],
+  "keywords": [
+    "chat",
+    "messages",
+    "encrypted"
+  ],
+  "compatibility": {
+    "platforms": [
+      "darwin"
+    ]
+  },
+  "user_config": {
+    "read_only": {
+      "type": "boolean",
+      "title": "Only read",
+      "description": "Claude can read the chats you pick, and never write in them.",
+      "default": false,
+      "required": false
+    },
+    "server": {
+      "type": "string",
+      "title": "Server",
+      "description": "The address of the server your account is on. Leave it as it is unless someone told you otherwise.",
+      "default": "https://qchat.qwantarc.com",
+      "required": false
+    }
+  }
+}

@@ -208,9 +208,10 @@ impl Worker {
                     .into())
             }
             Err(e) => Err(format!(
-                "What this connection keeps on this computer can't be opened: {e:#}. The person can start over by \
-                 removing it in Messenger, under Linked devices, and running `messenger mcp forget` here, or by \
-                 installing the extension again."
+                "What this connection keeps on this computer can't be opened: {e:#}. If trying again doesn't help, \
+                 the person can start over: remove this computer in Messenger, under Linked devices, delete the \
+                 folder {}, and ask Claude again.",
+                self.place.dir.display()
             )),
         }
     }
@@ -337,9 +338,10 @@ impl Worker {
         } else {
             format!(
                 "Messenger isn't connected to Claude yet. There's a page with a code at {}, which the person can open \
-                 in a browser; `messenger mcp connect` shows the same code in a terminal. Ask them to {steps}. Try \
-                 again once they have.",
-                page::path(&self.place.dir).display()
+                 in a browser; in a terminal, `{} connect` shows the same code. Ask them to {steps}. Try again once \
+                 they have.",
+                page::path(&self.place.dir).display(),
+                self.place.itself
             )
         })
     }
