@@ -94,7 +94,7 @@ struct ThreadView: View {
             .environment(\.colorScheme, .dark)
             .padding(.top, 6)
             .background { HomeGround().ignoresSafeArea() }
-            .navigationTitle(conversation.map { "Thread in \($0.title)" } ?? "Thread")
+            .navigationTitle(conversation.map { "Thread in \(model.name(of: $0))" } ?? "Thread")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

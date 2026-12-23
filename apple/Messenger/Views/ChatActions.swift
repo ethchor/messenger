@@ -16,9 +16,9 @@ enum ChatConfirm: Identifiable {
         }
     }
 
-    var title: String {
+    @MainActor func title(_ model: AppModel) -> String {
         switch self {
-        case .block(let c): "Block \(c.title)?"
+        case .block(let c): "Block \(model.name(of: c))?"
         case .clear: "Clear this chat?"
         case .delete(let c): c.kind == .group ? "Delete this group?" : "Delete this chat?"
         case .exitGroup(let c): "Exit \(c.title)?"
@@ -92,13 +92,13 @@ struct ChatActionsMenu: View {
                 Button {
                     Task { await model.setBlocked(conversation.title, false) }
                 } label: {
-                    Label("Unblock \(conversation.title)", systemImage: "hand.raised.slash")
+                    Label("Unblock \(model.name(of: conversation))", systemImage: "hand.raised.slash")
                 }
             } else {
                 Button(role: .destructive) {
                     confirm = .block(conversation)
                 } label: {
-                    Label("Block \(conversation.title)", systemImage: "hand.raised")
+                    Label("Block \(model.name(of: conversation))", systemImage: "hand.raised")
                 }
             }
         }
@@ -151,7 +151,7 @@ extension View {
     /// Asks before blocking, clearing, deleting or exiting, then does it.
     func chatConfirmation(_ confirm: Binding<ChatConfirm?>, model: AppModel) -> some View {
         confirmationDialog(
-            confirm.wrappedValue?.title ?? "",
+            confirm.wrappedValue?.title(model) ?? "",
             isPresented: Binding(get: { confirm.wrappedValue != nil }, set: { if !$0 { confirm.wrappedValue = nil } }),
             titleVisibility: .visible,
             presenting: confirm.wrappedValue

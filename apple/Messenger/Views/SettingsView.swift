@@ -629,6 +629,8 @@ private struct MeCard<Profile: View>: View {
     @State private var boing = 0
     @State private var viewingMine = false
 
+    private var named: Bool { model.bareName(username) != username }
+
     private var cardColor: Color {
         appearance.ink == .marigold ? Palette.marigold : appearance.ink.pastel
     }
@@ -654,18 +656,24 @@ private struct MeCard<Profile: View>: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityLabel("Show your picture")
                     .avatarViewer($viewingMine) {
-                        AvatarViewer(name: "@\(username)", photo: model.profilePhotos[username]) { side in
+                        AvatarViewer(name: named ? model.bareName(username) : "@\(username)", photo: model.profilePhotos[username]) { side in
                             MyAvatar(size: side, stamp: true)
                         }
                         .environment(model)
                         .environment(appearance)
                     }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("@\(username)")
+                    Text(named ? model.bareName(username) : "@\(username)")
                         .font(.system(size: 30, weight: .bold))
                         .displayTracking(30)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
+                    if named {
+                        Text("@\(username)")
+                            .font(.system(size: 14, weight: .semibold))
+                            .lineLimit(1)
+                            .opacity(0.7)
+                    }
                     Label(online ? "Sealed · \(appearance.ink.name) ink" : "Offline", systemImage: online ? "lock.fill" : "wifi.slash")
                         .font(.system(size: 12.5, weight: .semibold))
                         .padding(.horizontal, 10)
@@ -673,6 +681,7 @@ private struct MeCard<Profile: View>: View {
                         .background(Capsule().fill(.white.opacity(0.7)))
                 }
             }
+            MyStatusStrip()
             HStack(spacing: 8) {
                 NavigationLink {
                     profile()

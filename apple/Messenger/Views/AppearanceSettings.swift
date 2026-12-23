@@ -88,11 +88,16 @@ func inkBinding(model: AppModel, appearance: Appearance) -> Binding<Ink> {
     )
 }
 
-/// You → Profile: how everyone sees you, the avatar style, and your colour.
+/// You → Profile: how everyone sees you, what you say about yourself, the
+/// avatar style, and your colour.
 struct ProfilePage: View {
     @Environment(AppModel.self) private var model
     @Environment(Appearance.self) private var appearance
     @State private var boing = 0
+
+    private var me: String { model.account?.username ?? "" }
+
+    private var named: Bool { model.bareName(me) != me }
 
     private var cardColor: Color {
         appearance.ink == .marigold ? Palette.marigold : appearance.ink.pastel
@@ -100,6 +105,7 @@ struct ProfilePage: View {
 
     var body: some View {
         hero
+        AboutYouCard()
         AvatarStylePicker()
         KitCard(radius: 24, padding: 14) {
             VStack(alignment: .leading, spacing: 12) {
@@ -130,12 +136,15 @@ struct ProfilePage: View {
                 .onTapGesture { boing += 1 }
                 .accessibilityLabel("Your avatar")
                 .accessibilityAddTraits(.isButton)
-            Text("@\(model.account?.username ?? "")")
+            Text(named ? model.bareName(me) : "@\(me)")
                 .font(.display(28, weight: 700))
                 .displayTracking(28)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
                 .padding(.top, 6)
+            if named {
+                Text("@\(me)").font(.system(size: 14.5, weight: .semibold))
+            }
             Text("This is how everyone sees you")
                 .font(.system(size: 13.5))
         }

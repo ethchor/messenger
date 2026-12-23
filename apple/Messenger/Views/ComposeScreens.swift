@@ -228,7 +228,7 @@ struct NewChatView: View {
 
     private var matching: [ConversationSummary] {
         guard !name.isEmpty else { return people }
-        return people.filter { $0.title.lowercased().contains(name) }
+        return people.filter { model.isCalled($0.title, name) }
     }
 
     var body: some View {
@@ -268,7 +268,7 @@ struct NewChatView: View {
                                         Button { open(chat) } label: {
                                             VStack(spacing: 8) {
                                                 LiftedAvatar(username: chat.title)
-                                                Text(chat.title)
+                                                Text(model.name(of: chat))
                                                     .font(.system(size: 13, weight: .semibold))
                                                     .lineLimit(1)
                                                     .fixedSize()
@@ -287,7 +287,7 @@ struct NewChatView: View {
                                 .foregroundStyle(Palette.secondary)
                                 .padding(.horizontal, 22)
                             KitCard(radius: 24) {
-                                ForEach(Array(matching.sorted { $0.title < $1.title }.enumerated()), id: \.element.id) { i, chat in
+                                ForEach(Array(byName(matching).enumerated()), id: \.element.id) { i, chat in
                                     if i > 0 { KitSeparator() }
                                     Button { open(chat) } label: { personRow(chat) }
                                         .buttonStyle(.plain)
@@ -319,11 +319,15 @@ struct NewChatView: View {
         #endif
     }
 
+    private func byName(_ chats: [ConversationSummary]) -> [ConversationSummary] {
+        chats.sorted { model.name(of: $0).localizedStandardCompare(model.name(of: $1)) == .orderedAscending }
+    }
+
     private func personRow(_ chat: ConversationSummary) -> some View {
         HStack(spacing: 14) {
             Avatar(title: chat.title, size: 42, stamp: true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(chat.title).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                Text(model.bareName(chat.title)).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                 Text("@\(chat.title)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -477,7 +481,7 @@ struct NewGroupView: View {
     private var people: [String] {
         var all = model.conversations.filter { $0.kind == .direct && !$0.blocked }.map(\.title)
         for name in picked where !all.contains(name) { all.append(name) }
-        let shown = typed.isEmpty ? all : all.filter { $0.contains(typed) }
+        let shown = typed.isEmpty ? all : all.filter { model.isCalled($0, typed) }
         if isUsername(typed), typed != me, !shown.contains(typed) { return shown + [typed] }
         return shown
     }
@@ -523,7 +527,7 @@ struct NewGroupView: View {
                             HStack(spacing: 14) {
                                 Avatar(title: name, size: 44, stamp: true)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(name).font(.system(size: 16, weight: .semibold))
+                                    Text(model.bareName(name)).font(.system(size: 16, weight: .semibold))
                                     Text("@\(name)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -574,7 +578,7 @@ struct NewGroupView: View {
                                     .padding(.top, 6)
                             }
                             .buttonStyle(PressScale())
-                            .accessibilityLabel("Remove \(name)")
+                            .accessibilityLabel("Remove \(model.name(name))")
                             .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
                     }
@@ -645,7 +649,7 @@ struct NewGroupView: View {
                         ForEach(picked, id: \.self) { name in
                             VStack(spacing: 4) {
                                 Avatar(title: name, size: 48, stamp: true)
-                                Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
+                                Text(model.bareName(name)).font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
                             }
                         }
                     }

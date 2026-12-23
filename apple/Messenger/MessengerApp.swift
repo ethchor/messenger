@@ -205,6 +205,9 @@ struct RootView: View {
         .onChange(of: scenePhase == .active && !lock.locked, initial: true) { _, visible in
             model.setVisible(visible)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            Task { await model.noteTimeZone() }
+        }
     }
 
     /// Once, before the system asks: what notifications mean here.

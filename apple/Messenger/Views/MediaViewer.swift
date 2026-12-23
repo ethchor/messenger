@@ -162,7 +162,7 @@ struct MediaViewer: View {
             .buttonStyle(PressScale())
             .accessibilityLabel("Close")
             VStack(alignment: .leading, spacing: 1) {
-                Text(message.map { $0.outgoing ? "You" : $0.sender } ?? "")
+                Text(message.map { $0.outgoing ? "You" : model.name($0.sender) } ?? "")
                     .font(.system(size: 16, weight: .bold))
                 Text([message.map { Date(timeIntervalSince1970: TimeInterval($0.sentAtMs) / 1000).formatted(.relative(presentation: .named)) }, title.isEmpty ? nil : title]
                     .compactMap { $0 }.joined(separator: " · "))

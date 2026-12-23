@@ -38,7 +38,7 @@ struct CompactPinnedCards: View {
                     Avatar(title: chat.title, isGroup: chat.kind == .group, size: 38, stamp: true)
                         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.ink, lineWidth: 1.5))
                     Spacer(minLength: 6)
-                    Text(chat.title)
+                    Text(model.name(of: chat))
                         .font(.display(16))
                         .lineLimit(2)
                         .foregroundStyle(Palette.ink)

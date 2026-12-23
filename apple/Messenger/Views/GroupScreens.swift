@@ -135,6 +135,7 @@ struct GroupHeroCard: View {
 
 /// A member of a group: their stamp, name and handle, and Remove.
 struct GroupMemberRow: View {
+    @Environment(AppModel.self) private var model
     let member: MemberView
     let canRemove: Bool
     let remove: () -> Void
@@ -143,8 +144,12 @@ struct GroupMemberRow: View {
         HStack(spacing: 14) {
             Avatar(title: member.username, size: 42, stamp: true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(member.isMe ? "You" : member.username).font(.system(size: 16, weight: .semibold))
-                Text("@\(member.username)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
+                Text(member.isMe ? "You" : model.bareName(member.username)).font(.system(size: 16, weight: .semibold))
+                Text(model.handleAndTitle(member.username))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.secondary)
+                    .lineLimit(1)
+                PersonNow(username: member.username)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if canRemove && !member.isMe {
@@ -157,7 +162,7 @@ struct GroupMemberRow: View {
                         .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1.5))
                 }
                 .buttonStyle(PressScale())
-                .accessibilityLabel("Remove \(member.username)")
+                .accessibilityLabel("Remove \(model.name(member.username))")
             }
         }
         .foregroundStyle(Palette.text)
@@ -185,7 +190,7 @@ struct AddPeopleView: View {
     private var people: [String] {
         var all = model.conversations.filter { $0.kind == .direct && !$0.blocked }.map(\.title).filter { !already.contains($0) }
         for name in picked where !all.contains(name) { all.append(name) }
-        let shown = typed.isEmpty ? all : all.filter { $0.contains(typed) }
+        let shown = typed.isEmpty ? all : all.filter { model.isCalled($0, typed) }
         if isUsername(typed), typed != model.account?.username, !already.contains(typed), !shown.contains(typed) {
             return shown + [typed]
         }
@@ -225,7 +230,7 @@ struct AddPeopleView: View {
                                 HStack(spacing: 14) {
                                     Avatar(title: name, size: 44, stamp: true)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(name).font(.system(size: 16, weight: .semibold))
+                                        Text(model.bareName(name)).font(.system(size: 16, weight: .semibold))
                                         Text("@\(name)").font(.system(size: 13)).foregroundStyle(Palette.secondary)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -258,7 +263,7 @@ struct AddPeopleView: View {
         defer { working = false }
         do {
             try await model.addMembers(picked, to: conversationId)
-            model.showToast(picked.count == 1 ? "\(picked[0]) was added" : "\(picked.count) people were added")
+            model.showToast(picked.count == 1 ? "\(model.name(picked[0])) was added" : "\(picked.count) people were added")
             onAdded()
             dismiss()
         } catch {

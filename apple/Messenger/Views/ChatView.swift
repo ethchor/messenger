@@ -72,6 +72,10 @@ struct ChatView: View {
         model.conversations.first { $0.id == conversationId }
     }
 
+    private var chatName: String {
+        conversation.map { model.name(of: $0) } ?? ""
+    }
+
     private var messages: [MessageView] {
         model.messages[conversationId] ?? []
     }
@@ -194,7 +198,7 @@ struct ChatView: View {
                             .font(.system(size: 14.5))
                             .foregroundStyle(Palette.text.opacity(0.75))
                         Text(conversation.kind == .direct
-                             ? "Only you and \(conversation.title) can read what's sent here."
+                             ? "Only you and \(model.name(of: conversation)) can read what's sent here."
                              : "Only the people in \(conversation.title) can read what's sent here.")
                             .font(.system(size: 12.5))
                             .foregroundStyle(Palette.secondary)
@@ -221,7 +225,7 @@ struct ChatView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 0) {
                 if !typingNames.isEmpty {
-                    TypingIndicator(names: typingNames, isGroup: conversation?.kind == .group)
+                    TypingIndicator(names: typingNames.map { model.name($0) }, isGroup: conversation?.kind == .group)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 4)
@@ -321,7 +325,7 @@ struct ChatView: View {
             .environment(\.colorScheme, .dark)
             .ignoresSafeArea()
         }
-        .navigationTitle(conversation?.title ?? "")
+        .navigationTitle(chatName)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.visible, for: .navigationBar)
@@ -342,7 +346,7 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1) }
             #endif
             if canCall {
-                CallButtonItems(name: conversation?.title ?? "", call: call)
+                CallButtonItems(name: chatName, call: call)
             }
             #if os(macOS)
             DetailsButtonItem { showInfo.toggle() }
@@ -464,7 +468,7 @@ struct ChatView: View {
             // Someone you blocked: no sending until you unblock them.
             if let conversation, conversation.blocked {
                 HStack {
-                    Text("You blocked \(conversation.title).")
+                    Text("You blocked \(model.name(of: conversation)).")
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button("Unblock") { Task { await model.setBlocked(conversation.title, false) } }
@@ -490,12 +494,15 @@ struct ChatView: View {
 
     private var composerBody: some View {
         VStack(spacing: 0) {
+            if let conversation, conversation.kind == .direct, conversation.active {
+                WritingToThem(username: conversation.title)
+            }
             if let replyTo {
                 HStack(spacing: 8) {
                     Image(systemName: "arrowshape.turn.up.left.fill")
                         .foregroundStyle(Palette.marigold)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Replying to \(replyTo.outgoing ? "yourself" : replyTo.sender)")
+                        Text("Replying to \(replyTo.outgoing ? "yourself" : model.name(replyTo.sender))")
                             .font(.caption.bold())
                             .foregroundStyle(Palette.marigold)
                         Text(replyTo.previewText)
@@ -696,12 +703,12 @@ struct MessageRow: View {
                     if showsSender && run.first {
                         let ink = model.ink(for: message.sender)
                         HStack(spacing: 6) {
-                            Text(message.sender.prefix(1).uppercased())
+                            Text(model.name(message.sender).prefix(1).uppercased())
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(ink.deep)
                                 .frame(width: 20, height: 20)
                                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(ink.pastel))
-                            Text(message.sender)
+                            Text(model.name(message.sender))
                         }
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(ink.color)
@@ -834,7 +841,7 @@ struct MessageRow: View {
             }
             if let reply = message.replyTo {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(reply.sender).font(.caption.bold())
+                    Text(model.name(reply.sender)).font(.caption.bold())
                     Text(reply.text).font(.caption).lineLimit(2)
                 }
                 .padding(6)
@@ -874,7 +881,7 @@ struct MessageRow: View {
                 if message.deleted {
                     Text("Message deleted").italic()
                 } else {
-                    message.words.accessibilityLabel(message.spokenWords)
+                    message.words(model).accessibilityLabel(message.spokenWords(model))
                 }
             }
             if !timeOnPictures {
@@ -1016,7 +1023,7 @@ struct MessageRow: View {
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
                 .buttonStyle(.plain)
-                .help(reaction.usernames.joined(separator: ", "))
+                .help(reaction.usernames.map { model.name($0) }.joined(separator: ", "))
             }
             Button(action: onMoreReactions) {
                 Image(systemName: "plus")
@@ -1415,6 +1422,8 @@ struct ChatHeader: View {
     let typing: Bool
     let action: () -> Void
 
+    private var name: String { conversation.map { model.name(of: $0) } ?? "" }
+
     private var status: String {
         guard let conversation else { return "" }
         if !model.isOnline { return "Waiting for network" }
@@ -1431,7 +1440,7 @@ struct ChatHeader: View {
                     Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: 40, stamp: true)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(conversation?.title ?? "")
+                    Text(name)
                         .font(.display(19))
                         .displayTracking(19)
                         .lineLimit(1)
@@ -1446,7 +1455,7 @@ struct ChatHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(conversation?.title ?? "Chat"), \(status). Details")
+        .accessibilityLabel("\(name.isEmpty ? "Chat" : name), \(status). Details")
         .animation(.easeOut(duration: 0.2), value: typing)
     }
 }
@@ -1563,7 +1572,7 @@ struct MessageHoldOverlay: View {
 
             VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 10) {
                 reactionPill
-                (message.text.isEmpty ? Text(label) : message.words(font: .system(size: 16)))
+                (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16)))
                     .font(.system(size: 16))
                     .lineSpacing(2)
                     .lineLimit(8)
