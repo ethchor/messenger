@@ -5390,8 +5390,8 @@ data class MessageView (
     var `text`: kotlin.String
     , 
     /**
-     * The text in pieces, when it mentions someone or uses one of our
-     * keywords: draw these instead. Otherwise empty.
+     * The text in pieces, when it mentions someone, uses one of our keywords
+     * or has a link in it: draw these instead. Otherwise empty.
      */
     var `runs`: List<TextRun>
     , 
@@ -6190,6 +6190,12 @@ data class TextRun (
      * our keywords. Stands out more, and not by colour alone.
      */
     var `forUs`: kotlin.Boolean
+    , 
+    /**
+     * A web address: where it goes, always http or https. Underlined, and
+     * opens when tapped.
+     */
+    var `link`: kotlin.String?
     
 ){
     
@@ -6209,19 +6215,22 @@ public object FfiConverterTypeTextRun: FfiConverterRustBuffer<TextRun> {
             FfiConverterString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: TextRun) = (
             FfiConverterString.allocationSize(value.`text`) +
             FfiConverterOptionalString.allocationSize(value.`mention`) +
-            FfiConverterBoolean.allocationSize(value.`forUs`)
+            FfiConverterBoolean.allocationSize(value.`forUs`) +
+            FfiConverterOptionalString.allocationSize(value.`link`)
     )
 
     override fun write(value: TextRun, buf: ByteBuffer) {
             FfiConverterString.write(value.`text`, buf)
             FfiConverterOptionalString.write(value.`mention`, buf)
             FfiConverterBoolean.write(value.`forUs`, buf)
+            FfiConverterOptionalString.write(value.`link`, buf)
     }
 }
 
