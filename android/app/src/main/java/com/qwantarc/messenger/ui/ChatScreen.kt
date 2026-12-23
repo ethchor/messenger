@@ -247,6 +247,35 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val onCall: ((Boolean) -> Unit)? = if (!canCall || callActions == null) null else { video ->
         if (conversation?.kind == ConversationKind.GROUP && goingOn == null) ringEveryone = video else callActions.call(conversationId, video)
     }
+    // `@everyone` is a lot of people here: how many, while we ask.
+    var notifyingAll by remember { mutableStateOf<Int?>(null) }
+    var countingEveryone by remember { mutableStateOf(false) }
+    val sending = rememberCoroutineScope()
+
+    fun send() {
+        val text = draft.trim()
+        val files = tray.take()
+        draft = ""
+        val reply = replyTo?.id
+        replyTo = null
+        if (files.isEmpty()) {
+            if (text.isNotEmpty()) model.send(conversationId, text, reply)
+        } else {
+            model.sendMedia(conversationId, text, files, reply, inThread = false)
+        }
+    }
+
+    /** Sends, after a question when `@everyone` is a lot of people. */
+    fun askThenSend() {
+        if (conversation?.kind != ConversationKind.GROUP || '@' !in draft) return send()
+        if (countingEveryone) return
+        countingEveryone = true
+        sending.launch {
+            val people = model.everyoneToAskAbout(conversationId, draft)
+            countingEveryone = false
+            if (people != null) notifyingAll = people else send()
+        }
+    }
 
     BackHandler { model.closeConversation() }
     LaunchedEffect(state.messages.size) {
@@ -479,18 +508,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 },
                 placeholder = placeholder,
                 enabled = canSend,
-                onSend = {
-                    val text = draft.trim()
-                    val files = tray.take()
-                    draft = ""
-                    val reply = replyTo?.id
-                    replyTo = null
-                    if (files.isEmpty()) {
-                        model.send(conversationId, text, reply)
-                    } else {
-                        model.sendMedia(conversationId, text, files, reply, inThread = false)
-                    }
-                },
+                onSend = ::askThenSend,
                 tray = tray,
                 trayKey = trayKey,
                 onVoiceNote = { note ->
@@ -499,6 +517,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     model.sendVoiceNote(conversationId, note, reply, inThread = false)
                 },
                 onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null,
+                whoIsHere = if (conversation?.kind == ConversationKind.GROUP) ({ model.mentionable(conversationId) }) else null,
             )
             if (sharingSheet) LiveLocationSheet(conversationId, state, model) { sharingSheet = false }
             }
@@ -509,6 +528,8 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             }
         }
     }
+
+    notifyingAll?.let { people -> NotifyAllDialog(people, onSend = ::send) { notifyingAll = null } }
 
     forwarding?.let { message ->
         ForwardSheet(conversationId, message, state, model) { forwarding = null }
@@ -806,10 +827,10 @@ internal fun MessageRow(
                         }
                         if (message.deleted || message.text.isNotEmpty()) {
                             Text(
-                                if (message.deleted) "Message deleted" else message.text,
+                                if (message.deleted) AnnotatedString("Message deleted") else remember(message) { message.words() },
                                 color = textColor,
                                 fontStyle = if (message.deleted) FontStyle.Italic else FontStyle.Normal,
-                                modifier = Modifier.padding(start = 14.dp, end = 12.dp),
+                                modifier = Modifier.padding(start = 14.dp, end = 12.dp).spokenWords(message),
                             )
                         }
                         if (!timeOnPictures) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp))
@@ -1057,6 +1078,17 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                                     FilterChip("8 hours", selected = false) { model.mute(c.id, 8 * HOUR) }
                                     FilterChip("1 week", selected = false) { model.mute(c.id, 7 * 24 * HOUR) }
                                     FilterChip("Always", selected = c.mutedUntilMs == mutedForever()) { model.mute(c.id, null) }
+                                }
+                            }
+                            if (isGroup) {
+                                InfoDivider()
+                                Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Notify me about", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
+                                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        com.qwantarc.messenger.core.NotificationLevel.entries.forEach { level ->
+                                            FilterChip(level.title, selected = c.level == level) { model.setLevel(c.id, level) }
+                                        }
+                                    }
                                 }
                             }
                             InfoDivider()
@@ -1827,14 +1859,18 @@ private fun MessageMenu(
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
                     Text(
-                        message.text.ifEmpty {
-                            when (message.attachments.firstOrNull()?.kind) {
-                                null -> "Message"
-                                com.qwantarc.messenger.core.AttachmentKind.VOICE -> "Voice message"
-                                com.qwantarc.messenger.core.AttachmentKind.PHOTO -> if (message.attachments.size > 1) "${message.attachments.size} photos" else "Photo"
-                                com.qwantarc.messenger.core.AttachmentKind.VIDEO -> "Video"
-                                else -> "File"
-                            }
+                        if (message.text.isNotEmpty()) {
+                            message.words()
+                        } else {
+                            AnnotatedString(
+                                when (message.attachments.firstOrNull()?.kind) {
+                                    null -> "Message"
+                                    com.qwantarc.messenger.core.AttachmentKind.VOICE -> "Voice message"
+                                    com.qwantarc.messenger.core.AttachmentKind.PHOTO -> if (message.attachments.size > 1) "${message.attachments.size} photos" else "Photo"
+                                    com.qwantarc.messenger.core.AttachmentKind.VIDEO -> "Video"
+                                    else -> "File"
+                                },
+                            )
                         },
                         color = textColor, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
                     )

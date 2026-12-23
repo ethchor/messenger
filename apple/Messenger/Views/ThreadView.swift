@@ -75,6 +75,7 @@ struct ThreadView: View {
                     text: $draft,
                     placeholder: canSend ? "Reply in thread" : "You can't reply here",
                     tray: tray,
+                    mentionable: isGroup ? { await model.mentionable(in: ref.conversationId, thread: true) } : nil,
                     onSend: send,
                     onVoiceNote: sendVoiceNote
                 )

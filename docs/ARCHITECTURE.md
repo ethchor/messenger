@@ -31,7 +31,7 @@ The core owns all client state, including what the screens show (chat list, time
 
 ## Linked devices
 
-[LINKED-DEVICES.md](LINKED-DEVICES.md) has the design. In short: an account has up to five devices, each a member of every chat, so a message reaches all of them. A new device shows a QR code with a one-time X-Wing key; a device the person already has approves it with Face ID or a fingerprint and leaves it a sealed bundle (account key, the device's certificate, settings, the list of chats, and with history the key to an encrypted archive of them), which the server keeps at most 10 minutes. The archive is sealed and opened in memory, never written out in the clear. An account's devices also share a private MLS group of their own, never shown as a chat, that carries pins, archive, mute, locks, blocks and read marks between them. Reset identity replaces the account key and signs out every other device.
+[LINKED-DEVICES.md](LINKED-DEVICES.md) has the design. In short: an account has up to five devices, each a member of every chat, so a message reaches all of them. A new device shows a QR code with a one-time X-Wing key; a device the person already has approves it with Face ID or a fingerprint and leaves it a sealed bundle (account key, the device's certificate, settings, the list of chats, and with history the key to an encrypted archive of them), which the server keeps at most 10 minutes. The archive is sealed and opened in memory, never written out in the clear. An account's devices also share a private MLS group of their own, never shown as a chat, that carries pins, archive, mute, locks, blocks and read marks between them. Since it tells a device what to do, a device joins it, and listens there, only if the account key vouches for every device in it: anyone can make a group that says it's yours. Reset identity replaces the account key and signs out every other device.
 
 ## Vanish mode
 
@@ -95,8 +95,15 @@ Read receipts and typing indicators are application messages, encrypted like any
 
 - A reply in a thread is a text message that names the thread's first message, with a flag saying it belongs in the thread. A client that doesn't know threads shows it as an ordinary reply. Replying to a reply goes under the same first message, so threads never nest.
 - Threads keep their replies out of the chat. The message they hang off shows how many replies there are, how many are new, and who wrote the latest ones; opening the thread reads them and sends their read receipts. Opening the chat alone doesn't.
-- In a group, a reply in a thread is for the people following it: whoever wrote the first message or has replied. Only they count it as unread, get a notification and are woken by it. In a 1:1 chat both people follow every thread.
+- In a group, a reply in a thread is for the people following it: whoever wrote the first message, has replied, or was mentioned in it. Only they count it as unread, get a notification and are woken by it. In a 1:1 chat both people follow every thread.
 - A reaction is one emoji of any kind, flags, skin tones and joined sequences included, at most 64 bytes. Clients drop reactions that are words. The apps' picker offers Unicode's emoji up to version 15.0, which iOS 17 and Android 14 can draw, and remembers the ones used lately and a skin tone, on the device only.
+
+## Mentions, and what's unread
+
+- A message carries who it mentions and where in its text each "@name" sits. The core finds them when a message is sent and checks them when it arrives: one that doesn't read as the name of someone in the chat is left out. It hands the apps the text in pieces, so they only draw. `@everyone` is one too.
+- In a group, what's *for us* is a mention of us, `@everyone`, one of our keywords, a reply to our message, or a reply in a thread we follow. A group notifies for every message or only for those, as we choose for each.
+- Every message knows whether it's unread, and a chat's count is how many are. A read mark to our other devices says how far we read (an epoch, and a number in that epoch's mailbox); one that's ahead of what a device has waits until it catches up.
+- Choices like these are settings (`settings.rs`): a kind, what it's about, a value and when it was changed. The last change wins, so our devices agree in whatever order they hear of them.
 
 ## Files
 
@@ -140,8 +147,8 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 
 ## Notifications
 
-- A push carries nothing. It only wakes the device: the app fetches from its mailboxes, decrypts, and writes the notification itself, so names and text never leave the device. Each message gets one notification, and none once it has been read.
-- Who can wake whom: registering a push target gets an account a random wake token from the server. Members share their token inside each chat as an MLS message (again whenever someone joins), and send the others' tokens along with each text message; the server wakes the accounts whose tokens a message names. A reply in a group thread names only the people following the thread. Receipts, typing and location updates name nobody, so they never wake anyone. An invitation to a new chat wakes the person invited.
+- A push carries nothing. It only wakes the device: the app fetches from its mailboxes, decrypts, and writes the notification itself, so names and text never leave the device. Each message gets one notification, and none once it has been read; one that's showing goes when its message is read on another of our devices, or deleted.
+- Who can wake whom: registering a push target gets an account a random wake token from the server. Members share their token inside each chat as an MLS message (again whenever someone joins), and send the others' tokens along with each text message, each person's once and as many as the server takes (500, which it says in `GET /v1/server`; past that, the people the message is for are kept first); the server wakes the accounts whose tokens a message names. A reply in a group thread names only the people following the thread. Receipts, typing and location updates name nobody, so they never wake anyone. An invitation to a new chat wakes the person invited.
 - The server spaces pushes to one device at least 2 s apart, folding a burst into one push, and stops at 300 an hour. Targets the push service reports gone are deleted.
 - A post can ask to ring, for calls ([CALLS.md](CALLS.md)): the push then goes out at once and expires after 45 s, at most 10 a minute to one account, past which it's an ordinary push. A device can register a second target only for rings (an iPhone's VoIP token). The core uses the first when it starts a call; no app registers the second yet.
 - Android: UnifiedPush, so no Google services. A distributor app (ntfy, for one) keeps one connection open for all apps and gives Messenger a Web Push endpoint. The server encrypts each push to the device's key (RFC 8291) and signs it with VAPID (RFC 8292). Endpoints have to be https on public addresses, so nobody can point the server at its own network.
@@ -180,4 +187,5 @@ The calls anyone can make without signing in are rate-limited per client address
 
 - Photos, videos and files that have been fetched sit decrypted in the app's own folder, protected by the platform's file encryption (iOS Data Protection, Android's file-based encryption) but not by the database key.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
+- In a group, only whoever adds a device checks that its account key vouches for it. Someone in the group with a changed app could bring in a device that says it's somebody else there, and write as them. On your own devices it can't pass for you: only what your account key vouches for counts as yours. In chats with rules every member will check every device ([TEAMS.md](TEAMS.md)).
 - The server could show different members different orders (a fork): they'd end up in different epochs with different keys and stop hearing each other. Chat info shows "This chat right now": the epoch and a 10-digit code from its MLS epoch authenticator (SHA-256 under a label), the same for everyone who saw the same history. Comparing it, at the same epoch, catches a fork; nothing compares it automatically yet.

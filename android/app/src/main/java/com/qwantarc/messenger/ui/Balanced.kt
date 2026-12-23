@@ -235,6 +235,7 @@ fun UnreadBadge(count: Int, muted: Boolean = false) {
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             lineHeight = 12.sp,
+            modifier = Modifier.semantics { contentDescription = "$count unread" },
         )
     }
 }

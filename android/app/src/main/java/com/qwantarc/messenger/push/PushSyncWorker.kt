@@ -31,6 +31,7 @@ class PushSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         if (!AppVisibility.onScreen.value) {
             val notes = runCatching { client.takeNotifications(50u) }.getOrDefault(emptyList())
             Notifier.show(applicationContext, notes)
+            runCatching { Notifier.clearRead(applicationContext) { client.stillUnread(it) } }
         }
         Result.success()
     }

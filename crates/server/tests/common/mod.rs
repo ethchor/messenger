@@ -87,6 +87,12 @@ impl Server {
     }
 
     pub async fn register(&self, username: &str, account_key: &SigningKey) -> Vec<u8> {
+        let response = self.try_register(username, account_key).await;
+        assert_eq!(response.status(), StatusCode::OK, "{}", response.text().await.unwrap());
+        response.json::<RegisterResponse>().await.unwrap().account_id
+    }
+
+    pub async fn try_register(&self, username: &str, account_key: &SigningKey) -> reqwest::Response {
         let recovery = key();
         let intro_inbox = random::<32>();
         let timestamp = now_ms();
@@ -103,8 +109,6 @@ impl Server {
             recovery_signature: recovery.sign(&payload).to_bytes().to_vec(),
             invite: None,
         };
-        let response = self.http.post(format!("{}/v1/accounts", self.url)).json(&request).send().await.unwrap();
-        assert_eq!(response.status(), StatusCode::OK, "{}", response.text().await.unwrap());
-        response.json::<RegisterResponse>().await.unwrap().account_id
+        self.http.post(format!("{}/v1/accounts", self.url)).json(&request).send().await.unwrap()
     }
 }

@@ -13,7 +13,7 @@ use axum::{
     Json,
 };
 use messenger_protocol::{
-    api::{error_code, InviteResponse, ServerInfo},
+    api::{error_code, InviteResponse, ServerInfo, MAX_WAKE_TOKENS},
     invite::{format_invite, normalize_invite, INVITE_BYTES, INVITE_TTL_MS, MAX_OPEN_INVITES},
 };
 use sha2::{Digest, Sha256};
@@ -56,7 +56,11 @@ pub(crate) fn invalid() -> ApiError {
 }
 
 pub(crate) async fn server_info(State(state): State<Arc<AppState>>) -> Json<ServerInfo> {
-    Json(ServerInfo { invite_only: state.invite_only, calls: state.calls.is_some() })
+    Json(ServerInfo {
+        invite_only: state.invite_only,
+        calls: state.calls.is_some(),
+        max_wake_tokens: MAX_WAKE_TOKENS as u32,
+    })
 }
 
 /// POST /v1/invites: a new code from someone already here.

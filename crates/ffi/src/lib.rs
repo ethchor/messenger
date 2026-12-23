@@ -374,6 +374,14 @@ pub enum ConversationKind {
     Group,
 }
 
+/// What a group notifies for, unless it's muted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NotificationLevel {
+    All,
+    /// "Mentions and replies": only what's for us.
+    ForUs,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ConversationSummary {
     pub id: String,
@@ -385,6 +393,13 @@ pub struct ConversationSummary {
     pub last_in_thread: bool,
     pub last_activity_ms: i64,
     pub unread: u32,
+    /// Groups: how many of the unread messages are for us (they mention us,
+    /// use one of our keywords, or answer us). More than none shows an @.
+    pub unread_for_us: u32,
+    /// Groups: what they notify for, unless muted.
+    pub level: NotificationLevel,
+    /// How many it adds to the number on the app's icon.
+    pub badge: u32,
     pub member_count: u32,
     /// False once we've left or been removed, or the other person in a 1:1
     /// chat has left.
@@ -564,6 +579,17 @@ pub struct ThreadSummary {
     pub participants: Vec<String>,
 }
 
+/// A piece of a message's text; the pieces in a row are the whole text.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct TextRun {
+    pub text: String,
+    /// "@maya": the username it mentions; "everyone" for `@everyone`.
+    pub mention: Option<String>,
+    /// It's what makes the message for us: our name, `@everyone`, or one of
+    /// our keywords. Stands out more, and not by colour alone.
+    pub for_us: bool,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct MessageView {
     pub id: String,
@@ -571,6 +597,9 @@ pub struct MessageView {
     pub outgoing: bool,
     pub system: bool,
     pub text: String,
+    /// The text in pieces, when it mentions someone or uses one of our
+    /// keywords: draw these instead. Otherwise empty.
+    pub runs: Vec<TextRun>,
     pub sent_at_ms: i64,
     pub status: MessageStatus,
     pub reply_to: Option<ReplyPreview>,
@@ -665,6 +694,24 @@ impl From<core::AccountInfo> for AccountInfo {
     }
 }
 
+impl From<core::NotificationLevel> for NotificationLevel {
+    fn from(level: core::NotificationLevel) -> Self {
+        match level {
+            core::NotificationLevel::All => Self::All,
+            core::NotificationLevel::ForUs => Self::ForUs,
+        }
+    }
+}
+
+impl From<NotificationLevel> for core::NotificationLevel {
+    fn from(level: NotificationLevel) -> Self {
+        match level {
+            NotificationLevel::All => Self::All,
+            NotificationLevel::ForUs => Self::ForUs,
+        }
+    }
+}
+
 impl From<core::ConversationSummary> for ConversationSummary {
     fn from(c: core::ConversationSummary) -> Self {
         Self {
@@ -679,6 +726,9 @@ impl From<core::ConversationSummary> for ConversationSummary {
             last_in_thread: c.last_in_thread,
             last_activity_ms: c.last_activity_ms,
             unread: c.unread,
+            unread_for_us: c.unread_for_us,
+            level: c.level.into(),
+            badge: c.badge,
             member_count: c.member_count,
             active: c.active,
             leaving: c.leaving,
@@ -704,6 +754,7 @@ impl From<core::MessageView> for MessageView {
             outgoing: m.outgoing,
             system: m.system,
             text: m.text,
+            runs: m.runs.into_iter().map(|r| TextRun { text: r.text, mention: r.mention, for_us: r.for_us }).collect(),
             sent_at_ms: m.sent_at_ms,
             status: match m.status {
                 core::MessageStatus::Sending => MessageStatus::Sending,
@@ -907,6 +958,32 @@ impl MessengerClient {
     /// Mutes until `until_ms` (`muted_forever()` for always), or unmutes with nil.
     pub fn mute_conversation(&self, conversation_id: String, until_ms: Option<i64>) -> Result<()> {
         Ok(self.inner.mute_conversation(&conversation_id, until_ms)?)
+    }
+
+    /// Sets what a group notifies for, here and on our other devices.
+    pub fn set_notification_level(&self, conversation_id: String, level: NotificationLevel) -> Result<()> {
+        Ok(self.inner.set_notification_level(&conversation_id, level.into())?)
+    }
+
+    /// Words that count as a mention of us in a group. Only our own devices
+    /// know them.
+    pub fn keywords(&self) -> Result<Vec<String>> {
+        Ok(self.inner.keywords()?)
+    }
+
+    /// Adds a word, or a few in a row; at most `max_keywords()`.
+    pub fn add_keyword(&self, word: String) -> Result<()> {
+        Ok(self.inner.add_keyword(&word)?)
+    }
+
+    pub fn remove_keyword(&self, word: String) -> Result<()> {
+        Ok(self.inner.remove_keyword(&word)?)
+    }
+
+    /// How many people `@everyone` in `text` would notify, when that's
+    /// enough to ask first ("Notify all 24?"); nil: just send it.
+    pub fn everyone_to_ask_about(&self, conversation_id: String, text: String) -> Result<Option<u32>> {
+        Ok(self.inner.everyone_to_ask_about(&conversation_id, &text)?)
     }
 
     pub fn set_locked(&self, conversation_id: String, locked: bool) -> Result<()> {
@@ -1311,6 +1388,13 @@ impl MessengerClient {
         Ok(self.inner.clear_push_target()?)
     }
 
+    /// Of the messages with a notification on screen, those still unread:
+    /// take the others' down (read here or elsewhere, or deleted). Call
+    /// after a sync.
+    pub fn still_unread(&self, message_ids: Vec<String>) -> Result<Vec<String>> {
+        Ok(self.inner.still_unread(&message_ids)?)
+    }
+
     /// Incoming messages to show notifications for, each handed out once
     /// (messages already read are skipped). Call after a sync.
     pub fn take_notifications(&self, limit: u32) -> Result<Vec<MessageNotification>> {
@@ -1366,6 +1450,20 @@ impl MessengerClient {
 #[uniffi::export]
 pub fn max_pinned() -> u32 {
     core::MAX_PINNED
+}
+
+/// The name being typed when the text before the cursor ends in a mention
+/// not finished yet: "ma" for "ask @ma", empty right after "@", nil when it
+/// doesn't. Offer the group's people whose names start with it.
+#[uniffi::export]
+pub fn mention_being_typed(before_cursor: String) -> Option<String> {
+    core::mention_being_typed(&before_cursor)
+}
+
+/// How many keywords someone can have.
+#[uniffi::export]
+pub fn max_keywords() -> u32 {
+    core::MAX_KEYWORDS as u32
 }
 
 /// "Always", for `mute_conversation`.

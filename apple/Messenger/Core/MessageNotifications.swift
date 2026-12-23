@@ -219,6 +219,17 @@ final class MessageNotifications: NSObject {
         }
     }
 
+    /// The messages with a notification on screen.
+    func shownMessages() async -> [String] {
+        await center.deliveredNotifications()
+            .filter { $0.request.content.userInfo["conversationId"] != nil }
+            .map(\.request.identifier)
+    }
+
+    func clear(messageIds: [String]) {
+        if !messageIds.isEmpty { center.removeDeliveredNotifications(withIdentifiers: messageIds) }
+    }
+
     func clearAll() {
         center.removeAllDeliveredNotifications()
         setBadge(0)

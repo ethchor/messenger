@@ -61,8 +61,8 @@ fun UiState.currentTab(): MainTab = when {
 @Composable
 fun MainTabBar(state: UiState, model: AppViewModel, modifier: Modifier = Modifier) {
     val current = state.currentTab()
-    // Muted and archived chats don't count.
-    val unread = state.conversations.filter { it.mutedUntilMs == null && !it.archived }.sumOf { it.unread.toInt() }
+    // What each chat adds: nothing for a muted or archived one.
+    val unread = state.conversations.sumOf { it.badge.toInt() }
     val t = tones()
     fun go(tab: MainTab) {
         when (tab) {

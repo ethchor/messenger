@@ -4,6 +4,7 @@
 //!   never listed as a chat. What each device does with its chats (pin,
 //!   archive, mute, lock, mark unread), who it blocks, and which chats it
 //!   read go there as [`DeviceSync`] messages, and the others do the same.
+//!   Newer settings go there too (see settings.rs).
 //! - **History:** the device that approves a link uploads an encrypted
 //!   archive of its chats; the new device imports it, so its chat list and
 //!   messages are there before the chats themselves bring it in. Files come
@@ -12,7 +13,7 @@
 use messenger_protocol::{
     api::NewBlobRequest,
     b64,
-    v1::{content::Body, group_meta::Kind, ChatPrefs, Content, DeviceSync},
+    v1::{content::Body, group_meta::Kind, ChatPrefs, Content, DeviceSync, ReadTo},
     BLOB_ID_LEN,
 };
 use rusqlite::{types::Value, Connection};
@@ -23,15 +24,27 @@ use crate::{
     client::{queue_content, Client, Ctx},
     keys,
     media::{decrypt_to_vec, encrypt_bytes, encrypted_len},
+    mls::{self as group_ops},
+    settings,
     store::{self, attachment_state, conversation_kind, ConversationRow},
     Error, Result,
 };
 
 // ---- the device group ----
 
-/// Our devices' group, once there is one.
-pub(crate) fn device_group(conn: &Connection) -> Result<Option<ConversationRow>> {
-    Ok(store::conversations(conn)?.into_iter().find(|c| c.kind == conversation_kind::DEVICES && c.active))
+/// Our devices' group, once there is one: the one where our account key
+/// vouches for every device. Someone else can make a group that only says
+/// it's ours.
+pub(crate) fn device_group(ctx: &Ctx<'_>) -> Result<Option<ConversationRow>> {
+    for conv in store::conversations(ctx.conn)? {
+        if conv.kind == conversation_kind::DEVICES && conv.active {
+            let group = group_ops::load_group(ctx.provider, &conv.id)?;
+            if group_ops::members(&group).iter().all(|m| ctx.is_ours(&m.identity, &m.signature_key)) {
+                return Ok(Some(conv));
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn prefs_message(conn: &Connection, conversation_id: &[u8]) -> Result<ChatPrefs> {
@@ -49,7 +62,7 @@ fn prefs_message(conn: &Connection, conversation_id: &[u8]) -> Result<ChatPrefs>
 /// Tells our other devices, if we have any. Queued in the same transaction
 /// as the change itself.
 pub(crate) fn queue_sync(ctx: &Ctx<'_>, sync: DeviceSync) -> Result<bool> {
-    let Some(group) = device_group(ctx.conn)? else {
+    let Some(group) = device_group(ctx)? else {
         return Ok(false);
     };
     let content = Content {
@@ -85,30 +98,51 @@ pub(crate) fn apply_sync(ctx: &Ctx<'_>, conv: &ConversationRow, sync: &DeviceSyn
         prefs.marked_unread = p.marked_unread;
         store::set_conversation_prefs(ctx.conn, &p.conversation_id, &prefs)?;
     }
+    settings::apply(ctx, sync)?;
     for name in sync.blocked.iter().filter_map(|n| messenger_protocol::normalize_username(n).ok()) {
         store::set_blocked(ctx.conn, &name, true)?;
     }
     for name in sync.unblocked.iter().filter_map(|n| messenger_protocol::normalize_username(n).ok()) {
         store::set_blocked(ctx.conn, &name, false)?;
     }
+    for mark in &sync.read_to {
+        if store::conversation(ctx.conn, &mark.conversation_id)?.is_some() {
+            store::read_ahead(ctx.conn, &mark.conversation_id, &mark.thread, (mark.epoch, mark.seq))?;
+        }
+    }
+    store::catch_up_read(ctx.conn)?;
+    // An older app doesn't say how far.
     for id in &sync.read {
-        if store::conversation(ctx.conn, id)?.is_some() {
-            store::mark_read(ctx.conn, id)?;
-            let mut prefs = store::conversation_prefs(ctx.conn, id)?;
-            if prefs.marked_unread {
-                prefs.marked_unread = false;
-                store::set_conversation_prefs(ctx.conn, id, &prefs)?;
-            }
+        let says = sync.read_to.iter().any(|m| m.thread.is_empty() && &m.conversation_id == id);
+        if !says && store::conversation(ctx.conn, id)?.is_some() {
+            store::mark_read(ctx.conn, id, None)?;
         }
     }
     Ok(())
+}
+
+/// Tells our other devices how far a chat has been read here, or a thread in
+/// it: all of what this device has.
+pub(crate) fn queue_read_sync(ctx: &Ctx<'_>, id: &[u8], thread: Option<&[u8]>) -> Result<bool> {
+    let Some(conv) = store::conversation(ctx.conn, id)? else {
+        return Ok(false);
+    };
+    let read_to = ReadTo {
+        conversation_id: id.to_vec(),
+        thread: thread.unwrap_or_default().to_vec(),
+        epoch: conv.epoch,
+        seq: conv.cursor,
+    };
+    // An older app would take all of the chat as read, not the thread.
+    let read = thread.map_or_else(|| vec![id.to_vec()], |_| Vec::new());
+    queue_sync(ctx, DeviceSync { read, read_to: vec![read_to], ..Default::default() })
 }
 
 impl Client {
     /// Makes our devices' group if we have none yet; the devices we link are
     /// then added to it like to any chat.
     pub(crate) fn ensure_device_group(&self) -> Result<()> {
-        if device_group(&self.lock()?.conn)?.is_some() {
+        if self.with_tx(|ctx| Ok(device_group(ctx)?.is_some()))? {
             return Ok(());
         }
         self.create_conversation(Kind::Devices, "", "", None, Vec::new())?;
@@ -235,6 +269,10 @@ const IN_CHATS: &str = "conversation_id IN (SELECT id FROM conversations WHERE k
 
 /// What goes into the archive: (table, columns, which rows). Messages that
 /// vanish once seen stay behind, and so do files that never got uploaded.
+///
+/// An older app refuses the archive if a table it knows has a column it
+/// doesn't, but skips tables it doesn't know. So nothing is ever added to a
+/// table here: something new gets a table of its own.
 fn archived_tables() -> Vec<(&'static str, &'static str, String)> {
     vec![
         (
@@ -264,6 +302,9 @@ fn archived_tables() -> Vec<(&'static str, &'static str, String)> {
         ),
         ("blocked", "username, blocked_at", "1".into()),
         ("vanish_mode", "conversation_id, since", IN_CHATS.into()),
+        ("mentions", "conversation_id, content_id, start, length, kind, account_id, username", IN_CHATS.into()),
+        ("for_us", "conversation_id, content_id, why", IN_CHATS.into()),
+        ("settings", "kind, item, value, changed_at", "1".into()),
     ]
 }
 
@@ -290,7 +331,8 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "conversations" => Some(("mailbox, epoch, active, cursor", "x'', 0, 0, 0")),
         "messages" => Some(("receipt_sent, notified", "1, 1")),
         "attachments" => Some(("state", "2")),
-        "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" => Some(("", "")),
+        "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
+        | "for_us" | "settings" => Some(("", "")),
         _ => None,
     }
 }
@@ -326,5 +368,5 @@ fn import(conn: &Connection, archive: &Archive) -> Result<()> {
             stmt.execute(rusqlite::params_from_iter(row.iter()))?;
         }
     }
-    Ok(())
+    store::find_unread(conn)
 }

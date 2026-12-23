@@ -129,19 +129,24 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 6. **Offline chats over Bluetooth mesh**, like bitchat: not designed yet; start with a design note in ARCHITECTURE.md. The server's ordering rule is what keeps MLS consistent, so a mesh can carry messages within an epoch but changes to a chat must wait for the server.
 7. **Message text in iPhone notifications** while Messenger isn't running: the notification extension reading the database through an App Group, once it's encrypted; needs the paid Apple account to be tried.
 8. **Key transparency, Privacy Pass, an OHTTP relay** (only worth it with someone independent running the relay), then an external audit.
-9. **Smaller ideas:** message search, drafts that survive leaving a chat, @mentions, disappearing-message timers for groups, adding someone back without removing them first.
+9. **Teams and spaces**, with the Claude connector: designed in [TEAMS.md](TEAMS.md), approved on 22 December, and being built in the order at its end, one pull request a step; it says which are in. [TEAMS-COMPARED.md](TEAMS-COMPARED.md) says how Slack, Teams and others do it, and what we took. It covers what were smaller ideas here: message search, drafts, @mentions, timers for groups, and adding someone back without removing them first.
 10. **A full check of the work**, and testing on phones, when Vimu asks.
 
 ## Things learned the hard way
 
 - A call's group is a row in `conversations` of kind 4, so the outbox, commits and sync work for it as for any group. `store::conversations` leaves those out, so code that goes through every chat doesn't meet them; `store::call_groups` has them.
 - In calls, what any member could do is done by the lowest leaf first, and by the others only if it's still undone after their turn (`ops.not_before`). Whatever waits its turn has to be dropped once the epoch changes, or it hides the next one like it.
+- `store::touch_conversation(conn, id, 1)` marks the message *just inserted* as unread, so call it right after inserting one.
+- Anyone can write any account id in an MLS credential, and make a group that says it's your devices' own. `Ctx::is_ours` tells whether a device is really ours (our account key vouches for it); comparing account ids doesn't.
+- A person's devices share one wake token on the server, but each device tells the chat its own copy: send each person's once.
+- The server refuses a post with more wake tokens than it takes, and a refused post stops everything behind it in the outbox. So the core asks the server how many it takes, and asks again after a refusal.
+- In SQLite, `LIMIT` and `OFFSET` can't use the outer query's columns; `ROW_NUMBER()` can do the same.
 - Under `set -euo pipefail`, `( crontab -l | grep -v … ; echo "$line" ) | crontab -` stops before the echo when nothing is left after the grep (an empty crontab, or one holding only that line), and installs an empty crontab. `grep -v … || true` fixes it; both setup scripts have it.
 - `ureq`'s body limit fails when the body is exactly the limit. The core reads with `limit(max + 1)` and checks the length itself.
 - `svgelements` drops an element's transform unless its path is taken as `abs(Path(shape))`. `scripts/artwork.py` does this.
 - Kotlin: `ExperimentalLayoutApi` is in `androidx.compose.foundation.layout`.
 - Check that an Android library call exists in the version `libs.versions.toml` pins before using it. Media3 is at 1.5.1, and `Presentation.createForShortSide` only arrived in 1.8.
-- Both databases migrate with `PRAGMA user_version`, append-only: the client's `MIGRATIONS` in `store.rs` (17 so far: 14 merged chats, 15 fallen behind, 16 calls, 17 who's muted or has their camera on), the server's in `db.rs` (3: linked devices, invites, push targets for rings). Never edit one that's been released; add another.
+- Both databases migrate with `PRAGMA user_version`, append-only: the client's `MIGRATIONS` in `store.rs` (18 so far: 14 merged chats, 15 fallen behind, 16 calls, 17 muted and camera in calls, 18 mentions and settings), the server's in `db.rs` (3: linked devices, invites, push targets for rings). Never edit one that's been released; add another.
 - OpenMLS refuses a Welcome for a group id it already has (`GroupAlreadyExists`), even one we were removed from. `StagedWelcome::build_from_welcome(..).replace_old_group()` stages it anyway; `join_from_welcome` decides whether that's allowed, and deletes the old group state first.
 - UniFFI 0.32 takes default arguments as `#[uniffi::method(default(name))]`: the generated Swift and Kotlin get `= nil` / `= null`, so adding an optional argument doesn't break the apps' existing calls.
 - CI runs only on pull requests and pushes to `main`. Kotlin can be compiled on Linux without the NDK: install the Android SDK (platform 35, build-tools 34), then `ANDROID_HOME=… ./gradlew :app:compileDebugKotlin -x cargoBuild`. Swift needs Xcode or CI.

@@ -404,7 +404,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                 ) {
                     ChatFilter.entries.forEach { item ->
                         val count = when (item) {
-                            ChatFilter.Unread -> state.conversations.count { ChatFilter.Unread.includes(it) }
+                            ChatFilter.Unread, ChatFilter.Mentions -> state.conversations.count { item.includes(it) }
                             ChatFilter.Archived -> state.conversations.count { it.archived }
                             else -> 0
                         }
@@ -552,6 +552,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
 enum class ChatFilter(val title: String, val listTitle: String, val emptyText: String) {
     All("All", "Everyone", "No chats here yet."),
     Unread("Unread", "Unread", "All caught up. Go do something fun."),
+    Mentions("Mentions", "Mentions", "Nobody needs you right now."),
     Groups("Groups", "Groups", "No groups yet. Tap + to start one."),
     Archived("Archived", "Archived", "Nothing archived. Swipe a chat left to tuck it away."),
     ;
@@ -559,6 +560,8 @@ enum class ChatFilter(val title: String, val listTitle: String, val emptyText: S
     fun includes(chat: ConversationSummary): Boolean = when (this) {
         All -> !chat.archived
         Unread -> !chat.archived && (chat.unread > 0u || chat.markedUnread)
+        // Archived ones too: there's something for you in them.
+        Mentions -> chat.unreadForUs > 0u
         Groups -> !chat.archived && chat.kind == ConversationKind.GROUP
         Archived -> chat.archived
     }
@@ -649,6 +652,11 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
+                // In a muted chat too: it's for you.
+                if (conversation.unreadForUs > 0u) {
+                    MentionBadge(conversation.unreadForUs.toInt())
+                    Spacer(Modifier.width(6.dp))
+                }
                 // Muted chats count in grey.
                 if (unread) {
                     UnreadBadge(conversation.unread.toInt(), muted = muted)
@@ -916,7 +924,7 @@ private fun PinnedCards(
                         .clip(RoundedCornerShape(26.dp))
                         .background(bg)
                         .combinedClickable(onClick = { onOpen(chat) }, onLongClick = { onLongClick(chat) })
-                        .semantics(mergeDescendants = true) { contentDescription = chat.title + (if (unread) ", ${chat.unread} unread" else "") + ". " + preview },
+                        .semantics(mergeDescendants = true) { contentDescription = chat.title + (if (unread) ", ${chat.unread} unread" else "") + (if (chat.unreadForUs > 0u) ", ${chat.unreadForUs} for you" else "") + ". " + preview },
                 ) {
                     key(shape) {
                         ShapeSticker(shape, Modifier.align(Alignment.TopEnd).padding(10.dp), size = 58.dp, delayMs = 150 + i * 80, phase = i * -0.7f)
@@ -932,7 +940,7 @@ private fun PinnedCards(
                                         .border(2.5.dp, bg, CircleShape).padding(2.5.dp)
                                         .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp).clip(CircleShape).background(Palette.Ink).padding(horizontal = 7.dp),
                                     contentAlignment = Alignment.Center,
-                                ) { Text("${chat.unread}", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+                                ) { Text((if (chat.unreadForUs > 0u) "@ " else "") + chat.unread, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White) }
                             }
                             if (live) Box(Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp).graphicsLayer { scaleX = 2.2f; scaleY = 2.2f }) { PingDot() }
                         }
