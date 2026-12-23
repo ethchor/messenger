@@ -1493,6 +1493,49 @@ pub fn set_attachment_state(
     Ok(())
 }
 
+/// Where a message's file is on this device, as stored.
+pub struct StoredFile {
+    pub conversation_id: Vec<u8>,
+    pub content_id: Vec<u8>,
+    pub position: i64,
+    pub content_type: String,
+    pub file_name: String,
+    pub path: Option<String>,
+    /// We sent it.
+    pub ours: bool,
+}
+
+/// The files on this device, and those that couldn't be fetched.
+pub fn stored_files(conn: &Connection) -> Result<Vec<StoredFile>> {
+    let mut stmt = conn.prepare(
+        "SELECT a.conversation_id, a.content_id, a.position, a.content_type, a.file_name, a.path, \
+         EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = a.conversation_id \
+                 AND m.content_id = a.content_id AND m.outgoing = 1) \
+         FROM attachments a WHERE a.path IS NOT NULL OR a.state = ?1",
+    )?;
+    let rows = stmt.query_map(params![attachment_state::FAILED], |r| {
+        Ok(StoredFile {
+            conversation_id: r.get(0)?,
+            content_id: r.get(1)?,
+            position: r.get(2)?,
+            content_type: r.get(3)?,
+            file_name: r.get(4)?,
+            path: r.get(5)?,
+            ours: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Says where a file on this device has moved to.
+pub fn move_attachment(conn: &Connection, file: &StoredFile, path: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE attachments SET path = ?4 WHERE conversation_id = ?1 AND content_id = ?2 AND position = ?3",
+        params![file.conversation_id, file.content_id, file.position, path],
+    )?;
+    Ok(())
+}
+
 /// Our messages with files still to upload, or uploaded but not yet sent.
 pub fn unsent_media(conn: &Connection) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
     let mut stmt = conn.prepare_cached(
@@ -2015,6 +2058,19 @@ pub fn set_profile_photo_path(conn: &Connection, account_id: &[u8], photo: &[u8]
         params![account_id, photo, path],
     )?;
     Ok(n > 0)
+}
+
+/// The accounts whose photo we have a plain copy of, and where it is.
+pub fn profile_photo_paths(conn: &Connection) -> Result<Vec<(Vec<u8>, String)>> {
+    let mut stmt = conn.prepare("SELECT account_id, photo_path FROM profiles WHERE photo_path IS NOT NULL")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// Says where the plain copy of someone's photo has moved to.
+pub fn move_profile_photo(conn: &Connection, account_id: &[u8], path: &str) -> Result<()> {
+    conn.execute("UPDATE profiles SET photo_path = ?2 WHERE account_id = ?1", params![account_id, path])?;
+    Ok(())
 }
 
 /// Forgets the wake token of someone who left or was removed.

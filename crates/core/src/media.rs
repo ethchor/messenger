@@ -19,11 +19,12 @@ use messenger_protocol::{
     BLOB_ID_LEN, CONTENT_ID_LEN, MAX_BLOB_BYTES, MAX_TEXT_BYTES,
 };
 use openmls_traits::{crypto::OpenMlsCrypto, types::AeadType};
+use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use crate::{
     api::RequestSigner,
-    client::{active_conversation, parse_id, queue_content, reply_target, Client},
+    client::{active_conversation, meta_key, parse_id, queue_content, reply_target, Client},
     keys,
     store::{self, attachment_state, message_status, AttachmentRow, NewMessage},
     Error, Result,
@@ -375,6 +376,56 @@ pub(crate) fn remove_files(paths: &[String]) {
     for path in paths {
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// Keeps track of this device's files when the app's folder moves. Where each
+/// file is gets stored as a whole path, and an iPhone gives an app's folder a
+/// new one when the app is updated. Runs when the app opens, and does nothing
+/// unless the folder has moved since the last time.
+pub(crate) fn follow_files(conn: &mut Connection, data_dir: &Path) -> Result<()> {
+    let folder = data_dir.join(MEDIA_DIR);
+    let here = folder.to_string_lossy().into_owned();
+    if store::meta_get_string(conn, meta_key::MEDIA_FOLDER)?.as_ref() == Some(&here) {
+        return Ok(());
+    }
+    let moved = |path: &str| {
+        let name = Path::new(path).file_name()?;
+        Some(folder.join(name).to_string_lossy().into_owned())
+    };
+    let tx = conn.transaction()?;
+    for file in store::stored_files(&tx)? {
+        if let Some(path) = &file.path {
+            if let Some(path) = moved(path) {
+                store::move_attachment(&tx, &file, &path)?;
+            }
+            continue;
+        }
+        // Given up on, as it's no longer on the server either. Versions that
+        // didn't follow the folder did that to files that were here.
+        let path = folder.join(local_name(&file.content_id, file.position, &file.file_name, &file.content_type));
+        if path.exists() {
+            store::set_attachment_state(
+                &tx,
+                &file.conversation_id,
+                &file.content_id,
+                file.position,
+                if file.ours { attachment_state::SENT } else { attachment_state::DOWNLOADED },
+                Some(&path.to_string_lossy()),
+                None,
+            )?;
+        }
+    }
+    for (account_id, path) in store::profile_photo_paths(&tx)? {
+        if let Some(path) = moved(&path) {
+            store::move_profile_photo(&tx, &account_id, &path)?;
+        }
+    }
+    if let Some(path) = store::meta_get_string(&tx, meta_key::PROFILE_PHOTO_PATH)?.and_then(|p| moved(&p)) {
+        store::meta_set(&tx, meta_key::PROFILE_PHOTO_PATH, path.as_bytes())?;
+    }
+    store::meta_set(&tx, meta_key::MEDIA_FOLDER, here.as_bytes())?;
+    tx.commit()?;
+    Ok(())
 }
 
 // ---- messages ----
