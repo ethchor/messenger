@@ -26,12 +26,12 @@ use messenger_protocol::{
     },
     CALL_ROOM_ID_LEN, CALL_TICKET_LEN, CONTENT_ID_LEN, MAX_CALL_DEVICES, MAX_CLOCK_SKEW_MS,
 };
-use openmls::prelude::{MlsGroup, MlsMessageBodyIn, MlsMessageIn, Proposal, StagedWelcome};
+use openmls::prelude::{MlsGroup, Proposal};
 use openmls_traits::OpenMlsProvider;
 use prost::Message;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use sha2::{Digest, Sha256};
-use tls_codec::{DeserializeBytes, Serialize as _};
+use tls_codec::Serialize as _;
 
 use crate::{
     api::RequestSigner,
@@ -776,20 +776,20 @@ fn call_group(conn: &Connection, id: &[u8]) -> Result<Option<ConversationRow>> {
     Ok(store::conversation(conn, id)?.filter(|c| c.kind == conversation_kind::CALL))
 }
 
+/// Their devices have no keys left to be called with, or only expired ones.
+fn cant_be_called(who: &str) -> String {
+    format!("{who} can't be called until they've opened the app again")
+}
+
 /// Joins a call's group from its Welcome, if it's a group of devices that are
 /// in the chat `conv` too.
 fn join_group(ctx: &Ctx<'_>, conv: &ConversationRow, call_id: &[u8], welcome: &[u8]) -> Result<()> {
-    let message = MlsMessageIn::tls_deserialize_exact_bytes(welcome).map_err(mls)?;
-    let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
-        return Err(Error::Mls("not a Welcome".into()));
-    };
-    // What's left of an earlier time in this call goes first.
-    delete_group(ctx, call_id)?;
-    let staged =
-        StagedWelcome::new_from_welcome(ctx.provider, &group_ops::join_config(), welcome, None).map_err(mls)?;
+    let staged = group_ops::open_invitation(ctx.provider, welcome)?;
     if staged.group_context().group_id().as_slice() != call_id {
         return Err(Error::Mls("a Welcome to another group".into()));
     }
+    // What's left of an earlier time in this call goes first.
+    delete_group(ctx, call_id)?;
     let group = staged.into_group(ctx.provider).map_err(mls)?;
     if group.ciphersuite() != keys::CIPHERSUITE {
         return Err(Error::Mls("the call uses another ciphersuite".into()));
@@ -1531,7 +1531,10 @@ impl Client {
         }
         let group = chat.kind == conversation_kind::GROUP;
         let invitees = match &chat.peer_username {
-            Some(peer) if !group => self.invitees(peer)?,
+            Some(peer) if !group => self.invitees(peer).map_err(|e| match e {
+                Error::NoKeyPackages(who) => Error::InvalidInput(cant_be_called(&who)),
+                e => e,
+            })?,
             _ => Vec::new(),
         };
         let room = self.open_room().map_err(|e| match e {
@@ -1583,7 +1586,7 @@ impl Client {
                     })
                     .collect::<Result<Vec<_>>>()?;
                 if packages.is_empty() {
-                    return Err(Error::InvalidInput("they can't be called right now".into()));
+                    return Err(Error::InvalidInput(cant_be_called(chat.peer_username.as_deref().unwrap_or("They"))));
                 }
                 // Nobody else is in the group yet, so this needs no ordering
                 // by the server: only the Welcome goes out, in the offer.
