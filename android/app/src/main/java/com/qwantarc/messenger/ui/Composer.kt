@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.media.AttachmentTray
 import com.qwantarc.messenger.media.MediaException
 import com.qwantarc.messenger.media.VoiceNote
@@ -112,6 +113,10 @@ internal fun MessageComposer(
     onLocation: (() -> Unit)? = null,
     /** Whom "@" can mention here, asked once it's typed. Null in a 1:1 chat. */
     whoIsHere: (suspend () -> Mentionable)? = null,
+    /** The link in the text, and what will go along with it. */
+    links: LinkTyping,
+    /** Reads the page behind a link. Null with link previews off. */
+    readLink: (suspend (String) -> LinkDraft?)? = null,
 ) {
     val context = LocalContext.current
     val pickers = LocalPickers.current
@@ -163,7 +168,12 @@ internal fun MessageComposer(
     }
 
     Column(Modifier.fillMaxWidth()) {
-        if (tray != null && tray.items.isNotEmpty()) TrayStrip(tray) { trayKey?.let { pickers.pickPhotosAndVideos(it) } }
+        if (tray != null && tray.items.isNotEmpty()) {
+            TrayStrip(tray) { trayKey?.let { pickers.pickPhotosAndVideos(it) } }
+        } else {
+            // Files go without: the message shows them already.
+            LinkTypingBar(links)
+        }
         hint?.let {
             Text(
                 it,
@@ -193,9 +203,12 @@ internal fun MessageComposer(
                 BasicTextField(
                     value = field,
                     onValueChange = {
-                        val changed = it.text != typed.text
+                        val before = typed.text
                         typed = it
-                        if (changed) onDraftChange(it.text)
+                        if (it.text != before) {
+                            onDraftChange(it.text)
+                            if (readLink != null) links.textChanged(before, it.text, readLink.takeIf { tray?.items.isNullOrEmpty() })
+                        }
                     },
                     enabled = enabled,
                     maxLines = 6,

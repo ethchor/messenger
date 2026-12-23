@@ -187,6 +187,7 @@ internal object Glyphs {
     val Plus = glyph("Plus") { line("M12,5V19M5,12H19", width = 2.3f) }
 
     /** arrow.up */
+    val ArrowUpRight = glyph("ArrowUpRight") { line("M7,17 17,7M8.5,7H17V15.5", width = 2.4f) }
     val ArrowUp = glyph("ArrowUp") { line("M12,19V5.5M6,11.5 12,5.5 18,11.5", width = 2.5f) }
 
     /** paintpalette.fill */

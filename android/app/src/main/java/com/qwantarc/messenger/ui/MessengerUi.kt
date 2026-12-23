@@ -153,7 +153,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
         val canGo = timeUp && state.phase != Phase.Starting && state.phase !is Phase.Failed
         LaunchedEffect(canGo) { if (canGo) gone = true }
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalShowToast provides model::showToast) {
+            CompositionLocalProvider(LocalShowToast provides model::showToast, LocalPreviewPicture provides model::previewPicture) {
                 Screens(state, model, lock, onTurnOnLock)
                 // Once, before the system asks: what notifications mean here.
                 val context = LocalContext.current

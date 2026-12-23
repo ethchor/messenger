@@ -233,6 +233,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     var sharingSheet by remember { mutableStateOf(false) }
     val trayKey = model.trayKey(conversationId, null)
     val tray = model.tray(trayKey)
+    val links = rememberLinkTyping()
     val appearance = LocalAppearance.current
     val listState = rememberLazyListState()
     val typingNames = state.typing[conversationId].orEmpty()
@@ -255,11 +256,12 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     fun send() {
         val text = draft.trim()
         val files = tray.take()
+        val preview = links.take(text)
         draft = ""
         val reply = replyTo?.id
         replyTo = null
         if (files.isEmpty()) {
-            if (text.isNotEmpty()) model.send(conversationId, text, reply)
+            if (text.isNotEmpty()) model.send(conversationId, text, reply, preview)
         } else {
             model.sendMedia(conversationId, text, files, reply, inThread = false)
         }
@@ -518,6 +520,8 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 },
                 onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null,
                 whoIsHere = if (conversation?.kind == ConversationKind.GROUP) ({ model.mentionable(conversationId) }) else null,
+                links = links,
+                readLink = if (state.linkPreviews) model::readLink else null,
             )
             if (sharingSheet) LiveLocationSheet(conversationId, state, model) { sharingSheet = false }
             }
@@ -757,14 +761,16 @@ internal fun MessageRow(
                 ) {
                     val visual = if (message.deleted) emptyList() else message.attachments.filter { it.isVisual }
                     val others = if (message.deleted) emptyList() else message.attachments.filter { !it.isVisual }
+                    val preview = message.preview?.takeUnless { message.deleted }
                     // Pictures with nothing else: the time goes on them.
                     val timeOnPictures = visual.isNotEmpty() && others.isEmpty() && message.text.isEmpty() && !message.deleted
                     val openMenu: () -> Unit = { if (!message.deleted) menuOpen = true }
                     Column(
                         if (bare) Modifier.width(MediaWidth)
-                        else (if (visual.isNotEmpty()) Modifier.width(MediaWidth + 6.dp) else Modifier)
+                        // A link's card is as wide as a picture; the words keep to it.
+                        else (if (visual.isNotEmpty() || preview?.fromPage == true) Modifier.width(MediaWidth + 6.dp) else Modifier)
                             .padding(
-                                top = if (visual.isNotEmpty() && message.replyTo == null) 3.dp else 8.dp,
+                                top = if (message.replyTo == null && (visual.isNotEmpty() || (preview != null && !message.forwarded))) 3.dp else 8.dp,
                                 bottom = if (timeOnPictures) 3.dp else 8.dp,
                             ),
                     ) {
@@ -835,6 +841,17 @@ internal fun MessageRow(
                                 }
                             }
                             Spacer(Modifier.size(4.dp))
+                        }
+                        if (preview != null) {
+                            // Nearly to the bubble's edge, like a picture.
+                            LinkPreviewView(
+                                preview,
+                                message.id,
+                                conversationId,
+                                textColor,
+                                Modifier.padding(horizontal = 3.dp).then(with(pressed) { Modifier.isLink(preview.url) }),
+                            )
+                            Spacer(Modifier.size(6.dp))
                         }
                         if (message.deleted || message.text.isNotEmpty()) {
                             Text(

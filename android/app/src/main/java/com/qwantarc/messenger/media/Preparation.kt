@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.NewAttachment
+import com.qwantarc.messenger.core.maxPreviewPicture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -272,6 +273,43 @@ object Preparation {
             side = (side * 0.8f).roundToInt()
         }
         return null
+    }
+
+    /**
+     * The picture that goes along with a link, a small JPEG made from the
+     * site's own, and how it looks. [withoutBars] cuts it to 16 by 9: YouTube
+     * puts black bars around its older ones.
+     */
+    fun linkPicture(data: ByteArray, withoutBars: Boolean): Pair<ByteArray, Bitmap>? {
+        var bitmap = decode(data, maxSide = 640) ?: return null
+        if (withoutBars && bitmap.width * 9 < bitmap.height * 16) {
+            val tall = bitmap.width * 9 / 16
+            bitmap = Bitmap.createBitmap(bitmap, 0, (bitmap.height - tall) / 2, bitmap.width, tall)
+        }
+        // JPEG has no transparency: see-through parts go white rather than black.
+        bitmap = onWhite(bitmap)
+        for (side in listOf(640, 480, 360, 240)) {
+            val small = scaled(bitmap, side)
+            for (quality in listOf(75, 60, 45)) {
+                val jpeg = ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray()
+                if (jpeg.size <= maxPreviewPicture().toInt()) return jpeg to small
+            }
+        }
+        return null
+    }
+
+    /** A picture in memory, about [maxSide] pixels on its long side. Not one too small to show, or too big to open. */
+    fun decode(data: ByteArray, maxSide: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        if (minOf(bounds.outWidth, bounds.outHeight) < 48 || bounds.outWidth > 40_000_000 / bounds.outHeight) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight, maxSide) }
+        val bitmap = BitmapFactory.decodeByteArray(data, 0, data.size, options) ?: return null
+        val orientation = runCatching {
+            ExifInterface(data.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val matrix = orientationMatrix(orientation) ?: return bitmap
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 
     fun scaled(bitmap: Bitmap, maxSide: Int): Bitmap {

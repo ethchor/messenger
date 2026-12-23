@@ -17,6 +17,7 @@ import com.qwantarc.messenger.core.ChatCheck
 import com.qwantarc.messenger.core.Connector
 import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.Invite
+import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.core.LinkedDevice
 import com.qwantarc.messenger.core.LocationShare
 import com.qwantarc.messenger.core.MemberView
@@ -25,6 +26,7 @@ import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.mutedForever
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
+import com.qwantarc.messenger.core.NewPreview
 import com.qwantarc.messenger.core.NotificationLevel
 import com.qwantarc.messenger.core.PersonProfile
 import com.qwantarc.messenger.core.PrivacySettings
@@ -102,6 +104,8 @@ data class UiState(
     val serverUrl: String = DEFAULT_SERVER_URL,
     /** Read receipts and typing indicators (kept by the core). */
     val privacy: PrivacySettings = DEFAULT_PRIVACY,
+    /** Whether links show what they lead to, on this device (kept by the core). */
+    val linkPreviews: Boolean = false,
     /** Who is typing, by conversation id. */
     val typing: Map<String, List<String>> = emptyMap(),
     /** A recovery key that hasn't been confirmed as written down yet. */
@@ -295,6 +299,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadSettings() {
         runCatching { core { it.privacySettings() } }.onSuccess { privacy -> _state.update { it.copy(privacy = privacy) } }
+        runCatching { core { it.linkPreviews() } }.onSuccess { on -> _state.update { it.copy(linkPreviews = on) } }
         runCatching { core { it.pendingRecoveryKey() } }.onSuccess { key -> _state.update { it.copy(unconfirmedRecoveryKey = key) } }
         runCatching { core { it.serverInfo() } }.onSuccess { info -> _state.update { it.copy(callsOffered = info.calls) } }
     }
@@ -500,6 +505,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    fun setLinkPreviews(on: Boolean) {
+        _state.update { it.copy(linkPreviews = on) }
+        viewModelScope.launch {
+            try {
+                core { it.setLinkPreviews(on) }
+            } catch (e: Exception) {
+                _state.update { it.copy(linkPreviews = !on, error = e.userMessage) }
+            }
+            // The links on screen gain what they lead to, or lose it.
+            _state.value.openConversationId?.let { loadMessages(it) }
+            if (_state.value.openThread != null) loadThread()
+        }
+    }
+
+    /**
+     * Reads the page behind a link that's being written. The site sees this
+     * device, so only with previews on.
+     */
+    suspend fun readLink(url: String): LinkDraft? {
+        if (!_state.value.linkPreviews) return null
+        return runCatching { core { it.readLink(url) } }.getOrNull()
+    }
+
+    /** The picture that came with a message's link. */
+    suspend fun previewPicture(conversationId: String, messageId: String): ByteArray? =
+        runCatching { core { it.previewPicture(conversationId, messageId) } }.getOrNull()
 
     // ---- sync ----
 
@@ -854,8 +886,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- messages ----
 
-    fun send(conversationId: String, text: String, replyTo: String?) = perform(conversationId) {
-        it.sendText(conversationId, text, replyTo)
+    fun send(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = null) = perform(conversationId) {
+        it.sendText(conversationId, text, replyTo, preview)
     }
 
     /**
@@ -872,8 +904,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { core { it.everyoneToAskAbout(conversationId, text) } }.getOrNull()?.toInt()
 
     /** Replies in the thread under [rootId]; the reply shows there, not in the chat. */
-    fun replyInThread(conversationId: String, rootId: String, text: String) = perform(conversationId) {
-        it.replyInThread(conversationId, rootId, text)
+    fun replyInThread(conversationId: String, rootId: String, text: String, preview: NewPreview? = null) = perform(conversationId) {
+        it.replyInThread(conversationId, rootId, text, preview)
     }
 
     fun react(conversationId: String, messageId: String, emoji: String?) = perform(conversationId) {

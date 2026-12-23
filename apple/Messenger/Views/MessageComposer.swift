@@ -102,7 +102,7 @@ struct MessageComposer: View {
                         .onKeyPress(.tab) { pickSelected(orFirst: true) ? .handled : .ignored }
                         .onChange(of: text) { old, new in
                             if let mentionable { mentions.textChanged(from: old, to: new, whoIsHere: mentionable) }
-                            if model.linkPreviews { links.textChanged(from: old, to: new, read: model.readLink) }
+                            if model.linkPreviews { links.textChanged(from: old, to: new, read: tray?.isEmpty ?? true ? model.readLink : nil) }
                         }
                 }
                 if showsMicrophone {

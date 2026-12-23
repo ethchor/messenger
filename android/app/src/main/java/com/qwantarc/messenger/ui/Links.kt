@@ -56,6 +56,14 @@ internal class PressedLink {
         }
     }
 
+    /** For a card or a chip that stands for a link. */
+    fun Modifier.isLink(to: String): Modifier = pointerInput(to) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            link = to
+        }
+    }
+
     /** For the text itself. */
     fun Modifier.findsLink(): Modifier = pointerInput(Unit) {
         awaitEachGesture {

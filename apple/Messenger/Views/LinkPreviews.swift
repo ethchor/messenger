@@ -220,12 +220,13 @@ final class LinkTyping {
     @ObservationIgnored private var closed: Set<String> = []
     @ObservationIgnored private var reading: Task<Void, Never>?
 
-    func textChanged(from old: String, to new: String, read: @escaping (String) async -> LinkDraft?) {
+    /// Without `read`, a link that's new to the text isn't read.
+    func textChanged(from old: String, to new: String, read: ((String) async -> LinkDraft?)?) {
         let next = linkToPreview(text: new).flatMap { closed.contains($0) ? nil : $0 }
         guard next != url else { return }
         stop()
+        guard let next, let read else { return }
         url = next
-        guard let next else { return }
         // Pasted, or something was written after it: it's finished. Otherwise
         // more of it may be on the way.
         let finished = new.count - old.count > 1 || new.last?.isWhitespace == true

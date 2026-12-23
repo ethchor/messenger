@@ -80,6 +80,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     val context = LocalContext.current
     val trayKey = model.trayKey(conversationId, rootId)
     val tray = model.tray(trayKey)
+    val links = rememberLinkTyping()
     val appearance = LocalAppearance.current
     val listState = rememberLazyListState()
 
@@ -195,9 +196,10 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                 onSend = {
                     val text = draft.trim()
                     val files = tray.take()
+                    val preview = links.take(text)
                     draft = ""
                     if (files.isEmpty()) {
-                        model.replyInThread(conversationId, rootId, text)
+                        model.replyInThread(conversationId, rootId, text, preview)
                     } else {
                         model.sendMedia(conversationId, text, files, rootId, inThread = true)
                     }
@@ -206,6 +208,8 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                 trayKey = trayKey,
                 onVoiceNote = { note -> model.sendVoiceNote(conversationId, note, rootId, inThread = true) },
                 whoIsHere = if (isGroup) ({ model.mentionable(conversationId, thread = true) }) else null,
+                links = links,
+                readLink = if (state.linkPreviews) model::readLink else null,
             )
         }
         }
