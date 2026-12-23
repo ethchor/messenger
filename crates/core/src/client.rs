@@ -827,7 +827,8 @@ impl Client {
     // ---- conversations ----
 
     /// Looks a user up and claims a key package for each of their devices
-    /// (just one, from a server before linked devices).
+    /// (just one, from a server before linked devices). A device whose key
+    /// package is too old is left out if another of theirs can come.
     pub(crate) fn invitees(&self, username: &str) -> Result<Vec<Invitee>> {
         let entry = self.api.directory(username)?;
         let claimed = match self.api.claim_device_key_packages(username) {
@@ -849,7 +850,12 @@ impl Client {
             }
             Err(e) => return Err(e),
         };
-        claimed
+        let current: Vec<_> =
+            claimed.into_iter().filter(|(_, package)| !group_ops::has_expired(&self.crypto, package)).collect();
+        if current.is_empty() {
+            return Err(Error::NoKeyPackages(username.to_string()));
+        }
+        current
             .into_iter()
             .map(|(device, key_package)| {
                 group_ops::check_key_package(
@@ -903,6 +909,9 @@ impl Client {
     ) -> Result<Invitee> {
         let entry = self.api.directory(username)?;
         let key_package = self.api.claim_device_key_package(username, &device.device_id)?;
+        if group_ops::has_expired(&self.crypto, &key_package) {
+            return Err(Error::NoKeyPackages(username.to_string()));
+        }
         group_ops::check_key_package(
             &self.crypto,
             &key_package,

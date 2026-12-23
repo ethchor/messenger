@@ -17,8 +17,7 @@ use messenger_protocol::{
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
 };
 use openmls::prelude::{
-    LeafNodeIndex, LeafNodeParameters, MlsGroup, MlsMessageBodyIn, MlsMessageIn, ProcessedMessageContent, Proposal,
-    Sender, StagedCommit, StagedWelcome,
+    LeafNodeIndex, LeafNodeParameters, MlsGroup, MlsMessageIn, ProcessedMessageContent, Proposal, Sender, StagedCommit,
 };
 use openmls_traits::OpenMlsProvider;
 use prost::Message;
@@ -878,17 +877,9 @@ fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str, joined: &[u8]) -> Result<(
 }
 
 fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result<Vec<u8>> {
-    let message = MlsMessageIn::tls_deserialize_exact_bytes(payload).map_err(mls)?;
-    let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
-        return Err(Error::Mls("not a Welcome".into()));
-    };
-    // Staged even over a group of the same id we already have: whether that
-    // one may be replaced is decided below, before anything is stored.
-    let staged = StagedWelcome::build_from_welcome(ctx.provider, &group_ops::join_config(), welcome)
-        .map_err(mls)?
-        .replace_old_group()
-        .build()
-        .map_err(mls)?;
+    // It may be to a group we already have: whether that one may be replaced
+    // is decided below, before anything is stored.
+    let staged = group_ops::open_invitation(ctx.provider, payload)?;
     let inviter = staged.welcome_sender().ok().and_then(|leaf| {
         let identity = keys::identity_of(leaf.credential())?;
         let ours = ctx.is_ours(&identity, leaf.signature_key().as_slice());
@@ -1534,7 +1525,7 @@ mod tests {
         auth::device_certificate_payload,
         v1::{Delete, Edit, Text},
     };
-    use openmls::prelude::KeyPackage;
+    use openmls::prelude::{KeyPackage, Lifetime};
     use openmls_basic_credential::SignatureKeyPair;
     use openmls_libcrux_crypto::CryptoProvider;
     use tempfile::TempDir;
@@ -1613,6 +1604,21 @@ mod tests {
             .unwrap()
         }
 
+        /// A key package that's only good for `seconds`.
+        fn short_key_package(&self, seconds: u64) -> KeyPackage {
+            self.with(|ctx| {
+                let Account { account_id, username, device, .. } = ctx.account;
+                let credential = keys::credential(account_id, username, ctx.signer, device.as_ref());
+                let made = KeyPackage::builder()
+                    .leaf_node_capabilities(keys::capabilities())
+                    .key_package_lifetime(Lifetime::new(seconds))
+                    .build(keys::CIPHERSUITE, ctx.provider, ctx.signer, credential)
+                    .map_err(mls)?;
+                Ok(made.key_package().clone())
+            })
+            .unwrap()
+        }
+
         /// Makes a group, and an invitation to it for `other`.
         fn invite(&self, kind: Kind, other: &Device) -> (MlsGroup, Vec<u8>) {
             let mut group = self
@@ -1628,9 +1634,12 @@ mod tests {
 
         /// The commit that adds `other`, and their invitation.
         fn add(&self, group: &mut MlsGroup, other: &Device) -> (Vec<u8>, Vec<u8>) {
+            self.add_with(group, other.key_package())
+        }
+
+        fn add_with(&self, group: &mut MlsGroup, key_package: KeyPackage) -> (Vec<u8>, Vec<u8>) {
             self.with(|ctx| {
-                let (commit, welcome, _) =
-                    group.add_members(ctx.provider, ctx.signer, &[other.key_package()]).map_err(mls)?;
+                let (commit, welcome, _) = group.add_members(ctx.provider, ctx.signer, &[key_package]).map_err(mls)?;
                 group.merge_pending_commit(ctx.provider).map_err(mls)?;
                 let bytes = |message: openmls::prelude::MlsMessageOut| message.tls_serialize_detached().map_err(mls);
                 Ok((bytes(commit)?, bytes(welcome)?))
@@ -1685,6 +1694,41 @@ mod tests {
         phone.join(&welcome).unwrap();
         phone.conn.execute("UPDATE conversations SET kind = ?1", [conversation_kind::DEVICES]).unwrap();
         assert!(phone.with(device_group).unwrap().is_none());
+    }
+
+    /// A chat lasts longer than the dates in its members' keys, and people
+    /// still have to be able to join it.
+    #[test]
+    fn someone_new_can_join_an_old_chat() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let (mut group, welcome) = alice.invite(Kind::Group, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        // Carol joined with a key that has expired since.
+        let (carol, dave) = (Device::first(3, "carol"), Device::first(4, "dave"));
+        let key_package = carol.short_key_package(2);
+        let bytes = key_package.tls_serialize_detached().unwrap();
+        assert!(!group_ops::has_expired(&alice.crypto, &bytes));
+        let (commit, welcome) = alice.add_with(&mut group, key_package);
+        bob.read(&chat, 1, MessageKind::Commit, commit);
+        carol.join(&welcome).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(2));
+
+        let (commit, welcome) = alice.add(&mut group, &dave);
+        assert_eq!(dave.join(&welcome).unwrap(), chat);
+        for device in [&bob, &carol] {
+            device.read(&chat, 1, MessageKind::Commit, commit.clone());
+        }
+        for device in [&bob, &carol, &dave] {
+            assert_eq!(device.number("SELECT member_count FROM conversations"), 4);
+        }
+
+        // Nobody can be added with that key any more. Only its age counts as
+        // that; one that was tampered with is an error.
+        assert!(group_ops::has_expired(&alice.crypto, &bytes));
+        let mut tampered = bytes.clone();
+        *tampered.last_mut().unwrap() ^= 1;
+        assert!(!group_ops::has_expired(&alice.crypto, &tampered));
+        assert!(!group_ops::has_expired(&alice.crypto, &bytes[1..]));
     }
 
     /// Someone in a group brings in a device that says it's one of ours. What
