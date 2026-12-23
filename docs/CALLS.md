@@ -1,6 +1,6 @@
 # Calls: design
 
-Status: **being built.** Steps 1 and 2, the server and the core, are written (18 December 2026); the apps are next, and none has calls yet. The design was revised on 18 December after an outside review, cross-checked in a second session. Four decisions are made and two are open; they're at the end.
+Status: **being built.** The server, the core, and voice and video calls inside the apps, between two people and in groups, are written (steps 1 to 3, 5 and 6; 23 December 2026). Ringing an app that's closed, and the phone's own call screen (step 4), come next. What has been tried, and what hasn't, is in [HANDOFF.md](HANDOFF.md). The design was revised on 18 December after an outside review, cross-checked in a second session. Four decisions are made and two are open; they're at the end.
 
 ## What you get
 
@@ -13,7 +13,9 @@ Status: **being built.** Steps 1 and 2, the server and the core, are written (18
 
 ## How it works today
 
-The apps have no calls. Chats are MLS groups ([ARCHITECTURE.md](ARCHITECTURE.md)); the server stores and orders their encrypted messages per mailbox, and wakes devices with pushes that carry nothing.
+The apps make calls to each other while they're running: between two people or in a group, with voice or video. What isn't there yet is ringing an iPhone or Mac whose app is closed, and the phone's own call screen (step 4). The live server has calls on since 23 December; they connect while its media machine runs.
+
+Chats are MLS groups ([ARCHITECTURE.md](ARCHITECTURE.md)); the server stores and orders their encrypted messages per mailbox, and wakes devices with pushes that carry nothing.
 
 ## What Signal does, and what we take from it
 
@@ -65,8 +67,9 @@ sender_key[index] = HKDF-SHA256-Expand(call_secret, "messenger call v1 sender" �
 - **When the keys change,** everyone installs the new epoch's keys as soon as they have the commit. Each sender switches to its own new key 1 s later, so the others have it before its first frame arrives. So someone who leaves can still decrypt for up to a second, where Signal allows five. Five seconds after a switch, the old slot is overwritten with random bytes.
   - On Android, the SDK's `setKey` switches the sending key at once when given our own key, so the app installs it through the native key provider and switches with `setKeyIndex` when it's time. On Apple devices, `setKey` never switches, and `setCurrentKeyIndex` does.
 - **Every 10 minutes:** with no joins or leaves, a call still gets new keys every 10 minutes, from an empty commit by the member with the lowest index. That limits replays (below).
-- **Nothing unencrypted is sent.** On Android the SDK connects a track before it attaches the track's encryption, so the app publishes the microphone silent, and lets sound through once the encryption is there; again each time LiveKit reconnects. Apple's SDK attaches it a moment after publishing and doesn't say when, so there the app silences the microphone itself (`MicrophoneGate`) until LiveKit reports that the track is being encrypted.
-- **Nothing unencrypted is played.** Apple's SDK leaves out decryption for a track the server labels as not encrypted (Android's doesn't). So on Apple devices the app never takes such a track, and keeps each person silent until LiveKit reports that their sound is being decrypted.
+- **Nothing unencrypted is sent.** On Android the SDK connects a track before it attaches the track's encryption, so the app publishes the microphone silent and the camera black, and lets sound and pictures through once the encryption is there; again each time LiveKit reconnects. Apple's SDK attaches it a moment after publishing and doesn't say when. So there the app silences the microphone itself (`MicrophoneGate`) and sends black in place of the camera (`CallCamera`) until LiveKit reports that the track is being encrypted. If that takes more than 8 s, the call ends, or for a camera, the camera goes off.
+- **One copy of a camera.** LiveKit can send a camera in a second format as well. The apps send it in one format only, so that what's checked above is all that leaves the device: on Apple devices LiveKit's `dynacast` stays off, and Android doesn't let a camera's pictures through if there's a backup format for it. **Check both again with every LiveKit upgrade.**
+- **Nothing unencrypted is played or shown.** Apple's SDK leaves out decryption for a track the server labels as not encrypted (Android's doesn't). So on Apple devices the app never takes such a track, and keeps each person silent and unseen until LiveKit reports that what they send is being decrypted.
 
 What LiveKit's frame encryption does, read in its WebRTC fork (`webrtc-sdk/webrtc`, branch `m150_release`, `api/crypto/frame_crypto_transformer.cc`), the one its current Swift and Android SDKs ship:
 - **Each frame** keeps a few of the codec's first bytes in the clear, so the SFU can pick quality layers: 1 for Opus audio; 10 for a VP8 key frame and 3 for other VP8 frames; H.264's NAL headers; none for AV1. Then come the ciphertext with its 16-byte tag, the 12-byte IV, and a 2-byte trailer (IV length, key index). The clear bytes are authenticated with the rest, so the SFU can't alter them.
@@ -105,13 +108,23 @@ What LiveKit's frame encryption does, read in its WebRTC fork (`webrtc-sdk/webrt
 - **Ending:** the last to leave posts `CallEnd`. If that never comes (a crash), devices find the room closed (`GET /v1/calls/{room}`, at most once a minute, when they sync) and the Join goes away.
 - **Two calls started at once in one chat:** the smaller call id goes ahead, and the other call's people move to it.
 
+### Voice and video
+
+A call isn't one or the other for good:
+- **Each person turns their own camera on and off,** whenever they like. The call shows as a video call while anybody's camera is on: pictures fill the screen, sound comes from the speaker, and the screen stays on. When the last camera goes off it's a voice call again, with the sound at the ear.
+- **Nobody's camera goes on by itself.** The first time one goes on in a 1:1 voice call, the other person is asked whether to turn theirs on. In a group nobody is asked. A video call can be answered with voice only, and goes ahead without a camera if the app may not use it.
+- **Told in the call group:** each device says in its `CallDevice` message whether it's muted and whether its camera is on, again when that changes, and again when someone joins. So it's the person's own device that says so, never the media server, and it's known before the first picture comes.
+- **Off screen, the camera is off.** Phones take the camera away from an app in the background, so the app turns it off itself and says so to the others; it goes on again when the app is back.
+- **Seeing yourself** never waits for the encryption: on Apple devices the picture of yourself is a track of its own that isn't sent.
+- **A wide picture on a tall screen** (a Mac seen on a phone) isn't cut down to a strip: at least 9/16 of it is shown, between bars.
+
 ### In the core
 
 Written, in `crates/core/src/calls.rs`, with its tests in `crates/core/tests/calls.rs`.
 
 - **What apps call:** `start_call(chat, video)`, `answer_call`, `decline_call`, `join_call`, `end_call`, `can_call` and `call_check`; `set_calls_enabled(true)` at every start, without which calls are ignored; and `end_interrupted_calls` at start, for a call the app was in when it crashed.
-- **What apps tell it:** `set_call_person_present`, when LiveKit reports someone's device gone or back (30 s away takes it out), and `call_room_lost`, when LiveKit gives up reconnecting. The core then gets a new token for the same room, or if it has closed, the lowest member moves the call to a new one.
-- **What apps read:** the report from `sync()` lists the calls that changed (`calls_changed`), and `call(id)` says everything about one: its state (calling, ringing, joining, active, elsewhere, open, ended and why) and its `media`: the room's address and token, this device's identity, the key index, and each person's identity and key. The core fetches the token itself, so the server's API stays in Rust. The app installs new keys at once and starts sending with its own a second later; the core doesn't time that.
+- **What apps tell it:** `set_call_person_present`, when LiveKit reports someone's device gone or back (30 s away takes it out); `set_call_sending`, when we're muted or our camera goes on or off; and `call_room_lost`, when LiveKit gives up reconnecting. The core then gets a new token for the same room, or if it has closed, the lowest member moves the call to a new one.
+- **What apps read:** the report from `sync()` lists the calls that changed (`calls_changed`), and `call(id)` says everything about one: its state (calling, ringing, joining, active, elsewhere, open, ended and why) and its `media`: the room's address and token, this device's identity, the key index, and each person's identity and key, whether they're muted, and whether their camera is on. The core fetches the token itself, so the server's API stays in Rust. The app installs new keys at once and starts sending with its own a second later; the core doesn't time that.
 - **The clock:** a call needs things done at certain times (giving up after 45 s, new keys every 10 minutes), so during a call `sync()` returns early when one is due. The app keeps calling it, as it does anyway.
 - **In the database:** a call's state is kept like everything else, so a restart finds it. Its group is stored as any group is, as a kind that no list of chats includes, and its mailboxes are fetched in the same long poll. Ended calls are remembered for a week, without keys, so a late message can't bring one back.
 - **The order decides:** whether an answer or a decline counts is settled by which came first in the chat, which every device sees the same.
@@ -192,7 +205,7 @@ Tokens are JWTs signed with HMAC-SHA256, which the server makes with the crates 
 ### Quality and battery
 
 - **Audio:** Opus at 48 kHz with discontinuous transmission, so almost nothing is sent in silence, plus in-band forward error correction and redundant packets (RED), so a lost packet costs nothing.
-- **Video:** VP8 in three simulcast layers. The SFU sends each person the layer that fits their network and the size they show the video at, and layers nobody watches aren't encoded (LiveKit's adaptive stream and dynacast). VP8 is LiveKit's default and works the same on every device. Once calls work, H.264 on the phones' hardware encoders is worth measuring for battery, and AV1 for quality.
+- **Video:** VP8 in three simulcast layers. The SFU sends each person the layer that fits their network and the size they show the video at, and nothing of a camera they aren't showing (LiveKit's adaptive stream). On Android, layers nobody watches aren't encoded either (`dynacast`); on Apple devices that's off (see Media keys), so all three are, all the time, which costs some battery. VP8 is LiveKit's default and works the same on every device. Once calls work, H.264 on the phones' hardware encoders is worth measuring for battery, and AV1 for quality.
 - **Fast answers:** the caller is already in the room while it rings, and so is each ringing device (receiving nothing). Answering only starts the microphone, and sound flows as soon as the new keys are in.
 - **Group calls:** each device receives only the videos on its screen, at the size shown.
 - **Keys** cost a few HKDF calls per change. LiveKit's PBKDF2 option (100,000 rounds a key) isn't used.
@@ -218,7 +231,7 @@ As with the chat check, everyone in a call can open a code made from the call gr
 | which devices a ring woke, and when (as for messages with notifications on); with the room's timing, who called whom | which chat a call belongs to, or who is in its call group |
 | the IP addresses in each room, for how long, how many, and how much each sends and receives | who the people in a room are: LiveKit has only random identities, unless addresses and timing link them |
 | who is speaking when: apps send audio levels in the clear so the SFU can tell who's talking, as Signal's do | |
-| whether each person's microphone and camera are on, and which video layer each receives | |
+| whether each person's camera is on, and which video layer each receives; and whether their microphone picks anything up (muted looks the same as silent) | |
 
 Apple's push service sees that a device got a VoIP push (so, a call), and a UnifiedPush distributor sees a high-urgency push; neither sees from whom. Beyond what it learns, a malicious media server could replay recent frames (see Media keys).
 
@@ -249,10 +262,10 @@ Apps from before calls ignore call messages, so a call to someone on one would r
 | 0 | The trial on the media VPS (below), before building the rest | 1 week |
 | 1 | **Written.** `infra/media/`, and the server: rooms, tickets and tokens; ring pushes, including VoIP on iPhone, with a kind for each push target; limits; `/v1/server` | 2–3 days |
 | 2 | **Written.** Core: call messages; the call group and its keys; ringing, answered elsewhere, declined, busy, missed, both calling at once; joining and leaving; 10-minute keys; moving to a new room; the FFI | 3–4 days |
-| 3 | Apps: the media session, and 1:1 audio inside the app, without the system call screens yet, on iPhone, Mac and Android | 3–4 days |
+| 3 | **Written.** Apps: the media session, and 1:1 audio inside the app, without the system call screens yet, on iPhone, Mac and Android | 3–4 days |
 | 4 | Ringing and the system call screens: PushKit and CallKit, `core-telecom` and full-screen intents, the Mac's notification | 2–3 days |
-| 5 | Video: camera, switching, simulcast, layouts | 2 days |
-| 6 | Group calls: start, Join, adding and removing, blocked people, the grid, who's speaking | 3–4 days |
+| 5 | **Written.** Video: camera, switching, simulcast, layouts | 2 days |
+| 6 | **Written.** Group calls: start, Join, adding and removing, blocked people, the grid, who's speaking | 3–4 days |
 | 7 | Polish: picture-in-picture, Bluetooth and AirPods, a call quality indicator, battery and heat, accessibility | 2–3 days |
 
 That's about 17–24 days of building for working calls. Hardening and testing on phones add weeks on top, before calls are turned on for everyone. Each step gets its own PR with tests, and from step 3 on, each also needs trying on phones.

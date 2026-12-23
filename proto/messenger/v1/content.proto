@@ -328,6 +328,8 @@ message CallEnd {
   }
   bytes call_id = 1;
   Reason reason = 2;
+  // Someone's camera was on during it, whichever way it began.
+  bool video = 3;
 }
 
 // Asks to be brought into a group's call. Someone in it adds the device and
@@ -354,10 +356,15 @@ message CallMoved {
   bytes ticket = 4;
 }
 
-// The name the media server knows the sending device by, in this room.
+// The sending device in this room: the name the media server knows it by, and
+// what it's sending. Sent again when any of that changes.
 message CallDevice {
   bytes room = 1;
   string identity = 2;
+  // Its microphone is off.
+  bool muted = 3;
+  // Its camera is on.
+  bool camera = 4;
 }
 
 // Identity carried in the MLS BasicCredential of every member.

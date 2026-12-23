@@ -7,7 +7,7 @@ import AudioToolbox
 /// rather than bundled: iOS gives apps no way to play its own ringtones.
 @MainActor
 final class Ringer {
-    private enum Sound { case ringing, calling }
+    private enum Sound: Equatable { case ringing, calling(outLoud: Bool) }
 
     private var player: AVAudioPlayer?
     private var playing: Sound?
@@ -33,10 +33,11 @@ final class Ringer {
         #endif
     }
 
-    func ringOut() {
-        guard playing != .calling else { return }
+    /// For a video call the phone isn't at an ear.
+    func ringOut(outLoud: Bool) {
+        guard playing != .calling(outLoud: outLoud) else { return }
         stop()
-        play(.calling, tone: Self.wave(seconds: 4) { t in t < 1 ? sin(2 * .pi * 425 * t) * 0.12 : 0 })
+        play(.calling(outLoud: outLoud), tone: Self.wave(seconds: 4) { t in t < 1 ? sin(2 * .pi * 425 * t) * 0.12 : 0 })
     }
 
     func stop() {
@@ -51,12 +52,16 @@ final class Ringer {
         playing = sound
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        if sound == .ringing {
+        switch sound {
+        case .ringing:
             // Quiet when the phone is on silent.
             try? session.setCategory(.soloAmbient)
-        } else {
-            // At the ear, as the call will be.
-            try? session.setCategory(.playAndRecord, mode: .voiceChat, options: [.allowBluetoothHFP])
+        case .calling(let outLoud):
+            // Where the call's sound will be.
+            try? session.setCategory(
+                .playAndRecord, mode: outLoud ? .videoChat : .voiceChat,
+                options: outLoud ? [.allowBluetoothHFP, .defaultToSpeaker] : [.allowBluetoothHFP]
+            )
         }
         try? session.setActive(true)
         #endif

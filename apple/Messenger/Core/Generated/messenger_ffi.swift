@@ -990,6 +990,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func setCallPersonPresent(callId: String, identity: String, present: Bool) throws 
     
     /**
+     * Says whether this device's microphone is off and its camera on, for
+     * the others to see. Call it each time either changes.
+     */
+    func setCallSending(callId: String, muted: Bool, camera: Bool) throws 
+    
+    /**
      * Says whether this app takes calls. An app that does calls this with
      * true each time it starts; until then calls are ignored, and nobody is
      * offered to call us.
@@ -2080,6 +2086,21 @@ open func setCallPersonPresent(callId: String, identity: String, present: Bool)t
 }
     
     /**
+     * Says whether this device's microphone is off and its camera on, for
+     * the others to see. Call it each time either changes.
+     */
+open func setCallSending(callId: String, muted: Bool, camera: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_call_sending(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),
+        FfiConverterBool.lower(muted),
+        FfiConverterBool.lower(camera),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Says whether this app takes calls. An app that does calls this with
      * true each time it starts; until then calls are ignored, and nobody is
      * offered to call us.
@@ -2721,6 +2742,14 @@ public struct CallPerson: Equatable, Hashable {
      */
     public var key: Data
     public var blocked: Bool
+    /**
+     * Its microphone is off, by its own word.
+     */
+    public var muted: Bool
+    /**
+     * Its camera is on, by its own word. Its picture may still be on the way.
+     */
+    public var camera: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2731,11 +2760,19 @@ public struct CallPerson: Equatable, Hashable {
         /**
          * The 32-byte key its media is encrypted with, for LiveKit's key
          * provider. Empty for someone we blocked: don't subscribe to them.
-         */key: Data, blocked: Bool) {
+         */key: Data, blocked: Bool, 
+        /**
+         * Its microphone is off, by its own word.
+         */muted: Bool, 
+        /**
+         * Its camera is on, by its own word. Its picture may still be on the way.
+         */camera: Bool) {
         self.identity = identity
         self.username = username
         self.key = key
         self.blocked = blocked
+        self.muted = muted
+        self.camera = camera
     }
 
     
@@ -2757,7 +2794,9 @@ public struct FfiConverterTypeCallPerson: FfiConverterRustBuffer {
                 identity: FfiConverterString.read(from: &buf), 
                 username: FfiConverterString.read(from: &buf), 
                 key: FfiConverterData.read(from: &buf), 
-                blocked: FfiConverterBool.read(from: &buf)
+                blocked: FfiConverterBool.read(from: &buf), 
+                muted: FfiConverterBool.read(from: &buf), 
+                camera: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -2766,6 +2805,8 @@ public struct FfiConverterTypeCallPerson: FfiConverterRustBuffer {
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterData.write(value.key, into: &buf)
         FfiConverterBool.write(value.blocked, into: &buf)
+        FfiConverterBool.write(value.muted, into: &buf)
+        FfiConverterBool.write(value.camera, into: &buf)
     }
 }
 
@@ -2789,6 +2830,9 @@ public struct CallView: Equatable, Hashable {
     public var id: String
     public var conversationId: String
     public var isGroup: Bool
+    /**
+     * It began with video, or someone's camera has been on since.
+     */
     public var video: Bool
     public var state: CallState
     /**
@@ -2811,7 +2855,10 @@ public struct CallView: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, conversationId: String, isGroup: Bool, video: Bool, state: CallState, 
+    public init(id: String, conversationId: String, isGroup: Bool, 
+        /**
+         * It began with video, or someone's camera has been on since.
+         */video: Bool, state: CallState, 
         /**
          * In a muted chat: show it, but don't ring.
          */silent: Bool, startedBy: String, 
@@ -6792,6 +6839,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_call_person_present() != 19353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_call_sending() != 52247) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled() != 51193) {

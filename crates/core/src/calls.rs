@@ -166,6 +166,7 @@ pub struct CallView {
     pub id: String,
     pub conversation_id: String,
     pub is_group: bool,
+    /// It began with video, or someone's camera has been on since.
     pub video: bool,
     pub state: CallState,
     /// In a muted chat: show it, but don't ring.
@@ -220,6 +221,10 @@ pub struct CallPerson {
     /// blocked: don't subscribe to them.
     pub key: Vec<u8>,
     pub blocked: bool,
+    /// Its microphone is off, and its camera on: by its own word, which the
+    /// media server can't change.
+    pub muted: bool,
+    pub camera: bool,
 }
 
 impl std::fmt::Debug for CallPerson {
@@ -255,10 +260,14 @@ struct CallRow {
     asked_at: Option<i64>,
     room_lost_at: Option<i64>,
     retry_at: i64,
+    /// This device's microphone is off, and its camera on.
+    muted: bool,
+    camera: bool,
 }
 
 const COLUMNS: &str = "id, conversation_id, is_group, video, started_by, ours, state, silent, answered, end_reason, \
-     room, ticket, url, token, identity, created_at, since, answered_at, epoch_at, asked_at, room_lost_at, retry_at";
+     room, ticket, url, token, identity, created_at, since, answered_at, epoch_at, asked_at, room_lost_at, retry_at, \
+     muted, camera";
 
 fn call_from_row(r: &Row<'_>) -> rusqlite::Result<CallRow> {
     Ok(CallRow {
@@ -284,6 +293,8 @@ fn call_from_row(r: &Row<'_>) -> rusqlite::Result<CallRow> {
         asked_at: r.get(19)?,
         room_lost_at: r.get(20)?,
         retry_at: r.get(21)?,
+        muted: r.get(22)?,
+        camera: r.get(23)?,
     })
 }
 
@@ -292,7 +303,7 @@ fn save(conn: &Connection, c: &CallRow) -> Result<()> {
     conn.execute(
         &format!(
             "INSERT OR REPLACE INTO calls ({COLUMNS}, changed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, \
-             ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, 1)"
+             ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, 1)"
         ),
         params![
             c.id,
@@ -316,7 +327,9 @@ fn save(conn: &Connection, c: &CallRow) -> Result<()> {
             c.epoch_at,
             c.asked_at,
             c.room_lost_at,
-            c.retry_at
+            c.retry_at,
+            c.muted,
+            c.camera
         ],
     )?;
     Ok(())
@@ -340,24 +353,40 @@ fn going(conn: &Connection) -> Result<Vec<CallRow>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// The names devices in a call have in its room: (device key, name, gone since).
-type DeviceNames = Vec<(Vec<u8>, String, Option<i64>)>;
+/// A device that said it's in a call's room.
+struct Device {
+    key: Vec<u8>,
+    /// Its name there.
+    identity: String,
+    /// Since when it's been out of the room.
+    gone_at: Option<i64>,
+    muted: bool,
+    camera: bool,
+}
 
-fn device_names(conn: &Connection, call_id: &[u8]) -> Result<DeviceNames> {
-    let mut stmt = conn.prepare_cached("SELECT device_key, identity, gone_at FROM call_devices WHERE call_id = ?1")?;
-    let rows = stmt.query_map(params![call_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+fn known_devices(conn: &Connection, call_id: &[u8]) -> Result<Vec<Device>> {
+    let mut stmt = conn
+        .prepare_cached("SELECT device_key, identity, gone_at, muted, camera FROM call_devices WHERE call_id = ?1")?;
+    let rows = stmt.query_map(params![call_id], |r| {
+        Ok(Device { key: r.get(0)?, identity: r.get(1)?, gone_at: r.get(2)?, muted: r.get(3)?, camera: r.get(4)? })
+    })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn set_device_name(conn: &Connection, call_id: &[u8], device_key: &[u8], identity: &str) -> Result<()> {
+/// Keeps what a device said of itself. Under the same name, whether it's in
+/// the room is still for the media session to say.
+fn set_device(conn: &Connection, call_id: &[u8], device_key: &[u8], device: &CallDevice) -> Result<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO call_devices (call_id, device_key, identity) VALUES (?1, ?2, ?3)",
-        params![call_id, device_key, identity],
+        "INSERT INTO call_devices (call_id, device_key, identity, muted, camera) VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT (call_id, device_key) DO UPDATE SET \
+         gone_at = CASE WHEN identity = excluded.identity THEN gone_at END, \
+         identity = excluded.identity, muted = excluded.muted, camera = excluded.camera",
+        params![call_id, device_key, device.identity, device.muted, device.camera],
     )?;
     Ok(())
 }
 
-fn forget_device_names(conn: &Connection, call_id: &[u8]) -> Result<()> {
+fn forget_devices(conn: &Connection, call_id: &[u8]) -> Result<()> {
     conn.execute("DELETE FROM call_devices WHERE call_id = ?1", params![call_id])?;
     Ok(())
 }
@@ -417,7 +446,7 @@ fn say_in_chat(ctx: &Ctx<'_>, call: &CallRow, body: Body) -> Result<Option<i64>>
 }
 
 fn say_ended(ctx: &Ctx<'_>, call: &CallRow, reason: Reason) -> Result<()> {
-    let end = CallEnd { call_id: call.id.clone(), reason: reason as i32 };
+    let end = CallEnd { call_id: call.id.clone(), reason: reason as i32, video: call.video };
     let row = say_in_chat(ctx, call, Body::CallEnd(end))?;
     // Worth waking them for: their devices still ring, or they missed it.
     if let (Reason::NoAnswer, Some(row)) = (reason, row) {
@@ -496,6 +525,10 @@ pub(crate) fn apply(ctx: &Ctx<'_>, conv: &ConversationRow, from: &From<'_>, mess
     }
     // From another of our own devices.
     let own = from.sender.account_id == ctx.account.account_id;
+    if let CallMessage::End(end) = &message {
+        // Those who weren't in it can't have seen a camera go on.
+        call.video |= end.video;
+    }
     match message {
         CallMessage::Answer(_) if !group && own != call.ours => {
             call.answered = true;
@@ -567,16 +600,18 @@ fn apply_in_call(ctx: &Ctx<'_>, conv: &ConversationRow, from: &From<'_>, message
             if device.room != call.room || device.identity.is_empty() || device.identity.len() > MAX_IDENTITY {
                 return Ok(());
             }
-            let names = device_names(ctx.conn, &call.id)?;
+            let known = known_devices(ctx.conn, &call.id)?;
             // Nobody takes over a name another device has.
-            let taken = names.iter().any(|(key, name, _)| *name == device.identity && key != from.device_key);
-            let known = names
-                .iter()
-                .any(|(key, name, gone)| key == from.device_key && *name == device.identity && gone.is_none());
-            if taken || known {
+            let taken = known.iter().any(|d| d.identity == device.identity && d.key != from.device_key);
+            let nothing_new = known.iter().any(|d| {
+                d.key == from.device_key
+                    && (&d.identity, d.muted, d.camera) == (&device.identity, device.muted, device.camera)
+            });
+            if taken || nothing_new {
                 return Ok(());
             }
-            set_device_name(ctx.conn, &call.id, from.device_key, &device.identity)?;
+            set_device(ctx.conn, &call.id, from.device_key, &device)?;
+            call.video |= device.camera;
             save(ctx.conn, &call)
         }
         CallMessage::Moved(moved) if valid_room(&moved.room, &moved.ticket) && moved.from_room == call.room => {
@@ -664,6 +699,8 @@ fn apply_offer(
         asked_at: None,
         room_lost_at: None,
         retry_at: ctx.now + STATUS_EVERY,
+        muted: false,
+        camera: false,
     };
 
     // Another call in this chat: if the two crossed, every device keeps the
@@ -923,11 +960,12 @@ pub(crate) fn queue_welcomes(
 pub(crate) fn entered_epoch(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGroup) -> Result<()> {
     let Some(mut call) = call(ctx.conn, &conv.id)? else { return Ok(()) };
     let devices: Vec<Vec<u8>> = group_ops::members(group).into_iter().map(|m| m.signature_key).collect();
-    let mut names = device_names(ctx.conn, &call.id)?;
-    for (key, _, _) in names.iter().filter(|(key, _, _)| !devices.contains(key)) {
-        ctx.conn.execute("DELETE FROM call_devices WHERE call_id = ?1 AND device_key = ?2", params![call.id, key])?;
+    let mut known = known_devices(ctx.conn, &call.id)?;
+    for gone in known.iter().filter(|d| !devices.contains(&d.key)) {
+        ctx.conn
+            .execute("DELETE FROM call_devices WHERE call_id = ?1 AND device_key = ?2", params![call.id, gone.key])?;
     }
-    names.retain(|(key, _, _)| devices.contains(key));
+    known.retain(|d| devices.contains(&d.key));
     // What others did before our turn came needs no doing.
     for op in store::pending_ops(ctx.conn, i64::MAX)?.into_iter().filter(|op| op.conversation_id == conv.id) {
         let done = match serde_json::from_str(&op.op)? {
@@ -945,19 +983,21 @@ pub(crate) fn entered_epoch(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGr
     call.epoch_at = ctx.now;
     save(ctx.conn, &call)?;
     // Someone new can't have seen what we're called.
-    if names.len() < devices.len() {
+    if known.len() < devices.len() {
         announce(ctx, &call)?;
     }
     Ok(())
 }
 
-/// Tells the call what the media server calls this device.
+/// Tells the call what the media server calls this device, and what it's
+/// sending.
 fn announce(ctx: &Ctx<'_>, call: &CallRow) -> Result<()> {
     let (Some(identity), Some((conv, _))) = (&call.identity, group_of(ctx, call)?) else { return Ok(()) };
-    set_device_name(ctx.conn, &call.id, ctx.signer.public(), identity)?;
+    let device =
+        CallDevice { room: call.room.clone(), identity: identity.clone(), muted: call.muted, camera: call.camera };
+    set_device(ctx.conn, &call.id, ctx.signer.public(), &device)?;
     store::delete_unsent_latest_only(ctx.conn, &conv.id, latest_only::CALL_DEVICE)?;
-    let body = Body::CallDevice(CallDevice { room: call.room.clone(), identity: identity.clone() });
-    let row = queue_content(ctx, &conv, &content(ctx, body)?, false)?;
+    let row = queue_content(ctx, &conv, &content(ctx, Body::CallDevice(device))?, false)?;
     store::set_outbox_latest_only(ctx.conn, row, latest_only::CALL_DEVICE)
 }
 
@@ -997,7 +1037,7 @@ fn disconnect(ctx: &Ctx<'_>, call: &mut CallRow) -> Result<()> {
     (call.url, call.token, call.identity) = (None, None, None);
     call.room_lost_at = None;
     call.retry_at = 0;
-    forget_device_names(ctx.conn, &call.id)
+    forget_devices(ctx.conn, &call.id)
 }
 
 /// Out of the call on this device, its keys deleted.
@@ -1048,6 +1088,8 @@ fn ask_to_join(ctx: &Ctx<'_>, call: &mut CallRow) -> Result<()> {
         call.retry_at = 0;
         call.since = ctx.now;
         call.state = CallState::Joining;
+        // As someone new to it.
+        (call.muted, call.camera) = (false, false);
     }
     save(ctx.conn, call)
 }
@@ -1193,8 +1235,9 @@ fn give_up(ctx: &Ctx<'_>, call: &mut CallRow) -> Result<()> {
 fn tend_active(ctx: &Ctx<'_>, call: &mut CallRow) -> Result<bool> {
     let Some((conv, group)) = group_of(ctx, call)? else { return Ok(false) };
     let members = group_ops::members(&group);
-    let names = device_names(ctx.conn, &call.id)?;
-    let gone = |key: &[u8]| names.iter().any(|(k, _, at)| k == key && at.is_some_and(|at| ctx.now - at >= GONE_AFTER));
+    let known = known_devices(ctx.conn, &call.id)?;
+    let gone =
+        |key: &[u8]| known.iter().any(|d| d.key == key && d.gone_at.is_some_and(|at| ctx.now - at >= GONE_AFTER));
     if !call.is_group {
         let theirs = members.iter().filter(|m| m.identity.account_id != ctx.account.account_id);
         if call.answered && theirs.clone().count() > 0 && theirs.clone().all(|m| gone(&m.signature_key)) {
@@ -1208,7 +1251,7 @@ fn tend_active(ctx: &Ctx<'_>, call: &mut CallRow) -> Result<bool> {
             let key = &member.signature_key;
             // A chat's newcomer may be in the call before we hear of them.
             let stranger = !in_chat(&chat, member) && age >= TURN;
-            let silent = !names.iter().any(|(k, _, _)| k == key) && age >= SILENT_AFTER;
+            let silent = !known.iter().any(|d| d.key == *key) && age >= SILENT_AFTER;
             if !(stranger || silent || gone(key)) {
                 continue;
             }
@@ -1353,8 +1396,8 @@ impl Client {
                 due = due.min(call.retry_at);
             }
             if call.state == CallState::Active {
-                for (_, _, gone_at) in device_names(&state.conn, &call.id)? {
-                    due = due.min(gone_at.map_or(i64::MAX, |at| (at + GONE_AFTER).max(now + TURN)));
+                for device in known_devices(&state.conn, &call.id)? {
+                    due = due.min(device.gone_at.map_or(i64::MAX, |at| (at + GONE_AFTER).max(now + TURN)));
                 }
             }
         }
@@ -1573,6 +1616,8 @@ impl Client {
                 asked_at: None,
                 room_lost_at: None,
                 retry_at: 0,
+                muted: false,
+                camera: false,
             };
             save(ctx.conn, &call)?;
             if group {
@@ -1684,6 +1729,21 @@ impl Client {
         })
     }
 
+    /// Says whether this device's microphone is off and its camera on, for
+    /// the others to see: the app says so each time either changes. A camera
+    /// going on makes it a video call from then on.
+    pub fn set_call_sending(&self, call_id: &str, muted: bool, camera: bool) -> Result<()> {
+        self.on_call(call_id, |ctx, call| {
+            if (call.muted, call.camera) == (muted, camera) {
+                return Ok(());
+            }
+            (call.muted, call.camera) = (muted, camera);
+            call.video |= camera;
+            save(ctx.conn, call)?;
+            announce(ctx, call)
+        })
+    }
+
     /// The media session saw one of the others' devices leave the room, or
     /// come back. One that stays away for 30 seconds is taken out of the call.
     pub fn set_call_person_present(&self, call_id: &str, identity: &str, present: bool) -> Result<()> {
@@ -1768,13 +1828,11 @@ impl Client {
         let group = group_ops::load_group(&provider, &call.id)?;
         let secret = call_secret(&provider, &group, &call.room)?;
         let chat = chat_members(&provider, &call.conversation_id)?;
-        let names = device_names(conn, &call.id)?;
+        let known = known_devices(conn, &call.id)?;
         let own = group.own_leaf_index();
         let (mut me, mut others) = (None, Vec::new());
         for member in group_ops::members(&group) {
-            let Some((_, identity, _)) = names.iter().find(|(key, _, _)| *key == member.signature_key) else {
-                continue;
-            };
+            let Some(device) = known.iter().find(|d| d.key == member.signature_key) else { continue };
             let mine = member.index == own;
             // In the call but not in the chat: never shown, nor heard.
             if !mine && !in_chat(&chat, &member) {
@@ -1782,10 +1840,12 @@ impl Client {
             }
             let blocked = !mine && store::is_blocked(conn, &member.identity.username)?;
             let person = CallPerson {
-                identity: identity.clone(),
+                identity: device.identity.clone(),
                 username: member.identity.username,
                 key: if blocked { Vec::new() } else { sender_key(&secret, member.index.u32())? },
                 blocked,
+                muted: device.muted,
+                camera: device.camera,
             };
             if mine {
                 me = Some(person);
@@ -1871,7 +1931,14 @@ mod tests {
     /// Keys and tokens don't end up in logs.
     #[test]
     fn debug_output_has_no_secrets() {
-        let me = CallPerson { identity: "x".into(), username: "alice".into(), key: vec![171; 32], blocked: false };
+        let me = CallPerson {
+            identity: "x".into(),
+            username: "alice".into(),
+            key: vec![171; 32],
+            blocked: false,
+            muted: false,
+            camera: false,
+        };
         let media = CallMedia {
             room: "r".into(),
             url: "wss://x".into(),

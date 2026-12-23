@@ -2,16 +2,41 @@ import Foundation
 import LiveKit
 import os
 
-/// A call's sound: the only code that talks to LiveKit. The core says which
-/// room to be in, with what keys and with whom (`update`); this connects,
-/// plays the others, and sends our microphone once told to (`startSending`).
+/// Somebody's camera, as LiveKit has it.
+struct CallPicture: Equatable {
+    let track: any Track & VideoTrack
+    /// It's sure to have come encrypted. Until then it isn't shown.
+    var isReadable = true
+
+    static func == (a: CallPicture, b: CallPicture) -> Bool { a.track === b.track && a.isReadable == b.isReadable }
+}
+
+/// What there is to see of a call, and who's talking.
+struct CallScene: Equatable {
+    /// Our own camera, while it's on.
+    var own: CallPicture?
+    /// It faces us, so we see ourselves as in a mirror.
+    var isMirrored = true
+    /// The others' cameras, by their device's name in the room.
+    var others: [String: CallPicture] = [:]
+    /// Whose voice is heard, by the same names; ours too.
+    var speaking: Set<String> = []
+}
+
+/// A call's sound and picture: the only code that talks to LiveKit. The core
+/// says which room to be in, with what keys and with whom (`update`); this
+/// connects, plays and shows the others, and sends our microphone and camera
+/// once told to (`startSending`).
 ///
-/// Nothing is sent or played unencrypted:
-/// - The microphone is silent until LiveKit says its encryption works
-///   (`MicrophoneGate`).
+/// Nothing is sent, played or shown unencrypted:
+/// - The microphone is silent and the camera black until LiveKit says their
+///   encryption works (`MicrophoneGate`, `CallCamera`).
 /// - LiveKit leaves out decryption for a track its server calls unencrypted.
-///   We don't take those, and everyone is silent until LiveKit says their
-///   sound is being decrypted.
+///   We don't take those, and everyone is silent and unseen until LiveKit
+///   says that what they send is being decrypted.
+/// - The camera goes out in one format only, so that what's checked here is
+///   all that leaves. So `dynacast` stays off, though it would save making
+///   sizes nobody watches.
 @MainActor
 final class CallMediaSession {
     struct Events {
@@ -20,10 +45,14 @@ final class CallMediaSession {
         var presence: (String, Bool) -> Void
         /// LiveKit gave up on the room.
         var roomLost: () -> Void
-        /// Sound from someone can't be decrypted (or can again).
+        /// Something from someone can't be decrypted (or can again).
         var trouble: (Bool) -> Void
         /// Our sound can't be encrypted or sent, so none is.
         var cannotSend: () -> Void
+        /// Our camera can't be used, or its picture can't be encrypted: it's off.
+        var cameraFailed: () -> Void
+        /// What there is to see changed.
+        var scene: (CallScene) -> Void
     }
 
     private static let log = Logger(subsystem: "com.qwantarc.messenger", category: "CallMedia")
@@ -58,15 +87,24 @@ final class CallMediaSession {
     private var connectedWith: String?
     private var sending = false
     private var muted = false
-    private var published = false
-    /// The track of ours that LiveKit said it encrypts.
-    private var encrypted: Track.Sid?
-    private var undecipherable: Set<String> = []
+    private var microphone: LocalAudioTrack?
+    private var cameraWanted = false
+    private var camera: CallCamera?
+    private var scene = CallScene() {
+        didSet { if scene != oldValue { events.scene(scene) } }
+    }
+
+    /// The tracks of ours that LiveKit said it encrypts, and those of others
+    /// it decrypts, or can't.
+    private var encrypted: Set<Track.Sid> = []
+    private var decrypted: Set<Track.Sid> = []
+    private var undecipherable: Set<Track.Sid> = []
     private var closed = false
 
     /// Connection changes go one at a time.
     private var lastChange: Task<Void, Never>?
     private var changes = 0
+    private var cameraTask: Task<Void, Never>?
     private var switchTask: Task<Void, Never>?
     private var troubleTask: Task<Void, Never>?
     private var arrivalTask: Task<Void, Never>?
@@ -74,7 +112,15 @@ final class CallMediaSession {
 
     init(events: Events) {
         self.events = events
-        room = Room(roomOptions: RoomOptions(encryptionOptions: EncryptionOptions(keyProvider: keys, encryptionType: .gcm)))
+        room = Room(roomOptions: RoomOptions(
+            // Each picture comes in the size it's shown at, and only while it's shown.
+            adaptiveStream: true,
+            // Never on: see above.
+            dynacast: false,
+            // `Calls` turns the camera off when the app leaves the screen, and tells the others.
+            suspendLocalVideoTracksInBackground: false,
+            encryptionOptions: EncryptionOptions(keyProvider: keys, encryptionType: .gcm)
+        ))
         observer.session = self
         room.add(delegate: observer)
         AudioManager.shared.capturePostProcessingDelegate = gate
@@ -92,10 +138,11 @@ final class CallMediaSession {
             change { await self.connect(to: next) }
         } else {
             subscribe()
+            showPictures()
         }
     }
 
-    /// The call is answered: our microphone goes out, unless muted.
+    /// We're in the call: our microphone goes out, unless muted, and our camera, if it's on.
     func startSending() {
         guard !sending, !closed else { return }
         sending = true
@@ -104,7 +151,27 @@ final class CallMediaSession {
 
     func setMuted(_ value: Bool) {
         muted = value
-        letSoundThrough()
+        letThrough()
+    }
+
+    /// Turns our camera on or off. We see ourselves at once; the others do
+    /// once we're in the call and the picture is sure to be encrypted.
+    func setCamera(_ on: Bool) {
+        guard !closed, on != cameraWanted else { return }
+        cameraWanted = on
+        let previous = cameraTask
+        cameraTask = Task {
+            await previous?.value
+            await followCamera()
+        }
+    }
+
+    func flipCamera() {
+        guard let camera else { return }
+        Task {
+            await camera.flip()
+            if self.camera === camera { scene.isMirrored = camera.isFront }
+        }
     }
 
     func setSpeaker(_ on: Bool) {
@@ -118,8 +185,13 @@ final class CallMediaSession {
         closed = true
         gate.set(open: false)
         [switchTask, troubleTask, arrivalTask, encryptionTask].forEach { $0?.cancel() }
-        let (room, gate, lastChange) = (room, gate, lastChange)
+        let (room, gate, camera, cameraTask, lastChange) = (room, gate, camera, cameraTask, lastChange)
+        camera?.set(open: false)
+        self.camera = nil
         Task {
+            // The light goes out first.
+            await camera?.close()
+            await cameraTask?.value
             await lastChange?.value
             await room.disconnect()
             // Unless the next call has put its own there.
@@ -149,11 +221,12 @@ final class CallMediaSession {
         // Something newer is waiting its turn.
         guard connectedWith == next.token else { return }
         if room.connectionState != .disconnected {
-            gate.set(open: false)
+            hold()
             await room.disconnect()
         }
-        published = false
-        encrypted = nil
+        microphone = nil
+        encrypted = []
+        decrypted = []
         do {
             // Only people the core knows are in the call get subscribed to.
             try await room.connect(url: next.url, token: next.token, connectOptions: ConnectOptions(autoSubscribe: false))
@@ -165,12 +238,13 @@ final class CallMediaSession {
         events.connected(true)
         announceEveryone()
         subscribe()
+        showPictures()
         await publish()
     }
 
     private func lost() {
         connectedWith = nil
-        published = false
+        hold()
         events.connected(false)
         events.roomLost()
     }
@@ -179,9 +253,13 @@ final class CallMediaSession {
         for identity in room.remoteParticipants.keys { events.presence(identity.stringValue, true) }
     }
 
+    /// Whom we hear and see: those the core says are in the call, except
+    /// people we blocked.
+    private var known: Set<String> { Set((media?.others ?? []).filter { !$0.blocked }.map(\.identity)) }
+
     private func subscribe() {
-        guard let media, !closed else { return }
-        let known = Set(media.others.filter { !$0.blocked }.map(\.identity))
+        guard !closed else { return }
+        let known = known
         for (identity, participant) in room.remoteParticipants {
             for publication in participant.trackPublications.values.compactMap({ $0 as? RemoteTrackPublication }) {
                 let wanted = known.contains(identity.stringValue) && publication.encryptionType != .none
@@ -191,10 +269,28 @@ final class CallMediaSession {
         watchArrivals()
     }
 
-    /// Whether someone's sound we want isn't here.
-    private var isMissingSound: Bool {
-        guard let media else { return false }
-        let known = Set(media.others.filter { !$0.blocked }.map(\.identity))
+    /// The cameras we have, from what LiveKit has of everyone now.
+    private func showPictures() {
+        guard !closed else { return }
+        // LiveKit doesn't always say that a track went.
+        let here = Set(room.remoteParticipants.values.flatMap(\.trackPublications.keys))
+        decrypted.formIntersection(here)
+        undecipherable.formIntersection(here)
+        reportTrouble()
+        let known = known
+        var others: [String: CallPicture] = [:]
+        for (identity, participant) in room.remoteParticipants where known.contains(identity.stringValue) {
+            for publication in participant.trackPublications.values where !publication.isMuted {
+                guard let track = publication.track as? RemoteVideoTrack else { continue }
+                others[identity.stringValue] = CallPicture(track: track, isReadable: decrypted.contains(publication.sid))
+            }
+        }
+        scene.others = others
+    }
+
+    /// Whether someone's sound or picture we want isn't here.
+    private var isMissingMedia: Bool {
+        let known = known
         return room.remoteParticipants.contains { identity, participant in
             known.contains(identity.stringValue)
                 && participant.trackPublications.values.contains { $0.encryptionType != .none && $0.track == nil }
@@ -205,11 +301,11 @@ final class CallMediaSession {
     /// bringing the others' sound, and doesn't notice. A new connection does.
     private func watchArrivals() {
         arrivalTask?.cancel()
-        guard isMissingSound else { return }
+        guard isMissingMedia else { return }
         arrivalTask = Task {
             try? await Task.sleep(for: Self.arrivesWithin)
-            guard !Task.isCancelled, !closed, room.connectionState == .connected, isMissingSound else { return }
-            Self.log.warning("their sound never came: joining again")
+            guard !Task.isCancelled, !closed, room.connectionState == .connected, isMissingMedia else { return }
+            Self.log.warning("something of theirs never came: joining again")
             lost()
         }
     }
@@ -217,7 +313,7 @@ final class CallMediaSession {
     // MARK: - What LiveKit reports
 
     fileprivate func reconnecting() {
-        gate.set(open: false)
+        hold()
         events.connected(false)
     }
 
@@ -227,8 +323,9 @@ final class CallMediaSession {
         // Starting over, LiveKit says everyone left.
         announceEveryone()
         subscribe()
-        letSoundThrough()
-        if published { watchEncryption() }
+        showPictures()
+        letThrough()
+        if microphone != nil { watchEncryption() }
     }
 
     fileprivate func disconnected() {
@@ -239,32 +336,43 @@ final class CallMediaSession {
 
     fileprivate func participant(_ identity: String, isHere: Bool) {
         guard !closed else { return }
-        if !isHere {
-            undecipherable.remove(identity)
-            reportTrouble()
-        }
         events.presence(identity, isHere)
-        if isHere { subscribe() }
+        if isHere { subscribe() } else { showPictures() }
     }
 
-    fileprivate func tracksChanged() { subscribe() }
+    fileprivate func tracksChanged() {
+        subscribe()
+        showPictures()
+    }
 
-    fileprivate func encryption(of publication: TrackPublication, by identity: String?, is state: E2EEState) {
+    fileprivate func trackWent(_ sid: Track.Sid) {
+        undecipherable.remove(sid)
+        decrypted.remove(sid)
+        showPictures()
+    }
+
+    fileprivate func speaking(_ identities: Set<String>) {
+        if !closed { scene.speaking = identities }
+    }
+
+    fileprivate func encryption(of publication: TrackPublication, is state: E2EEState) {
         guard !closed else { return }
         let works = state == .ok || state == .key_ratcheted
+        let kind = publication.kind == .video ? "video" : "audio"
         if publication is LocalTrackPublication {
-            Self.log.info("sending: \(state.toString())")
-            if works { encrypted = publication.sid } else if encrypted == publication.sid { encrypted = nil }
-            letSoundThrough()
+            Self.log.notice("sending \(kind, privacy: .public): \(state.toString(), privacy: .public)")
+            if works { encrypted.insert(publication.sid) } else { encrypted.remove(publication.sid) }
+            letThrough()
             return
         }
-        Self.log.info("receiving: \(state.toString())")
-        guard let identity else { return }
+        Self.log.notice("receiving \(kind, privacy: .public): \(state.toString(), privacy: .public)")
         if works {
             (publication.track as? RemoteAudioTrack)?.volume = 1
-            undecipherable.remove(identity)
+            undecipherable.remove(publication.sid)
+            decrypted.insert(publication.sid)
+            showPictures()
         } else if state != .new {
-            undecipherable.insert(identity)
+            undecipherable.insert(publication.sid)
         }
         reportTrouble()
     }
@@ -273,7 +381,8 @@ final class CallMediaSession {
     /// someone reconnects.
     private func reportTrouble() {
         if undecipherable.isEmpty {
-            troubleTask?.cancel()
+            guard let task = troubleTask else { return }
+            task.cancel()
             troubleTask = nil
             events.trouble(false)
         } else if troubleTask == nil {
@@ -284,20 +393,61 @@ final class CallMediaSession {
         }
     }
 
+    // MARK: - Our camera
+
+    private func followCamera() async {
+        if cameraWanted, camera == nil, !closed {
+            do {
+                let new = try await CallCamera()
+                guard cameraWanted, !closed else { return await new.close() }
+                camera = new
+                scene.own = CallPicture(track: new.preview)
+                scene.isMirrored = new.isFront
+                change { await self.publish() }
+            } catch {
+                Self.log.error("couldn't open the camera: \(String(describing: error), privacy: .public)")
+                cameraFailed()
+            }
+        } else if !cameraWanted, let old = camera {
+            camera = nil
+            scene.own = nil
+            // The light goes out first.
+            await old.close()
+            change { await self.unpublish(old) }
+        }
+    }
+
+    private func unpublish(_ camera: CallCamera) async {
+        guard let publication = publication(of: camera.outgoing) else { return }
+        try? await room.localParticipant.unpublish(publication: publication)
+    }
+
+    private func cameraFailed() {
+        guard !closed else { return }
+        setCamera(false)
+        events.cameraFailed()
+    }
+
     // MARK: - Sending
 
     private func publish() async {
-        guard sending, !closed, !published, room.connectionState == .connected else { return }
-        published = true
+        guard sending, !closed, room.connectionState == .connected else { return }
+        await publishMicrophone()
+        await publishCamera()
+    }
+
+    private func publishMicrophone() async {
+        guard microphone == nil else { return }
+        let track = await LocalAudioTrack.createTrack()
+        microphone = track
         do {
-            let track = await LocalAudioTrack.createTrack()
             try await room.localParticipant.publish(
                 audioTrack: track,
                 options: AudioPublishOptions(encoding: AudioEncoding(maxBitrate: 32_000), dtx: true, red: true)
             )
             watchEncryption()
         } catch {
-            published = false
+            microphone = nil
             // A lost connection is dealt with as one.
             guard !closed, room.connectionState == .connected else { return }
             Self.log.error("couldn't send sound: \(String(describing: error))")
@@ -305,25 +455,65 @@ final class CallMediaSession {
         }
     }
 
-    private var isEncrypted: Bool {
-        guard let encrypted else { return false }
-        return room.localParticipant.localAudioTracks.first?.sid == encrypted
+    private func publishCamera() async {
+        guard !closed, let camera, publication(of: camera.outgoing) == nil else { return }
+        do {
+            try await room.localParticipant.publish(
+                videoTrack: camera.outgoing,
+                options: VideoPublishOptions(
+                    encoding: VideoParameters.presetH720_169.encoding,
+                    simulcast: true,
+                    // All are made all the time, so no more than it takes.
+                    simulcastLayers: [.presetH180_169, .presetH360_169],
+                    preferredCodec: .vp8,
+                    preferredBackupCodec: nil
+                )
+            )
+            // Turned off meanwhile.
+            guard self.camera === camera else { return await unpublish(camera) }
+            watchEncryption()
+        } catch {
+            guard !closed, room.connectionState == .connected, self.camera === camera else { return }
+            Self.log.error("couldn't send the camera: \(String(describing: error))")
+            cameraFailed()
+        }
     }
 
-    /// Opens the microphone, if its sound is sure to be encrypted.
-    private func letSoundThrough() {
-        gate.set(open: !closed && !muted && isEncrypted && room.connectionState == .connected)
+    private func publication(of track: Track) -> LocalTrackPublication? {
+        room.localParticipant.trackPublications.values.first { $0.track === track } as? LocalTrackPublication
     }
 
-    /// Without encryption, or a way to keep the microphone silent, there's no call.
+    private func isEncrypted(_ track: Track?) -> Bool {
+        guard let track, let publication = publication(of: track) else { return false }
+        return encrypted.contains(publication.sid)
+    }
+
+    /// Nothing goes out: silence, and black.
+    private func hold() {
+        gate.set(open: false)
+        camera?.set(open: false)
+    }
+
+    /// Lets our sound and picture out, if they're sure to be encrypted.
+    private func letThrough() {
+        guard !closed, room.connectionState == .connected else { return hold() }
+        gate.set(open: !muted && isEncrypted(microphone))
+        camera?.set(open: isEncrypted(camera?.outgoing))
+    }
+
+    /// Without encryption, or a way to keep the microphone silent, there's no
+    /// call; and without it for the picture, no camera.
     private func watchEncryption() {
         encryptionTask?.cancel()
         encryptionTask = Task {
             try? await Task.sleep(for: Self.encryptsWithin)
             guard !Task.isCancelled, !closed, room.connectionState == .connected else { return }
-            if !isEncrypted || !gate.works {
+            if !isEncrypted(microphone) || !gate.works {
                 Self.log.error("our sound isn't encrypted: ending the call")
                 events.cannotSend()
+            } else if let camera, publication(of: camera.outgoing) != nil, !isEncrypted(camera.outgoing) {
+                Self.log.error("our picture isn't encrypted: turning the camera off")
+                cameraFailed()
             }
         }
     }
@@ -350,7 +540,7 @@ final class CallMediaSession {
             try? await Task.sleep(for: Self.switchAfter)
             guard !Task.isCancelled else { return }
             keys.setCurrentKeyIndex(index)
-            Self.log.info("sending with key \(index)")
+            Self.log.notice("sending with key \(index)")
         }
         let before = (previous.others + [previous.me]).filter { !$0.blocked }.map(\.identity)
         Task { [weak self] in
@@ -400,12 +590,27 @@ private final class RoomObserver: NSObject, RoomDelegate, @unchecked Sendable {
     func room(_: Room, participant _: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) {
         // Not heard until its sound is known to be decrypted.
         (publication.track as? RemoteAudioTrack)?.volume = 0
+        tell { $0.tracksChanged() }
     }
 
-    func room(_ room: Room, trackPublication: TrackPublication, didUpdateE2EEState state: E2EEState) {
-        let identity = room.remoteParticipants.first { _, participant in
-            participant.trackPublications[trackPublication.sid] != nil
-        }?.key.stringValue
-        tell { $0.encryption(of: trackPublication, by: identity, is: state) }
+    func room(_: Room, participant _: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) {
+        tell { $0.trackWent(publication.sid) }
+    }
+
+    func room(_: Room, participant _: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) {
+        tell { $0.trackWent(publication.sid) }
+    }
+
+    func room(_: Room, participant _: Participant, trackPublication _: TrackPublication, didUpdateIsMuted _: Bool) {
+        tell { $0.tracksChanged() }
+    }
+
+    func room(_: Room, didUpdateSpeakingParticipants participants: [Participant]) {
+        let identities = Set(participants.compactMap { $0.identity?.stringValue })
+        tell { $0.speaking(identities) }
+    }
+
+    func room(_: Room, trackPublication: TrackPublication, didUpdateE2EEState state: E2EEState) {
+        tell { $0.encryption(of: trackPublication, is: state) }
     }
 }

@@ -58,6 +58,14 @@ internal object Glyphs {
         line("M15.5,10.5 21.5,7v10l-6,-3.5")
     }
 
+    /** arrow.triangle.2.circlepath.camera */
+    val Flip = glyph("Flip") {
+        line("M4,10.5V9.2a2,2 0 0 1 2,-2h2l1.3,-2h5.4l1.3,2h2a2,2 0 0 1 2,2v1.3")
+        line("M4,13.5v3.8a2,2 0 0 0 2,2h12a2,2 0 0 0 2,-2v-3.8")
+        line("M8.6,12.6a3.5,3.5 0 0 1 6.3,-1.2M15.4,12.9a3.5,3.5 0 0 1 -6.3,1.2")
+        line("M15.2,9.4v2.2h-2.2M8.8,16.1v-2.2h2.2")
+    }
+
     /** arrowshape.turn.up.left */
     val Reply = glyph("Reply") {
         line("M9.5,5 3.5,11l6,6v-3.6c4.4,0 7.6,1.3 10.5,4.6c-0.8,-5 -3.8,-8.6 -10.5,-9.3z")

@@ -8,17 +8,30 @@ import io.livekit.android.AudioOptions
 import io.livekit.android.ConnectOptions
 import io.livekit.android.LiveKit
 import io.livekit.android.LiveKitOverrides
+import io.livekit.android.RoomOptions
 import io.livekit.android.audio.AudioSwitchHandler
 import io.livekit.android.e2ee.E2EEManager
 import io.livekit.android.e2ee.E2EEOptions
 import io.livekit.android.e2ee.E2EEState
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
+import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.participant.AudioTrackPublishOptions
 import io.livekit.android.room.participant.LocalParticipant
+import io.livekit.android.room.participant.VideoTrackPublishOptions
+import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalTrackPublication
+import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.RemoteTrackPublication
+import io.livekit.android.room.track.RemoteVideoTrack
+import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.VideoCodec
+import io.livekit.android.room.track.VideoPreset169
+import io.livekit.android.room.track.video.CameraCapturerUtils
+import io.livekit.android.util.flow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,25 +39,45 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import livekit.org.webrtc.FrameCryptor
 import java.security.SecureRandom
 
+/** What there is to see of a call, and who's talking. */
+data class CallScene(
+    /** Our own camera, while it's on. */
+    val own: LocalVideoTrack? = null,
+    /** It faces us, so we see ourselves as in a mirror. */
+    val mirrored: Boolean = true,
+    /** The others' cameras, by their device's name in the room. */
+    val others: Map<String, RemoteVideoTrack> = emptyMap(),
+    /** Whose voice is heard, by the same names; ours too. */
+    val speaking: Set<String> = emptySet(),
+)
+
 /**
- * A call's sound: the only code that talks to LiveKit. The core says which
- * room to be in, with what keys and with whom ([update]); this connects,
- * plays the others, and sends our microphone once told to ([startSending]).
+ * A call's sound and picture: the only code that talks to LiveKit. The core
+ * says which room to be in, with what keys and with whom ([update]); this
+ * connects, plays and shows the others, and sends our microphone and camera
+ * once told to ([startSending]).
  *
  * Nothing is sent or played unencrypted. LiveKit attaches a track's
  * encryptor only after the track is connected, so the microphone is
- * published silent, and let through once its encryptor is there
- * ([letSoundThrough]); the same goes for each time LiveKit reconnects.
+ * published silent and the camera black, and let through once their
+ * encryptors are there ([letThrough]); the same goes for each time LiveKit
+ * reconnects.
  *
  * Used from the main thread.
  */
-internal class CallMediaSession(context: Context, private val events: Events) {
+internal class CallMediaSession(
+    private val context: Context,
+    private val scene: MutableStateFlow<CallScene>,
+    private val events: Events,
+) {
     interface Events {
         fun onConnected(connected: Boolean)
 
@@ -54,31 +87,37 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         /** LiveKit gave up on the room. */
         fun onRoomLost()
 
-        /** Sound from someone can't be decrypted (or can again). */
+        /** Something from someone can't be decrypted (or can again). */
         fun onTrouble(trouble: Boolean)
 
         /** Our sound can't be encrypted, so none is sent. */
         fun onCannotSend()
+
+        /** Our camera can't be used, or its picture can't be encrypted: it's off. */
+        fun onCameraFailed()
+
+        /** Sound comes from the speaker now, or no longer does. */
+        fun onSpeaker(on: Boolean)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audio = AudioSwitchHandler(context).apply {
         loggingEnabled = false
-        // Like a phone: at the ear unless something is plugged in.
-        preferredDeviceList = listOf(
-            AudioDevice.BluetoothHeadset::class.java,
-            AudioDevice.WiredHeadset::class.java,
-            AudioDevice.Earpiece::class.java,
-            AudioDevice.Speakerphone::class.java,
-        )
+        preferredDeviceList = AT_THE_EAR
+        registerAudioDeviceChangeListener { _, selected ->
+            scope.launch { events.onSpeaker(selected is AudioDevice.Speakerphone) }
+        }
     }
     private val room: Room = LiveKit.create(
         context.applicationContext,
+        // Each picture comes in the size it's shown at, and only while it's
+        // shown; and none is made in a size nobody watches.
+        options = RoomOptions(adaptiveStream = true, dynacast = true),
         overrides = LiveKitOverrides(audioOptions = AudioOptions(audioHandler = audio)),
     )
     private val keys = CallKeys()
 
-    /** One connection change at a time. */
+    /** One change to the connection, or to what we publish, at a time. */
     private val connecting = Mutex()
     private var media: CallMedia? = null
 
@@ -87,7 +126,11 @@ internal class CallMediaSession(context: Context, private val events: Events) {
     private var sending = false
     private var muted = false
     private var microphone: LocalAudioTrack? = null
+    private var camera: LocalVideoTrack? = null
+    private var cameraJob: Job? = null
     private var switchJob: Job? = null
+
+    /** Tracks that can't be decrypted, by LiveKit's id for them. */
     private val undecipherable = mutableSetOf<String>()
     private var troubleJob: Job? = null
     private var arrivalJob: Job? = null
@@ -111,10 +154,11 @@ internal class CallMediaSession(context: Context, private val events: Events) {
             scope.launch { connect(next) }
         } else {
             subscribe()
+            showPictures()
         }
     }
 
-    /** The call is answered: our microphone goes out, unless muted. */
+    /** We're in the call: our microphone goes out, unless muted, and our camera, if it's on. */
     fun startSending() {
         if (sending || closed) return
         sending = true
@@ -124,21 +168,100 @@ internal class CallMediaSession(context: Context, private val events: Events) {
 
     fun setMuted(value: Boolean) {
         muted = value
-        letSoundThrough()
+        letThrough()
     }
 
+    /** Sound from the speaker, or not: what someone chose. */
     fun setSpeaker(on: Boolean) {
-        val speaker = audio.availableAudioDevices.firstOrNull { it is AudioDevice.Speakerphone }
-        audio.selectDevice(if (on) speaker else null)
+        val devices = audio.availableAudioDevices
+        audio.selectDevice(if (on) devices.firstOrNull { it is AudioDevice.Speakerphone } else devices.firstOrNull { it !is AudioDevice.Speakerphone })
+    }
+
+    /** Where sound goes until someone chooses: out loud for video, at the ear for a voice call. A headset comes first either way. */
+    fun setOutLoud(on: Boolean) {
+        val wanted = if (on) OUT_LOUD else AT_THE_EAR
+        if (audio.preferredDeviceList != wanted) audio.preferredDeviceList = wanted
+    }
+
+    /** Gets a view ready to show pictures of this call. */
+    fun prepare(view: TextureViewRenderer) {
+        if (!closed) room.initVideoRenderer(view)
     }
 
     fun close() {
         if (closed) return
         closed = true
         scope.cancel()
-        microphone?.enabled = false
+        hold()
+        camera?.let(::takeDown)
+        camera = null
+        scene.value = CallScene()
         room.disconnect()
         room.release()
+    }
+
+    // ---- our camera ----
+
+    /** Whether there's a camera on the back as well. */
+    val canFlip: Boolean by lazy {
+        runCatching { CameraCapturerUtils.createCameraEnumerator(context).deviceNames.size > 1 }.getOrDefault(false)
+    }
+
+    /**
+     * Turns our camera on or off. We see ourselves at once; the others do
+     * once we're in the call and the picture is sure to be encrypted.
+     */
+    fun setCamera(on: Boolean) {
+        if (closed || on == (camera != null)) return
+        if (!on) {
+            val track = camera ?: return
+            forgetCamera()
+            scope.launch { connecting.withLock { takeDown(track) } }
+            return
+        }
+        val track = openCamera() ?: return events.onCameraFailed()
+        camera = track
+        cameraJob = scope.launch {
+            track::options.flow.collect { options -> scene.update { it.copy(mirrored = options.position != CameraPosition.BACK) } }
+        }
+        scene.update { it.copy(own = track) }
+        publishSoon()
+    }
+
+    fun flipCamera() {
+        val track = camera ?: return
+        track.switchCamera(position = if (track.options.position == CameraPosition.BACK) CameraPosition.FRONT else CameraPosition.BACK)
+    }
+
+    private fun openCamera(): LocalVideoTrack? = try {
+        val options = LocalVideoTrackOptions(position = CameraPosition.FRONT, captureParams = VideoPreset169.H720.capture)
+        room.localParticipant.createVideoTrack("camera", options).apply {
+            // Black for the others until letThrough(); we see it all the same.
+            enabled = false
+            startCapture()
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "couldn't open the camera", e)
+        null
+    } catch (e: NotImplementedError) {
+        null // how LiveKit says there's no camera
+    }
+
+    private fun forgetCamera() {
+        camera = null
+        cameraJob?.cancel()
+        scene.update { it.copy(own = null) }
+    }
+
+    private fun takeDown(track: LocalVideoTrack) {
+        try {
+            track.enabled = false
+            room.localParticipant.unpublishTrack(track)
+            track.stop()
+            track.dispose()
+        } catch (e: IllegalStateException) {
+            Log.i(TAG, "the camera was gone already")
+        }
     }
 
     // ---- connecting ----
@@ -146,7 +269,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
     private suspend fun connect(to: CallMedia) = connecting.withLock {
         if (closed || connectedWith != to.token) return@withLock
         if (room.state != Room.State.DISCONNECTED) {
-            silence()
+            hold()
             room.disconnect()
             microphone = null
         }
@@ -169,6 +292,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         events.onConnected(true)
         room.remoteParticipants.keys.forEach { events.onPresence(it.value, true) }
         subscribe()
+        showPictures()
         publishSoon()
     }
 
@@ -176,14 +300,14 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         scope.launch {
             connecting.withLock {
                 publish()
-                noticeLoss()
+                if (sending) noticeLoss()
             }
         }
     }
 
     /** Losing the room while [connecting] was held went unnoticed by [onEvent]. */
     private fun noticeLoss() {
-        if (closed || room.state != Room.State.DISCONNECTED) return
+        if (closed || connectedWith == null || room.state != Room.State.DISCONNECTED) return
         events.onConnected(false)
         events.onRoomLost()
     }
@@ -195,16 +319,27 @@ internal class CallMediaSession(context: Context, private val events: Events) {
                 event.participant.identity?.let { events.onPresence(it.value, true) }
                 subscribe()
             }
-            is RoomEvent.ParticipantDisconnected -> event.participant.identity?.let {
-                undecipherable.remove(it.value)
-                events.onPresence(it.value, false)
+            is RoomEvent.ParticipantDisconnected -> {
+                event.participant.identity?.let { events.onPresence(it.value, false) }
+                undecipherable.removeAll(event.participant.trackPublications.keys)
                 reportTrouble()
+                showPictures()
             }
-            is RoomEvent.TrackPublished -> if (event.participant is LocalParticipant) letSoundThrough() else subscribe()
-            // LiveKit may publish our track afresh, again without its
-            // encryptor at first.
+            is RoomEvent.TrackPublished -> if (event.participant is LocalParticipant) letThrough() else subscribe()
+            is RoomEvent.TrackUnpublished -> {
+                undecipherable.remove(event.publication.sid)
+                reportTrouble()
+                showPictures()
+            }
+            is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted -> showPictures()
+            is RoomEvent.ActiveSpeakersChanged -> {
+                val speaking = event.speakers.mapNotNull { it.identity?.value }.toSet()
+                scene.update { it.copy(speaking = speaking) }
+            }
+            // LiveKit may publish our tracks afresh, again without their
+            // encryptors at first.
             is RoomEvent.Reconnecting -> {
-                silence()
+                hold()
                 events.onConnected(false)
             }
             is RoomEvent.Reconnected -> {
@@ -212,7 +347,8 @@ internal class CallMediaSession(context: Context, private val events: Events) {
                 // Starting over, LiveKit says everyone left.
                 room.remoteParticipants.keys.forEach { events.onPresence(it.value, true) }
                 subscribe()
-                letSoundThrough()
+                showPictures()
+                letThrough()
             }
             is RoomEvent.Disconnected -> if (!closed && !connecting.isLocked) {
                 events.onConnected(false)
@@ -224,12 +360,12 @@ internal class CallMediaSession(context: Context, private val events: Events) {
     }
 
     private fun onEncryptionState(event: RoomEvent.TrackE2EEStateEvent) {
-        val who = event.participant.identity?.value ?: return
-        Log.i(TAG, "${if (event.participant is LocalParticipant) "sending" else "receiving"}: ${event.state}")
+        val kind = event.publication.kind.name.lowercase()
+        Log.i(TAG, "${if (event.participant is LocalParticipant) "sending" else "receiving"} $kind: ${event.state}")
         if (event.participant is LocalParticipant) return
         when (event.state) {
-            E2EEState.OK, E2EEState.NEW, E2EEState.KEY_RATCHETED -> undecipherable.remove(who)
-            else -> undecipherable.add(who)
+            E2EEState.OK, E2EEState.NEW, E2EEState.KEY_RATCHETED -> undecipherable.remove(event.publication.sid)
+            else -> undecipherable.add(event.publication.sid)
         }
         reportTrouble()
     }
@@ -251,8 +387,11 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         }
     }
 
+    /** Whom we hear and see: those the core says are in the call, except people we blocked. */
+    private fun known(): Set<String> = media?.others.orEmpty().filterNot { it.blocked }.map { it.identity }.toSet()
+
     private fun subscribe() {
-        val known = media?.others.orEmpty().filterNot { it.blocked }.map { it.identity }.toSet()
+        val known = known()
         for ((identity, participant) in room.remoteParticipants) {
             val wanted = identity.value in known
             for (publication in participant.trackPublications.values) {
@@ -263,8 +402,21 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         watchArrivals()
     }
 
-    /** Whether someone's sound we asked for isn't here. */
-    private fun isMissingSound(): Boolean = room.remoteParticipants.values.any { participant ->
+    /** The cameras we have, from what LiveKit has of everyone now. */
+    private fun showPictures() {
+        val known = known()
+        val cameras = buildMap {
+            for ((identity, participant) in room.remoteParticipants) {
+                if (identity.value !in known) continue
+                val on = participant.trackPublications.values.firstOrNull { it.track is RemoteVideoTrack && !it.muted } ?: continue
+                put(identity.value, on.track as RemoteVideoTrack)
+            }
+        }
+        scene.update { it.copy(others = cameras) }
+    }
+
+    /** Whether someone's sound or picture we asked for isn't here. */
+    private fun isMissingMedia(): Boolean = room.remoteParticipants.values.any { participant ->
         participant.trackPublications.values.any { it is RemoteTrackPublication && it.isDesired && it.track == null }
     }
 
@@ -274,11 +426,11 @@ internal class CallMediaSession(context: Context, private val events: Events) {
      */
     private fun watchArrivals() {
         arrivalJob?.cancel()
-        if (!isMissingSound()) return
+        if (!isMissingMedia()) return
         arrivalJob = scope.launch {
             delay(ARRIVES_WITHIN_MS)
-            if (closed || room.state != Room.State.CONNECTED || !isMissingSound()) return@launch
-            Log.w(TAG, "their sound never came: joining again")
+            if (closed || room.state != Room.State.CONNECTED || !isMissingMedia()) return@launch
+            Log.w(TAG, "something of theirs never came: joining again")
             events.onConnected(false)
             events.onRoomLost()
         }
@@ -287,7 +439,13 @@ internal class CallMediaSession(context: Context, private val events: Events) {
     // ---- sending ----
 
     private suspend fun publish() {
-        if (!sending || closed || microphone != null || room.state != Room.State.CONNECTED) return
+        if (!sending || closed || room.state != Room.State.CONNECTED) return
+        publishMicrophone()
+        publishCamera()
+    }
+
+    private suspend fun publishMicrophone() {
+        if (microphone != null) return
         try {
             val track = room.localParticipant.createAudioTrack("microphone")
             track.enabled = false
@@ -296,13 +454,8 @@ internal class CallMediaSession(context: Context, private val events: Events) {
                 track,
                 AudioTrackPublishOptions(audioBitrate = SPEECH_BITS_PER_SECOND, dtx = true, red = true),
             )
-            if (!published) {
-                microphone = null
-                events.onCannotSend()
-                return
-            }
-            letSoundThrough()
-            if (encryptor(track) == null) {
+            letThrough()
+            if (!published || encryptor(track) == null) {
                 room.localParticipant.unpublishTrack(track)
                 microphone = null
                 events.onCannotSend()
@@ -316,33 +469,77 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         }
     }
 
-    private fun silence() {
-        microphone?.enabled = false
+    private suspend fun publishCamera() {
+        val track = camera ?: return
+        if (publication(track) != null) return
+        val published = try {
+            room.localParticipant.publishVideoTrack(
+                track,
+                VideoTrackPublishOptions(
+                    videoEncoding = VideoPreset169.H720.encoding,
+                    simulcast = true,
+                    videoCodec = VideoCodec.VP8.codecName,
+                    backupCodec = null,
+                    source = Track.Source.CAMERA,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "couldn't send the camera", e)
+            false
+        }
+        // Turned off meanwhile: that takes it down.
+        if (track !== camera || closed) return
+        letThrough()
+        // Losing the connection is dealt with as such.
+        if (room.state != Room.State.CONNECTED || (published && isEncrypted(track))) return
+        forgetCamera()
+        takeDown(track)
+        events.onCameraFailed()
     }
 
-    /** Opens the microphone, if its sound is sure to be encrypted. */
-    private fun letSoundThrough() {
-        val track = microphone ?: return
-        track.enabled = try {
-            val encryptor = encryptor(track)
-            encryptor?.keyIndex = keys.sendingIndex
-            !muted && encryptor?.isEnabled == true
-        } catch (e: IllegalStateException) {
-            false // just thrown away, as LiveKit reconnects
-        }
+    /** Nothing goes out: silence, and black. */
+    private fun hold() {
+        microphone?.enabled = false
+        camera?.enabled = false
     }
+
+    /** Lets our sound and picture out, if they're sure to be encrypted. */
+    private fun letThrough() {
+        microphone?.let { it.enabled = isEncrypted(it) && !muted }
+        camera?.let { it.enabled = isEncrypted(it) }
+    }
+
+    /** Whether all that leaves of a track is encrypted, with the key we send with now. */
+    private fun isEncrypted(track: Track): Boolean = try {
+        val encryptor = encryptor(track)
+        encryptor?.keyIndex = keys.sendingIndex
+        encryptor?.isEnabled == true && !hasSecondFormat(track)
+    } catch (e: IllegalStateException) {
+        false // just thrown away, as LiveKit reconnects
+    }
+
+    /**
+     * LiveKit can send a camera in a second format as well. Ours goes out in
+     * one only, so that what's checked here is all that leaves.
+     */
+    private fun hasSecondFormat(track: Track): Boolean =
+        (publication(track)?.options as? VideoTrackPublishOptions)?.backupCodec != null
+
+    private fun publication(track: Track): LocalTrackPublication? =
+        room.localParticipant.trackPublications.values.firstOrNull { it.track === track } as? LocalTrackPublication
 
     /**
      * What encrypts a track of ours, as it's published now. LiveKit keeps
      * these to itself, and has no other way to change the key a track is
      * sent with.
      */
-    private fun encryptor(track: LocalAudioTrack): FrameCryptor? {
+    private fun encryptor(track: Track): FrameCryptor? {
         val manager = room.e2eeManager ?: return null
-        val own = room.localParticipant
-        val published = own.trackPublications.values.firstOrNull { it.track === track } ?: return null
+        val published = publication(track) ?: return null
         return try {
-            (CRYPTORS.get(manager) as Map<*, *>)[published.sid to own.identity] as FrameCryptor?
+            (CRYPTORS.get(manager) as Map<*, *>)[published.sid to room.localParticipant.identity] as FrameCryptor?
         } catch (e: Exception) {
             Log.w(TAG, "can't get at LiveKit's encryptors", e)
             null
@@ -363,7 +560,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         if (old == null || previous.me.identity != next.me.identity) {
             switchJob?.cancel()
             keys.sendingIndex = index
-            letSoundThrough()
+            letThrough()
             return
         }
         if (old == index) return
@@ -372,7 +569,7 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         switchJob = scope.launch {
             delay(SWITCH_AFTER_MS)
             keys.sendingIndex = index
-            letSoundThrough()
+            letThrough()
             Log.i(TAG, "sending with key $index")
         }
         scope.launch {
@@ -394,6 +591,22 @@ internal class CallMediaSession(context: Context, private val events: Events) {
         const val FORGET_AFTER_MS = 5_000L
         const val TROUBLE_AFTER_MS = 5_000L
         const val ARRIVES_WITHIN_MS = 8_000L
+
+        /** Like a phone: at the ear, unless something is plugged in. */
+        val AT_THE_EAR = listOf(
+            AudioDevice.BluetoothHeadset::class.java,
+            AudioDevice.WiredHeadset::class.java,
+            AudioDevice.Earpiece::class.java,
+            AudioDevice.Speakerphone::class.java,
+        )
+
+        /** With the phone held out in front. */
+        val OUT_LOUD = listOf(
+            AudioDevice.BluetoothHeadset::class.java,
+            AudioDevice.WiredHeadset::class.java,
+            AudioDevice.Speakerphone::class.java,
+            AudioDevice.Earpiece::class.java,
+        )
 
         /** Checked with the LiveKit version in libs.versions.toml; look again when it changes. */
         val CRYPTORS: java.lang.reflect.Field by lazy {

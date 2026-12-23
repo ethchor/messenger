@@ -586,6 +586,9 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
     }
     val t = tones()
     val unread = conversation.unread > 0u
+    val callsElsewhere by com.qwantarc.messenger.calls.Calls.elsewhere.collectAsStateWithLifecycle()
+    // A locked chat keeps this to itself too.
+    val callGoingOn = !conversation.locked && callsElsewhere[conversation.id]?.state == com.qwantarc.messenger.core.CallState.OPEN
     Row(
         Modifier
             .fillMaxWidth()
@@ -634,12 +637,16 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 24.dp)) {
+                if (callGoingOn) {
+                    Icon(Glyphs.Phone, contentDescription = null, tint = t.typing, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
-                    preview,
+                    if (callGoingOn) "Call going on: tap to join" else preview,
                     fontSize = 15.sp,
-                    fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
-                    fontStyle = if (lastMessage == null) FontStyle.Italic else FontStyle.Normal,
-                    color = if (unread) t.text else t.secondary,
+                    fontWeight = if (unread || callGoingOn) FontWeight.SemiBold else FontWeight.Normal,
+                    fontStyle = if (lastMessage == null && !callGoingOn) FontStyle.Italic else FontStyle.Normal,
+                    color = if (callGoingOn) t.typing else if (unread) t.text else t.secondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),

@@ -282,6 +282,14 @@ enum Command {
     Answer,
     /// Hang up, or decline the call that's ringing.
     HangUp,
+    /// On a call, say whether your microphone is off and your camera on, as an
+    /// app would. Nothing is sent: it only shows on the others' screens.
+    Sending {
+        #[arg(long)]
+        muted: bool,
+        #[arg(long)]
+        camera: bool,
+    },
     /// Keep syncing and print new messages as they arrive.
     Watch,
 }
@@ -739,10 +747,11 @@ fn main() -> Result<()> {
         }
         Command::HangUp => {
             client.sync(0)?;
-            let on = |c: &&CallView| !matches!(c.state, CallState::Open | CallState::Elsewhere | CallState::Ended);
-            let calls = client.calls()?;
-            let Some(call) = calls.iter().find(on) else { bail!("not on a call") };
-            client.end_call(&call.id)?;
+            client.end_call(&call_we_are_on(&client)?.id)?;
+        }
+        Command::Sending { muted, camera } => {
+            client.sync(0)?;
+            client.set_call_sending(&call_we_are_on(&client)?.id, muted, camera)?;
         }
         Command::Watch => watch(&client)?,
     }
@@ -879,6 +888,11 @@ fn print_message(m: &MessageView) {
     }
 }
 
+fn call_we_are_on(client: &Client) -> Result<CallView> {
+    let on = |c: &CallView| !matches!(c.state, CallState::Open | CallState::Elsewhere | CallState::Ended);
+    client.calls()?.into_iter().find(on).context("not on a call")
+}
+
 fn print_call(client: &Client, call: &CallView) -> Result<()> {
     let title = client.conversation(&call.conversation_id)?.title;
     let kind = if call.video { "video call" } else { "call" };
@@ -887,7 +901,16 @@ fn print_call(client: &Client, call: &CallView) -> Result<()> {
         print!(" ({reason:?})");
     }
     if call.state == CallState::Active {
-        let people: Vec<_> = call.media.iter().flat_map(|m| &m.others).map(|p| p.username.as_str()).collect();
+        let people: Vec<_> = call
+            .media
+            .iter()
+            .flat_map(|m| &m.others)
+            .map(|p| {
+                let muted = if p.muted { " (muted)" } else { "" };
+                let camera = if p.camera { " (camera on)" } else { "" };
+                format!("{}{muted}{camera}", p.username)
+            })
+            .collect();
         print!(", with {}  check {}", people.join(", "), client.call_check(&call.id)?.code);
     }
     println!();
