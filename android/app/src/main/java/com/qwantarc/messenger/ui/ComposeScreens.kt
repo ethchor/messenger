@@ -139,12 +139,12 @@ fun ScreenHeader(title: String, onBack: () -> Unit, trailing: @Composable () -> 
     }
 }
 
-/** The search field of the compose screens. */
+/** The search field of the compose screens. [outer] is the room on either side of it. */
 @Composable
-fun ComposeSearchField(value: String, onValueChange: (String) -> Unit, placeholder: String = "Search or type a @username") {
+fun ComposeSearchField(value: String, onValueChange: (String) -> Unit, placeholder: String = "Search or type a @username", outer: Dp = 16.dp) {
     val t = tones()
     Row(
-        Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(46.dp).clip(CircleShape).background(t.surface)
+        Modifier.padding(horizontal = outer).fillMaxWidth().height(46.dp).clip(CircleShape).background(t.surface)
             .border(1.5.dp, t.line, CircleShape).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

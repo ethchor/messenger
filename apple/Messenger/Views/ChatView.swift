@@ -925,6 +925,8 @@ struct MessageRow: View {
     private var footer: some View {
         HStack(spacing: 4) {
             if message.edited && !message.deleted { Text("edited") }
+            // Written by Claude for its sender (docs/TEAMS.md).
+            if let via = message.via, !message.deleted { Text("with \(via)") }
             if message.outgoing && message.status == .failed {
                 Text("Couldn't send. Tap to retry").foregroundStyle(Color(rgb: 0xFF8A7A)).fontWeight(.semibold)
             } else if message.outgoing && message.status == .sending && !model.isOnline {
