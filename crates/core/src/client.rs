@@ -20,7 +20,10 @@ use messenger_protocol::{
     auth::{new_recovery_key_payload, recover_payload, register_payload},
     invite::normalize_invite,
     normalize_username, padding,
-    v1::{content::Body, group_meta::Kind, receipt, Content, Delete, Edit, GroupMeta, Reaction, Receipt, Text, Typing},
+    v1::{
+        content::Body, group_meta::Kind, receipt, Content, Delete, Edit, GroupMeta, MemberIdentity, Reaction, Receipt,
+        Text, Typing,
+    },
     CONTENT_ID_LEN, MAX_TEXT_BYTES, RESERVED_USERNAMES,
 };
 use openmls_basic_credential::SignatureKeyPair;
@@ -131,6 +134,21 @@ pub(crate) struct Ctx<'a> {
     pub fault: Option<&'a str>,
     /// The time for calls: they ring, and change keys, by the clock.
     pub now: i64,
+}
+
+impl Ctx<'_> {
+    /// Whether a member is one of our own devices. Anyone can write our
+    /// account's id in a credential; only our account key can vouch for a
+    /// device.
+    pub fn is_ours(&self, identity: &MemberIdentity, signature_key: &[u8]) -> bool {
+        let account_key = match &self.account.device {
+            Some(device) => device.account_key.as_slice(),
+            None => self.signer.public(),
+        };
+        identity.account_id == self.account.account_id
+            && keys::member_is_valid(identity, signature_key)
+            && keys::account_key_of(identity, signature_key) == account_key
+    }
 }
 
 /// A group change that is retried in the next epoch if another member's

@@ -100,14 +100,13 @@ impl Client {
     /// A device whose app was just updated, or that was just linked, asks
     /// the others once for the settings it hasn't heard of.
     pub(crate) fn ask_for_settings(&self) -> Result<()> {
-        {
-            let state = self.lock()?;
-            let asked = store::meta_get_bool(&state.conn, meta_key::SETTINGS_ASKED, false)?;
-            if asked || sync::device_group(&state.conn)?.is_none() {
-                return Ok(());
-            }
+        if store::meta_get_bool(&self.lock()?.conn, meta_key::SETTINGS_ASKED, false)? {
+            return Ok(());
         }
         self.with_tx(|ctx| {
+            if sync::device_group(ctx)?.is_none() {
+                return Ok(());
+            }
             store::meta_set_bool(ctx.conn, meta_key::SETTINGS_ASKED, true)?;
             sync::queue_sync(ctx, DeviceSync { wants_settings: true, ..Default::default() }).map(|_| ())
         })
