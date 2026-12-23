@@ -124,6 +124,30 @@ pub struct LinkedDevice {
     pub this_device: bool,
 }
 
+/// Claude on one of the person's computers, reading and maybe writing in the
+/// chats they picked for it, for Settings → Linked devices.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Connector {
+    /// What `set_connector` and `remove_connector` take.
+    pub id: String,
+    /// What it's called: "Claude on Maya's MacBook".
+    pub name: String,
+    pub may_send: bool,
+    /// Ids of the chats it may see.
+    pub chats: Vec<String>,
+    pub added_at_ms: i64,
+    /// It has been heard from. Before that it's still being connected.
+    pub connected: bool,
+}
+
+/// What the code on a computer asks for.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ConnectRequest {
+    /// The name it gave itself.
+    pub name: String,
+    pub made_at_ms: i64,
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct SyncReport {
     pub new_messages: u32,
@@ -616,6 +640,9 @@ pub struct MessageView {
     pub vanish: bool,
     /// A copy of a message from another chat: shown as "Forwarded".
     pub forwarded: bool,
+    /// What its sender wrote it with, such as "Claude": shown as "with
+    /// Claude" next to the time.
+    pub via: Option<String>,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -775,6 +802,7 @@ impl From<core::MessageView> for MessageView {
             attachments: m.attachments.into_iter().map(Into::into).collect(),
             vanish: m.vanish,
             forwarded: m.forwarded,
+            via: m.via,
             thread: m.thread.map(|t| ThreadSummary {
                 reply_count: t.reply_count,
                 unread_count: t.unread_count,
@@ -877,6 +905,63 @@ impl MessengerClient {
     /// Signs another device out and takes it out of every chat.
     pub fn remove_device(&self, device_id: String) -> Result<()> {
         Ok(self.inner.remove_device(&device_id)?)
+    }
+
+    // ---- Claude on a computer (docs/TEAMS.md) ----
+
+    /// What the code shown on a computer asks for, before approving it. Fails
+    /// if it's no longer good, or comes from another server.
+    pub fn connector_request(&self, code: String) -> Result<ConnectRequest> {
+        let request = self.inner.connector_request(&code)?;
+        Ok(ConnectRequest { name: request.name, made_at_ms: request.made_at_ms })
+    }
+
+    /// The chats that can be picked for Claude, the latest active first. Not
+    /// locked ones, nor ones in vanish mode.
+    pub fn chats_for_connector(&self) -> Result<Vec<ConversationSummary>> {
+        Ok(self.inner.chats_for_connector()?.into_iter().map(Into::into).collect())
+    }
+
+    /// Lets the computer that shows `code` into `chats`: to write there too,
+    /// with `may_send`, and with the messages from before, with
+    /// `with_earlier`. The chats open for it over the next few syncs, so keep
+    /// the app open for a moment. Returns the connector's id.
+    pub fn approve_connector(
+        &self,
+        code: String,
+        chats: Vec<String>,
+        may_send: bool,
+        with_earlier: bool,
+    ) -> Result<String> {
+        Ok(self.inner.approve_connector(&code, &chats, may_send, with_earlier)?)
+    }
+
+    pub fn connectors(&self) -> Result<Vec<Connector>> {
+        Ok(self
+            .inner
+            .connectors()?
+            .into_iter()
+            .map(|c| Connector {
+                id: c.id,
+                name: c.name,
+                may_send: c.may_send,
+                chats: c.chats,
+                added_at_ms: c.added_at_ms,
+                connected: c.connected,
+            })
+            .collect())
+    }
+
+    /// Changes which chats a connector sees and whether it may write. A chat
+    /// that's no longer in `chats` is erased from its computer.
+    pub fn set_connector(&self, id: String, chats: Vec<String>, may_send: bool, with_earlier: bool) -> Result<()> {
+        Ok(self.inner.set_connector(&id, &chats, may_send, with_earlier)?)
+    }
+
+    /// Ends a connection. What it had is erased there once that computer is
+    /// online.
+    pub fn remove_connector(&self, id: String) -> Result<()> {
+        Ok(self.inner.remove_connector(&id)?)
     }
 
     /// For a lost or stolen device: a new account key on this device, with
@@ -1478,6 +1563,24 @@ pub fn muted_forever() -> i64 {
 #[uniffi::export]
 pub fn normalize_invite(text: String) -> Option<String> {
     core::normalize_invite(&text)
+}
+
+/// Whether `text` is the code that connects Claude, not one that links a
+/// device.
+#[uniffi::export]
+pub fn is_connector_code(text: String) -> bool {
+    core::is_connector_code(&text)
+}
+
+/// Most chats one connector may see, and most connectors an account has.
+#[uniffi::export]
+pub fn max_connector_chats() -> u32 {
+    core::MAX_CONNECTOR_CHATS as u32
+}
+
+#[uniffi::export]
+pub fn max_connectors() -> u32 {
+    core::MAX_CONNECTORS as u32
 }
 
 #[uniffi::export]

@@ -11,6 +11,7 @@ Status: **built** (8 November 2026, pull requests #27 and #29), as approved: his
 - **Settings → Linked devices** lists them, with when each was last active, and removes any of them, including a lost one.
 - Your contacts' safety number for you doesn't change when you add or remove a device.
 - The recovery key stays the way back in if you lose every device.
+- Claude on a computer is on the same page of the app, but isn't one of the five, and gets much less: only the chats you pick ([CONNECT-CLAUDE.md](CONNECT-CLAUDE.md)).
 
 ## How it works today
 

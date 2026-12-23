@@ -2,7 +2,7 @@
 
 use ed25519_dalek::{Signer as _, SigningKey};
 use hkdf::Hkdf;
-use messenger_protocol::{v1::MemberIdentity, GROUP_META_EXTENSION_TYPE};
+use messenger_protocol::{v1::MemberIdentity, DEVICE_ID_LEN, GROUP_META_EXTENSION_TYPE};
 use openmls::prelude::{
     BasicCredential, Capabilities, Ciphersuite, Credential, CredentialType, CredentialWithKey, ExtensionType,
     KeyPackage, Lifetime,
@@ -10,7 +10,7 @@ use openmls::prelude::{
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_traits::{signatures::Signer, OpenMlsProvider};
 use prost::Message;
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use tls_codec::Serialize as _;
 
 use crate::{error::mls, Error, Result};
@@ -168,6 +168,19 @@ pub fn member_is_valid(identity: &MemberIdentity, signature_key: &[u8]) -> bool 
     verify(&identity.account_key, &payload, &identity.certificate)
 }
 
+/// The device id of the connector with this key (see connector.rs). The
+/// account key signs a device's id with the rest, so a connector can't pass
+/// for a phone or a computer: anyone can tell by looking.
+pub fn connector_id(device_key: &[u8]) -> Vec<u8> {
+    let hash = Sha256::new().chain_update(b"messenger connector v1").chain_update(device_key).finalize();
+    hash[..DEVICE_ID_LEN].to_vec()
+}
+
+/// Whether a member is a connector.
+pub fn is_connector(identity: &MemberIdentity, signature_key: &[u8]) -> bool {
+    identity.device_id == connector_id(signature_key)
+}
+
 /// The key a member's safety number is made from: its account key.
 pub fn account_key_of(identity: &MemberIdentity, signature_key: &[u8]) -> Vec<u8> {
     if identity.account_key.is_empty() {
@@ -219,18 +232,29 @@ pub fn generate_key_packages<P: OpenMlsProvider>(
     last_resort: bool,
 ) -> Result<KeyPackageBatch> {
     let build = |last_resort: bool| -> Result<Vec<u8>> {
-        let mut builder = KeyPackage::builder()
-            .leaf_node_capabilities(capabilities())
-            .key_package_lifetime(Lifetime::new(KEY_PACKAGE_LIFETIME_SECS));
-        if last_resort {
-            builder = builder.mark_as_last_resort();
-        }
-        let bundle = builder.build(CIPHERSUITE, provider, signer, credential.clone()).map_err(mls)?;
-        bundle.key_package().tls_serialize_detached().map_err(mls)
+        key_package(provider, signer, credential, last_resort)?.tls_serialize_detached().map_err(mls)
     };
     let regular = (0..count).map(|_| build(false)).collect::<Result<Vec<_>>>()?;
     let last = if last_resort { Some(build(true)?) } else { None };
     Ok((regular, last))
+}
+
+/// Makes one key package; its private key goes into the provider's storage.
+/// A last-resort one can be used more than once, until it's deleted there.
+pub fn key_package<P: OpenMlsProvider>(
+    provider: &P,
+    signer: &SignatureKeyPair,
+    credential: &CredentialWithKey,
+    last_resort: bool,
+) -> Result<KeyPackage> {
+    let mut builder = KeyPackage::builder()
+        .leaf_node_capabilities(capabilities())
+        .key_package_lifetime(Lifetime::new(KEY_PACKAGE_LIFETIME_SECS));
+    if last_resort {
+        builder = builder.mark_as_last_resort();
+    }
+    let bundle = builder.build(CIPHERSUITE, provider, signer, credential.clone()).map_err(mls)?;
+    Ok(bundle.key_package().clone())
 }
 
 #[cfg(test)]

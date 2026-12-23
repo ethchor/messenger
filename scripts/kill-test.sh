@@ -13,7 +13,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PORT="${PORT:-18080}"
 URL="http://127.0.0.1:${PORT}"
 
-cargo build --quiet --manifest-path "$ROOT/Cargo.toml" -p messenger-server -p messenger-cli
+cargo build --quiet --manifest-path "$ROOT/Cargo.toml" -p messenger-server
+cargo build --quiet --manifest-path "$ROOT/Cargo.toml" -p messenger-cli --features fault-injection
 BIN="$ROOT/target/debug"
 
 WORK="$(mktemp -d)"

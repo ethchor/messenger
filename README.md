@@ -2,7 +2,7 @@
 
 An end-to-end encrypted messenger for a small circle: you, your partner, your friends, and later a work space. Every conversation is an MLS group (RFC 9420) on the X-Wing hybrid post-quantum ciphersuite. The server only relays ciphertext between mailboxes it can't link together.
 
-One Rust core runs on every platform. Native apps sit on top of it: SwiftUI for iPhone and Mac (iOS 17, macOS 14), Jetpack Compose for Android (8.0 and later), and a command-line client for development and tests.
+One Rust core runs on every platform. Native apps sit on top of it: SwiftUI for iPhone and Mac (iOS 17, macOS 14), Jetpack Compose for Android (8.0 and later), and a command-line client for development, tests, and [letting Claude into the chats you pick](docs/CONNECT-CLAUDE.md).
 
 - [What works](#what-works)
 - [How it fits together](#how-it-fits-together): the pieces, the code, identity, sending, ordering, adding people, crash safety, files, notifications, location, what the server learns, the API
@@ -56,7 +56,7 @@ flowchart TB
         apple["iPhone and Mac app<br/>SwiftUI"] --> ffi
         android["Android app<br/>Jetpack Compose"] --> ffi
         ffi["messenger-ffi<br/>UniFFI bindings<br/>for Swift and Kotlin"] --> core
-        cli["messenger-cli<br/>for development<br/>and tests"] --> core
+        cli["messenger-cli<br/>for development, tests<br/>and Claude"] --> core
         core["messenger-core<br/>OpenMLS on libcrux<br/>SQLite store, outbox, sync<br/>read models"]
     end
     core <-->|"HTTPS and JSON,<br/>signed requests"| server["messenger-server<br/>accounts and key packages<br/>ordered mailboxes<br/>encrypted files"]
@@ -86,7 +86,7 @@ flowchart TB
 | `crates/core` | Client core: MLS (OpenMLS + libcrux), SQLite store, outbox, sync, read models, files, location, push, crash recovery |
 | `crates/ffi` | UniFFI bindings, the only API the apps see |
 | `crates/server` | Mailbox server: accounts, key package directory, ordered mailboxes, encrypted files, push |
-| `crates/cli` | Command-line client for development and tests |
+| `crates/cli` | Command-line client for development and tests, and the connector Claude's apps run (`messenger mcp`) |
 | `apple/` | Xcode project: one SwiftUI app for iPhone and Mac (`Messenger/Core` for the bindings and platform services, `Messenger/Views` for the screens), plus a notification extension |
 | `android/` | Gradle project: the Compose app (`app`) and the core as an Android library (`core`) |
 | `proto/` | Versioned formats that travel inside MLS |

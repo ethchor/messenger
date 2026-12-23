@@ -91,7 +91,7 @@ struct SettingsView: View {
                     }
                     HomeRow(title: "Security", hint: "App lock, panic wipe", value: lock.enabled ? lock.methodName : "Off",
                             systemImage: "checkmark.shield.fill", tint: Palette.tileMint) { securityPage }
-                    HomeRow(title: "Linked devices", hint: "Your phone, Mac and other devices", systemImage: "laptopcomputer.and.iphone",
+                    HomeRow(title: "Linked devices", hint: "Your phone, Mac, and Claude", systemImage: "laptopcomputer.and.iphone",
                             tint: Palette.tileApricot) { LinkedDevicesView() }
                     HomeRow(title: "Account", hint: "Username, recovery key", systemImage: "key.fill", tint: Palette.tileSky, last: true) {
                         accountPage(account)

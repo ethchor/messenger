@@ -39,7 +39,7 @@ pub(crate) fn device_group(ctx: &Ctx<'_>) -> Result<Option<ConversationRow>> {
     for conv in store::conversations(ctx.conn)? {
         if conv.kind == conversation_kind::DEVICES && conv.active {
             let group = group_ops::load_group(ctx.provider, &conv.id)?;
-            if group_ops::members(&group).iter().all(|m| ctx.is_ours(&m.identity, &m.signature_key)) {
+            if group_ops::members(&group).iter().all(|m| ctx.is_our_device(&m.identity, &m.signature_key)) {
                 return Ok(Some(conv));
             }
         }
@@ -153,17 +153,24 @@ impl Client {
 
     /// Writes this device's chats into an encrypted archive and uploads it.
     pub(crate) fn upload_history(&self) -> Result<HistoryRef> {
-        let archive = {
-            let state = self.lock()?;
-            export(&state.conn)?
-        };
+        let archive = export(&self.lock()?.conn, archived_tables())?;
+        self.upload_archive(&archive)
+    }
+
+    /// The same for a connector, with only the chats it was given.
+    pub(crate) fn upload_history_of(&self, chats: &[Vec<u8>]) -> Result<HistoryRef> {
+        let archive = export(&self.lock()?.conn, connector_tables(chats))?;
+        self.upload_archive(&archive)
+    }
+
+    fn upload_archive(&self, archive: &Archive) -> Result<HistoryRef> {
         let transit = self.transit_dir()?;
         let id = hex::encode(keys::random_bytes::<8>()?);
         let sealed = transit.join(format!("history-{id}.sealed"));
         let result = (|| {
             // Sealed straight from memory: every chat's history is never on
             // the disk in the clear, even if the app stops halfway.
-            let plain = serde_json::to_vec(&archive)?;
+            let plain = serde_json::to_vec(archive)?;
             let size = plain.len() as u64;
             let key = keys::random_bytes::<32>()?.to_vec();
             let digest = encrypt_bytes(&self.crypto, &key, &plain, &sealed)?;
@@ -201,7 +208,7 @@ impl Client {
 }
 
 /// Where the history archive is, and how to open it.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct HistoryRef {
     #[serde(with = "b64")]
     blob_id: Vec<u8>,
@@ -264,6 +271,9 @@ struct Archive {
 
 const ARCHIVE_VERSION: u32 = 1;
 
+/// A table for the archive: its name, its columns, and which rows.
+type Table = (&'static str, &'static str, String);
+
 /// Chats, not our devices' own group or a call's.
 const IN_CHATS: &str = "conversation_id IN (SELECT id FROM conversations WHERE kind NOT IN (3, 4))";
 
@@ -273,7 +283,7 @@ const IN_CHATS: &str = "conversation_id IN (SELECT id FROM conversations WHERE k
 /// An older app refuses the archive if a table it knows has a column it
 /// doesn't, but skips tables it doesn't know. So nothing is ever added to a
 /// table here: something new gets a table of its own.
-fn archived_tables() -> Vec<(&'static str, &'static str, String)> {
+fn archived_tables() -> Vec<Table> {
     vec![
         (
             "conversations",
@@ -304,13 +314,60 @@ fn archived_tables() -> Vec<(&'static str, &'static str, String)> {
         ("vanish_mode", "conversation_id, since", IN_CHATS.into()),
         ("mentions", "conversation_id, content_id, start, length, kind, account_id, username", IN_CHATS.into()),
         ("for_us", "conversation_id, content_id, why", IN_CHATS.into()),
+        ("via", "conversation_id, content_id, what", IN_CHATS.into()),
         ("settings", "kind, item, value, changed_at", "1".into()),
     ]
 }
 
-fn export(conn: &Connection) -> Result<Archive> {
+/// Most earlier messages of a chat a connector gets.
+const CONNECTOR_HISTORY: u32 = 2000;
+
+/// What a connector gets of the chats chosen for it: what was said, and
+/// nothing of what we do with them. This is a list of what goes in, so what's
+/// added to [`archived_tables`] later stays out until it's put here too.
+///
+/// Files are named, without what it takes to fetch or open them, and our
+/// keywords (kind 2 in `mentions`) are left out.
+fn connector_tables(chats: &[Vec<u8>]) -> Vec<Table> {
+    let ids: Vec<String> = chats.iter().map(|id| format!("x'{}'", hex::encode(id))).collect();
+    let these = format!("IN ({})", ids.join(", "));
+    let latest = format!(
+        "SELECT content_id FROM (SELECT content_id, ROW_NUMBER() OVER (PARTITION BY conversation_id \
+         ORDER BY epoch DESC, seq DESC, local_id DESC) AS nth FROM messages \
+         WHERE conversation_id {these} AND vanish = 0 AND system = 0 AND seq IS NOT NULL) WHERE nth <= {CONNECTOR_HISTORY}"
+    );
+    let of = |message: &str| format!("conversation_id {these} AND {message} IN ({latest})");
+    vec![
+        (
+            "conversations",
+            "id, kind, title, peer_username, member_count, created_at, updated_at",
+            format!("id {these} AND kind IN (1, 2)"),
+        ),
+        (
+            "messages",
+            "conversation_id, content_id, sender_account, sender_username, outgoing, system, sent_at, \
+             received_at, text, reply_to, edited_at, deleted, status, epoch, seq, thread_root",
+            of("content_id"),
+        ),
+        ("reactions", "conversation_id, target, sender_account, sender_username, emoji, updated_at", of("target")),
+        (
+            "attachments",
+            "conversation_id, content_id, position, kind, x'' AS key, size, content_type, file_name, width, height, \
+             duration_ms",
+            of("content_id"),
+        ),
+        (
+            "mentions",
+            "conversation_id, content_id, start, length, kind, account_id, username",
+            format!("kind != 2 AND {}", of("content_id")),
+        ),
+        ("via", "conversation_id, content_id, what", of("content_id")),
+    ]
+}
+
+fn export(conn: &Connection, wanted: Vec<Table>) -> Result<Archive> {
     let mut tables = Vec::new();
-    for (table, columns, filter) in archived_tables() {
+    for (table, columns, filter) in wanted {
         let mut stmt = conn.prepare(&format!("SELECT {columns} FROM {table} WHERE {filter}"))?;
         let names: Vec<String> = stmt.column_names().into_iter().map(str::to_string).collect();
         let count = names.len();
@@ -332,7 +389,7 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "messages" => Some(("receipt_sent, notified", "1, 1")),
         "attachments" => Some(("state", "2")),
         "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
-        | "for_us" | "settings" => Some(("", "")),
+        | "for_us" | "via" | "settings" => Some(("", "")),
         _ => None,
     }
 }

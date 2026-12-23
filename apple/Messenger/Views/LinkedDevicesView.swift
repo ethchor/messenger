@@ -120,6 +120,7 @@ struct LinkedDevicesView: View {
                 }
             }
             KitFoot("On a new Mac, iPad or phone, choose “Link to an existing account” and scan the code it shows. Pins, archive, mute, locks and blocks follow you to every device.")
+            ConnectorsSection()
             if let error {
                 KitFoot(error).foregroundStyle(Palette.danger)
             }
@@ -255,11 +256,15 @@ struct LinkedDevicesView: View {
     }
 }
 
-/// Scan (or paste) the new device's code, then approve it.
+/// Scan (or paste) the code a new device shows, or Claude on a computer,
+/// then approve it. Which of the two it is, the code says.
 struct LinkDeviceFlow: View {
     @Environment(AppModel.self) private var model
     @Environment(AppLock.self) private var lock
     @Environment(\.dismiss) private var dismiss
+    /// Opened to connect Claude: only the words on the first screen differ.
+    var claude = false
+    @State private var claudeCode: String?
     @State private var code: String?
     @State private var name = ""
     @State private var pasted = ""
@@ -269,13 +274,15 @@ struct LinkDeviceFlow: View {
 
     var body: some View {
         Group {
-            if code != nil {
+            if let claudeCode {
+                ConnectorApproval(code: claudeCode, name: name) { dismiss() }
+            } else if code != nil {
                 approval
             } else {
                 scanner
             }
         }
-        .navigationTitle("Link a device")
+        .navigationTitle(claudeCode != nil || (claude && code == nil) ? "Connect Claude" : "Link a device")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
@@ -292,11 +299,13 @@ struct LinkDeviceFlow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .listRowInsets(EdgeInsets())
             } footer: {
-                Text("On the new device, choose \"Link to an existing account\" and point the camera at its code.")
+                Text(claude
+                     ? "On your computer, ask Claude about your Messenger chats. It opens a page with a code: point the camera at it."
+                     : "On the new device, choose \"Link to an existing account\" and point the camera at its code.")
             }
             #endif
             Section {
-                TextField("messenger-link:…", text: $pasted, axis: .vertical)
+                TextField(claude ? "messenger-connect:…" : "messenger-link:…", text: $pasted, axis: .vertical)
                     .font(.caption.monospaced())
                     .lineLimit(2...4)
                     .autocorrectionDisabled()
@@ -308,7 +317,7 @@ struct LinkDeviceFlow: View {
             } header: {
                 Text("Or paste the code")
             } footer: {
-                Text("The new device can copy its code. Copy it there and paste it here.")
+                Text(claude ? Self.pasteHint : "The new device can copy its code. Copy it there and paste it here.")
             }
             if let error {
                 Text(error).foregroundStyle(.red).font(.footnote)
@@ -354,10 +363,24 @@ struct LinkDeviceFlow: View {
         .formStyle(.grouped)
     }
 
+    private static var pasteHint: String {
+        #if os(macOS)
+        "Ask Claude about your Messenger chats. It opens a page with a code, which has the code as text too: copy it and paste it here."
+        #else
+        "The page with the code has it as text too."
+        #endif
+    }
+
     private func read(_ text: String) async {
-        guard code == nil else { return }
+        guard code == nil, claudeCode == nil else { return }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
+            if isConnectorCode(text: text) {
+                name = try await model.connectorName(text)
+                claudeCode = text
+                error = nil
+                return
+            }
             name = try await model.linkRequestName(text)
             if name.isEmpty { name = "New device" }
             code = text
@@ -442,7 +465,7 @@ struct QRScanner: UIViewControllerRepresentable {
         func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
             guard !done,
                   let text = (objects.first as? AVMetadataMachineReadableCodeObject)?.stringValue,
-                  text.hasPrefix("messenger-link:") else { return }
+                  text.hasPrefix("messenger-link:") || isConnectorCode(text: text) else { return }
             done = true
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             onCode?(text)

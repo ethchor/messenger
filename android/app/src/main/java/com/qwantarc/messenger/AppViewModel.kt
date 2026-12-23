@@ -14,6 +14,7 @@ import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
 import com.qwantarc.messenger.core.AttachmentView
 import com.qwantarc.messenger.core.ChatCheck
+import com.qwantarc.messenger.core.Connector
 import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.Invite
 import com.qwantarc.messenger.core.LinkedDevice
@@ -80,6 +81,9 @@ const val NO_CAMERA = "Your camera is off: allow it for Messenger in Android set
 
 /** The tray key of the chat list's camera button: its shots wait for a chat. */
 const val CAMERA_TRAY = "camera"
+
+/** What Claude may see and do on one computer. */
+data class ConnectorChoice(val chats: Set<String> = emptySet(), val maySend: Boolean = false, val withEarlier: Boolean = true)
 
 data class UiState(
     val phase: Phase = Phase.Starting,
@@ -373,6 +377,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun linkedDevices(): List<LinkedDevice> = core { it.devices() }
 
     suspend fun removeDevice(deviceId: String) = detached { core { it.removeDevice(deviceId) } }
+
+    // ---- Claude on a computer ----
+
+    suspend fun connectors(): List<Connector> = core { it.connectors() }
+
+    /** The chats that can be picked for it. */
+    suspend fun chatsForConnector(): List<ConversationSummary> = core { it.chatsForConnector() }
+
+    /** What the computer showing [code] is called. Throws if the code is no longer good. */
+    suspend fun connectorName(code: String): String = core { it.connectorRequest(code).name }
+
+    suspend fun approveConnector(code: String, choice: ConnectorChoice) = detached {
+        core { it.approveConnector(code, choice.chats.toList(), choice.maySend, choice.withEarlier) }
+        syncNow()
+    }
+
+    suspend fun setConnector(id: String, choice: ConnectorChoice) = detached {
+        core { it.setConnector(id, choice.chats.toList(), choice.maySend, choice.withEarlier) }
+        syncNow()
+    }
+
+    suspend fun removeConnector(id: String) = detached {
+        core { it.removeConnector(id) }
+        syncNow()
+    }
 
     /** A new account key with the recovery key: every other device is signed out, and chats end until started again. */
     suspend fun resetIdentity(recoveryKey: String) = detached {

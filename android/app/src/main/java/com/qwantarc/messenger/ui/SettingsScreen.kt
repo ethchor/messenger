@@ -112,6 +112,8 @@ private const val RECOVERY = "recovery"
 private const val BLOCKED = "blocked"
 private const val LINKED_DEVICES = "devices"
 private const val LINK_DEVICE = "link-device"
+private const val CONNECT_CLAUDE = "connect-claude"
+private const val CONNECTOR = "connector:" // + its id
 private const val RESET_IDENTITY = "reset-identity"
 private const val INVITE = "invite"
 
@@ -138,8 +140,15 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
         page == BLOCKED -> BlockedScreen(model) { page = PRIVACY }
         page == KEYWORDS -> KeywordsScreen(model) { page = NOTIFICATIONS }
         page == DELETE_ACCOUNT -> DeleteAccountPage(account.username, model) { page = MAIN }
-        page == LINKED_DEVICES -> LinkedDevicesPage(model, onLink = { page = LINK_DEVICE }) { page = MAIN }
-        page == LINK_DEVICE -> LinkDevicePage(model) { page = LINKED_DEVICES }
+        page == LINKED_DEVICES -> LinkedDevicesPage(
+            model,
+            onLink = { page = LINK_DEVICE },
+            onConnect = { page = CONNECT_CLAUDE },
+            onConnector = { page = CONNECTOR + it },
+        ) { page = MAIN }
+        page == LINK_DEVICE -> LinkDevicePage(state, model) { page = LINKED_DEVICES }
+        page == CONNECT_CLAUDE -> LinkDevicePage(state, model, claude = true) { page = LINKED_DEVICES }
+        page.startsWith(CONNECTOR) -> ConnectorPage(page.removePrefix(CONNECTOR), state, model) { page = LINKED_DEVICES }
         page == RESET_IDENTITY -> ResetIdentityPage(model) { page = ACCOUNT }
         page == INVITE -> InvitePage(state, model) { page = MAIN }
         page == RECOVERY_KEY -> {
@@ -289,7 +298,7 @@ private fun MainPage(
                     CategoryRow("Notifications", "Names and messages, delivery", "", Glyphs.Bell, Palette.TilePeach) { open(NOTIFICATIONS) }
                     CategoryRow("Privacy", "Read receipts, typing", "", Glyphs.Eye, Palette.TileLavender) { open(PRIVACY) }
                     CategoryRow("Security", "App lock, panic wipe", if (lock.enabled) "On" else "Off", Glyphs.Lock, Palette.TileMint) { open(SECURITY) }
-                    CategoryRow("Linked devices", "Your phone, computer and other devices", "", Glyphs.Devices, Palette.TileApricot) { open(LINKED_DEVICES) }
+                    CategoryRow("Linked devices", "Your phone, computer, and Claude", "", Glyphs.Devices, Palette.TileApricot) { open(LINKED_DEVICES) }
                     CategoryRow("Account", "Username, recovery key", "", Glyphs.Key, Palette.TileSky) { open(ACCOUNT) }
                 }
                 KitLabel("Account")

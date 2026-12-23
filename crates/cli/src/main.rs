@@ -10,14 +10,17 @@
 //! messenger --data ./bob watch
 //! ```
 
+mod connector;
+
 use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
-    AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind, ConversationSummary, LocationFix,
-    MessageStatus, MessageView, NewAttachment, NotificationLevel, PrivacySettings, PushTarget,
+    is_connector_code, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
+    ConversationSummary, LocationFix, MessageStatus, MessageView, NewAttachment, NotificationLevel, PrivacySettings,
+    PushTarget,
 };
 
 #[derive(Debug, Parser)]
@@ -220,13 +223,39 @@ enum Command {
     },
     /// On the new device: wait (up to 10 minutes) until the link is approved.
     LinkWait,
-    /// On a device you have: approve a new one from its link code.
+    /// On a device you have: approve a new one from its link code, or Claude
+    /// on a computer from the code `messenger mcp connect` shows.
     Approve {
         code: String,
-        /// Start the new device fresh, without the chats' history.
+        /// Without the messages from before.
+        #[arg(long)]
+        fresh: bool,
+        /// Claude's code only: a chat it may see. Once for each.
+        #[arg(long = "chat")]
+        chats: Vec<String>,
+        /// Claude's code only: it may read, and not write.
+        #[arg(long)]
+        read_only: bool,
+    },
+    /// Where Claude is connected to this account, and what it may see there.
+    Connectors,
+    /// Change which chats Claude may see on one of those computers, and
+    /// whether it may write.
+    SetConnector {
+        /// Its name, or its id (or a prefix).
+        connector: String,
+        /// A chat it may see, once for each. All others are taken away.
+        #[arg(long = "chat")]
+        chats: Vec<String>,
+        /// It may read, and not write.
+        #[arg(long)]
+        read_only: bool,
+        /// New ones without the messages from before.
         #[arg(long)]
         fresh: bool,
     },
+    /// End one of those connections.
+    RemoveConnector { connector: String },
     /// This account's devices.
     Devices,
     /// Remove one of your devices (by id or id prefix) from every chat.
@@ -292,6 +321,9 @@ enum Command {
     },
     /// Keep syncing and print new messages as they arrive.
     Watch,
+    /// Let Claude read and write in the chats you pick for it: Claude Code and
+    /// Claude Desktop run this. It has a folder of its own, not --data.
+    Mcp(connector::Args),
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
@@ -314,6 +346,9 @@ impl Toggle {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Command::Mcp(args) = cli.command {
+        return connector::run(args);
+    }
     let client = Client::open(&cli.data, &cli.server).context("opening the data directory")?;
     match cli.command {
         Command::Register { username, invite } => {
@@ -632,7 +667,54 @@ fn main() -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_secs(2));
             }
         }
-        Command::Approve { code, fresh } => {
+        Command::Approve { code, fresh, chats, read_only } if is_connector_code(&code) => {
+            if chats.is_empty() {
+                bail!("say which chats Claude may see: --chat <chat>, once for each");
+            }
+            let name = client.connector_request(&code)?.name;
+            let chats = resolve_all(&client, &chats)?;
+            client.approve_connector(&code, &chats, !read_only, !fresh)?;
+            // It says how to bring it into the chats once it has the answer.
+            for _ in 0..10 {
+                client.sync(1_000)?;
+                if client.connectors()?.iter().any(|c| c.name == name && c.connected) {
+                    break;
+                }
+            }
+            client.sync(0)?;
+            println!("{name:?} may see {} from now on.", count(chats.len(), "chat"));
+        }
+        Command::Approve { chats, read_only, .. } if !chats.is_empty() || read_only => {
+            bail!("--chat and --read-only are for Claude's codes; a linked device has everything")
+        }
+        Command::Connectors => {
+            let connectors = client.connectors()?;
+            if connectors.is_empty() {
+                println!("Claude isn't connected anywhere.");
+            }
+            for c in connectors {
+                let may = if c.may_send { "reads and writes" } else { "reads only" };
+                let waiting = if c.connected { "" } else { "  (not heard from yet)" };
+                println!("{}  {}  {may}{waiting}", &c.id[..12.min(c.id.len())], c.name);
+                for chat in &c.chats {
+                    let title = client.conversation(chat).map(|c| c.title);
+                    println!("    {}", title.unwrap_or_else(|_| "(a chat this device isn't in)".into()));
+                }
+            }
+        }
+        Command::SetConnector { connector, chats, read_only, fresh } => {
+            let id = resolve_connector(&client, &connector)?;
+            let chats = resolve_all(&client, &chats)?;
+            client.set_connector(&id, &chats, !read_only, !fresh)?;
+            client.sync(0)?;
+            println!("It may see {} from now on.", count(chats.len(), "chat"));
+        }
+        Command::RemoveConnector { connector } => {
+            client.remove_connector(&resolve_connector(&client, &connector)?)?;
+            client.sync(0)?;
+            println!("Ended. What it had is erased there as soon as that computer is online.");
+        }
+        Command::Approve { code, fresh, .. } => {
             let name = client.link_request_name(&code)?;
             client.approve_link(&code, !fresh)?;
             println!("Approved {name:?}{}.", if fresh { ", starting fresh" } else { ", with the chats' history" });
@@ -754,6 +836,7 @@ fn main() -> Result<()> {
             client.set_call_sending(&call_we_are_on(&client)?.id, muted, camera)?;
         }
         Command::Watch => watch(&client)?,
+        Command::Mcp(_) => unreachable!("run above"),
     }
     Ok(())
 }
@@ -804,6 +887,25 @@ fn resolve(client: &Client, query: &str) -> Result<String> {
         [] => bail!("no conversation matches {query:?} (try: messenger list)"),
         _ => bail!("{query:?} matches several conversations; use the id"),
     }
+}
+
+fn resolve_all(client: &Client, chats: &[String]) -> Result<Vec<String>> {
+    chats.iter().map(|chat| resolve(client, chat)).collect()
+}
+
+fn resolve_connector(client: &Client, query: &str) -> Result<String> {
+    let query = query.trim().to_lowercase();
+    let mut found = client.connectors()?;
+    found.retain(|c| c.id.starts_with(&query) || c.name.to_lowercase() == query);
+    match found.as_slice() {
+        [one] => Ok(one.id.clone()),
+        [] => bail!("Claude isn't connected at {query:?} (try: messenger connectors)"),
+        _ => bail!("{query:?} fits several connections; use the id"),
+    }
+}
+
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 /// Finds a message, in the chat or in a thread, by id or id prefix.

@@ -119,11 +119,11 @@ fn parse_code(text: &str) -> Result<LinkCode> {
     Ok(code)
 }
 
-fn same_server(a: &str, b: &str) -> bool {
+pub(crate) fn same_server(a: &str, b: &str) -> bool {
     a.trim_end_matches('/').eq_ignore_ascii_case(b.trim_end_matches('/'))
 }
 
-fn key_pair_bytes(signer: &SignatureKeyPair) -> Result<Vec<u8>> {
+pub(crate) fn key_pair_bytes(signer: &SignatureKeyPair) -> Result<Vec<u8>> {
     signer.tls_serialize_detached().map_err(mls)
 }
 
@@ -335,11 +335,14 @@ impl Client {
     }
 
     /// The account key: our own key on the first device, the copy we were
-    /// given on a linked one.
-    fn account_signer(&self) -> Result<SignatureKeyPair> {
+    /// given on a linked one. A connector has none.
+    pub(crate) fn account_signer(&self) -> Result<SignatureKeyPair> {
         let state = self.lock()?;
         if let Some(bytes) = store::meta_get(&state.conn, meta_key::ACCOUNT_KEY)? {
             return key_pair_from(&bytes);
+        }
+        if state.account.as_ref().is_some_and(|a| a.device.is_some()) {
+            return Err(Error::Storage("the account key is missing on this device".into()));
         }
         let signer = state.signer.as_deref().ok_or(Error::NotRegistered)?;
         key_pair_from(&key_pair_bytes(signer)?)
@@ -475,6 +478,8 @@ impl Client {
         // the old keys.
         self.with_tx(|ctx| {
             crate::calls::leave_all(ctx)?;
+            // The old key vouched for our connectors: they go as well.
+            crate::connector::forget_all(ctx)?;
             for conv in store::conversations(ctx.conn)?.into_iter().filter(|c| c.active) {
                 crate::client::queue_leave(ctx, &conv)?;
             }

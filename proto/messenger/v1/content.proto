@@ -65,6 +65,12 @@ message Text {
   // Who the text mentions, in a group. The text itself says "@maya", which
   // is what clients without mentions show. At most 100.
   repeated Mention mentions = 7;
+  // What wrote it for the sender, who let it: shown as "with Claude".
+  enum Via {
+    NOTHING = 0;
+    CLAUDE = 1;
+  }
+  Via via = 10;
 }
 
 // "@maya" or "@everyone" in a message's text. Receivers leave out one that
@@ -129,6 +135,12 @@ message Setting {
     // A word that counts as a mention of us: `item`, in lowercase. `value`
     // is 1.
     KEYWORD = 2;
+    // A connector we approved, by its device id (see core's connector.rs).
+    // `value` is JSON: its name and keys, and whether it may send.
+    CONNECTOR = 3;
+    // A chat a connector may see: `item` is its device id, then the chat's
+    // id. `value` is 1, or 2 when it gets the messages from before too.
+    CONNECTOR_CHAT = 4;
   }
   Kind kind = 1;
   bytes item = 2;
