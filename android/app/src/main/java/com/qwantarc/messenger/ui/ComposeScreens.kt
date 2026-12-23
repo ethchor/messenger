@@ -107,11 +107,11 @@ fun isUsername(text: String) = Regex("^[a-z][a-z0-9_.]{2,31}$").matches(text)
 
 private fun cleanName(query: String) = query.trim().lowercase().removePrefix("@")
 
-/** A full-screen page over everything, like the iPhone's sheets. */
+/** A full-screen page over everything, like the iPhone's sheets. Its header keeps clear of the status bar itself. */
 @Composable
 fun FullScreen(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     ScreenDialog(onDismiss, lightTop = !isDark()) {
-        Box(Modifier.fillMaxSize().background(tones().home).statusBarsPadding().navigationBarsPadding().imePadding(), content = content)
+        Box(Modifier.fillMaxSize().background(tones().home).navigationBarsPadding().imePadding(), content = content)
     }
 }
 
@@ -120,12 +120,12 @@ fun FullScreen(onDismiss: () -> Unit, content: @Composable BoxScope.() -> Unit) 
 fun ScreenHeader(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
     val t = tones()
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).border(1.5.dp, t.text, CircleShape)
+            Modifier.size(44.dp).clip(CircleShape).background(t.home).border(1.5.dp, t.text, CircleShape)
                 .clickable(role = Role.Button, onClick = onBack).semantics { contentDescription = "Back" },
             contentAlignment = Alignment.Center,
         ) { Icon(Glyphs.Back, contentDescription = null, tint = t.text, modifier = Modifier.size(18.dp)) }
@@ -324,11 +324,14 @@ private fun NewChatContent(state: UiState, model: AppViewModel, onDismiss: () ->
     }
 
     BackHandler(onBack = onDismiss)
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("New chat", onDismiss)
-        ComposeSearchField(query, { query = it })
+    HeaderPage(header = {
+        Column {
+            ScreenHeader("New chat", onDismiss)
+            ComposeSearchField(query, { query = it })
+        }
+    }) { top ->
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 14.dp, bottom = 30.dp),
+            Modifier.fillMaxSize().background(t.home).verticalScroll(rememberScrollState()).padding(top).padding(bottom = 30.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -489,7 +492,7 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
 
     BackHandler { if (naming) naming = false else onBack() }
     if (!naming) {
-        Column(Modifier.fillMaxSize()) {
+        HeaderPage(header = { Column {
             ScreenHeader("New group", onBack) { PillButton("Next", enabled = picked.isNotEmpty()) { naming = true } }
             // Lavender: who's in so far, each face with an ×.
             Box(Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp).fillMaxWidth()) {
@@ -522,7 +525,8 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
                 ShapeSticker(ShapeKind.Sparkle, Modifier.align(Alignment.TopEnd).padding(top = 44.dp, end = 66.dp), size = 22.dp, delayMs = 200, phase = -1f)
             }
             ComposeSearchField(query, { query = it })
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 30.dp)) {
+        } }) { top ->
+            Column(Modifier.fillMaxSize().background(t.home).verticalScroll(rememberScrollState()).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 30.dp)) {
                 KitCard(radius = 24.dp) {
                     people.forEach { name ->
                         val on = name in picked

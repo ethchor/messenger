@@ -235,7 +235,8 @@ fun RoundButton(icon: ImageVector, label: String, filled: Boolean = false, size:
             .pressScale(source)
             .size(size.dp)
             .clip(CircleShape)
-            .background(if (filled) Palette.Marigold else Color.Transparent)
+            // Solid: a page goes up behind it.
+            .background(if (filled) Palette.Marigold else t.home)
             .border(1.5.dp, if (filled) Palette.Ink else t.text, CircleShape)
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
@@ -255,7 +256,7 @@ fun FilterChip(title: String, selected: Boolean, count: Int = 0, onClick: () -> 
             .pressScale(source)
             .height(40.dp)
             .clip(RoundedCornerShape(50))
-            .background(if (selected) t.text else Color.Transparent)
+            .background(if (selected) t.text else t.home)
             .border(1.5.dp, t.text, RoundedCornerShape(50))
             .clickable(interactionSource = source, indication = null, role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }

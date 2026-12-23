@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -174,7 +175,7 @@ private fun ConnectorChoices(
 
 /** After Claude's code was scanned or pasted: what it may see, and Connect. */
 @Composable
-internal fun ConnectorApproval(code: String, name: String, state: UiState, model: AppViewModel, modifier: Modifier = Modifier, onDone: () -> Unit) {
+internal fun ConnectorApproval(code: String, name: String, state: UiState, model: AppViewModel, top: PaddingValues, modifier: Modifier = Modifier, onDone: () -> Unit) {
     val t = tones()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -183,7 +184,7 @@ internal fun ConnectorApproval(code: String, name: String, state: UiState, model
     var error by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Connect “$name”?", style = displayStyle(24.sp, bold = true), lineHeight = 28.sp, color = t.text)

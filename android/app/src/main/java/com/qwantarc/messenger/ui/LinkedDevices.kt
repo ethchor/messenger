@@ -52,10 +52,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -120,17 +118,15 @@ fun LinkThisDeviceScreen(model: AppViewModel, onBack: () -> Unit) {
             error = e.userMessage
         }
     }
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("Link a device", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { RoundBarButton(onBack, "Back", Glyphs.Back) },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-    ) { padding ->
+    BarPage(bar = { colors ->
+        CenterAlignedTopAppBar(
+            title = { Text("Link a device", fontWeight = FontWeight.SemiBold) },
+            navigationIcon = { RoundBarButton(onBack, "Back", Glyphs.Back) },
+            colors = colors,
+        )
+    }) { top ->
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -334,25 +330,23 @@ fun LinkDevicePage(state: UiState, model: AppViewModel, claude: Boolean = false,
         }
     }
 
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    val forClaude = claudeCode != null || (claude && code == null)
-                    Text(if (forClaude) "Connect Claude" else "Link a device", fontWeight = FontWeight.SemiBold)
-                },
-                navigationIcon = { RoundBarButton(onDone, "Back", Glyphs.Back) },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-    ) { padding ->
+    BarPage(bar = { colors ->
+        CenterAlignedTopAppBar(
+            title = {
+                val forClaude = claudeCode != null || (claude && code == null)
+                Text(if (forClaude) "Connect Claude" else "Link a device", fontWeight = FontWeight.SemiBold)
+            },
+            navigationIcon = { RoundBarButton(onDone, "Back", Glyphs.Back) },
+            colors = colors,
+        )
+    }) { top ->
         val connecting = claudeCode
         if (connecting != null) {
-            ConnectorApproval(connecting, name, state, model, Modifier.padding(padding).imePadding(), onDone)
-            return@Scaffold
+            ConnectorApproval(connecting, name, state, model, top, Modifier.imePadding(), onDone)
+            return@BarPage
         }
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(bottom = 40.dp),
+            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(top).padding(bottom = 40.dp),
         ) {
             val approving = code
             if (approving == null) {
@@ -482,17 +476,15 @@ fun ResetIdentityPage(model: AppViewModel, onDone: () -> Unit) {
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     BackHandler(onBack = onDone)
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("Reset identity", fontWeight = FontWeight.SemiBold) },
-                navigationIcon = { RoundBarButton(onDone, "Back", Glyphs.Back) },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-    ) { padding ->
+    BarPage(bar = { colors ->
+        CenterAlignedTopAppBar(
+            title = { Text("Reset identity", fontWeight = FontWeight.SemiBold) },
+            navigationIcon = { RoundBarButton(onDone, "Back", Glyphs.Back) },
+            colors = colors,
+        )
+    }) { top ->
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
+            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("If one of your devices was lost or stolen, this signs out every device except this one and takes them out of every chat.")
