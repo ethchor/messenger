@@ -675,6 +675,8 @@ impl Client {
                     vanish: store::is_vanish_message(ctx.conn, conversation, content_id)?,
                     forwarded: store::is_forwarded_message(ctx.conn, conversation, content_id)?,
                     mentions: mentions::to_proto(&mentions::of_message(ctx.conn, conversation, content_id)?),
+                    // A connector sends no files.
+                    ..Default::default()
                 })),
             };
             let row = queue_content(ctx, &conv, &content, false)?;

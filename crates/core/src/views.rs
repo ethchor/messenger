@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use messenger_protocol::v1::text::Via;
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha512};
 
@@ -273,6 +274,9 @@ pub struct MessageView {
     pub vanish: bool,
     /// A copy of a message from another chat.
     pub forwarded: bool,
+    /// What its sender wrote it with, such as "Claude" (see connector.rs).
+    /// The apps show "with Claude" next to the time.
+    pub via: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -553,6 +557,8 @@ struct MessageViews<'a> {
     vanish: std::collections::HashSet<Vec<u8>>,
     /// Forwarded copies.
     forwarded: std::collections::HashSet<Vec<u8>>,
+    /// What messages were written with, for those that say.
+    via: HashMap<Vec<u8>, i32>,
     me: Vec<u8>,
 }
 
@@ -583,6 +589,10 @@ impl<'a> MessageViews<'a> {
         let vanish = stmt.query_map(params![conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let mut stmt = conn.prepare("SELECT content_id FROM messages WHERE conversation_id = ?1 AND forwarded = 1")?;
         let forwarded = stmt.query_map(params![conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = conn.prepare("SELECT content_id, what FROM via WHERE conversation_id = ?1")?;
+        let via = stmt
+            .query_map(params![conversation_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(Self {
             conn,
             conversation_id,
@@ -592,6 +602,7 @@ impl<'a> MessageViews<'a> {
             threads: HashMap::new(),
             vanish,
             forwarded,
+            via,
             me: me.to_vec(),
         })
     }
@@ -684,6 +695,11 @@ impl<'a> MessageViews<'a> {
             runs,
             vanish: self.vanish.contains(&row.content_id),
             forwarded: self.forwarded.contains(&row.content_id),
+            via: self.via.get(&row.content_id).map(|what| match Via::try_from(*what) {
+                Ok(Via::Claude) => "Claude".to_string(),
+                // From a newer app, or a connector that didn't say.
+                _ => "an assistant".to_string(),
+            }),
             id: hex::encode(&row.content_id),
             thread: self.threads.remove(&row.content_id),
             attachments,

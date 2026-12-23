@@ -21,8 +21,8 @@ use messenger_protocol::{
     invite::normalize_invite,
     normalize_username, padding,
     v1::{
-        content::Body, group_meta::Kind, receipt, Content, Delete, Edit, GroupMeta, MemberIdentity, Reaction, Receipt,
-        Text, Typing,
+        content::Body, group_meta::Kind, receipt, text::Via, Content, Delete, Edit, GroupMeta, MemberIdentity,
+        Reaction, Receipt, Text, Typing,
     },
     CONTENT_ID_LEN, MAX_TEXT_BYTES, RESERVED_USERNAMES,
 };
@@ -34,7 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     api::{Api, RequestSigner},
-    calls,
+    calls, connector,
     error::mls,
     keys::{self, RecoveryKey, CIPHERSUITE},
     mentions,
@@ -100,6 +100,14 @@ pub(crate) mod meta_key {
     pub const MAX_WAKE_AT: &str = "max_wake_at";
     /// We asked our other devices for the settings they share (settings.rs).
     pub const SETTINGS_ASKED: &str = "settings_asked";
+    /// A connector's own: what it asked for and waits on, and its connection
+    /// once it has one (JSON; see connector.rs).
+    pub const CONNECT_REQUEST: &str = "connect_request";
+    pub const CONNECTION: &str = "connection";
+    /// The connector we last let in from here: its code and secret (JSON).
+    pub const CONNECTOR_LET_IN: &str = "connector_let_in";
+    /// `connector_leaves` covers the chats from before there was such a table.
+    pub const CONNECTOR_LEAVES_NOTED: &str = "connector_leaves_noted";
 }
 
 #[derive(Debug, Clone)]
@@ -117,12 +125,27 @@ impl Account {
     pub fn device_id(&self) -> &[u8] {
         self.device.as_ref().map(|d| d.device_id.as_slice()).unwrap_or(&[])
     }
+
+    /// The account key, which vouches for every device; `own_key` is this
+    /// device's.
+    pub fn account_key<'a>(&'a self, own_key: &'a [u8]) -> &'a [u8] {
+        self.device.as_ref().map_or(own_key, |d| d.account_key.as_slice())
+    }
 }
 
 pub(crate) struct State {
     pub conn: Connection,
     pub account: Option<Account>,
     pub signer: Option<Arc<SignatureKeyPair>>,
+}
+
+impl State {
+    /// Whether this is a connector, not one of our devices (see
+    /// connector.rs).
+    pub fn is_connector(&self) -> bool {
+        let device = self.account.as_ref().and_then(|a| a.device.as_ref());
+        device.zip(self.signer.as_ref()).is_some_and(|(d, own)| d.device_id == keys::connector_id(own.public()))
+    }
 }
 
 /// Everything a state change needs, valid for one transaction.
@@ -137,17 +160,24 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    /// Whether a member is one of our own devices. Anyone can write our
-    /// account's id in a credential; only our account key can vouch for a
-    /// device.
+    /// Whether a member is ours: one of our devices, or a connector we let
+    /// in. Anyone can write our account's id in a credential; only our
+    /// account key can vouch for a device.
     pub fn is_ours(&self, identity: &MemberIdentity, signature_key: &[u8]) -> bool {
-        let account_key = match &self.account.device {
-            Some(device) => device.account_key.as_slice(),
-            None => self.signer.public(),
-        };
         identity.account_id == self.account.account_id
             && keys::member_is_valid(identity, signature_key)
-            && keys::account_key_of(identity, signature_key) == account_key
+            && keys::account_key_of(identity, signature_key) == self.account.account_key(self.signer.public())
+    }
+
+    /// Whether a member is one of our own devices, which can tell this one
+    /// what to do. A connector can't.
+    pub fn is_our_device(&self, identity: &MemberIdentity, signature_key: &[u8]) -> bool {
+        self.is_ours(identity, signature_key) && !keys::is_connector(identity, signature_key)
+    }
+
+    /// Whether this client is a connector itself.
+    pub fn is_connector(&self) -> bool {
+        self.account.device.as_ref().is_some_and(|d| d.device_id == keys::connector_id(self.signer.public()))
     }
 }
 
@@ -366,8 +396,13 @@ impl Client {
         Ok(value)
     }
 
+    /// Who we are, for signing requests and starting chats. A connector does
+    /// neither.
     pub(crate) fn identity(&self) -> Result<(Account, Arc<SignatureKeyPair>)> {
         let state = self.lock()?;
+        if state.is_connector() {
+            return Err(Error::InvalidInput("a connector can't do that".into()));
+        }
         match (&state.account, &state.signer) {
             (Some(account), Some(signer)) => Ok((account.clone(), signer.clone())),
             _ => Err(Error::NotRegistered),
@@ -623,8 +658,13 @@ impl Client {
                 log::info!("couldn't stop pushes to this device: {e}");
             }
         }
+        // Connectors go with the last device: nobody would look after them.
+        let last = delete || self.api.devices(&request_signer).is_ok_and(|list| list.devices.len() < 2);
         self.with_tx(|ctx| {
             calls::leave_all(ctx)?;
+            if last {
+                connector::forget_all(ctx)?;
+            }
             store::meta_set(ctx.conn, meta_key::PENDING_REMOVAL, if delete { b"delete" } else { b"device" })?;
             for conv in store::conversations(ctx.conn)? {
                 if conv.active {
@@ -667,7 +707,7 @@ impl Client {
 
     /// Wipes the database and starts over with an empty one, as on a fresh
     /// install.
-    fn erase_local_data(&self) -> Result<()> {
+    pub(crate) fn erase_local_data(&self) -> Result<()> {
         let mut state = self.lock()?;
         let conn = std::mem::replace(&mut state.conn, Connection::open_in_memory()?);
         state.conn = wipe_database(conn, &self.data_dir, self.db_key.as_deref())?;
@@ -961,9 +1001,14 @@ impl Client {
             peer
         };
         let mut invitees = self.invitees(&peer)?;
+        let their_key = invitees.first().map(|i| i.identity_key.clone());
         invitees.extend(self.own_other_devices()?);
         let new = self.create_conversation_replacing(Kind::Direct, "", "", Some(&peer), invitees, &id)?;
-        store::absorb_ended_direct(&self.lock()?.conn, &peer, &new)?;
+        self.with_tx(|ctx| {
+            let same_person = store::peer_key(ctx.conn, &id)? == their_key;
+            connector::chat_moved(ctx, &id, &new, same_person)?;
+            store::absorb_ended_direct(ctx.conn, &peer, &new)
+        })?;
         self.settle();
         Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &new)?))
     }
@@ -1175,6 +1220,8 @@ impl Client {
             let vanish = store::is_vanish(ctx.conn, &conv.id)?;
             // A forwarded copy mentions nobody: it wasn't written for them.
             let found = if forwarded { Vec::new() } else { mentions::in_our_text(ctx, &conv, text)? };
+            // What a connector sends says so.
+            let via = if ctx.is_connector() { Via::Claude } else { Via::Nothing };
             let content = Content {
                 id: content_id.clone(),
                 sent_at_ms,
@@ -1186,6 +1233,7 @@ impl Client {
                     vanish,
                     forwarded,
                     mentions: mentions::to_proto(&found),
+                    via: via.into(),
                 })),
             };
             if let Ok(mut typing) = self.typing.lock() {
@@ -1209,6 +1257,9 @@ impl Client {
                 },
             )?;
             mentions::keep(ctx.conn, &conv.id, &content_id, &found)?;
+            if via != Via::Nothing {
+                store::set_via(ctx.conn, &conv.id, &content_id, via.into())?;
+            }
             if vanish {
                 store::mark_vanish_message(ctx.conn, &conv.id, &content_id)?;
             }
@@ -1595,6 +1646,9 @@ pub(crate) fn plain_emoji(emoji: &str) -> String {
 /// in flight (see `engine::encrypt_queued`). Ephemeral content (typing) is
 /// dropped rather than re-sent if it goes stale.
 pub(crate) fn queue_content(ctx: &Ctx<'_>, conv: &ConversationRow, content: &Content, ephemeral: bool) -> Result<i64> {
+    if ctx.is_connector() {
+        connector::check_saying(ctx, conv, &content.body)?;
+    }
     store::insert_outbox(
         ctx.conn,
         &OutboxRow {

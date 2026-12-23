@@ -443,6 +443,29 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (conversation_id, thread)
     ) WITHOUT ROWID;
     "#,
+    // 19: connectors, and what they write (see connector.rs).
+    r#"
+    -- What this device knows of each of our connectors, besides the settings
+    -- all our devices share.
+    CREATE TABLE connector_state (
+        device_id BLOB PRIMARY KEY,
+        state     BLOB NOT NULL                -- JSON of connector::State
+    ) WITHOUT ROWID;
+    -- Which of our connectors are in which chats, and since when we know.
+    CREATE TABLE connector_leaves (
+        conversation_id BLOB NOT NULL,
+        device_key      BLOB NOT NULL,
+        since           INTEGER NOT NULL,
+        PRIMARY KEY (conversation_id, device_key)
+    ) WITHOUT ROWID;
+    -- Messages Claude wrote for whoever sent them.
+    CREATE TABLE via (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        what            INTEGER NOT NULL,      -- the protocol's Text.Via; 0: a connector that didn't say
+        PRIMARY KEY (conversation_id, content_id)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// Where a note made on this device goes: after everything that has come in,
@@ -901,7 +924,7 @@ pub fn clear_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         let rows = stmt.query_map(params![id], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    for table in ["messages", "reactions", "read_receipts", "attachments", "mentions", "for_us"] {
+    for table in ["messages", "reactions", "read_receipts", "attachments", "mentions", "for_us", "via"] {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
     conn.execute("UPDATE conversations SET unread = 0 WHERE id = ?1", params![id])?;
@@ -920,6 +943,7 @@ pub fn purge_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         "conversation_prefs",
         "vanish_mode",
         "read_ahead",
+        "connector_leaves",
     ] {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
@@ -978,7 +1002,7 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             "UPDATE messages SET conversation_id = ?2, epoch = epoch - ?3 WHERE conversation_id = ?1",
             params![id, into, shift],
         )?;
-        for table in ["reactions", "read_receipts", "attachments", "conversation_prefs"] {
+        for table in ["reactions", "read_receipts", "attachments", "via", "conversation_prefs"] {
             conn.execute(
                 &format!("UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1"),
                 params![id, into],
@@ -988,6 +1012,8 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             "reactions",
             "read_receipts",
             "attachments",
+            "via",
+            "connector_leaves",
             "outbox",
             "ops",
             "locations",
@@ -1178,7 +1204,9 @@ pub fn fold_merged(conn: &Connection) -> Result<(Vec<Vec<u8>>, Vec<String>)> {
             ),
             params![from, into, offset],
         )?;
-        for (table, column) in [("reactions", "target"), ("read_receipts", "target"), ("attachments", "content_id")] {
+        for (table, column) in
+            [("reactions", "target"), ("read_receipts", "target"), ("attachments", "content_id"), ("via", "content_id")]
+        {
             conn.execute(
                 &format!(
                     "UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1 \
@@ -2583,6 +2611,16 @@ pub fn forwardable_text(conn: &Connection, conversation_id: &[u8], content_id: &
             |r| r.get::<_, String>(0),
         )
         .optional()?)
+}
+
+/// What wrote a message for whoever sent it: the protocol's `Text.Via`, or 0
+/// for a connector that didn't say.
+pub fn set_via(conn: &Connection, conversation_id: &[u8], content_id: &[u8], what: i32) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO via (conversation_id, content_id, what) VALUES (?1, ?2, ?3)",
+        params![conversation_id, content_id, what],
+    )?;
+    Ok(())
 }
 
 /// A message is a forwarded copy.
