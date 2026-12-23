@@ -285,7 +285,7 @@ fn claude_gets_only_the_chats_picked_for_it() {
     let conn = net.db("alice");
     let mut stmt = conn.prepare("SELECT mailbox FROM conversations").unwrap();
     let chats: Vec<String> =
-        stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)).unwrap().map(|mailbox| b64::encode(&mailbox.unwrap())).collect();
+        stmt.query_map([], |r| r.get::<_, Vec<u8>>(0)).unwrap().map(|mailbox| b64::encode(mailbox.unwrap())).collect();
     let posts: Vec<_> = asked.iter().filter(|a| a.method == Method::POST && a.path.ends_with("/messages")).collect();
     assert!(!posts.is_empty());
     assert!(posts.iter().all(|a| !chats.iter().any(|chat| a.path.contains(chat.as_str()))), "{posts:?}");
@@ -364,7 +364,7 @@ fn what_claude_writes_says_so() {
     }
 
     // Only reading, from now on.
-    alice.set_connector(&id, &[design.clone()], false, false).unwrap();
+    alice.set_connector(&id, std::slice::from_ref(&design), false, false).unwrap();
     settle(&everyone);
     refused("write", claude.send_text(&design, "Hello", None).map(|_| ()));
     refused("react", claude.react(&design, &question, Some("🎉")));
@@ -393,7 +393,8 @@ fn what_claude_writes_reaches_the_others_phones() {
         client.sync(0).unwrap();
         client.take_notifications(10).unwrap().into_iter().map(|n| (n.sender, n.text)).collect()
     };
-    (notified(&alice), notified(&bob));
+    notified(&alice);
+    notified(&bob);
     let asked = net.during(|| {
         claude.send_text(&design, "Green it is", None).unwrap();
         claude.sync(0).unwrap();
@@ -434,7 +435,7 @@ fn the_list_can_change_and_a_locked_chat_comes_off_it() {
     assert_eq!(texts(&claude, &ops), ["Before"]);
 
     // Taken off, it's gone from the computer.
-    alice.set_connector(&id, &[ops.clone()], true, false).unwrap();
+    alice.set_connector(&id, std::slice::from_ref(&ops), true, false).unwrap();
     settle(&everyone);
     bob.send_text(&design, "Without it", None).unwrap();
     settle(&everyone);
@@ -515,7 +516,7 @@ fn a_code_scanned_on_two_devices_makes_one_connection() {
 
     let claude = net.open("claude");
     let code = claude.begin_connect("Claude").unwrap();
-    let id = alice.approve_connector(&code, &[design.clone()], false, true).unwrap();
+    let id = alice.approve_connector(&code, std::slice::from_ref(&design), false, true).unwrap();
     assert!(claude.finish_connect().unwrap());
     let both = [design.clone(), lunch.clone()];
     assert_eq!(mac.approve_connector(&code, &both, true, true).unwrap(), id);
@@ -554,7 +555,7 @@ fn a_connection_ends_from_either_side() {
 
     // It can be connected again, on the same computer.
     let code = claude.begin_connect("Claude").unwrap();
-    alice.approve_connector(&code, &[design.clone()], true, false).unwrap();
+    alice.approve_connector(&code, std::slice::from_ref(&design), true, false).unwrap();
     assert!(claude.finish_connect().unwrap());
     settle(&[&alice, &bob, &claude]);
     assert_eq!(open(&claude), ["Design"]);
@@ -720,7 +721,7 @@ fn a_chat_that_starts_again_stays_on_the_list_unless_the_person_may_be_another()
     maya.send_text(&again, "Dinner, then?", None).unwrap();
     settle(&[&maya, &alice, &claude]);
     settle(&[&maya, &alice, &claude]);
-    assert_eq!(alice.connectors().unwrap()[0].chats, [again.clone()]);
+    assert_eq!(alice.connectors().unwrap()[0].chats, std::slice::from_ref(&again));
     assert_eq!(open(&claude), ["maya"]);
     alice.skip_time(HOUR_MS);
     settle(&[&maya, &alice, &claude]);
@@ -782,7 +783,7 @@ fn a_code_is_good_for_a_day_on_its_own_server_and_only_for_this() {
     let elsewhere = code.replace(&net.url, "https://example.com");
     assert!(refused(alice.approve_connector(&elsewhere, &[], true, false)).contains("another server"));
     // One nobody asked with.
-    let hash = b64::encode(&[7; 32]);
+    let hash = b64::encode([7; 32]);
     let unknown = format!("messenger-connect:{hash}:{}", net.url);
     assert!(refused(alice.approve_connector(&unknown, &[], true, false)).contains("too old"));
     alice.skip_time(DAY_MS + HOUR_MS);
@@ -1082,7 +1083,7 @@ fn claude_sends_with_its_tools() {
     assert!(chats.iter().find(|c| c["id"] == json!(direct)).unwrap().get("vanish_mode").is_some());
     let problem = tool(&claude, "send_message", json!({ "chat": "bob", "text": "x" })).unwrap_err();
     assert!(problem.contains("vanish mode"), "{problem}");
-    alice.set_connector(&id, &[design.clone()], false, false).unwrap();
+    alice.set_connector(&id, std::slice::from_ref(&design), false, false).unwrap();
     settle(&[&alice, &claude]);
     assert_eq!(tool(&claude, "list_chats", json!({})).unwrap()["may_send"], false);
     let problem = tool(&claude, "send_message", json!({ "chat": "design", "text": "x" })).unwrap_err();

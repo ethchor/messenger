@@ -224,7 +224,9 @@ impl Worker {
             None => {
                 let (say, heard) = mpsc::channel();
                 let visit = visit.clone();
-                thread::spawn(move || say.send(visit.client.sync(0)));
+                thread::spawn(move || {
+                    let _ = say.send(visit.client.sync(0));
+                });
                 heard
             }
         };
@@ -285,12 +287,13 @@ impl Worker {
             Ok(Some(_)) => {
                 self.sync(&visit, Duration::ZERO);
             }
-            Ok(None) if visit.client.connect_code().is_ok_and(|code| code.is_some()) => {
-                if visit.client.finish_connect().unwrap_or(false) {
+            Ok(None) => {
+                let asking = visit.client.connect_code().is_ok_and(|code| code.is_some());
+                if asking && visit.client.finish_connect().unwrap_or(false) {
                     self.welcome(&visit.client);
                 }
             }
-            _ => {}
+            Err(_) => {}
         }
     }
 

@@ -262,7 +262,7 @@ fn it_connects_reads_and_sends() {
     let mut claude = Claude::start(&net, &[], true);
     let first = claude.send("tools/call", json!({ "name": "list_chats" }));
     let code = net.code();
-    alice.approve_connector(&code, &[design.clone()], true, true).unwrap();
+    alice.approve_connector(&code, std::slice::from_ref(&design), true, true).unwrap();
     let answer = claude.hear();
     assert_eq!(answer["id"], json!(first));
     assert_eq!(names(&outcome(&answer).unwrap()), ["Design"], "it goes on right where it was");
@@ -340,7 +340,7 @@ fn it_says_what_to_do_until_its_connected() {
     // Approved while nobody asks: the page says so by itself, and the next
     // tool just works.
     let open = AppOpen::of(&alice);
-    alice.approve_connector(&code, &[design.clone()], false, true).unwrap();
+    alice.approve_connector(&code, std::slice::from_ref(&design), false, true).unwrap();
     let started = Instant::now();
     while !std::fs::read_to_string(net.data().join("connect.html")).unwrap().contains("@alice") {
         assert!(started.elapsed() < SOON);
