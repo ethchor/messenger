@@ -998,7 +998,7 @@ struct MessageRow: View {
                 Button { forwarding = true } label: { Label("Forward", systemImage: "arrowshape.turn.up.right") }
             }
             if message.outgoing && !message.readBy.isEmpty {
-                Text("Read by \(message.readBy.joined(separator: ", "))")
+                Text("Read by \(message.readBy.map { model.name($0) }.joined(separator: ", "))")
             }
             if message.outgoing {
                 Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
@@ -1633,7 +1633,7 @@ struct MessageHoldOverlay: View {
     private var actionCard: some View {
         VStack(spacing: 0) {
             if message.outgoing && !message.readBy.isEmpty {
-                Text("Read by \(message.readBy.joined(separator: ", "))")
+                Text("Read by \(message.readBy.map { model.name($0) }.joined(separator: ", "))")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)

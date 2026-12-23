@@ -222,6 +222,6 @@ struct ThreadSummaryRow: View {
     private var accessibilityText: String {
         let replies = thread.replyCount == 1 ? "1 reply" : "\(thread.replyCount) replies"
         let new = thread.unreadCount > 0 ? ", \(thread.unreadCount) new" : ""
-        return "Thread: \(replies)\(new), from \(thread.participants.joined(separator: ", "))"
+        return "Thread: \(replies)\(new), from \(thread.participants.map { model.name($0) }.joined(separator: ", "))"
     }
 }

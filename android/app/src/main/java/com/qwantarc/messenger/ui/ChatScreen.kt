@@ -1898,8 +1898,9 @@ private fun MessageMenu(
                         .shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(surface),
                 ) {
                     if (message.outgoing && message.readBy.isNotEmpty()) {
+                        val profiles = LocalProfiles.current
                         Text(
-                            "Read by ${message.readBy.joinToString(", ")}", fontSize = 13.sp, color = t.secondary,
+                            "Read by ${message.readBy.joinToString(", ") { profiles.nameOf(it) }}", fontSize = 13.sp, color = t.secondary,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                         )
                         Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))

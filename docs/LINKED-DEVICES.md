@@ -39,7 +39,7 @@ In each MLS group, an account has one member (a leaf) per device. A member's cre
 All your devices share one extra MLS group, never shown as a chat. It carries what isn't a chat message:
 - pins, archive, mute, lock and blocks;
 - what each group notifies for, and your keywords ([TEAMS.md](TEAMS.md));
-- the chat paper and your profile;
+- your profile: picture, name, status and the rest;
 - vanish-mode clean-ups;
 - a new device's arrival.
 

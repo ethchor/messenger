@@ -20,6 +20,7 @@ This is Phase 0 plus the v0.1 apps. Working today:
 - adding and removing members, leaving a group or ending a 1:1 chat, with concurrent changes resolved by the server's ordering rule;
 - one chat per person: a 1:1 chat that was ended and started again carries on with its history, and two people starting one with each other at the same moment end up in one;
 - forwarding, group names and colours, and profile photos as well as drawn stickers or initials;
+- if you like, a name to show instead of your username, your pronouns, what you do, a status that goes by itself, and your local time;
 - a device away longer than the server keeps messages (30 days) is told what it missed: lost messages are noted, a 1:1 chat it can't follow any more starts again with its history, and in a group someone adds it again;
 - vanish mode in 1:1 chats, as on Instagram: swipe up at the end of a chat; messages go once seen and the chat is closed, everything sent in it goes when it's turned off, and screenshots are announced;
 - per-chat actions on each device: mark read or unread, pin (up to 5), archive, mute (8 hours, a week, always), lock behind Face ID or fingerprint, block, clear and delete; none of it leaves the device;
@@ -365,7 +366,7 @@ Every command explains itself with `--help`.
 
 | | |
 |---|---|
-| Account | `register`, `invite`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `sign-out`, `delete-account`, `wipe` |
+| Account | `register`, `invite`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `status`, `sign-out`, `delete-account`, `wipe` |
 | Devices | `link-code`, `link-wait` (on the new device), `approve`, `devices`, `remove-device`, `reset-identity` |
 | Chats | `chat`, `group`, `add`, `remove`, `leave`, `members`, `safety`, `check`, `list`, `show`, `thread`, `start-over` |
 | Chat actions | `pin`, `archive`, `mute`, `lock`, `unread`, `block`, `blocked`, `clear`, `delete-chat`, `vanish` |
