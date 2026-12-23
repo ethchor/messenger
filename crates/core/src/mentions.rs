@@ -568,7 +568,7 @@ impl Client {
         self.change_setting(|ctx| settings::set(ctx, Kind::Keyword, word.as_bytes(), &[]))
     }
 
-    fn change_setting(&self, change: impl FnOnce(&Ctx<'_>) -> Result<bool>) -> Result<()> {
+    pub(crate) fn change_setting(&self, change: impl FnOnce(&Ctx<'_>) -> Result<bool>) -> Result<()> {
         if self.with_tx(change)? {
             self.flush_quietly();
         }

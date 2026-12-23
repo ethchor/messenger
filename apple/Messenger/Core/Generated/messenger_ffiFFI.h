@@ -458,6 +458,11 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_forward_message(uint64
 void uniffi_messenger_ffi_fn_method_messengerclient_join_call(uint64_t ptr, RustBuffer call_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_KEEP_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_KEEP_PREVIEW
+void uniffi_messenger_ffi_fn_method_messengerclient_keep_preview(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustBuffer preview, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_KEYWORDS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_KEYWORDS
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_keywords(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -578,6 +583,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_react(uint64_t ptr, RustBuff
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_read_link(uint64_t ptr, RustBuffer url, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_READ_LINK_OF
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_READ_LINK_OF
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_read_link_of(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_RECOVER
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_RECOVER
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_recover(uint64_t ptr, RustBuffer username, RustBuffer recovery_key, RustCallStatus *_Nonnull out_status
@@ -696,6 +706,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_set_calls_enabled(uint64_t p
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_CONNECTOR
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_CONNECTOR
 void uniffi_messenger_ffi_fn_method_messengerclient_set_connector(uint64_t ptr, RustBuffer id, RustBuffer chats, int8_t may_send, int8_t with_earlier, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_ICON
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_ICON
+void uniffi_messenger_ffi_fn_method_messengerclient_set_icon(uint64_t ptr, RustBuffer conversation_id, RustBuffer icon, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_LINK_PREVIEWS
@@ -1483,6 +1498,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_join_call(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_KEEP_PREVIEW
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_KEEP_PREVIEW
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_keep_preview(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_KEYWORDS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_KEYWORDS
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_keywords(void
@@ -1627,6 +1648,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_read_link(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_READ_LINK_OF
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_READ_LINK_OF
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_read_link_of(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_RECOVER
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_RECOVER
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_recover(void
@@ -1768,6 +1795,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled(
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_CONNECTOR
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_CONNECTOR
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_connector(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_ICON
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_ICON
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_icon(void
     
 );
 #endif

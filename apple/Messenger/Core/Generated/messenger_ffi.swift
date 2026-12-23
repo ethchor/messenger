@@ -852,6 +852,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func joinCall(callId: String) throws 
     
     /**
+     * Keeps what `read_link_of` found with its message, on this device only.
+     */
+    func keepPreview(conversationId: String, messageId: String, preview: NewPreview) throws 
+    
+    /**
      * Words that count as a mention of us in a group. Only our own devices
      * know them.
      */
@@ -959,6 +964,15 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * while previews are off.
      */
     func readLink(url: String) throws  -> LinkDraft
+    
+    /**
+     * Reads the page behind the link in a message that came without a
+     * preview. Only for well-known sites, and nothing else is contacted: a
+     * site of the sender's own could tell when it's read, and where. As slow
+     * as `read_link`. `None` when there's nothing to read, nothing was
+     * found, or previews are off.
+     */
+    func readLinkOf(conversationId: String, messageId: String) throws  -> LinkDraft?
     
     func recover(username: String, recoveryKey: String) throws  -> AccountInfo
     
@@ -1082,6 +1096,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * that's no longer in `chats` is erased from its computer.
      */
     func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: Bool) throws 
+    
+    /**
+     * Picks what's drawn on a chat's card while it's pinned, here and on our
+     * other devices: the name of one of the app's drawings, or an emoji.
+     * Nil leaves it to the app.
+     */
+    func setIcon(conversationId: String, icon: String?) throws 
     
     func setLinkPreviews(on: Bool) throws 
     
@@ -1799,6 +1820,20 @@ open func joinCall(callId: String)throws   {try rustCallWithError(FfiConverterTy
 }
     
     /**
+     * Keeps what `read_link_of` found with its message, on this device only.
+     */
+open func keepPreview(conversationId: String, messageId: String, preview: NewPreview)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_keep_preview(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),
+        FfiConverterTypeNewPreview_lower(preview),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Words that count as a mention of us in a group. Only our own devices
      * know them.
      */
@@ -2083,6 +2118,24 @@ open func readLink(url: String)throws  -> LinkDraft  {
     uniffi_messenger_ffi_fn_method_messengerclient_read_link(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(url),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Reads the page behind the link in a message that came without a
+     * preview. Only for well-known sites, and nothing else is contacted: a
+     * site of the sender's own could tell when it's read, and where. As slow
+     * as `read_link`. `None` when there's nothing to read, nothing was
+     * found, or previews are off.
+     */
+open func readLinkOf(conversationId: String, messageId: String)throws  -> LinkDraft?  {
+    return try  FfiConverterOptionTypeLinkDraft.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_read_link_of(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),uniffiCallStatus
     )
 })
 }
@@ -2403,6 +2456,21 @@ open func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: 
         FfiConverterSequenceString.lower(chats),
         FfiConverterBool.lower(maySend),
         FfiConverterBool.lower(withEarlier),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Picks what's drawn on a chat's card while it's pinned, here and on our
+     * other devices: the name of one of the app's drawings, or an emoji.
+     * Nil leaves it to the app.
+     */
+open func setIcon(conversationId: String, icon: String?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_icon(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterOptionString.lower(icon),uniffiCallStatus
     )
 }
 }
@@ -3572,6 +3640,11 @@ public struct ConversationSummary: Equatable, Hashable {
      */
     public var pinned: Bool
     /**
+     * What we picked for its card while it's pinned: the name of one of the
+     * app's drawings, or an emoji. Nil: the app picks.
+     */
+    public var icon: String?
+    /**
      * In Archived rather than the main list.
      */
     public var archived: Bool
@@ -3639,6 +3712,10 @@ public struct ConversationSummary: Equatable, Hashable {
          * Pinned to the top; pinned chats come first in `conversations()`.
          */pinned: Bool, 
         /**
+         * What we picked for its card while it's pinned: the name of one of the
+         * app's drawings, or an emoji. Nil: the app picks.
+         */icon: String?, 
+        /**
          * In Archived rather than the main list.
          */archived: Bool, 
         /**
@@ -3684,6 +3761,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.active = active
         self.leaving = leaving
         self.pinned = pinned
+        self.icon = icon
         self.archived = archived
         self.mutedUntilMs = mutedUntilMs
         self.locked = locked
@@ -3726,6 +3804,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 active: FfiConverterBool.read(from: &buf), 
                 leaving: FfiConverterBool.read(from: &buf), 
                 pinned: FfiConverterBool.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
                 archived: FfiConverterBool.read(from: &buf), 
                 mutedUntilMs: FfiConverterOptionInt64.read(from: &buf), 
                 locked: FfiConverterBool.read(from: &buf), 
@@ -3754,6 +3833,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterBool.write(value.active, into: &buf)
         FfiConverterBool.write(value.leaving, into: &buf)
         FfiConverterBool.write(value.pinned, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
         FfiConverterBool.write(value.archived, into: &buf)
         FfiConverterOptionInt64.write(value.mutedUntilMs, into: &buf)
         FfiConverterBool.write(value.locked, into: &buf)
@@ -7858,6 +7938,30 @@ fileprivate struct FfiConverterOptionTypeCallMedia: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeLinkDraft: FfiConverterRustBuffer {
+    typealias SwiftType = LinkDraft?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeLinkDraft.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeLinkDraft.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeLinkPreview: FfiConverterRustBuffer {
     typealias SwiftType = LinkPreview?
 
@@ -8806,6 +8910,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_join_call() != 44671) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_keep_preview() != 16332) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_keywords() != 16947) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8878,6 +8985,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_read_link() != 26327) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_read_link_of() != 52911) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_recover() != 2511) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -8948,6 +9058,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() != 13900) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_icon() != 51862) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_link_previews() != 60380) {

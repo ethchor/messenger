@@ -2,8 +2,12 @@
 //! unread, clear and delete, and who it blocks. None of it is sent to the
 //! server or to the people in the chat.
 
+use messenger_protocol::v1::setting::Kind;
+use rusqlite::Connection;
+
 use crate::{
     client::Client,
+    settings,
     store::{self, conversation_kind},
     Error, Result,
 };
@@ -13,6 +17,15 @@ pub const MAX_PINNED: u32 = 5;
 
 /// "Always", for [`Client::mute_conversation`].
 pub const MUTED_FOREVER: i64 = i64::MAX;
+
+/// The longest name of a drawing, or emoji: some are a dozen characters.
+const MAX_ICON_BYTES: usize = 64;
+
+/// What we picked for a chat's card, if anything.
+pub(crate) fn icon(conn: &Connection, conversation_id: &[u8]) -> Result<Option<String>> {
+    let icon = settings::get(conn, Kind::Icon, conversation_id)?;
+    Ok(String::from_utf8(icon).ok().filter(|icon| !icon.is_empty() && icon.len() <= MAX_ICON_BYTES))
+}
 
 impl Client {
     fn update_prefs(&self, conversation_id: &str, change: impl FnOnce(&mut store::ConversationPrefs)) -> Result<()> {
@@ -47,6 +60,18 @@ impl Client {
         self.update_prefs(conversation_id, |p| {
             p.pinned_at = if pinned { p.pinned_at.or(Some(store::now_ms())) } else { None };
         })
+    }
+
+    /// Picks what's drawn on a chat's card while it's pinned, here and on our
+    /// other devices: the name of one of the apps' drawings, or an emoji.
+    /// `None` leaves it to the app.
+    pub fn set_icon(&self, conversation_id: &str, icon: Option<&str>) -> Result<()> {
+        let id = self.chat_id(conversation_id)?;
+        let icon = icon.unwrap_or_default().trim();
+        if icon.len() > MAX_ICON_BYTES {
+            return Err(Error::InvalidInput("an icon is one drawing or one emoji".into()));
+        }
+        self.change_setting(|ctx| settings::set(ctx, Kind::Icon, &id, icon.as_bytes()))
     }
 
     /// Moves a chat into Archived, or back. An archived chat stays there when

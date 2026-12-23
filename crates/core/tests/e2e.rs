@@ -2220,9 +2220,19 @@ fn chat_settings_blocks_and_read_marks_reach_every_device() {
     phone.set_pinned(&chat, true).unwrap();
     phone.mute_conversation(&chat, Some(messenger_core::MUTED_FOREVER)).unwrap();
     phone.set_locked(&chat, true).unwrap();
+    phone.set_icon(&chat, Some("bolt")).unwrap();
     settle(&[&phone, &mac]);
     let on_mac = mac.conversation(&chat).unwrap();
     assert!(on_mac.pinned && on_mac.locked && on_mac.muted_until_ms.is_some(), "{on_mac:?}");
+    assert_eq!(on_mac.icon.as_deref(), Some("bolt"));
+    // An emoji of many parts fits, a sentence doesn't, and there's a way back.
+    mac.set_icon(&chat, Some("👨‍👩‍👧‍👦")).unwrap();
+    mac.set_icon(&chat, Some(&"heart ".repeat(20))).unwrap_err();
+    settle(&[&phone, &mac]);
+    assert_eq!(phone.conversation(&chat).unwrap().icon.as_deref(), Some("👨‍👩‍👧‍👦"));
+    phone.set_icon(&chat, None).unwrap();
+    settle(&[&phone, &mac]);
+    assert_eq!(mac.conversation(&chat).unwrap().icon, None);
 
     mac.set_archived(&chat, true).unwrap();
     mac.set_blocked("bob", true).unwrap();
@@ -2638,6 +2648,53 @@ fn a_links_preview_comes_from_its_sender() {
     settle(&[&alice, &bob]);
     assert!(!preview_with(&bob, &chat, "three youtu.be/abc").unwrap().from_page);
     assert_eq!(preview_with(&bob, &chat, "no link at all"), None);
+}
+
+/// A message that came without a preview gets one from the reader's own
+/// device. What isn't to be read is said without contacting anyone: these
+/// tests have no internet.
+#[test]
+fn a_missing_preview_is_made_by_the_reader() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    alice.send_text(&chat, "one youtu.be/abc", None).unwrap();
+    alice.send_text(&chat, "two example.com/page", None).unwrap();
+    alice.send_text(&chat, "three `youtu.be/abc`", None).unwrap();
+    settle(&[&alice, &bob]);
+    let id = |text: &str| bob.messages(&chat, 500).unwrap().into_iter().find(|m| m.text == text).unwrap().id;
+    let one = id("one youtu.be/abc");
+
+    // Off: nothing is read, and nothing is kept.
+    assert_eq!(bob.read_link_of(&chat, &one).unwrap(), None);
+    bob.keep_preview(&chat, &one, preview_of(VIDEO, "Off").unwrap()).unwrap();
+    bob.set_link_previews(true).unwrap();
+    assert!(!preview_with(&bob, &chat, "one youtu.be/abc").unwrap().from_page);
+
+    // Never for a site that could be the sender's, nor for a link in code.
+    for text in ["two example.com/page", "three `youtu.be/abc`"] {
+        assert_eq!(bob.read_link_of(&chat, &id(text)).unwrap(), None, "{text}");
+    }
+
+    // What was found stays with the message, on this device only.
+    bob.keep_preview(&chat, &one, preview_of(VIDEO, "A film").unwrap()).unwrap();
+    let card = preview_with(&bob, &chat, "one youtu.be/abc").unwrap();
+    assert_eq!((&*card.title, card.width, card.from_page), ("A film", 480, true));
+    assert!(has_picture(&bob, &chat, "one youtu.be/abc"));
+    assert_eq!(bob.read_link_of(&chat, &one).unwrap(), None, "there is one now");
+    alice.set_link_previews(true).unwrap();
+    settle(&[&alice, &bob]);
+    assert!(!preview_with(&alice, &chat, "one youtu.be/abc").unwrap().from_page);
+
+    // Not for something else, and not once the message is gone.
+    bob.keep_preview(&chat, &id("two example.com/page"), preview_of(VIDEO, "A film").unwrap()).unwrap();
+    assert!(!preview_with(&bob, &chat, "two example.com/page").unwrap().from_page);
+    alice.delete_message(&chat, &one).unwrap();
+    settle(&[&alice, &bob]);
+    bob.keep_preview(&chat, &one, preview_of(VIDEO, "A film").unwrap()).unwrap();
+    assert!(!bob.preview_picture(&chat, &one).unwrap().is_some());
 }
 
 #[test]

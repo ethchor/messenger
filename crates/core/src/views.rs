@@ -8,6 +8,7 @@ use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha512};
 
 use crate::{
+    chats,
     client::{leaving, parse_id, Client},
     formatting::{self, TextBlock},
     links,
@@ -126,6 +127,9 @@ pub struct ConversationSummary {
     pub leaving: bool,
     /// Pinned to the top; pinned chats come first, most recently pinned first.
     pub pinned: bool,
+    /// What we picked for its card while it's pinned: the name of one of the
+    /// apps' drawings, or an emoji. `None`: the app picks.
+    pub icon: Option<String>,
     /// In Archived rather than the main list.
     pub archived: bool,
     /// Muted until this time (ms since the epoch; `i64::MAX` for always).
@@ -418,6 +422,7 @@ impl Client {
                 active: c.active,
                 leaving: c.active && leaving(conn, &c.id)?,
                 pinned: prefs.pinned_at.is_some(),
+                icon: chats::icon(conn, &c.id)?,
                 archived: prefs.archived,
                 muted_until_ms,
                 locked: prefs.locked,

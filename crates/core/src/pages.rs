@@ -1,9 +1,11 @@
 //! Reads the page behind a link, for its preview: a title, a line or two and
 //! a picture.
 //!
-//! Only the device of whoever writes the link does this, and only with
-//! previews on (see `previews.rs`). People pass on links from anywhere, so
-//! what one can make this device do is narrow: it's https, to addresses on
+//! Only with previews on (see `previews.rs`), and as a rule only the device
+//! of whoever writes the link does this. For a link in a message that came
+//! without a preview, the reader's device does it too, but then it reaches
+//! nothing but the sites in `sites.rs`. People pass on links from anywhere,
+//! so what one can make this device do is narrow: it's https, to addresses on
 //! the public internet and never the network the device is on, a few
 //! redirects, a little data, and nothing in it says who is asking.
 
@@ -69,6 +71,11 @@ pub(crate) struct Web(ureq::Agent);
 impl Web {
     pub fn new() -> Self {
         Self(ureq::Agent::with_parts(settings().https_only(true).build(), DefaultConnector::default(), PublicOnly))
+    }
+
+    /// Reaches only the sites in `sites.rs`, and where they keep pictures.
+    pub fn known_sites() -> Self {
+        Self(ureq::Agent::with_parts(settings().https_only(true).build(), DefaultConnector::default(), KnownOnly))
     }
 
     pub fn get(&self, address: &str, want: Want) -> Result<Fetched> {
@@ -148,6 +155,74 @@ impl Resolver for PublicOnly {
         }
         Ok(public)
     }
+}
+
+/// Like `PublicOnly`, and only for the sites in `sites.rs`. On a site of
+/// their own, whoever sends a link could see when it's read and from which
+/// address. Being asked before every connection, it also stops a redirect to
+/// such a site, and a picture that is on one.
+#[derive(Debug)]
+struct KnownOnly;
+
+impl Resolver for KnownOnly {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> std::result::Result<ResolvedSocketAddrs, ureq::Error> {
+        if !uri.host().is_some_and(of_a_known_site) {
+            return Err(ureq::Error::HostNotFound);
+        }
+        PublicOnly.resolve(uri, config, timeout)
+    }
+}
+
+/// Where the sites in `sites.rs` keep their pictures and answer questions.
+/// Only names that are all the company's: nobody else can put a server there.
+const THEIR_OWN: &[&str] = &[
+    "cdninstagram.com",
+    "discordapp.com",
+    "discordapp.net",
+    "fbcdn.net",
+    "flixcart.com",
+    "githubassets.com",
+    "googleusercontent.com",
+    "gstatic.com",
+    "hotstarext.com",
+    "jtvnw.net",
+    "licdn.com",
+    "media-amazon.com",
+    "mzstatic.com",
+    "nflximg.net",
+    "nflxso.net",
+    "pinimg.com",
+    "redditmedia.com",
+    "scdn.co",
+    "sndcdn.com",
+    "spotifycdn.com",
+    "ssl-images-amazon.com",
+    "telegram-cdn.org",
+    "telesco.pe",
+    "twimg.com",
+    "wikimedia.org",
+    "ytimg.com",
+];
+
+/// The same, for hosts under a name that also has other people's pages.
+const THEIR_HOSTS: &[&str] = &[
+    "avatars.githubusercontent.com",
+    "opengraph.githubassets.com",
+    "pps.whatsapp.net",
+    "publish.x.com",
+    "repository-images.githubusercontent.com",
+];
+
+fn of_a_known_site(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
+    Address::new(&format!("https://{host}/")).site() != Site::Web
+        || THEIR_HOSTS.contains(&&*host)
+        || THEIR_OWN.iter().any(|own| host.strip_suffix(own).is_some_and(|rest| rest.is_empty() || rest.ends_with('.')))
 }
 
 /// Reads what's at `address`, or `None` if it says nothing its address
@@ -1035,6 +1110,55 @@ mod tests {
             assert!(plain.get(&format!("http://{host}:{port}/"), Want::Page).is_err(), "{host}");
         }
         assert!(secure.get("http://example.com/", Want::Page).is_err(), "only https");
+        assert!(reached.recv_timeout(Duration::from_millis(200)).is_err(), "something got through");
+    }
+
+    /// For a message that's only being read: a site of the sender's own is
+    /// never contacted, however the link gets there.
+    #[test]
+    fn only_known_sites_are_contacted_for_the_reader() {
+        for host in [
+            "youtube.com",
+            "www.youtube.com",
+            "WWW.YouTube.com.",
+            "youtu.be",
+            "i.ytimg.com",
+            "open.spotify.com",
+            "i.scdn.co",
+            "github.com",
+            "opengraph.githubassets.com",
+            "publish.x.com",
+            "en.wikipedia.org",
+            "upload.wikimedia.org",
+            "m.media-amazon.com",
+            "scontent-del1-1.cdninstagram.com",
+            "pps.whatsapp.net",
+        ] {
+            assert!(of_a_known_site(host), "{host}");
+        }
+        for host in [
+            "example.com",
+            "youtube.com.example.com",
+            "myyoutube.com",
+            "notytimg.com",
+            "ytimg.com.example.com",
+            "raw.githubusercontent.com",
+            "someone.github.io",
+            "whatsapp.net",
+            "sites.google.com",
+            "bit.ly",
+            "t.co",
+            "127.0.0.1",
+            "[::1]",
+            "",
+        ] {
+            assert!(!of_a_known_site(host), "{host}");
+        }
+        // As it's used: refused before the name is even looked up.
+        let (port, reached) = inside("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nhi");
+        let error = Web::known_sites().get(&format!("https://localhost:{port}/"), Want::Page).err();
+        assert!(matches!(error, Some(Error::Network(_))));
+        assert!(Web::known_sites().get("https://example.com/", Want::Page).is_err());
         assert!(reached.recv_timeout(Duration::from_millis(200)).is_err(), "something got through");
     }
 
