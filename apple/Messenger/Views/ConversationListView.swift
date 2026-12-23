@@ -11,7 +11,7 @@ struct ConversationListView: View {
     #if os(iOS)
     /// The camera or the photos, in a card over the list.
     @State private var taking: MediaSide?
-    @State private var libraryItems: [PhotosPickerItem] = []
+    @State private var picked: [PHAsset] = []
     #else
     @State private var usingCamera = false
     #endif
@@ -266,13 +266,16 @@ struct ConversationListView: View {
             }
         }
         #if os(iOS)
-        .sheet(isPresented: Binding(get: { taking != nil }, set: { if !$0 { taking = nil } }), onDismiss: { libraryItems = [] }) {
+        .sheet(isPresented: Binding(get: { taking != nil }, set: { if !$0 { taking = nil } }), onDismiss: { picked = [] }) {
             MediaSheet(
                 side: $taking,
-                free: MediaLimits.files - libraryItems.count,
-                picked: $libraryItems,
+                free: MediaLimits.files - picked.count,
+                picked: picked.map(\.localIdentifier),
+                onPicked: { asset in
+                    if let at = picked.firstIndex(of: asset) { picked.remove(at: at) } else { picked.append(asset) }
+                },
                 onTaken: { sendTo($0) },
-                onNext: { sendTo(.library(libraryItems)) }
+                onNext: { sendTo(.recents(picked)) }
             )
         }
         #endif

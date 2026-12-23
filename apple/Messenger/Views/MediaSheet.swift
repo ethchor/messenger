@@ -1,21 +1,22 @@
 #if os(iOS)
 import AVFoundation
+import Photos
 import PhotosUI
 import SwiftUI
 
 /// The camera, or the newest photos and videos, in a card at the bottom of
 /// the screen: where the keyboard would be, with the composer right above it.
-/// Dragged up, it grows to the whole screen.
-///
-/// The photos are Apple's own picker, set into the card. Messenger sees only
-/// what's picked in it, never the library, so it doesn't ask to.
+/// Dragged up, it grows to the whole screen. Android's MediaSheet.kt is the
+/// same.
 struct MediaSheet: View {
     /// What it shows; nil closes it.
     @Binding var side: MediaSide?
     /// How many more files fit.
     let free: Int
-    /// What's picked in the library.
-    @Binding var picked: [PhotosPickerItem]
+    /// Which of the phone's photos are picked, in order.
+    let picked: [String]
+    /// Tapped: in if it wasn't, out if it was.
+    let onPicked: (PHAsset) -> Void
     let onTaken: (PendingCapture.Source) -> Void
     /// Goes on with what's picked. Nil where it's in the message at once.
     var onNext: (() -> Void)?
@@ -27,8 +28,11 @@ struct MediaSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
     @State private var camera = SnapCamera()
+    @State private var recents = RecentMedia()
     @State private var size = Self.small
+    /// Apple's own picker, with its albums and search.
     @State private var searching = false
+    @State private var results: [PhotosPickerItem] = []
     @State private var problem: String?
     @State private var focused: CGPoint?
     @State private var shots = 0
@@ -68,7 +72,10 @@ struct MediaSheet: View {
             if wantsCamera { await camera.open() } else { camera.close() }
         }
         .onAppear(perform: listen)
-        .onDisappear { camera.close() }
+        .onDisappear {
+            camera.close()
+            recents.close()
+        }
         .onChange(of: lock.locked) { _, locked in if locked { side = nil } }
     }
 
@@ -228,57 +235,150 @@ struct MediaSheet: View {
     // MARK: - The photos
 
     private var photosSide: some View {
-        PhotosPicker(
-            selection: $picked,
-            maxSelectionCount: max(1, picked.count + free),
-            selectionBehavior: .continuousAndOrdered,
-            matching: .any(of: [.images, .videos]),
-            preferredItemEncoding: .current,
-            photoLibrary: .shared()
-        ) { EmptyView() }
-            .photosPickerStyle(.inline)
-            .photosPickerDisabledCapabilities(.selectionActions)
-            // Only searching needs its bars; else it's all pictures.
-            .photosPickerAccessoryVisibility(searching ? .visible : .hidden, edges: .all)
-            .ignoresSafeArea(edges: .bottom)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack {
-                    RoundGlass("xmark", "Close", light: true) { side = nil }
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-                .contentShape(Rectangle())
-            }
-            .overlay(alignment: .bottom) {
-                HStack {
-                    RoundGlass("camera", "Camera", size: 46) { side = .camera }
-                    Spacer()
-                    if let onNext, !picked.isEmpty {
-                        Button(action: onNext) {
-                            Text("Next · \(picked.count)")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Palette.ink)
-                                .padding(.horizontal, 22)
-                                .frame(height: 46)
-                                .background(Palette.marigold, in: Capsule())
-                        }
+        VStack(spacing: 0) {
+            HStack {
+                RoundGlass("xmark", "Close", light: true) { side = nil }
+                Spacer()
+                if recents.access == .some {
+                    Button("Choose more") { recents.chooseMore() }
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 12)
+                        .frame(height: 40)
                         .buttonStyle(PressScale())
-                        .accessibilityLabel("Next, \(picked.count) picked")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
+            .contentShape(Rectangle())
+            if recents.access == .none || recents.found?.isEmpty == true { noPhotos } else { grid }
+        }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 12) {
+                if let problem { Note(problem) }
+                ZStack {
+                    HStack {
+                        RoundGlass("camera", "Camera", size: 46) { side = .camera }
                         Spacer()
+                        RoundGlass("magnifyingglass", "Search photos", size: 46) { searching = true }
                     }
-                    if !searching {
-                        RoundGlass("magnifyingglass", "Search photos", size: 46) {
-                            searching = true
-                            size = .large
-                        }
+                    if let onNext, !picked.isEmpty {
+                        Button("Next · \(picked.count)", action: onNext)
+                            .buttonStyle(MarigoldButtonStyle())
+                            .accessibilityLabel("Next, \(picked.count) picked")
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
             }
-            .onDisappear { searching = false }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 14)
+            .animation(.easeOut(duration: 0.2), value: problem)
+        }
+        .task { await recents.open() }
+        .photosPicker(
+            isPresented: $searching, selection: $results, maxSelectionCount: max(1, free),
+            matching: .any(of: [.images, .videos]), preferredItemEncoding: .current
+        )
+        .onChange(of: results) { _, items in
+            guard !items.isEmpty else { return }
+            results = []
+            // Once the picker has gone.
+            Task {
+                try? await Task.sleep(for: .seconds(0.5))
+                taken(.library(items))
+            }
+        }
+    }
+
+    private var grid: some View {
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 3), spacing: 2) {
+                ForEach(recents.found ?? [], id: \.localIdentifier) { asset in
+                    let order = picked.firstIndex(of: asset.localIdentifier).map { $0 + 1 }
+                    PhotoTile(asset: asset, order: order) {
+                        if order == nil, free == 0 { show("\(MediaLimits.files) is the most in one message.") } else { onPicked(asset) }
+                    }
+                }
+            }
+        }
+        .contentMargins(.bottom, 74, for: .scrollContent)
+        .ignoresSafeArea(edges: .bottom)
+    }
+
+    /// Why there are none, and what can be done about it.
+    private var noPhotos: some View {
+        VStack(spacing: 14) {
+            Text(recents.access == .none
+                ? "To see your photos here, allow Messenger to show them. They stay on your phone until you send one."
+                : "No photos or videos yet.")
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.secondary)
+                .multilineTextAlignment(.center)
+            if recents.access == .none {
+                Button("Choose photos") { searching = true }
+                    .buttonStyle(MarigoldButtonStyle())
+                Button("Open Settings") {
+                    if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Palette.text)
+                .buttonStyle(PressScale())
+            }
+        }
+        .padding(.horizontal, 44)
+        .padding(.bottom, 60)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// One of the grid's; `order` is its place among those picked.
+private struct PhotoTile: View {
+    let asset: PHAsset
+    let order: Int?
+    let action: () -> Void
+    @State private var picture: UIImage?
+
+    var body: some View {
+        Button(action: action) {
+            Palette.text.opacity(0.07)
+                .overlay {
+                    if let picture { Image(uiImage: picture).resizable().scaledToFill() }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if asset.mediaType == .video {
+                        Text(durationText(seconds: asset.duration))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(.black.opacity(0.5), in: Capsule())
+                            .padding(5)
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: order == nil ? 0 : 12, style: .continuous))
+                .scaleEffect(order == nil ? 1 : 0.88)
+                .background(Palette.text.opacity(0.07))
+                .overlay(alignment: .topTrailing) {
+                    if let order {
+                        Text("\(order)")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(Palette.ink)
+                            .frame(width: 24, height: 24)
+                            .background(Palette.marigold, in: Circle())
+                            .overlay { Circle().strokeBorder(.white, lineWidth: 1.5) }
+                            .padding(5)
+                    }
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .contentShape(Rectangle())
+                .animation(.spring(duration: 0.25), value: order == nil)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(asset.mediaType == .video ? "Video" : "Photo")
+        .accessibilityAddTraits(order == nil ? [] : .isSelected)
+        .task(id: asset.localIdentifier) {
+            for await picture in RecentMedia.pictures(of: asset, side: 400) { self.picture = picture }
+        }
     }
 }
 
@@ -447,8 +547,11 @@ struct OnMediaSheet: ViewModifier {
         .sheet(isPresented: Binding(get: { tray?.panel != nil }, set: { if !$0 { tray?.panel = nil } }), onDismiss: { top = nil }) {
             if let tray {
                 @Bindable var tray = tray
-                MediaSheet(side: $tray.panel, free: tray.room, picked: $tray.picked, onTaken: { tray.add($0) }, onMoved: { top = $0 })
-                    .presentationBackgroundInteraction(.enabled(upThrough: MediaSheet.small))
+                MediaSheet(
+                    side: $tray.panel, free: tray.room, picked: tray.picked,
+                    onPicked: { tray.toggle($0) }, onTaken: { tray.add($0) }, onMoved: { top = $0 }
+                )
+                .presentationBackgroundInteraction(.enabled(upThrough: MediaSheet.small))
             }
         }
     }

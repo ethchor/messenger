@@ -304,8 +304,8 @@ final class AttachmentTray {
     struct Item: Identifiable {
         let id = UUID()
         var state: State
-        /// What it is in the photo library, if it's from there.
-        var photo: PhotosPickerItem?
+        /// Which of the phone's photos it is, if it's from there.
+        var asset: String?
     }
 
     enum State {
@@ -336,22 +336,29 @@ final class AttachmentTray {
 
     func add(_ picked: [PhotosPickerItem]) {
         for item in picked.prefix(room) {
-            prepare(item) { try await Self.load(item) }
+            prepare { try await Self.load(item) }
         }
     }
 
-    /// What's in it from the photo library, as picked there. What's picked
-    /// is added at once, and what's no longer picked goes.
-    var picked: [PhotosPickerItem] {
-        get { items.compactMap(\.photo) }
-        set {
-            let before = picked
-            for item in items {
-                if let photo = item.photo, !newValue.contains(photo) { remove(item.id) }
+    #if os(iOS)
+    /// What's in it from the phone's photos, in order.
+    var picked: [String] { items.compactMap(\.asset) }
+
+    /// One of the phone's photos or videos: in if it wasn't, out if it was.
+    func toggle(_ asset: PHAsset) {
+        if let item = items.first(where: { $0.asset == asset.localIdentifier }) { return remove(item.id) }
+        guard room > 0 else { return }
+        prepare(asset.localIdentifier) {
+            guard asset.mediaType == .video else {
+                let data = try await RecentMedia.photo(asset)
+                return try await Task.detached(priority: .userInitiated) { try MediaPreparation.photo(data) }.value
             }
-            add(newValue.filter { !before.contains($0) })
+            let file = try await RecentMedia.video(asset)
+            defer { AppFiles.delete(file) }
+            return try await Task.detached(priority: .userInitiated) { try await MediaPreparation.video(at: file) }.value
         }
     }
+    #endif
 
     func add(files urls: [URL]) {
         for url in urls.prefix(room) {
@@ -379,8 +386,8 @@ final class AttachmentTray {
         AppFiles.remove(take())
     }
 
-    private func prepare(_ photo: PhotosPickerItem? = nil, _ work: @escaping () async throws -> PreparedFile) {
-        let item = Item(state: .preparing, photo: photo)
+    private func prepare(_ asset: String? = nil, _ work: @escaping () async throws -> PreparedFile) {
+        let item = Item(state: .preparing, asset: asset)
         items.append(item)
         Task {
             let state: State
@@ -798,6 +805,8 @@ struct PendingCapture {
         #if os(iOS)
         /// A video just taken, in a file of ours.
         case video(URL)
+        /// Picked in the card, and in Apple's own picker.
+        case recents([PHAsset])
         case library([PhotosPickerItem])
         #endif
         /// A photo just taken, as JPEG. The Mac's can be an iPhone's, through
@@ -819,6 +828,7 @@ extension AttachmentTray {
                 defer { AppFiles.delete(file) }
                 return try await MediaPreparation.video(at: file)
             }
+        case .recents(let assets): assets.forEach(toggle)
         case .library(let items): add(items)
         #endif
         case .photo(let data):

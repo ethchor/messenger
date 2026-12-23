@@ -11,6 +11,9 @@
 		<string>location</string>
 		<string>fetch</string>
 	</array>
+	<!-- The card with the photos has a button for choosing more. -->
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>com.qwantarc.messenger.refresh</string>
