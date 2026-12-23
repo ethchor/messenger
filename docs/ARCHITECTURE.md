@@ -78,6 +78,8 @@ Two people can still start chats with each other at the same moment, before eith
 - Our messages still waiting to go out there are moved to the kept chat and encrypted for its group instead; ones the server has already taken are folded in once they're back.
 - Each device leaves the dropped chat, which ends like any 1:1 chat someone leaves, and then goes. Until then it's out of the list, and anything the apps do with its id goes to the kept chat, so a chat open on screen while it's merged carries on.
 
+If the other person has a new account key, the ids don't decide. They lost their phone, say, used the recovery key on a new one, and write from there. Only a chat made with their new key reaches the new phone, so that one is kept, with a note that the safety number changed. The old chat folds into it and ends here at once, since the lost phone is still in it, in whoever's hands. What was waiting to go out there shows as not sent, rather than going to a new key unasked.
+
 ## Away longer than the server keeps messages
 
 The server keeps messages 30 days (a setting), whether they've been read or not. A device away longer can come back to find some gone. Each fetch says so: a mailbox whose messages after the cursor were deleted is reported as `missed`, even with nothing left in it, with the newest sequence number, so the device moves past the gap rather than asking again.

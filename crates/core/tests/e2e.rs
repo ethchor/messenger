@@ -312,6 +312,45 @@ fn recovery_moves_account_to_new_device() {
     assert_eq!(texts(&fresh, &chat), vec!["new phone?"]);
 }
 
+/// Someone we have a chat with moves to a new phone and writes from there.
+/// Their old phone, which is gone, is still in the old chat, so the new one
+/// carries on. The chats' ids are random, and mustn't decide which.
+#[test]
+fn a_chat_from_someones_new_phone_takes_the_place_of_the_old_one() {
+    let net = Devices::new();
+    let bob = net.register("bob");
+    let laptop = link(&net, &bob, "bob-laptop", "Laptop");
+    for n in 0..8 {
+        let name = format!("friend{n}");
+        let old = net.open(&format!("{name}-old"));
+        let recovery_key = old.register(&name).unwrap().recovery_key;
+        let chat = bob.start_direct_chat(&name).unwrap();
+        settle(&[&old, &bob, &laptop]);
+        old.send_text(&chat, "see you", None).unwrap();
+        settle(&[&old, &bob, &laptop]);
+        drop(old);
+
+        let new = net.open(&format!("{name}-new"));
+        new.recover(&name, &recovery_key).unwrap();
+        let chat = new.start_direct_chat("bob").unwrap();
+        new.send_text(&chat, "new phone", None).unwrap();
+        settle(&[&new, &bob, &laptop]);
+        for client in [&bob, &laptop] {
+            // One chat, with what was said before, and a warning.
+            assert_eq!(client.current_conversation_id(&chat).unwrap(), chat);
+            assert_eq!(texts(client, &chat), ["see you", "new phone"]);
+            let notice = format!("Your safety number with {name} changed");
+            assert!(notices(client, &chat).contains(&notice), "{:?}", notices(client, &chat));
+            let with_them = client.conversations().unwrap().into_iter().filter(|c| c.title == name).count();
+            assert_eq!(with_them, 1);
+        }
+        bob.send_text(&chat, "who's this?", None).unwrap();
+        settle(&[&bob, &laptop, &new]);
+        assert_eq!(texts(&new, &chat), ["new phone", "who's this?"]);
+        assert!(new.conversation(&chat).unwrap().active);
+    }
+}
+
 #[test]
 fn registration_rules() {
     let net = Devices::new();
