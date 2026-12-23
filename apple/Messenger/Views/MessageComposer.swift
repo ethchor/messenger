@@ -40,6 +40,14 @@ struct MessageComposer: View {
         onVoiceNote != nil && !hasText && (tray?.isEmpty ?? true)
     }
 
+    private func textChanged(from old: String, to new: String) {
+        if let mentionable { mentions.textChanged(from: old, to: new, whoIsHere: mentionable) }
+        guard model.linkPreviews else { return }
+        // Files go without a preview, so nothing is read then.
+        let alone = tray?.isEmpty ?? true
+        links.textChanged(from: old, to: new, read: alone ? { await model.readLink($0) } : nil)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let tray, !tray.isEmpty {
@@ -100,10 +108,7 @@ struct MessageComposer: View {
                         .onKeyPress(.escape) { mentions.close() ? .handled : .ignored }
                         .onKeyPress(.return) { pickSelected() ? .handled : .ignored }
                         .onKeyPress(.tab) { pickSelected(orFirst: true) ? .handled : .ignored }
-                        .onChange(of: text) { old, new in
-                            if let mentionable { mentions.textChanged(from: old, to: new, whoIsHere: mentionable) }
-                            if model.linkPreviews { links.textChanged(from: old, to: new, read: tray?.isEmpty ?? true ? model.readLink : nil) }
-                        }
+                        .onChange(of: text) { old, new in textChanged(from: old, to: new) }
                 }
                 if showsMicrophone {
                     microphone
