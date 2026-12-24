@@ -116,17 +116,9 @@ fun PaddingValues.withBottom(bottom: Dp): PaddingValues {
     }
 }
 
-/** How far a list has gone up from its top. */
+/** How far a list has gone up from its top. A chat opens at its end, so a long one has from the start. */
 val LazyListState.moved: Int
     get() = if (firstVisibleItemIndex > 0) Int.MAX_VALUE else firstVisibleItemScrollOffset
-
-/** The same for a list that starts at the bottom, as a chat does: how much of it is over its far end. */
-val LazyListState.movedPastEnd: Int
-    get() {
-        val last = layoutInfo.visibleItemsInfo.lastOrNull() ?: return 0
-        if (last.index < layoutInfo.totalItemsCount - 1) return Int.MAX_VALUE
-        return (last.offset + last.size - (layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding)).coerceAtLeast(0)
-    }
 
 /** Where a page is kept as it's drawn, for [headerBlur]. Null where Android can't blur. */
 @Composable
