@@ -143,7 +143,7 @@ struct ChatView: View {
     /// The messages, with the vanish pull at their end.
     private var messageList: some View {
         ScrollViewReader { proxy in
-            MessageScroll(ownTopFade: underGlass, onTap: { tray.panel = nil }) {
+            MessageScroll(onTap: { tray.panel = nil }) {
                 LazyVStack(spacing: 0) {
                     let fold = VanishFold(messages)
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
@@ -240,10 +240,7 @@ struct ChatView: View {
         // Letting go of a link after holding its message doesn't open it: the
         // message's own menu is there.
         .asksBeforeLinks(active: held == nil)
-        .overlay(alignment: .top) {
-            if underGlass { MessagesFadeUnderHeader(ground: inVanish ? Palette.vanishSheet : Palette.chatSheet) }
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .underBar {
             if inVanish {
                 VanishBanner { Task { await model.setVanishMode(conversationId, false) } }
             }
@@ -338,7 +335,7 @@ struct ChatView: View {
         .sheet(item: $forwardingHeld) { message in
             ForwardSheet(conversationId: conversationId, message: message)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { notices }
+        .underBar { notices }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.isOnline)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: callGoingOn == nil)
         // Behind the header: dark in both modes, with the chat's own paper.
@@ -625,9 +622,6 @@ extension MessageView: Identifiable {}
 /// above it would become an inset, which macOS 27 covers like the toolbar,
 /// hiding the messages under it.
 struct MessageScroll<Content: View>: View {
-    /// Messages fade under the header (`MessagesFadeUnderHeader`), so the
-    /// system isn't to add its own blur: that one ends in a line.
-    var ownTopFade = false
     /// A tap on the chat, which puts away what's open under the composer.
     var onTap: () -> Void = {}
     @ViewBuilder var content: Content
@@ -640,7 +634,6 @@ struct MessageScroll<Content: View>: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .defaultScrollAnchor(.bottom)
-        .modifier(NoTopBlur(on: ownTopFade))
         #if os(iOS)
         // The keyboard follows a drag down the chat and goes; a tap on the
         // chat (not in the field) puts it away too.
@@ -650,18 +643,6 @@ struct MessageScroll<Content: View>: View {
             onTap()
         })
         #endif
-    }
-}
-
-private struct NoTopBlur: ViewModifier {
-    let on: Bool
-
-    func body(content: Content) -> some View {
-        if #available(iOS 26, macOS 26, *) {
-            content.scrollEdgeEffectHidden(on, for: .top)
-        } else {
-            content
-        }
     }
 }
 

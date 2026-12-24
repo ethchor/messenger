@@ -164,40 +164,42 @@ struct ChatPicker: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text(title).font(.display(22))
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Palette.secondary)
-                    .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 20)
-            ComposeSearchField(text: $query, placeholder: "Search chats")
-            ScrollView {
-                KitCard(radius: 24) {
-                    ForEach(Array(chats.enumerated()), id: \.element.id) { i, chat in
-                        if i > 0 { KitSeparator() }
-                        Button { pick(chat.id) } label: {
-                            HStack(spacing: 14) {
-                                Avatar(title: chat.title, isGroup: chat.kind == .group, size: 40, stamp: true)
-                                Text(model.name(of: chat)).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
-                            }
-                            .foregroundStyle(Palette.text)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .contentShape(Rectangle())
+        ScrollView {
+            KitCard(radius: 24) {
+                ForEach(Array(chats.enumerated()), id: \.element.id) { i, chat in
+                    if i > 0 { KitSeparator() }
+                    Button { pick(chat.id) } label: {
+                        HStack(spacing: 14) {
+                            Avatar(title: chat.title, isGroup: chat.kind == .group, size: 40, stamp: true)
+                            Text(model.name(of: chat)).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
                         }
-                        .buttonStyle(.plain)
+                        .foregroundStyle(Palette.text)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(.horizontal, 16)
             }
+            .padding(.horizontal, 16)
         }
-        .padding(.top, 20)
+        .pageHeader {
+            VStack(spacing: 12) {
+                HStack {
+                    Text(title).font(.display(22))
+                    Spacer()
+                    Button("Cancel") { dismiss() }
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Palette.secondary)
+                        .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 20)
+                ComposeSearchField(text: $query, placeholder: "Search chats")
+            }
+            .padding(.top, 20)
+        }
         .background(Palette.home.ignoresSafeArea())
         #if os(iOS)
         .presentationDetents([.medium, .large])

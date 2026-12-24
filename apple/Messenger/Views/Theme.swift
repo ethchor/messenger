@@ -532,7 +532,6 @@ struct Stamp<Content: View>: View {
     }
 }
 
-/// A round 46 pt button: outlined, or filled marigold with an outline.
 /// What takes a title's place while something is looked for: a field and a
 /// way out.
 struct SearchBar: View {
@@ -578,6 +577,7 @@ struct SearchBar: View {
     }
 }
 
+/// A round 46 pt button: outlined, or filled marigold with an outline.
 struct RoundButton: View {
     let systemImage: String
     let label: String
@@ -604,7 +604,8 @@ struct RoundButtonFace: View {
             .font(.system(size: size * 0.4, weight: .semibold))
             .foregroundStyle(filled ? Palette.ink : Palette.text)
             .frame(width: size, height: size)
-            .background(Circle().fill(filled ? Palette.marigold : Color.clear))
+            // Solid: pages go by behind it.
+            .background(Circle().fill(filled ? Palette.marigold : Palette.home))
             .overlay(Circle().strokeBorder(filled ? Palette.ink : Palette.text, lineWidth: 1.5))
             .contentShape(Circle())
     }
@@ -647,7 +648,7 @@ struct FilterChip: View {
             .foregroundStyle(selected ? Palette.home : lit ? Palette.ink : Palette.text)
             .padding(.horizontal, wide ? 9 : 16)
             .frame(height: wide ? 32 : 40)
-            .background(Capsule().fill(selected ? Palette.text : lit ? Palette.marigold : Color.clear))
+            .background(Capsule().fill(selected ? Palette.text : lit ? Palette.marigold : Palette.home))
             .overlay(Capsule().strokeBorder(Palette.text, lineWidth: 1.5))
             .contentShape(Capsule())
         }

@@ -184,85 +184,82 @@ struct OwnServerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScreenHeader(title: "Your server") { dismiss() }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Use your own server")
-                        .font(.display(32))
-                        .displayTracking(32)
-                        .padding(.horizontal, 20)
-                        .padding(.top, 4)
-                    Text("Run Messenger's server yourself and sign up on it. Everyone you want to chat with needs an account on the same server.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.secondary)
-                        .padding(.horizontal, 22)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Server address").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
-                        HStack(spacing: 6) {
-                            Text("https://").font(.system(size: 16)).foregroundStyle(Palette.secondary)
-                            TextField("chat.example.com", text: $address)
-                                .font(.system(size: 16, weight: .semibold))
-                                .autocorrectionDisabled()
-                                #if os(iOS)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                #endif
-                                .onChange(of: address) { _, _ in state = .idle }
-                                .onSubmit { Task { await go() } }
-                        }
-                        .padding(.leading, 16)
-                        .padding(.trailing, 6)
-                        .frame(height: 56)
-                        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(borderColour, lineWidth: 1.5))
-                        .modifier(ShakeEffect(amount: CGFloat(shake)))
-                        HStack(spacing: 8) {
-                            if state == .checking { ProgressView().controlSize(.small) }
-                            Text(message).font(.system(size: 14)).foregroundStyle(messageColour)
-                        }
-                        .frame(minHeight: 22)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Use your own server")
+                    .font(.display(32))
+                    .displayTracking(32)
+                    .padding(.horizontal, 20)
+                Text("Run Messenger's server yourself and sign up on it. Everyone you want to chat with needs an account on the same server.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.horizontal, 22)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Server address").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
+                    HStack(spacing: 6) {
+                        Text("https://").font(.system(size: 16)).foregroundStyle(Palette.secondary)
+                        TextField("chat.example.com", text: $address)
+                            .font(.system(size: 16, weight: .semibold))
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .onChange(of: address) { _, _ in state = .idle }
+                            .onSubmit { Task { await go() } }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.top, 4)
-                    if state == .ok {
-                        KitCard(radius: 22) {
-                            KitValue("Server", value: cleaned)
-                            KitSeparator()
-                            KitValue("Connection", value: url.hasPrefix("https") ? "HTTPS" : "HTTP (this computer)")
-                        }
-                        .padding(.horizontal, 16)
+                    .padding(.leading, 16)
+                    .padding(.trailing, 6)
+                    .frame(height: 56)
+                    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(borderColour, lineWidth: 1.5))
+                    .modifier(ShakeEffect(amount: CGFloat(shake)))
+                    HStack(spacing: 8) {
+                        if state == .checking { ProgressView().controlSize(.small) }
+                        Text(message).font(.system(size: 14)).foregroundStyle(messageColour)
                     }
-                    VStack(spacing: 8) {
-                        Button { Task { await go() } } label: {
-                            Text(state == .ok ? "Continue on \(cleaned)" : "Check server")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(cleaned.isEmpty ? Palette.secondary : state == .ok ? Palette.ink : Palette.cream)
-                                .frame(maxWidth: .infinity, minHeight: 56)
-                                .background(cleaned.isEmpty ? Palette.line : state == .ok ? Palette.marigold : Palette.ink, in: Capsule())
-                        }
-                        .buttonStyle(PressScale())
-                        .disabled(cleaned.isEmpty || state == .checking)
-                        Button("Use \(URL(string: AppModel.defaultServerURL)?.host() ?? "the usual server") instead") {
-                            model.serverURL = AppModel.defaultServerURL
-                            model.showToast("Using \(URL(string: AppModel.defaultServerURL)?.host() ?? "the usual server")")
-                            dismiss()
-                        }
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Palette.text)
-                        .underline()
-                        .buttonStyle(.plain)
-                        .frame(minHeight: 44)
-                    }
-                    .padding(.horizontal, 16)
-                    Text("Your server stores encrypted messages and files for up to 30 days and can't read them.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.secondary)
-                        .padding(.horizontal, 22)
+                    .frame(minHeight: 22)
                 }
-                .padding(.bottom, 30)
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                if state == .ok {
+                    KitCard(radius: 22) {
+                        KitValue("Server", value: cleaned)
+                        KitSeparator()
+                        KitValue("Connection", value: url.hasPrefix("https") ? "HTTPS" : "HTTP (this computer)")
+                    }
+                    .padding(.horizontal, 16)
+                }
+                VStack(spacing: 8) {
+                    Button { Task { await go() } } label: {
+                        Text(state == .ok ? "Continue on \(cleaned)" : "Check server")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(cleaned.isEmpty ? Palette.secondary : state == .ok ? Palette.ink : Palette.cream)
+                            .frame(maxWidth: .infinity, minHeight: 56)
+                            .background(cleaned.isEmpty ? Palette.line : state == .ok ? Palette.marigold : Palette.ink, in: Capsule())
+                    }
+                    .buttonStyle(PressScale())
+                    .disabled(cleaned.isEmpty || state == .checking)
+                    Button("Use \(URL(string: AppModel.defaultServerURL)?.host() ?? "the usual server") instead") {
+                        model.serverURL = AppModel.defaultServerURL
+                        model.showToast("Using \(URL(string: AppModel.defaultServerURL)?.host() ?? "the usual server")")
+                        dismiss()
+                    }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.text)
+                    .underline()
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 44)
+                }
+                .padding(.horizontal, 16)
+                Text("Your server stores encrypted messages and files for up to 30 days and can't read them.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.secondary)
+                    .padding(.horizontal, 22)
             }
+            .padding(.bottom, 30)
         }
+        .pageHeader { ScreenHeader(title: "Your server") { dismiss() } }
         .background(Palette.home.ignoresSafeArea())
         .designFields()
         .onAppear {

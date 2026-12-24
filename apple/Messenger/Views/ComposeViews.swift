@@ -216,6 +216,7 @@ struct ConversationInfoView: View {
                      : "\(name ?? "They") will see that you left. You can start a new chat later.")
             }
         }
+        .softEdge()
         #if os(macOS)
         // A sheet needs a size; a column takes the column's.
         .frame(minWidth: close == nil ? 440 : nil, minHeight: close == nil ? 520 : nil)

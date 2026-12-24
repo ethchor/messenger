@@ -129,6 +129,7 @@ struct LinkedDevicesView: View {
         .refreshable { await reload() }
         .sheet(isPresented: $linking, onDismiss: { Task { await reload() } }) {
             NavigationStack { LinkDeviceFlow() }
+                .softEdge()
                 #if os(macOS)
                 .frame(minWidth: 480, minHeight: 520)
                 #endif

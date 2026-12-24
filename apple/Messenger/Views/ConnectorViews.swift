@@ -32,6 +32,7 @@ struct ConnectorsSection: View {
         .task(id: look) { await watch() }
         .sheet(isPresented: $connecting, onDismiss: { look += 1 }) {
             NavigationStack { LinkDeviceFlow(claude: true) }
+                .softEdge()
                 #if os(macOS)
                 .frame(minWidth: 480, minHeight: 640)
                 #endif

@@ -141,6 +141,7 @@ struct ThreadView: View {
                 }
             }
         }
+        .softEdge()
         #if os(macOS)
         .frame(minWidth: 440, idealWidth: 520, minHeight: 520, idealHeight: 640)
         #endif
