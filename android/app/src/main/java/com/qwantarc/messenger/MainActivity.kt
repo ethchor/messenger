@@ -8,7 +8,9 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Rational
+import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,6 +30,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.qwantarc.messenger.calls.CallNotifications
 import com.qwantarc.messenger.calls.Calls
+import com.qwantarc.messenger.calls.OngoingCall
 import com.qwantarc.messenger.media.MediaLimits
 import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.push.Push
@@ -165,12 +168,14 @@ class MainActivity : FragmentActivity() {
     @Composable
     private fun WholeApp() {
         val lockState by lock.state.collectAsStateWithLifecycle()
+        val call by Calls.ongoing.collectAsStateWithLifecycle()
         // A call shows over the app lock too: it gives away no chats.
         CompositionLocalProvider(LocalCallActions provides callActions) {
             WithCall(model) {
                 if (lockState.locked || lockState.welcoming) {
                     LockScreen(
                         lockState,
+                        waits = call.isInFront,
                         onUnlock = { authenticate(AppLock.Purpose.UNLOCK) },
                         onPasscode = { authenticate(AppLock.Purpose.UNLOCK, credentialOnly = true) },
                         onWelcomed = { lock.welcomed() },
@@ -236,8 +241,11 @@ class MainActivity : FragmentActivity() {
     }
 
     /** A picker or a question is coming up over it, which isn't leaving. */
-    private fun isCovered() =
-        getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo }.any { it.taskId == taskId && it.numActivities > 1 }
+    private fun isCovered() = getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo }.any {
+        @Suppress("DEPRECATION")
+        val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) it.taskId else it.persistentId
+        id == taskId && it.numActivities > 1
+    }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
@@ -248,6 +256,9 @@ class MainActivity : FragmentActivity() {
         // Back to the call, even if it was put away.
         if (!isInPictureInPictureMode) Calls.setMinimized(false)
     }
+
+    /** The call's own page is all there is to see, so there's nothing to unlock yet. */
+    private val OngoingCall?.isInFront get() = this != null && !minimized
 
     /** Away from the app: the cover is up. */
     private val covered = androidx.compose.runtime.mutableStateOf(false)
@@ -260,7 +271,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         covered.value = false
-        if (lock.shouldPromptNow()) authenticate(AppLock.Purpose.UNLOCK)
+        if (!Calls.ongoing.value.isInFront && lock.shouldPromptNow()) authenticate(AppLock.Purpose.UNLOCK)
         model.syncNow()
     }
 
@@ -299,8 +310,13 @@ class MainActivity : FragmentActivity() {
         askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?) = Calls.silenceWith(keyCode) || super.onKeyDown(keyCode, event)
+
     override fun onStop() {
         super.onStop()
+        // The screen stays on while it rings, so that was the power button:
+        // quiet, as with any phone that rings.
+        if (!getSystemService(PowerManager::class.java).isInteractive) Calls.silence()
         follow(started = false, floats = false)
     }
 

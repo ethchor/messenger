@@ -19,6 +19,8 @@
     <!-- A call goes on with the app in the background, shown by a notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- A call lights up a locked phone (Android 14 and later: if allowed). -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- The screen goes dark at the ear. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Vanish mode tells the other person when a screenshot is taken (Android 14 and later). -->
@@ -58,6 +60,19 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- A call over the phone's lock screen, apart from the rest of the
+             app. The lock screen reads here that it may open it without the
+             PIN. -->
+        <activity
+            android:name=".calls.CallActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Messenger.Call"
+            android:turnScreenOn="true" />
         <!-- Hands files to other apps: what the camera saves for a message,
              and files opened or shared from a chat, under their own names. -->
         <provider

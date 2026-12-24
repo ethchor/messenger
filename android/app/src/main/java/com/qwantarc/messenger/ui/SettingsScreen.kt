@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qwantarc.messenger.AppLock
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
+import com.qwantarc.messenger.calls.CallNotifications
 import com.qwantarc.messenger.core.AccountInfo
 import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.SafetyNumber
@@ -493,6 +494,7 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
     var enabled by remember { mutableStateOf(Push.isEnabled(context)) }
     var previews by remember { mutableStateOf(Push.showsPreviews(context)) }
     var allowed by remember { mutableStateOf(Notifier.allowed(context)) }
+    var lightsUp by remember { mutableStateOf(CallNotifications.mayShowOverLock(context)) }
     var services by remember { mutableStateOf(Push.services(context)) }
     var service by remember { mutableStateOf(Push.likelyService(context)) }
     var pickService by remember { mutableStateOf(false) }
@@ -505,6 +507,7 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
     // Back from Android's settings or a distributor app: look again.
     LifecycleResumeEffect(Unit) {
         allowed = Notifier.allowed(context)
+        lightsUp = CallNotifications.mayShowOverLock(context)
         services = Push.services(context)
         service = Push.likelyService(context)
         onPauseOrDispose { }
@@ -539,6 +542,13 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
                     leadingContent = { Icon(Glyphs.Warning, contentDescription = null, tint = Color(0xFFE5940B)) },
                 )
                 ActionRow("Allow in Android settings") { runCatching { context.startActivity(Notifier.settingsIntent(context)) } }
+            } else if (!lightsUp) {
+                ListItem(
+                    headlineContent = { Text("Calls don't light up a locked phone") },
+                    supportingContent = { Text("They ring, but the screen stays dark until Qchat may show them full screen.") },
+                    leadingContent = { Icon(Glyphs.Warning, contentDescription = null, tint = Color(0xFFE5940B)) },
+                )
+                ActionRow("Allow in Android settings") { runCatching { context.startActivity(CallNotifications.overLockSettings(context)) } }
             }
             when (status) {
                 Push.Status.On -> {

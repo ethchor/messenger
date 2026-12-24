@@ -3,4 +3,10 @@
     <!-- Compose draws everything; this sets the window before it starts and
          styles the fingerprint dialog on Android 8 (an AppCompat dialog). -->
     <style name="Theme.Messenger" parent="Theme.AppCompat.DayNight.NoActionBar" />
+
+    <!-- A call over the lock screen: dark from its first moment. -->
+    <style name="Theme.Messenger.Call" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/call_ground</item>
+    </style>
+    <color name="call_ground">#0F0F11</color>
 </resources>
