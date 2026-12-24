@@ -1,15 +1,19 @@
 package com.qwantarc.messenger.calls
 
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import com.qwantarc.messenger.AppVisibility
+import androidx.core.app.Person
 import com.qwantarc.messenger.MainActivity
 import com.qwantarc.messenger.R
 import com.qwantarc.messenger.core.CallState
@@ -21,6 +25,9 @@ import com.qwantarc.messenger.push.Push
 internal object CallNotifications {
     const val EXTRA_ANSWER = "com.qwantarc.messenger.ANSWER_CALL"
     const val EXTRA_VIDEO = "com.qwantarc.messenger.ANSWER_WITH_VIDEO"
+
+    /** Someone tapped the notification; without it, Android opened the page to ring. */
+    const val EXTRA_TAPPED = "com.qwantarc.messenger.TAPPED"
     const val ONGOING_ID = 9
     private const val RINGING_ID = 10
     private const val GROUP_RINGING = "ringing"
@@ -32,10 +39,34 @@ internal object CallNotifications {
     /** Just longer than the core lets a call ring. */
     private const val RINGS_FOR_MS = 52_000L
 
-    /** Someone's calling while the app isn't on screen; on screen, the call itself shows. */
+    /** The call that's told of, once: shown again, it would light up the phone again. */
+    private var ringing: String? = null
+
+    /**
+     * Whether a call may light up a locked phone. From Android 14 on, that can
+     * be taken away, and Google Play gives it only to apps for calls.
+     */
+    fun mayShowOverLock(context: Context): Boolean = NotificationManagerCompat.from(context).canUseFullScreenIntent()
+
+    /** Android's page where that is allowed again. */
+    @SuppressLint("InlinedApi") // before Android 14 it can't be taken away
+    fun overLockSettings(context: Context): Intent =
+        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", context.packageName, null))
+
+    /** Whether to say who's calling: not in a locked chat, nor with names left out of notifications. */
+    private fun named(context: Context, ongoing: OngoingCall) = !ongoing.secret && Push.showsPreviews(context)
+
+    /**
+     * Someone's calling while the app isn't on screen. On a phone in use, it's
+     * Android's own notice for calls, with its buttons; a locked phone lights
+     * up with the call's page ([CallActivity]). [quiet]: its ringing was put
+     * away, so it doesn't light up anything.
+     */
     @SuppressLint("MissingPermission") // checked in Notifier.allowed()
-    fun showRinging(context: Context, ongoing: OngoingCall) {
-        if (AppVisibility.onScreen.value || ongoing.call.silent || !Notifier.allowed(context)) return
+    fun showRinging(context: Context, ongoing: OngoingCall, quiet: Boolean) {
+        val call = ongoing.call
+        if (call.silent || ringing == call.id || !Notifier.allowed(context)) return
+        ringing = call.id
         val manager = NotificationManagerCompat.from(context)
         // Silent itself: the phone's ringtone plays meanwhile (Ringer).
         manager.createNotificationChannel(
@@ -44,10 +75,11 @@ internal object CallNotifications {
                 setSound(null, null)
             },
         )
+        val named = named(context, ongoing)
         val builder = NotificationCompat.Builder(context, CHANNEL_RINGING)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (Push.showsPreviews(context)) ongoing.name else "Qchat")
-            .setContentText(incoming(context, ongoing.call))
+            .setContentTitle(if (named) ongoing.name else "Qchat")
+            .setContentText(incoming(ongoing, named))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
@@ -59,20 +91,34 @@ internal object CallNotifications {
             // while the app itself is frozen and would ring on.
             .setDeleteIntent(CallService.silenceIntent(context))
             .setContentIntent(open(context, 2))
-            .addAction(0, "Decline", CallService.hangUpIntent(context))
-            .addAction(0, if (ongoing.call.isGroup) "Join" else "Answer", open(context, 3, ongoing.call))
-        manager.notify(RINGING_ID, builder.build())
+        val decline = CallService.hangUpIntent(context)
+        val answer = open(context, 3, call)
+        // Android writes the app's name next to it.
+        val caller = Person.Builder().setName(if (named) ongoing.name else "Someone").setImportant(true).build()
+        val asCall = !quiet && runCatching {
+            builder.setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer).setIsVideo(call.video))
+                .setFullScreenIntent(page(context), true)
+            manager.notify(RINGING_ID, builder.build())
+        }.onFailure { Log.w("CallNotifications", "Android won't show it as a call", it) }.isSuccess
+        if (!asCall) {
+            builder.setStyle(null).setFullScreenIntent(null, false)
+                .addAction(0, "Decline", decline).addAction(0, if (call.isGroup) "Join" else "Answer", answer)
+            manager.notify(RINGING_ID, builder.build())
+        }
         // They're calling again.
-        cancelMissed(context, ongoing.call.conversationId)
+        cancelMissed(context, call.conversationId)
     }
 
-    /** What's calling: in a group also who, unless previews are off. */
-    private fun incoming(context: Context, call: CallView): String {
-        val what = if (call.video) "video call" else "call"
-        return if (call.isGroup && Push.showsPreviews(context)) "${call.startedBy} started a $what" else "Incoming $what"
+    /** What's calling: in a group also who, if that may be said. */
+    private fun incoming(ongoing: OngoingCall, named: Boolean): String {
+        val what = if (ongoing.call.video) "video call" else "call"
+        return if (ongoing.call.isGroup && named) "${ongoing.startedBy} started a $what" else "Incoming $what"
     }
 
-    fun cancelRinging(context: Context) = NotificationManagerCompat.from(context).cancel(RINGING_ID)
+    fun cancelRinging(context: Context) {
+        ringing = null
+        NotificationManagerCompat.from(context).cancel(RINGING_ID)
+    }
 
     /** Nobody answered; without a [name], it doesn't say whose call. It opens the chat. */
     @SuppressLint("MissingPermission") // checked in Notifier.allowed()
@@ -111,7 +157,7 @@ internal object CallNotifications {
         val active = ongoing?.call?.state == CallState.ACTIVE
         val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (ongoing != null && Push.showsPreviews(context)) ongoing.name else "Qchat")
+            .setContentTitle(if (ongoing != null && named(context, ongoing)) ongoing.name else "Qchat")
             .setContentText(
                 when {
                     !active -> if (ongoing?.call?.state == CallState.JOINING) "Joining…" else "Calling…"
@@ -130,10 +176,18 @@ internal object CallNotifications {
         return builder.build()
     }
 
+    /** To the call, or with [answer] into it: in the app, or while the phone is locked, over its lock screen. */
     private fun open(context: Context, request: Int, answer: CallView? = null): PendingIntent {
-        val intent = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val intent = Intent(context, if (locked) CallActivity::class.java else MainActivity::class.java)
+            .addFlags(if (locked) Intent.FLAG_ACTIVITY_NEW_TASK else Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_TAPPED, true)
         if (answer != null) intent.putExtra(EXTRA_ANSWER, answer.id).putExtra(EXTRA_VIDEO, answer.video)
         return PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
+
+    /** The call's page, which Android opens by itself on a phone that's locked or dark. */
+    private fun page(context: Context): PendingIntent = PendingIntent.getActivity(
+        context, 6, Intent(context, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE,
+    )
 }

@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -73,6 +75,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -91,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qwantarc.messenger.AppViewModel
+import com.qwantarc.messenger.R
 import com.qwantarc.messenger.calls.CallScene
 import com.qwantarc.messenger.calls.Calls
 import com.qwantarc.messenger.calls.OngoingCall
@@ -99,6 +104,7 @@ import com.qwantarc.messenger.core.CallState
 import com.qwantarc.messenger.core.CallView
 import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.ConversationSummary
+import com.qwantarc.messenger.core.PersonProfile
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.delay
@@ -151,20 +157,64 @@ fun WithCall(model: AppViewModel, content: @Composable () -> Unit) {
     }
 }
 
-/** Who's who, for the names and faces in a call, which is dark. */
+/**
+ * A call over the phone's lock screen, where it's all there is of the app.
+ * While it rings, [named] is whether to say who's calling. Until it's known
+ * who's who, there's only the ground.
+ */
+@Composable
+fun CallOverLock(faces: Faces?, appearance: Appearance, named: Boolean) {
+    val ongoing by Calls.ongoing.collectAsStateWithLifecycle()
+    // What it showed last, while the page goes away.
+    var last by remember { mutableStateOf(ongoing) }
+    // The call they're on: there's nothing to keep about that one.
+    var answered by remember { mutableStateOf<String?>(null) }
+    ongoing?.let {
+        last = it
+        if (it.call.state == CallState.JOINING || it.call.state == CallState.ACTIVE) answered = it.call.id
+    }
+    WithFaces(faces ?: Faces()) {
+        MessengerTheme(appearance, systemBars = false) {
+            val call = last
+            if (faces == null || call == null) HomeGround(Modifier.fillMaxSize())
+            else CompositionLocalProvider(LocalNamed provides (call.call.id == answered || (named && !call.secret))) { CallScreen(call) }
+        }
+    }
+}
+
+/** Who's who in a call: people, their pictures, and the group. */
+data class Faces(
+    val profiles: Map<String, PersonProfile> = emptyMap(),
+    val photos: Map<String, String> = emptyMap(),
+    val groupPhotos: Map<String, String> = emptyMap(),
+    /** By chat. */
+    val groups: Map<String, ConversationSummary> = emptyMap(),
+    val myName: String? = null,
+)
+
 @Composable
 private fun WithFaces(model: AppViewModel, content: @Composable () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
+    val groups = remember(state.conversations) { state.conversations.filter { it.kind == ConversationKind.GROUP }.associateBy { it.id } }
+    WithFaces(Faces(state.profiles, state.profilePhotos, state.groupPhotos, groups, state.account?.username), content)
+}
+
+/** For the names and faces in a call, which is dark. */
+@Composable
+private fun WithFaces(faces: Faces, content: @Composable () -> Unit) {
     CompositionLocalProvider(
-        LocalProfiles provides state.profiles,
-        LocalProfilePhotos provides state.profilePhotos,
-        LocalGroupPhotos provides state.groupPhotos,
-        LocalGroups provides remember(state.conversations) { state.conversations.filter { it.kind == ConversationKind.GROUP }.associateBy { it.id } },
-        LocalMyName provides state.account?.username,
+        LocalProfiles provides faces.profiles,
+        LocalProfilePhotos provides faces.photos,
+        LocalGroupPhotos provides faces.groupPhotos,
+        LocalGroups provides faces.groups,
+        LocalMyName provides faces.myName,
         LocalForceDark provides true,
         content = content,
     )
 }
+
+/** Whether to say who's calling. */
+private val LocalNamed = compositionLocalOf { true }
 
 /** The groups we're in, by chat. */
 private val LocalGroups = compositionLocalOf<Map<String, ConversationSummary>> { emptyMap() }
@@ -173,7 +223,16 @@ private val LocalGroups = compositionLocalOf<Map<String, ConversationSummary>> {
 @Composable
 private fun CallAvatar(ongoing: OngoingCall, size: Int) {
     val group = if (ongoing.call.isGroup) LocalGroups.current[ongoing.call.conversationId] else null
-    if (group != null) ChatAvatar(group, size, stamp = true) else Avatar(ongoing.name, size, stamp = true)
+    if (group != null) ChatAvatar(group, size, stamp = true) else Avatar(ongoing.username ?: ongoing.name, size, stamp = true)
+}
+
+/** The app's own Q, where it isn't said who's calling. */
+@Composable
+private fun AppStamp(size: Int) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 3f).dp)).background(colorResource(R.color.ic_launcher_background)), contentAlignment = Alignment.Center) {
+        // The icon keeps a wide margin for the phone to cut its shape from.
+        Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, modifier = Modifier.requiredSize((size * 1.5f).dp))
+    }
 }
 
 private enum class Look { Ringing, Voice, Video, Group }
@@ -186,9 +245,11 @@ private fun CallScreen(ongoing: OngoingCall) {
     // Back puts the call away; it doesn't end it.
     BackHandler { if (ongoing.isHere && !ringing) Calls.setMinimized(true) }
     val view = LocalView.current
-    DisposableEffect(ongoing.hasVideo) {
-        // Nobody touches the screen while they watch.
-        view.keepScreenOn = ongoing.hasVideo
+    val stayOn = ongoing.hasVideo || ringing
+    DisposableEffect(stayOn) {
+        // Nobody touches the screen while they watch, or before they've
+        // decided to answer.
+        view.keepScreenOn = stayOn
         onDispose { view.keepScreenOn = false }
     }
     val look = when {
@@ -255,15 +316,16 @@ private fun VoiceCall(ongoing: OngoingCall) {
 @Composable
 private fun Who(ongoing: OngoingCall, modifier: Modifier = Modifier, more: @Composable () -> Unit = {}) {
     val t = tones()
+    val named = LocalNamed.current
     Column(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        CallAvatar(ongoing, size = 136)
+        if (named) CallAvatar(ongoing, size = 136) else AppStamp(size = 136)
         Spacer(Modifier.height(24.dp))
         Text(
-            ongoing.name, style = displayStyle(34.sp), color = t.text, textAlign = TextAlign.Center,
+            if (named) ongoing.name else "Qchat", style = displayStyle(34.sp), color = t.text, textAlign = TextAlign.Center,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() },
         )
         Spacer(Modifier.height(8.dp))
@@ -284,7 +346,8 @@ private fun status(ongoing: OngoingCall): String {
     return when (call.state) {
         CallState.CALLING -> "Calling…"
         CallState.RINGING -> when {
-            call.isGroup -> "${call.startedBy} started a ${if (call.video) "video call" else "call"}"
+            !LocalNamed.current -> if (call.video) "Incoming video call" else "Incoming call"
+            call.isGroup -> "${ongoing.startedBy} started a ${if (call.video) "video call" else "call"}"
             call.video -> "wants to video call"
             else -> "is calling you"
         }
@@ -511,7 +574,7 @@ private fun TileView(tile: Tile, small: Boolean, modifier: Modifier = Modifier) 
     val t = tones()
     val shape = RoundedCornerShape(if (small) 18.dp else 26.dp)
     val ring by animateFloatAsState(if (tile.speaking) 1f else 0f, label = "speaking")
-    val who = if (tile.isMe) "You" else tile.name
+    val who = if (tile.isMe) "You" else LocalProfiles.current.nameOf(tile.name)
     Box(
         modifier
             .clip(shape)
@@ -790,7 +853,7 @@ fun FloatingCall(model: AppViewModel) {
                 val name = floats.person?.username
                 if (floats.picture != null) {
                     CallVideo(floats.picture, Modifier.fillMaxSize().background(Color.Black), mirrored = floats.isOurs && scene.mirrored)
-                    val label = if (floats.isOurs) status(call) else name
+                    val label = if (floats.isOurs) status(call) else name?.let { LocalProfiles.current.nameOf(it) }
                     if (label != null) {
                         Text(
                             label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -816,7 +879,7 @@ private fun Someone(ongoing: OngoingCall, person: String?) {
             val face = (side.value * 0.46f).roundToInt()
             if (person != null) Avatar(person, face, stamp = true) else CallAvatar(ongoing, face)
             Text(
-                person ?: ongoing.name, color = t.text, fontSize = size(0.1f), lineHeight = size(0.13f), fontWeight = FontWeight.SemiBold,
+                person?.let { LocalProfiles.current.nameOf(it) } ?: ongoing.name, color = t.text, fontSize = size(0.1f), lineHeight = size(0.13f), fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = side * 0.06f),
             )
             Text(status(ongoing), color = t.secondary, fontSize = size(0.085f), lineHeight = size(0.11f), maxLines = 1, modifier = Modifier.padding(top = side * 0.02f))

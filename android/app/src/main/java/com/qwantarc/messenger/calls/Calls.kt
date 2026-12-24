@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.PowerManager
 import android.util.Log
+import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.qwantarc.messenger.AppVisibility
 import com.qwantarc.messenger.MessengerCore
@@ -17,6 +18,7 @@ import com.qwantarc.messenger.core.ChatCheck
 import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.push.Notifier
+import com.qwantarc.messenger.ui.nameOf
 import io.livekit.android.renderer.TextureViewRenderer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,8 +47,14 @@ import kotlinx.coroutines.withContext
 /** The call on this phone, as the screens show it. */
 data class OngoingCall(
     val call: CallView,
-    /** Who it's with, or the group it's in. */
+    /** What to call who it's with, or the group it's in. */
     val name: String,
+    /** The username of who it's with; none in a group. */
+    val username: String?,
+    /** What to call who started it. */
+    val startedBy: String,
+    /** The chat is locked: outside the app, nothing says whose call it is. */
+    val secret: Boolean = false,
     val connected: Boolean = false,
     val muted: Boolean = false,
     /** Sound comes from the speaker. */
@@ -127,16 +136,18 @@ object Calls {
     suspend fun prepare(context: Context) = withContext(Dispatchers.Main.immediate) {
         app = context.applicationContext
         // Android takes the camera away from an app that's off screen, unless
-        // its call floats over the others. Going from one to the other can be
-        // a moment of neither.
+        // its call floats over the others or shows on the lock screen. Going
+        // from one to the other can be a moment of neither.
         if (visibilityJob == null) {
             visibilityJob = scope.launch {
-                combine(AppVisibility.onScreen, AppVisibility.floating) { onScreen, floating -> onScreen to floating }
-                    .collectLatest { (onScreen, floating) ->
-                        if (onScreen) cameraTaken = false
-                        if (!onScreen && !floating) delay(700)
-                        followCamera()
-                    }
+                combine(AppVisibility.onScreen, AppVisibility.floating, AppVisibility.overLock) { onScreen, floating, overLock ->
+                    onScreen to (onScreen || floating || overLock)
+                }.distinctUntilChanged().collectLatest { (onScreen, inSight) ->
+                    if (onScreen) cameraTaken = false
+                    showRinging()
+                    if (!inSight) delay(700)
+                    followCamera()
+                }
             }
         }
         val preparing = prepared ?: scope.async {
@@ -228,11 +239,17 @@ object Calls {
         scope.launch { act { it.endCall(call.id) } }
     }
 
-    /** Stops the ringing, not the call: it can still be answered in the app. */
-    fun silence() {
-        silenced = _ongoing.value?.call?.id
+    /** Stops the ringing, not the call: it can still be answered in the app. False if nothing rang. */
+    fun silence(): Boolean {
+        val ringing = _ongoing.value?.call?.takeIf { it.state == CallState.RINGING && it.id != silenced } ?: return false
+        silenced = ringing.id
         ringer?.stop()
+        return true
     }
+
+    /** On the call's page, a volume key quiets the ringing before it turns anything down, as on any phone that rings. */
+    fun silenceWith(keyCode: Int): Boolean =
+        (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP) && silence()
 
     fun setMuted(value: Boolean) {
         session?.setMuted(value)
@@ -294,7 +311,7 @@ object Calls {
     // ---- our camera ----
 
     private fun sendsCamera(now: OngoingCall) =
-        now.camera && !cameraTaken && (AppVisibility.onScreen.value || AppVisibility.floating.value)
+        now.camera && !cameraTaken && (AppVisibility.onScreen.value || AppVisibility.floating.value || AppVisibility.overLock.value)
 
     /** The camera as asked for, as long as the call can be seen, and all that hangs on it. */
     private fun followCamera() {
@@ -354,11 +371,22 @@ object Calls {
             return@withLock
         }
         goodbyeJob?.cancel()
-        val name = shown?.takeIf { it.call.id == call.id }?.name
-            ?: core { it.conversations() }.firstOrNull { it.id == call.conversationId }?.title
-            ?: call.startedBy
-        _ongoing.update { if (it?.call?.id == call.id) it.with(call) else OngoingCall(call, name) }
+        val known = shown?.takeIf { it.call.id == call.id } ?: core { named(it, call) }
+        _ongoing.update { (it?.takeIf { now -> now.call.id == call.id } ?: known).with(call) }
         follow(call)
+    }
+
+    /** A call that's new here, with what to call who's in it. */
+    private fun named(client: MessengerClient, call: CallView): OngoingCall {
+        val chat = client.conversations().firstOrNull { it.id == call.conversationId }
+        val people = client.profiles().associateBy { it.username }
+        return OngoingCall(
+            call,
+            name = chat?.let(people::nameOf) ?: people.nameOf(call.startedBy),
+            username = if (call.isGroup) null else chat?.title ?: call.startedBy,
+            startedBy = people.nameOf(call.startedBy),
+            secret = chat?.locked == true,
+        )
     }
 
     /** The same call, as it is now. */
@@ -378,7 +406,7 @@ object Calls {
             else -> ringer.stop()
         }
         if (call.state == CallState.RINGING) {
-            CallNotifications.showRinging(app, _ongoing.value ?: return)
+            showRinging()
         } else {
             // Not before it's answered: connecting shows the media server
             // our address.
@@ -395,6 +423,12 @@ object Calls {
         if (syncJob?.isActive != true) syncJob = scope.launch { syncWithoutTheApp() }
     }
 
+    /** On screen, the app shows the call itself. Off screen, a notification does, and that lights up a locked phone. */
+    private fun showRinging() {
+        val now = _ongoing.value?.takeIf { it.call.state == CallState.RINGING } ?: return
+        if (AppVisibility.onScreen.value) CallNotifications.cancelRinging(app) else CallNotifications.showRinging(app, now, quiet = now.call.id == silenced)
+    }
+
     /** Not in a muted chat, not once it's put away, and not with nothing to see of it. */
     private fun ringsAloud(call: CallView) =
         !call.silent && call.id != silenced && (AppVisibility.onScreen.value || Notifier.allowed(app))
@@ -406,8 +440,8 @@ object Calls {
             runCatching {
                 val call = core { it.call(id) }
                 if (call.endReason != CallEndReason.MISSED || call.silent) return@runCatching
-                val chat = core { it.conversations() }.first { it.id == call.conversationId }
-                CallNotifications.showMissed(app, call, if (chat.locked) null else chat.title)
+                val missed = core { named(it, call) }
+                CallNotifications.showMissed(app, call, missed.name.takeIf { !missed.secret })
             }.onFailure { Log.w(TAG, "couldn't tell of a missed call", it) }
         }
     }
@@ -496,7 +530,7 @@ object Calls {
         }
 
         override fun onCameraLost() {
-            if (AppVisibility.onScreen.value) return onCameraFailed()
+            if (AppVisibility.onScreen.value || AppVisibility.overLock.value) return onCameraFailed()
             cameraTaken = true
             followCamera()
         }

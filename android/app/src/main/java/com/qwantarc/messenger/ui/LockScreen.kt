@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
  * turns the key, and the shapes burst out as at launch, then the chats open.
  */
 @Composable
-fun LockScreen(lock: AppLock.State, onUnlock: () -> Unit, onPasscode: () -> Unit, onWelcomed: () -> Unit) {
+fun LockScreen(lock: AppLock.State, waits: Boolean, onUnlock: () -> Unit, onPasscode: () -> Unit, onWelcomed: () -> Unit) {
     val dark = isDark()
     val ground = if (dark) Color(0xFF111110) else Color(0xFFF7F5EE)
     val ink = if (dark) Color(0xFFEBE8E2) else Color(0xFF141414)
@@ -78,8 +78,9 @@ fun LockScreen(lock: AppLock.State, onUnlock: () -> Unit, onPasscode: () -> Unit
     val failed = !welcome && !lock.authenticating && (lock.error != null)
     val scanning = lock.authenticating && !welcome
 
-    // The prompt opens on its own when the screen appears.
-    LaunchedEffect(Unit) { if (!lock.authenticating && !welcome) onUnlock() }
+    // The prompt opens on its own when the screen appears, though not over a
+    // call ([waits]).
+    LaunchedEffect(waits) { if (!waits && !lock.authenticating && !welcome) onUnlock() }
 
     val shake = remember { Animatable(0f) }
     LaunchedEffect(lock.misses, failed) {

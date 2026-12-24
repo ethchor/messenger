@@ -1,6 +1,6 @@
 # Calls: design
 
-Status: **being built.** The server, the core, and voice and video calls inside the apps, between two people and in groups, are written (steps 1 to 3, 5 and 6; 23 December 2026). Ringing an app that's closed, and the phone's own call screen (step 4), come next. What has been tried, and what hasn't, is in [HANDOFF.md](HANDOFF.md). The design was revised on 18 December after an outside review, cross-checked in a second session. Four decisions are made and two are open; they're at the end.
+Status: **being built.** The server, the core, and voice and video calls inside the apps, between two people and in groups, are written (steps 1 to 3, 5 and 6; 23 December 2026). Android rings while its app is closed, with a page of its own over the lock screen (25 December); the rest of step 4, ringing a closed iPhone or Mac app and handing calls to the phone's own call handling, comes next. What has been tried, and what hasn't, is in [HANDOFF.md](HANDOFF.md). The design was revised on 18 December after an outside review, cross-checked in a second session. Four decisions are made and two are open; they're at the end.
 
 ## What you get
 
@@ -13,7 +13,7 @@ Status: **being built.** The server, the core, and voice and video calls inside 
 
 ## How it works today
 
-The apps make calls to each other while they're running: between two people or in a group, with voice or video. What isn't there yet is ringing an iPhone or Mac whose app is closed, and the phone's own call screen (step 4). The live server has calls on since 23 December; they connect while its media machine runs.
+The apps make calls to each other: between two people or in a group, with voice or video. An Android phone rings while the app is closed too, and lights up with the call while it's locked. What isn't there yet is ringing an iPhone or Mac whose app is closed, and handing calls to the phone's own call handling (step 4). The live server has calls on since 23 December; they connect while its media machine runs.
 
 Chats are MLS groups ([ARCHITECTURE.md](ARCHITECTURE.md)); the server stores and orders their encrypted messages per mailbox, and wakes devices with pushes that carry nothing.
 
@@ -198,9 +198,11 @@ Tokens are JWTs signed with HMAC-SHA256, which the server makes with the crates 
 - The same SDK and call views, in a window. macOS has neither CallKit's incoming-call screen nor VoIP pushes, so a call rings while Messenger is running (it keeps running with its window closed), with a time-sensitive notification and the call window.
 
 **Android:**
-- LiveKit's Android SDK, and Jetpack's `core-telecom` (1.1.0) to hand the call to the system: Bluetooth, watches and Android Auto. Ringing is a `CallStyle` notification with a full-screen intent, which shows over the lock screen. During a call there's a foreground service of types `phoneCall`, `microphone` and `camera`.
-- Ring pushes come at high urgency, the way the phone's other pushes do: through Google Play services or a UnifiedPush app such as ntfy. They have no topic: Google holds back pushes that replace each other once there are many, and a ring held back is no use. The app fetches the offer in an expedited job, and the job lasts as long as the phone rings. Without that, Android freezes the app after half a minute; the ringtone plays on, and nobody hears that the caller has given up. If the job is cut short, the notification's own timeout ends the ringing. Swiping the notification away does too, and the call can still be answered in the app. A call nobody answered leaves a notification. For phones with neither service, Messenger's own background connection (a foreground service holding the server's long poll) may come later.
-- On Android 14 and later, the app checks that it may still use full-screen intents, and asks to be allowed if not.
+- LiveKit's Android SDK, and Jetpack's `core-telecom` (1.1.0) to hand the call to the system: Bluetooth, watches and Android Auto. During a call there's a foreground service of types `phoneCall`, `microphone` and `camera`.
+- Ringing is a `CallStyle` notification with a full-screen intent. On a phone in use that's Android's own notice, with Decline and Answer, for as long as it rings. A locked or dark phone lights up with `CallActivity`: the call, and nothing else of the app. It's an activity of its own, so that no chat can show there by accident. Answering there takes no PIN, once the microphone is allowed. Android's questions, the chats, and a call going on once the phone is unlocked are `MainActivity`'s.
+- With names left out of notifications, or for a locked chat, the page says "Qchat" until the call is answered. The power button and the volume keys quiet the ringing, there and in the app; the call can still be answered.
+- Ring pushes come at high urgency, the way the phone's other pushes do: through Google Play services or a UnifiedPush app such as ntfy. They have no topic: Google holds back pushes that replace each other once there are many, and a ring held back is no use. The app fetches the offer in an expedited job, and the job lasts as long as the phone rings. Without that, Android freezes the app after half a minute; the ringtone plays on, and nobody hears that the caller has given up. If the job is cut short, the notification's own timeout ends the ringing. A call nobody answered leaves a notification. For phones with neither service, Messenger's own background connection (a foreground service holding the server's long poll) may come later.
+- From Android 14 on, the permission for full-screen intents can be taken away, and Google Play gives it only to apps that are declared there as being for calls. Without it a locked phone rings with its screen dark, the line on its lock screen opens the same page, and Settings › Notifications leads to where Android allows it.
 - The SDK's `setKey` takes only a string, so the app installs the raw key bytes through the SDK's native key provider, byte for byte the same as on Apple devices.
 
 **CLI:** can place, answer and end calls without media, as the core's end-to-end tests do. LiveKit's Rust SDK has no 256-bit key option yet, so media in the CLI waits for that.
@@ -266,7 +268,7 @@ Apps from before calls ignore call messages, so a call to someone on one would r
 | 1 | **Written.** `infra/media/`, and the server: rooms, tickets and tokens; ring pushes, including VoIP on iPhone, with a kind for each push target; limits; `/v1/server` | 2–3 days |
 | 2 | **Written.** Core: call messages; the call group and its keys; ringing, answered elsewhere, declined, busy, missed, both calling at once; joining and leaving; 10-minute keys; moving to a new room; the FFI | 3–4 days |
 | 3 | **Written.** Apps: the media session, and 1:1 audio inside the app, without the system call screens yet, on iPhone, Mac and Android | 3–4 days |
-| 4 | Ringing and the system call screens: PushKit and CallKit, `core-telecom` and full-screen intents, the Mac's notification | 2–3 days |
+| 4 | Ringing and the system call screens: full-screen intents on Android (**written**), PushKit and CallKit, `core-telecom`, the Mac's notification | 2–3 days |
 | 5 | **Written.** Video: camera, switching, simulcast, layouts | 2 days |
 | 6 | **Written.** Group calls: start, Join, adding and removing, blocked people, the grid, who's speaking | 3–4 days |
 | 7 | Polish: picture-in-picture (**written**), Bluetooth and AirPods, a call quality indicator, battery and heat, accessibility | 2–3 days |
