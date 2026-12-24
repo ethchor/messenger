@@ -494,10 +494,9 @@ fun OwnServerScreen(state: UiState, model: AppViewModel, onDismiss: () -> Unit) 
 
     FullScreen(onDismiss) {
         BackHandler(onBack = onDismiss)
-        Column(Modifier.fillMaxSize()) {
-            ScreenHeader("Your server", onDismiss)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Use your own server", style = displayStyle(32.sp), color = t.text, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp))
+        HeaderPage(header = { ScreenHeader("Your server", onDismiss) }) { top ->
+            Column(Modifier.fillMaxSize().background(t.home).verticalScroll(top.scroll).padding(top).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Use your own server", style = displayStyle(32.sp), color = t.text, modifier = Modifier.padding(horizontal = 20.dp))
                 Text(
                     "Run Messenger's server yourself and sign up on it. Everyone you want to chat with needs an account on the same server.",
                     fontSize = 13.sp, lineHeight = 18.5.sp, color = t.secondary, modifier = Modifier.padding(horizontal = 22.dp),

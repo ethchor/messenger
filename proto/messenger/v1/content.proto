@@ -163,6 +163,9 @@ message Setting {
     // What's drawn on a chat's card while it's pinned: `item` is the chat's
     // id; `value` is the name of one of the apps' drawings, or an emoji.
     ICON = 6;
+    // The colour of that card: `item` is the chat's id; `value` is the name
+    // of one of the apps' colours.
+    CARD_COLOUR = 7;
   }
   Kind kind = 1;
   bytes item = 2;

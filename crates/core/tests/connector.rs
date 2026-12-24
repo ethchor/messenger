@@ -233,17 +233,17 @@ fn contains(bytes: &[u8], part: &[u8]) -> bool {
 #[test]
 fn claude_gets_only_the_chats_picked_for_it() {
     let net = Net::new();
-    let [alice, bob, maya, zoe] = net.people(["alice", "bob", "maya", "zoe"]);
+    let [alice, bob, maya, seraphina] = net.people(["alice", "bob", "maya", "seraphina"]);
     let design = alice.create_group("Design", &names(&["bob", "maya"]), "").unwrap();
-    let party = alice.create_group("Surprise party", &names(&["bob", "zoe"]), "").unwrap();
+    let party = alice.create_group("Surprise party", &names(&["bob", "seraphina"]), "").unwrap();
     let lunch = alice.start_direct_chat("maya").unwrap();
-    let secrets = alice.start_direct_chat("zoe").unwrap();
-    let everyone = [&alice, &bob, &maya, &zoe];
+    let secrets = alice.start_direct_chat("seraphina").unwrap();
+    let everyone = [&alice, &bob, &maya, &seraphina];
     settle(&everyone);
     bob.send_text(&design, "Blue or green?", None).unwrap();
     maya.send_text(&lunch, "Lunch?", None).unwrap();
     bob.send_text(&party, "Cake at six", None).unwrap();
-    zoe.send_text(&secrets, "I know about the cake", None).unwrap();
+    seraphina.send_text(&secrets, "I know about the cake", None).unwrap();
     settle(&everyone);
     let unread = |client: &Client| [&design, &lunch, &party].map(|c| client.conversation(c).unwrap().unread);
     let before = unread(&alice);
@@ -265,16 +265,17 @@ fn claude_gets_only_the_chats_picked_for_it() {
     assert_eq!(texts(&claude, &design), ["Blue or green?"]);
     assert_eq!(texts(&claude, &lunch), ["Lunch?"]);
     bob.send_text(&design, "Or navy?", None).unwrap();
-    zoe.send_text(&secrets, "Is it chocolate?", None).unwrap();
-    zoe.send_text(&party, "Hello all", None).unwrap();
+    seraphina.send_text(&secrets, "Is it chocolate?", None).unwrap();
+    seraphina.send_text(&party, "Hello all", None).unwrap();
     settle(&everyone);
     asked.extend(net.during(|| claude.sync(0).unwrap()));
     assert_eq!(texts(&claude, &design), ["Blue or green?", "Or navy?"]);
 
-    // Of the rest, not even a name reaches the computer.
+    // Of the rest, not even a name reaches the computer. (The words are long:
+    // three or four letters turn up by chance among the keys.)
     let disk = net.disk("claude");
     assert!(contains(&disk, b"Or navy?"), "the test looks in the right place");
-    for word in ["zoe", "Surprise", "Cake", "about the cake", "chocolate", "Hello all"] {
+    for word in ["seraphina", "Surprise", "Cake at six", "about the cake", "chocolate", "Hello all"] {
         assert!(!contains(&disk, word.as_bytes()), "{word} is on the computer");
     }
     for chat in [&party, &secrets] {

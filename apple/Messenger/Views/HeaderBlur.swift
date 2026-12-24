@@ -64,7 +64,9 @@ extension View {
     /// line.)
     func mapHeader<Header: View>(@ViewBuilder _ header: () -> Header) -> some View {
         let header = header()
-        return safeAreaInset(edge: .top, spacing: 0) { header.hidden() }
+        // The room goes on to where the blur ends: the map puts its own
+        // buttons at the top of what's left, and they'd be blurred with it.
+        return safeAreaInset(edge: .top, spacing: 0) { header.hidden().padding(.bottom, 48) }
             .overlay {
                 ScrollView { Color.clear.frame(height: 10_000) }
                     .defaultScrollAnchor(.center)

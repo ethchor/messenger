@@ -3,6 +3,8 @@ import Observation
 import SwiftUI
 #if os(macOS)
 import AppKit
+#else
+import UIKit
 #endif
 
 /// App lock and screen privacy. These are settings of this device, kept in
@@ -50,7 +52,7 @@ final class AppLock {
     private(set) var authenticating = false
     var lastError: String?
 
-    @ObservationIgnored private var leftAt: Date?
+    private var leftAt: Date?
     @ObservationIgnored private let defaults = UserDefaults.standard
 
     init() {
@@ -221,15 +223,24 @@ final class AppLock {
         leftAt = nil
     }
 
+    /// They left the app, and it isn't settled yet whether that locks it.
+    var wasLeft: Bool { leftAt != nil }
+
     /// The app went to the background (or, on the Mac, another app came to
     /// the front).
     func appWentAway() {
-        guard !authenticating, leftAt == nil else { return }
-        leftAt = Date()
+        #if os(macOS)
+        // The Mac's own prompt comes to the front too. On an iPhone it never
+        // sends the app to the background, so there it's really them leaving.
+        guard !authenticating else { return }
+        #endif
+        if leftAt == nil { leftAt = Date() }
     }
 
     func appCameBack() {
+        #if os(macOS)
         guard !authenticating else { return }
+        #endif
         defer { leftAt = nil }
         guard enabled, let leftAt else { return }
         if Date().timeIntervalSince(leftAt) >= TimeInterval(timeout.rawValue) {
@@ -310,25 +321,114 @@ extension View {
     }
 }
 
+#if os(macOS)
 private struct LockableModifier: ViewModifier {
     @Environment(AppLock.self) private var lock
-    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content.overlay {
-            if lock.locked {
-                LockView()
-            } else if coverContent {
-                PrivacyCover()
-            }
+            if lock.locked { LockView() }
         }
     }
+}
+#else
+private struct LockableModifier: ViewModifier {
+    @Environment(AppLock.self) private var lock
+    @Environment(Appearance.self) private var appearance
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var window = CoverWindow()
 
-    private var coverContent: Bool {
-        #if os(iOS)
-        return lock.hideContent && scenePhase != .active && !lock.authenticating
-        #else
-        return false
-        #endif
+    func body(content: Content) -> some View {
+        content
+            .background { SceneReader { window.scene = $0 } }
+            .onChange(of: cover, initial: true) { _, cover in
+                window.show(cover, lock: lock, theme: appearance.theme.colorScheme)
+            }
+    }
+
+    private var cover: CoverWindow.Cover? {
+        if lock.locked { return .lock }
+        // Back, but not settled yet: the page would show before the lock does.
+        if scenePhase == .active && lock.enabled && lock.wasLeft { return .splash }
+        return lock.hideContent && scenePhase != .active && !lock.authenticating ? .splash : nil
     }
 }
+
+/// The lock screen, and what the app switcher shows, in a window over the
+/// app's own. On a page they'd leave in sight, and in reach, what's open above
+/// it: a thread, a contact's page, a picture. Only a call goes over them
+/// (`CallWindow`).
+@MainActor
+private final class CoverWindow {
+    enum Cover { case lock, splash }
+
+    /// Each of the app's windows on an iPad is covered by one of its own.
+    weak var scene: UIWindowScene? {
+        didSet { if scene !== oldValue { follow() } }
+    }
+    private var wanted: (cover: Cover, lock: AppLock, theme: ColorScheme?)?
+    private var shown: Cover?
+    private var window: UIWindow?
+
+    func show(_ cover: Cover?, lock: AppLock, theme: ColorScheme?) {
+        wanted = cover.map { ($0, lock, theme) }
+        follow()
+    }
+
+    private func follow() {
+        guard let wanted, let scene else {
+            window?.isHidden = true
+            window = nil
+            shown = nil
+            return
+        }
+        guard wanted.cover != shown || window?.windowScene !== scene else { return }
+        let window = window ?? UIWindow(windowScene: scene)
+        window.windowScene = scene
+        window.windowLevel = .normal + 0.5
+        window.overrideUserInterfaceStyle = switch wanted.theme {
+        case .light: .light
+        case .dark: .dark
+        default: .unspecified
+        }
+        // Nothing under it for VoiceOver either.
+        window.accessibilityViewIsModal = true
+        switch wanted.cover {
+        case .lock:
+            // No typing on in a chat that's locked.
+            scene.windows.forEach { $0.endEditing(true) }
+            window.rootViewController = UIHostingController(rootView: LockView().environment(wanted.lock))
+        case .splash:
+            window.rootViewController = UIHostingController(rootView: PrivacyCover())
+        }
+        window.isHidden = false
+        self.window = window
+        shown = wanted.cover
+    }
+}
+
+/// Tells which of the app's windows a page is in.
+private struct SceneReader: UIViewRepresentable {
+    let found: (UIWindowScene?) -> Void
+
+    func makeUIView(context: Context) -> Reader { Reader(found: found) }
+    func updateUIView(_ view: Reader, context: Context) {}
+
+    final class Reader: UIView {
+        private let found: (UIWindowScene?) -> Void
+
+        init(found: @escaping (UIWindowScene?) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError("not from a file") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            found(window?.windowScene)
+        }
+    }
+}
+#endif

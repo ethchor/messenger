@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.Placeholder
@@ -39,7 +40,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -100,6 +100,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -308,8 +309,13 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
     if (filter != ChatFilter.All) BackHandler { filter = ChatFilter.All }
     if (searching) BackHandler { searching = false; query = "" }
     val listState = rememberLazyListState()
-    // Once the list moves, the header gets a hairline, as the iPhone's turns to glass.
-    val scrolled by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 4 } }
+    // The first pinned card comes in above the list's first line. Left to
+    // itself the list stays with that line, and the card is out of sight.
+    val hadPins = remember { booleanArrayOf(pins.isNotEmpty()) }
+    SideEffect {
+        if (pins.isNotEmpty() && !hadPins[0] && listState.moved == 0) listState.requestScrollToItem(0)
+        hadPins[0] = pins.isNotEmpty()
+    }
     // Scrolled well down: the title shrinks out of the way.
     val farPx = with(LocalDensity.current) { 44.dp.toPx() }
     val scrolledFar by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > farPx } }
@@ -342,10 +348,9 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
         )
     }
 
-    Box(Modifier.fillMaxSize()) {
-        HomeGround(Modifier.matchParentSize())
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            // The big title, the round buttons, and the filter chips.
+    HeaderPage(moved = { listState.moved }, header = {
+        // The big title, the round buttons, and the filter chips.
+        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             if (searching) {
                 SearchBar("Search names", query, { query = it }, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp)) { searching = false; query = "" }
             } else Row(
@@ -393,7 +398,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
             }
             if (state.conversations.isNotEmpty()) {
                 Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ChatFilter.entries.forEach { item ->
@@ -406,11 +411,10 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).graphicsLayer { alpha = if (scrolled) 1f else 0f }.background(t.line))
             if (!state.online) {
                 // As in a chat: the design's yellow pill.
                 Row(
-                    Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp).fillMaxWidth().height(40.dp)
+                    Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).fillMaxWidth().height(40.dp)
                         .clip(CircleShape).background(Color(0xFFFFE3A3)),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically,
@@ -420,16 +424,21 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     Text("No connection. Messages send when you're back", color = Color(0xFF5A3E00), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
+    }) { top ->
+        HomeGround(Modifier.matchParentSize())
+        Column(Modifier.fillMaxSize()) {
             if (state.conversations.isEmpty()) {
                 EmptyState(
                     Illustration.Chats,
                     title = "No chats yet",
                     text = "Start one with someone's username. They need to have opened Messenger once.",
+                    modifier = Modifier.padding(top),
                 ) {
                     MarigoldButton("New chat") { dialog = "chat" }
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 120.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = remember(top) { top.withBottom(120.dp) }) {
                     // Only the recovery key gets a card: it's urgent. The
                     // design has no other tips on the list.
                     val tip = currentTip(state, model.dismissedTips)
@@ -443,7 +452,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     if (pins.isNotEmpty()) {
                         item(key = "pinned-title") {
                             Row(
-                                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 10.dp),
+                                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
                                 verticalAlignment = Alignment.Bottom,
                             ) {
                                 Text("Pinned", style = displayStyle(22.sp), color = t.text, modifier = Modifier.weight(1f).semantics { heading() })
@@ -455,6 +464,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                                 ChatActionsMenu(
                                     chat,
                                     expanded = menuFor == "pin:" + chat.id,
+                                    live = state.sharedLocations.any { it.conversationId == chat.id },
                                     model = model,
                                     onConfirm = { confirm = it },
                                     onDismiss = { menuFor = null },
@@ -467,7 +477,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             if (q.isEmpty()) filter.listTitle else "Results",
                             style = displayStyle(22.sp),
                             color = t.text,
-                            modifier = Modifier.padding(start = 20.dp, top = 6.dp, bottom = 6.dp).semantics { heading() },
+                            modifier = Modifier.padding(start = 20.dp, top = if (pins.isEmpty()) 0.dp else 6.dp, bottom = 6.dp).semantics { heading() },
                         )
                     }
                     items(shown, key = { it.id }) { conversation ->
@@ -483,6 +493,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             ChatActionsMenu(
                                 conversation,
                                 expanded = menuFor == conversation.id,
+                                live = state.sharedLocations.any { it.conversationId == conversation.id },
                                 model = model,
                                 onConfirm = { confirm = it },
                                 onDismiss = { menuFor = null },
@@ -874,6 +885,28 @@ private fun fnv1a(text: String): UInt {
     return hash
 }
 
+/**
+ * With no colour picked for a pinned chat's card: a group's colour; a
+ * person's ink, if they picked one; else one steady for the chat, not its
+ * place in the row (FNV-1a over the id, as on the iPhone).
+ */
+internal fun automaticCardColour(chat: ConversationSummary, profiles: Profiles): Color {
+    val colors = listOf(0xFFF4A6D0, 0xFF5DC584, 0xFFFFD23F, 0xFFC9BDFF, 0xFFFFB48A)
+    val ink = if (chat.kind == ConversationKind.DIRECT) Ink.byId(profiles[chat.title]?.ink) else null
+    return chat.groupColour?.card ?: ink?.card ?: Color(colors[(fnv1a(chat.id) % colors.size.toUInt()).toInt()])
+}
+
+/** What's on its card: what was picked for it, else the shape that says how it's doing. [live]: someone in it shares where they are. */
+internal fun cardIcon(chat: ConversationSummary, live: Boolean): CardIcon = CardIcon.of(chat.icon) ?: CardIcon.Drawing(
+    when {
+        live -> ShapeKind.Squiggle
+        chat.mutedUntilMs != null -> ShapeKind.Moon
+        chat.unread > 0u -> ShapeKind.Bolt
+        chat.kind == ConversationKind.GROUP -> ShapeKind.Clover
+        else -> ShapeKind.Heart
+    },
+)
+
 /** Pinned chats as big coloured cards, each with the shape that says how it's doing, or the icon picked for it. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
@@ -884,7 +917,6 @@ private fun PinnedCards(
     onLongClick: (ConversationSummary) -> Unit,
     menu: @Composable (ConversationSummary) -> Unit,
 ) {
-    val colors = listOf(0xFFF4A6D0, 0xFF5DC584, 0xFFFFD23F, 0xFFC9BDFF, 0xFFFFB48A)
     val context = LocalContext.current
     val me = remember(state.sharedLocations) { lastKnownLocation(context) }
     Row(
@@ -892,25 +924,12 @@ private fun PinnedCards(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         chats.take(5).forEachIndexed { i, chat ->
-            // Steady for the chat, not its place in the row: FNV-1a over the id, as on the iPhone.
-            val ink = Ink.byId(state.profiles[chat.title]?.ink)
-            val bg = chat.groupColour?.card
-                ?: (if (chat.kind == ConversationKind.DIRECT && ink != null) ink.card else null)
-                ?: Color(colors[(fnv1a(chat.id) % colors.size.toUInt()).toInt()])
+            val bg = CardColour.of(chat.cardColour)?.color ?: automaticCardColour(chat, state.profiles)
             val sharing = state.sharedLocations.firstOrNull { it.conversationId == chat.id }
             val live = sharing != null
             val muted = chat.mutedUntilMs != null
             val unread = chat.unread > 0u
-            val picked = CardIcon.of(chat.icon)
-            val icon = picked ?: CardIcon.Drawing(
-                when {
-                    live -> ShapeKind.Squiggle
-                    muted -> ShapeKind.Moon
-                    unread -> ShapeKind.Bolt
-                    chat.kind == ConversationKind.GROUP -> ShapeKind.Clover
-                    else -> ShapeKind.Heart
-                },
-            )
+            val icon = cardIcon(chat, live)
             val last = chat.lastMessage
             val preview = when {
                 chat.locked -> "Locked chat"
@@ -956,7 +975,7 @@ private fun PinnedCards(
                                 Text(liveAwayText(sharing, me), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink)
                             }
                             // The moon says a chat is muted. With another icon, a small bell does.
-                            val bell = muted && picked != null
+                            val bell = muted && CardIcon.of(chat.icon) != null
                             Text(
                                 buildAnnotatedString {
                                     if (bell) { appendInlineContent("bell"); append(" ") }

@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use messenger_protocol::v1::text::Via;
+use messenger_protocol::v1::{setting::Kind, text::Via};
 use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha512};
 
@@ -130,6 +130,9 @@ pub struct ConversationSummary {
     /// What we picked for its card while it's pinned: the name of one of the
     /// apps' drawings, or an emoji. `None`: the app picks.
     pub icon: Option<String>,
+    /// The colour we picked for that card: the name of one of the apps'
+    /// colours. `None`: the app picks.
+    pub card_colour: Option<String>,
     /// In Archived rather than the main list.
     pub archived: bool,
     /// Muted until this time (ms since the epoch; `i64::MAX` for always).
@@ -422,7 +425,8 @@ impl Client {
                 active: c.active,
                 leaving: c.active && leaving(conn, &c.id)?,
                 pinned: prefs.pinned_at.is_some(),
-                icon: chats::icon(conn, &c.id)?,
+                icon: chats::picked(conn, Kind::Icon, &c.id)?,
+                card_colour: chats::picked(conn, Kind::CardColour, &c.id)?,
                 archived: prefs.archived,
                 muted_until_ms,
                 locked: prefs.locked,

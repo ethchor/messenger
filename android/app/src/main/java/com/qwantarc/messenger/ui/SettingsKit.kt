@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -56,19 +55,15 @@ object Kit {
 }
 
 /**
- * A settings page: the grid ground, a glass header with "‹ You" and a
- * centred title, then the page's cards.
+ * A settings page: the grid ground, a header with "‹ You" and a centred
+ * title, then the page's cards, which go up under it.
  */
 @Composable
 fun KitPage(title: String, onBack: () -> Unit, back: String = "You", content: @Composable ColumnScope.() -> Unit) {
     val t = tones()
-    Box(Modifier.fillMaxSize()) {
-        HomeGround(Modifier.matchParentSize())
-        Column(Modifier.fillMaxSize()) {
-            Box(
-                Modifier.fillMaxWidth().background(t.home.copy(alpha = 0.9f)).statusBarsPadding()
-                    .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-            ) {
+    HeaderPage(
+        header = {
+            Box(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 8.dp, top = 4.dp)) {
                 Row(
                     Modifier.align(Alignment.CenterStart).height(44.dp).clip(RoundedCornerShape(12.dp))
                         .clickable(role = Role.Button, onClick = onBack)
@@ -89,13 +84,15 @@ fun KitPage(title: String, onBack: () -> Unit, back: String = "You", content: @C
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 84.dp).semantics { heading() },
                 )
             }
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp).navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = content,
-            )
-        }
+        },
+    ) { top ->
+        HomeGround(Modifier.matchParentSize())
+        Column(
+            Modifier.fillMaxSize().verticalScroll(top.scroll).padding(top)
+                .padding(start = 16.dp, end = 16.dp, bottom = 40.dp).navigationBarsPadding(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content,
+        )
     }
 }
 

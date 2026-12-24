@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material3.LocalContentColor
@@ -24,7 +25,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.border
@@ -329,7 +329,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         }
     }
     // Light in light mode, dark in dark (and vanish) mode, with the chat's
-    // paper. The messages go up under the header, and fade out behind it.
+    // paper. The messages go up under the header (HeaderBlur.kt).
     val sheet = if (inVanish) Palette.VanishSheet else chatSheetColor()
     var headerHeight by remember { mutableIntStateOf(0) }
     val underHeader = with(androidx.compose.ui.platform.LocalDensity.current) { headerHeight.toDp() }
@@ -338,19 +338,12 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     LaunchedEffect(conversationId, conversation?.memberCount) {
         if (conversation?.kind == ConversationKind.GROUP) people = model.people(conversationId)
     }
+    val page = rememberPage()
     val header: @Composable () -> Unit = {
         Column(
             Modifier.fillMaxWidth()
-                .drawBehind {
-                    val fade = 22.dp.toPx()
-                    val all = size.height + fade
-                    drawRect(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            0f to sheet.copy(alpha = 0.96f), (size.height - 8.dp.toPx()) / all to sheet.copy(alpha = 0.9f), 1f to sheet.copy(alpha = 0f), endY = all,
-                        ),
-                        size = size.copy(height = all),
-                    )
-                }
+                // 6 of the 16 under the header are its own.
+                .headerBlur(page, sheet, below = 10.dp) { listState.movedPastEnd }
                 // With the status bar: the messages go up under that too.
                 .onSizeChanged { headerHeight = it.height }
                 .statusBarsPadding(),
@@ -376,11 +369,11 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             if (inVanish) VanishBanner { model.setVanishMode(conversationId, false) }
         }
     }
-    Box(Modifier.fillMaxSize().background(sheet)) {
+    Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalForceDark provides inVanish) {
         MessengerTheme(appearance, systemBars = false) {
         CompositionLocalProvider(LocalOnline provides state.online) {
-            Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
+            Column(Modifier.fillMaxSize().keptAs(page).background(sheet).imePadding().navigationBarsPadding()) {
             val liveTouch = rememberLiveTouch()
             Box(Modifier.weight(1f).fillMaxWidth().liveTouch(liveTouch).nestedScroll(vanishScroll)) {
                 if (!inVanish) {
@@ -1054,10 +1047,9 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     // One page, as in the design: who it is, three big actions, then cards.
     ScreenDialog(onDismiss, lightTop = !isDark()) {
         val t = tones()
-        Box(Modifier.fillMaxSize()) {
-            HomeGround(Modifier.matchParentSize())
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        HeaderPage(
+            header = {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier.size(40.dp).clip(CircleShape).background(t.text).clickable(onClick = onDismiss)
                             .semantics { contentDescription = "Back to chat"; role = Role.Button },
@@ -1069,8 +1061,12 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                     )
                     Spacer(Modifier.size(40.dp))
                 }
+            },
+        ) { top ->
+            HomeGround(Modifier.matchParentSize())
+            Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 44.dp),
+                    Modifier.fillMaxSize().verticalScroll(top.scroll).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 44.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     conversation?.let { c ->

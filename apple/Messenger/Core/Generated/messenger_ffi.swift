@@ -1092,6 +1092,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func setCallsEnabled(on: Bool) throws 
     
     /**
+     * Picks the colour of a chat's card while it's pinned, here and on our
+     * other devices: the name of one of the app's colours. Nil leaves it to
+     * the app.
+     */
+    func setCardColour(conversationId: String, colour: String?) throws 
+    
+    /**
      * Changes which chats a connector sees and whether it may write. A chat
      * that's no longer in `chats` is erased from its computer.
      */
@@ -2445,6 +2452,21 @@ open func setCallsEnabled(on: Bool)throws   {try rustCallWithError(FfiConverterT
 }
     
     /**
+     * Picks the colour of a chat's card while it's pinned, here and on our
+     * other devices: the name of one of the app's colours. Nil leaves it to
+     * the app.
+     */
+open func setCardColour(conversationId: String, colour: String?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_card_colour(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterOptionString.lower(colour),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Changes which chats a connector sees and whether it may write. A chat
      * that's no longer in `chats` is erased from its computer.
      */
@@ -3645,6 +3667,11 @@ public struct ConversationSummary: Equatable, Hashable {
      */
     public var icon: String?
     /**
+     * The colour we picked for that card: the name of one of the app's
+     * colours. Nil: the app picks.
+     */
+    public var cardColour: String?
+    /**
      * In Archived rather than the main list.
      */
     public var archived: Bool
@@ -3716,6 +3743,10 @@ public struct ConversationSummary: Equatable, Hashable {
          * app's drawings, or an emoji. Nil: the app picks.
          */icon: String?, 
         /**
+         * The colour we picked for that card: the name of one of the app's
+         * colours. Nil: the app picks.
+         */cardColour: String?, 
+        /**
          * In Archived rather than the main list.
          */archived: Bool, 
         /**
@@ -3762,6 +3793,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.leaving = leaving
         self.pinned = pinned
         self.icon = icon
+        self.cardColour = cardColour
         self.archived = archived
         self.mutedUntilMs = mutedUntilMs
         self.locked = locked
@@ -3805,6 +3837,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 leaving: FfiConverterBool.read(from: &buf), 
                 pinned: FfiConverterBool.read(from: &buf), 
                 icon: FfiConverterOptionString.read(from: &buf), 
+                cardColour: FfiConverterOptionString.read(from: &buf), 
                 archived: FfiConverterBool.read(from: &buf), 
                 mutedUntilMs: FfiConverterOptionInt64.read(from: &buf), 
                 locked: FfiConverterBool.read(from: &buf), 
@@ -3834,6 +3867,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterBool.write(value.leaving, into: &buf)
         FfiConverterBool.write(value.pinned, into: &buf)
         FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterOptionString.write(value.cardColour, into: &buf)
         FfiConverterBool.write(value.archived, into: &buf)
         FfiConverterOptionInt64.write(value.mutedUntilMs, into: &buf)
         FfiConverterBool.write(value.locked, into: &buf)
@@ -9055,6 +9089,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_calls_enabled() != 51193) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_card_colour() != 17228) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() != 13900) {

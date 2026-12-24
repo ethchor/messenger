@@ -18,13 +18,15 @@ pub const MAX_PINNED: u32 = 5;
 /// "Always", for [`Client::mute_conversation`].
 pub const MUTED_FOREVER: i64 = i64::MAX;
 
-/// The longest name of a drawing, or emoji: some are a dozen characters.
-const MAX_ICON_BYTES: usize = 64;
+/// The longest name of a drawing or a colour, or emoji: some are a dozen
+/// characters.
+const MAX_PICK_BYTES: usize = 64;
 
-/// What we picked for a chat's card, if anything.
-pub(crate) fn icon(conn: &Connection, conversation_id: &[u8]) -> Result<Option<String>> {
-    let icon = settings::get(conn, Kind::Icon, conversation_id)?;
-    Ok(String::from_utf8(icon).ok().filter(|icon| !icon.is_empty() && icon.len() <= MAX_ICON_BYTES))
+/// What we picked for a chat's card, if anything: [`Kind::Icon`] or
+/// [`Kind::CardColour`].
+pub(crate) fn picked(conn: &Connection, kind: Kind, conversation_id: &[u8]) -> Result<Option<String>> {
+    let pick = settings::get(conn, kind, conversation_id)?;
+    Ok(String::from_utf8(pick).ok().filter(|pick| !pick.is_empty() && pick.len() <= MAX_PICK_BYTES))
 }
 
 impl Client {
@@ -66,12 +68,23 @@ impl Client {
     /// other devices: the name of one of the apps' drawings, or an emoji.
     /// `None` leaves it to the app.
     pub fn set_icon(&self, conversation_id: &str, icon: Option<&str>) -> Result<()> {
+        self.pick(Kind::Icon, conversation_id, icon)
+    }
+
+    /// Picks the colour of a chat's card while it's pinned, here and on our
+    /// other devices: the name of one of the apps' colours. `None` leaves it
+    /// to the app.
+    pub fn set_card_colour(&self, conversation_id: &str, colour: Option<&str>) -> Result<()> {
+        self.pick(Kind::CardColour, conversation_id, colour)
+    }
+
+    fn pick(&self, kind: Kind, conversation_id: &str, pick: Option<&str>) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
-        let icon = icon.unwrap_or_default().trim();
-        if icon.len() > MAX_ICON_BYTES {
-            return Err(Error::InvalidInput("an icon is one drawing or one emoji".into()));
+        let pick = pick.unwrap_or_default().trim();
+        if pick.len() > MAX_PICK_BYTES {
+            return Err(Error::InvalidInput("that's too long for a chat's card".into()));
         }
-        self.change_setting(|ctx| settings::set(ctx, Kind::Icon, &id, icon.as_bytes()))
+        self.change_setting(|ctx| settings::set(ctx, kind, &id, pick.as_bytes()))
     }
 
     /// Moves a chat into Archived, or back. An archived chat stays there when

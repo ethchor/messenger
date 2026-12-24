@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -174,7 +173,7 @@ private fun ConnectorChoices(
 
 /** After Claude's code was scanned or pasted: what it may see, and Connect. */
 @Composable
-internal fun ConnectorApproval(code: String, name: String, state: UiState, model: AppViewModel, modifier: Modifier = Modifier, onDone: () -> Unit) {
+internal fun ConnectorApproval(code: String, name: String, state: UiState, model: AppViewModel, top: HeaderRoom, modifier: Modifier = Modifier, onDone: () -> Unit) {
     val t = tones()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -183,7 +182,7 @@ internal fun ConnectorApproval(code: String, name: String, state: UiState, model
     var error by remember { mutableStateOf<String?>(null) }
     Column(modifier.fillMaxSize()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.weight(1f).verticalScroll(top.scroll).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Connect “$name”?", style = displayStyle(24.sp, bold = true), lineHeight = 28.sp, color = t.text)

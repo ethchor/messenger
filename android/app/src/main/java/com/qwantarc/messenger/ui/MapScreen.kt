@@ -6,7 +6,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.CenterAlignedTopAppBar
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.location.Location
@@ -48,7 +47,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,11 +61,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -88,6 +88,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import kotlin.math.roundToInt
@@ -147,9 +148,12 @@ fun MapScreen(state: UiState, model: AppViewModel) {
     // Full screen: the map runs up under the status bar, with the title
     // and its reassurance over it.
     Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { _ ->
-        Box(Modifier.fillMaxSize()) {
+        // Further down than elsewhere: the names on a map are sharper than what's on a page.
+        HeaderPage(header = { MapTitle() }, gap = 30.dp, moved = { Int.MAX_VALUE }) { top ->
             MapLibreView(
                 modifier = Modifier.fillMaxSize(),
+                // Its compass goes where the blur has ended.
+                clear = top.calculateTopPadding() + 26.dp,
                 onMap = { m ->
                     map = m
                     m.addOnCameraMoveStartedListener { reason ->
@@ -225,24 +229,25 @@ fun MapScreen(state: UiState, model: AppViewModel) {
                 onStop = { id -> scope.launch { runCatching { model.stopSharingLocation(id) } } },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
-            MapTitle(Modifier.align(Alignment.TopStart))
         }
     }
 }
 
 /** "Map", and under it what it promises: one line each, at any text size. */
 @Composable
-private fun MapTitle(modifier: Modifier = Modifier) {
+private fun MapTitle() {
     val t = tones()
     Column(
-        modifier.fillMaxWidth()
-            .background(androidx.compose.ui.graphics.Brush.verticalGradient(
-                // Nearly solid behind the words, so that the names on the map
-                // don't run through them, and clear just below.
-                0f to t.home.copy(alpha = 0.96f), 0.78f to t.home.copy(alpha = 0.92f), 1f to t.home.copy(alpha = 0f),
-            ))
+        Modifier.fillMaxWidth()
+            .drawBehind {
+                // A map is busier than a page, so its colours step back behind
+                // the words as well.
+                val foot = size.height + 36.dp.toPx()
+                val over = listOf(0.6f, 0.5f, 0f).map { t.home.copy(alpha = it) }
+                drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(over, endY = foot), size = size.copy(height = foot))
+            }
             .statusBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 30.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 14.dp),
     ) {
         Text("Map", style = displayStyle(30.sp), color = t.text, maxLines = 1, softWrap = false, modifier = Modifier.semantics { heading() })
         Text(
@@ -254,7 +259,7 @@ private fun MapTitle(modifier: Modifier = Modifier) {
 }
 
 /** Where a pin goes so that its tip (the bottom centre) is on `point`. */
-private fun androidx.compose.ui.unit.Density.pinAt(point: android.graphics.PointF, face: androidx.compose.ui.unit.Dp): IntOffset {
+private fun androidx.compose.ui.unit.Density.pinAt(point: android.graphics.PointF, face: Dp): IntOffset {
     val outer = (face + 8.dp).roundToPx()
     val height = outer + 9.dp.roundToPx()
     return IntOffset(point.x.roundToInt() - outer / 2, point.y.roundToInt() - height)
@@ -378,12 +383,15 @@ fun sharingUntilText(untilMs: Long?): String {
 
 /** A MapLibre map, tied to the screen's lifecycle. */
 @Composable
-private fun MapLibreView(modifier: Modifier, onMap: (MapLibreMap) -> Unit) {
+private fun MapLibreView(modifier: Modifier, clear: Dp, onMap: (MapLibreMap) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
         MapLibre.getInstance(context)
-        MapView(context).apply { onCreate(null) }
+        // As a texture it's part of the page, so the header can blur it. Where
+        // Android can't blur, it stays a surface of its own, which is quicker.
+        val options = MapLibreMapOptions.createFromAttributes(context).textureMode(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        MapView(context, options).apply { onCreate(null) }
     }
     DisposableEffect(lifecycle, mapView) {
         var started = false
@@ -410,7 +418,15 @@ private fun MapLibreView(modifier: Modifier, onMap: (MapLibreMap) -> Unit) {
             mapView.onDestroy()
         }
     }
-    AndroidView(factory = { mapView }, modifier = modifier)
+    val density = LocalDensity.current
+    AndroidView(
+        factory = { mapView },
+        modifier = modifier,
+        update = { view ->
+            val (top, side) = with(density) { clear.roundToPx() to 12.dp.roundToPx() }
+            view.getMapAsync { it.uiSettings.setCompassMargins(side, top, side, side) }
+        },
+    )
 }
 
 /** This phone's position while the map is open, if location access is granted. */

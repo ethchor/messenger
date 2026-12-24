@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.draw.clip
@@ -42,7 +41,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -56,16 +54,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -334,25 +329,29 @@ private fun MainPage(
             }
             KitFoot("Only for a stolen device. Your contacts will see a new safety number afterwards.")
         }
-        else -> if (query != null) Box(Modifier.fillMaxSize()) {
+        else -> if (query != null) HeaderPage(
+            header = {
+                SearchBar("Search settings", query, onQuery, Modifier.statusBarsPadding().padding(start = 16.dp, end = 12.dp, top = 8.dp)) { onQuery(null) }
+            },
+        ) { top ->
             HomeGround(Modifier.matchParentSize())
-            Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                SearchBar("Search settings", query, onQuery, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)) { onQuery(null) }
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp)) {
-                    SettingsResults(query) { place -> if (place == SettingsPlace.Remove) confirmRemove = true else onFound(pageOf(place)) }
-                }
+            Column(Modifier.fillMaxSize().verticalScroll(top.scroll).imePadding().padding(top).padding(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
+                SettingsResults(query) { place -> if (place == SettingsPlace.Remove) confirmRemove = true else onFound(pageOf(place)) }
             }
-        } else Box(Modifier.fillMaxSize()) {
-            HomeGround(Modifier.matchParentSize())
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 120.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        } else HeaderPage(
+            header = {
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("You", style = displayStyle(30.sp), color = t.text, modifier = Modifier.weight(1f).semantics { heading() })
                     RoundButton(Glyphs.Search, "Search settings") { onQuery("") }
                 }
+            },
+        ) { top ->
+            HomeGround(Modifier.matchParentSize())
+            Column(
+                Modifier.fillMaxSize().verticalScroll(top.scroll).padding(top)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 120.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 MeCard(account.username, state.online, onEdit = { open(PROFILE) }, onStatus = { open(STATUS + MAIN) })
                 KitLabel("Settings")
                 KitCard(radius = 24.dp, inset = 64.dp) {
@@ -592,18 +591,15 @@ private fun DeleteAccountPage(username: String, model: AppViewModel, onBack: () 
     val matches = typed.trim().lowercase() == username
 
     BackHandler(enabled = !working, onBack = onBack)
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Delete account") },
-                navigationIcon = {
-                    IconButton(onClick = onBack, enabled = !working) { Icon(Glyphs.Back, contentDescription = "Back") }
-                },
-            )
-        },
-    ) { padding ->
+    BarPage(bar = { colors ->
+        CenterAlignedTopAppBar(
+            title = { Text("Delete account", fontWeight = FontWeight.SemiBold) },
+            navigationIcon = { RoundBarButton({ if (!working) onBack() }, "Back", Glyphs.Back) },
+            colors = colors,
+        )
+    }) { top ->
         Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).imePadding(),
+            Modifier.fillMaxSize().imePadding().verticalScroll(top.scroll).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

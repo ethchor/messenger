@@ -3,7 +3,8 @@ import SwiftUI
 /// Holding a chat in the list, as designed: a sheet with the chat's stamp,
 /// name and status, then three cards (read, pin, archive · mute, lock ·
 /// block or exit, clear, delete). Mute opens its choices in place, the red
-/// ones ask first, in the sheet, and so does the icon of a pinned chat.
+/// ones ask first, in the sheet, and a pinned chat's icon and colour are
+/// picked there too.
 struct ChatActionsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -11,11 +12,14 @@ struct ChatActionsSheet: View {
     @State private var muteOpen = false
     @State private var levelOpen = false
     @State private var confirm: ChatConfirm?
-    /// Picking the icon for its card.
+    /// Picking the icon and the colour for its card.
     @State private var iconsOpen = false
     @State private var emojiOpen = false
 
     private var isUnread: Bool { conversation.unread > 0 || conversation.markedUnread }
+
+    /// The chat as it is now: what's picked for its card shows at once.
+    private var chat: ConversationSummary { model.conversations.first { $0.id == conversation.id } ?? conversation }
 
     private var status: String {
         if conversation.kind == .group { return "Group · \(conversation.memberCount) members" }
@@ -28,16 +32,20 @@ struct ChatActionsSheet: View {
     var body: some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: 52, stamp: true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.name(of: conversation)).font(.display(21)).lineLimit(1)
-                    Text(status).font(.system(size: 13.5)).foregroundStyle(Palette.secondary).lineLimit(1)
+            if iconsOpen && confirm == nil {
+                preview
+            } else {
+                HStack(spacing: 12) {
+                    Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: 52, stamp: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(model.name(of: conversation)).font(.display(21)).lineLimit(1)
+                        Text(status).font(.system(size: 13.5)).foregroundStyle(Palette.secondary).lineLimit(1)
+                    }
                 }
+                .padding(.horizontal, 4)
+                .padding(.top, 2)
+                .padding(.bottom, 4)
             }
-            .padding(.horizontal, 4)
-            .padding(.top, 2)
-            .padding(.bottom, 4)
             if let confirm {
                 confirmStep(confirm)
             } else if iconsOpen {
@@ -60,7 +68,7 @@ struct ChatActionsSheet: View {
         .animation(.easeOut(duration: 0.2), value: confirm?.id)
         .animation(.easeOut(duration: 0.2), value: iconsOpen)
         .sheet(isPresented: $emojiOpen) {
-            EmojiPicker(title: "Icon") { pick($0) }
+            EmojiPicker(title: "Icon") { emoji in Task { await model.setIcon(conversation.id, emoji) } }
         }
         #if os(iOS)
         .presentationDetents([.height(contentHeight)])
@@ -87,7 +95,7 @@ struct ChatActionsSheet: View {
             }
             if conversation.pinned && !conversation.archived {
                 KitSeparator()
-                row("Icon", "sparkles", value: conversation.icon == nil ? "Automatic" : "", icon: CardIcon(picked: conversation.icon)) { iconsOpen = true }
+                row("Icon and colour", "sparkles", icon: PinnedCard.icon(for: chat, model: model), on: PinnedCard.colour(for: chat, model: model)) { iconsOpen = true }
             }
             KitSeparator()
             row(conversation.archived ? "Unarchive" : "Archive", conversation.archived ? "tray.and.arrow.up" : "archivebox") {
@@ -152,9 +160,38 @@ struct ChatActionsSheet: View {
         }
     }
 
-    /// The drawings to pick from, then any emoji.
+    /// Its card, laid flat, with what's picked below.
+    private var preview: some View {
+        let icon = PinnedCard.icon(for: chat, model: model)
+        let colour = PinnedCard.colour(for: chat, model: model)
+        return HStack(spacing: 12) {
+            Avatar(title: chat.title, isGroup: chat.kind == .group, size: 52, stamp: true)
+                .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Palette.ink, lineWidth: 1.5))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.name(of: chat)).font(.display(21)).lineLimit(1)
+                Text(status).font(.system(size: 13.5)).opacity(0.82).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            CardSticker(icon: icon, size: 52).id(icon)
+        }
+        .foregroundStyle(Palette.ink)
+        .padding(14)
+        .background(Color(rgb: colour), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .animation(.easeOut(duration: 0.2), value: colour)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The colours for its card, then the drawings, then any emoji.
     @ViewBuilder private var icons: some View {
-        let picked = CardIcon(picked: conversation.icon)
+        let picked = CardIcon(picked: chat.icon)
+        let colour = chat.cardColour.flatMap(CardColour.init)
+        card {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
+                swatch(nil, PinnedCard.automaticColour(for: chat, model: model), on: colour == nil)
+                ForEach(CardColour.allCases, id: \.self) { swatch($0, $0.rgb, on: colour == $0) }
+            }
+            .padding(10)
+        }
         card {
             row("Automatic", "wand.and.stars", detail: "Shows how the chat is doing: unread, muted, live", checked: picked == nil) { pick(nil) }
         }
@@ -187,9 +224,30 @@ struct ChatActionsSheet: View {
         }
     }
 
+    /// The sheet stays open: icon and colour go together, and the card is up there to see.
     private func pick(_ icon: String?) {
         Task { await model.setIcon(conversation.id, icon) }
-        dismiss()
+    }
+
+    /// A colour to pick; nil is the app's choice, `rgb` now.
+    private func swatch(_ colour: CardColour?, _ rgb: UInt32, on: Bool) -> some View {
+        Button { Task { await model.setCardColour(conversation.id, colour) } } label: {
+            Circle()
+                .fill(Color(rgb: rgb))
+                .frame(width: 34, height: 34)
+                .overlay {
+                    if colour == nil {
+                        Image(systemName: "wand.and.stars").font(.system(size: 15, weight: .medium)).foregroundStyle(Palette.ink)
+                    }
+                }
+                .padding(5)
+                .overlay(Circle().strokeBorder(on ? Palette.text : .clear, lineWidth: 2))
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel(colour?.title ?? "Automatic colour")
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var muteValue: String {
@@ -248,7 +306,7 @@ struct ChatActionsSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
-    private func row(_ label: String, _ symbol: String, detail: String? = nil, value: String = "", icon: CardIcon? = nil, checked: Bool = false, danger: Bool = false, action: @escaping () -> Void) -> some View {
+    private func row(_ label: String, _ symbol: String, detail: String? = nil, value: String = "", icon: CardIcon? = nil, on card: UInt32? = nil, checked: Bool = false, danger: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 14) {
                 Image(systemName: symbol)
@@ -265,7 +323,10 @@ struct ChatActionsSheet: View {
                     Text(value).font(.system(size: 14)).foregroundStyle(Palette.secondary)
                 }
                 if let icon {
-                    CardSticker(icon: icon, size: 28).environment(\.holdStill, true)
+                    CardSticker(icon: icon, size: card == nil ? 28 : 24)
+                        .environment(\.holdStill, true)
+                        .padding(card == nil ? 0 : 5)
+                        .background(card.map { Color(rgb: $0) } ?? .clear, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
                 if checked {
                     Image(systemName: "checkmark").font(.system(size: 15, weight: .bold))
