@@ -23,6 +23,7 @@ internal object CallNotifications {
     const val EXTRA_VIDEO = "com.qwantarc.messenger.ANSWER_WITH_VIDEO"
     const val ONGOING_ID = 9
     private const val RINGING_ID = 10
+    private const val GROUP_RINGING = "ringing"
     private const val CHANNEL_RINGING = "calls-ringing"
     private const val CHANNEL_ONGOING = "calls-ongoing"
     private const val CHANNEL_MISSED = "calls-missed"
@@ -50,6 +51,9 @@ internal object CallNotifications {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
+            // On its own: Android folds those without a group into one, and
+            // the call would be a line in it, without its buttons.
+            .setGroup(GROUP_RINGING)
             .setTimeoutAfter(RINGS_FOR_MS)
             // Android sends this when the time is up or it's swiped away, also
             // while the app itself is frozen and would ring on.
@@ -58,6 +62,8 @@ internal object CallNotifications {
             .addAction(0, "Decline", CallService.hangUpIntent(context))
             .addAction(0, if (ongoing.call.isGroup) "Join" else "Answer", open(context, 3, ongoing.call))
         manager.notify(RINGING_ID, builder.build())
+        // They're calling again.
+        cancelMissed(context, ongoing.call.conversationId)
     }
 
     /** What's calling: in a group also who, unless previews are off. */
@@ -90,7 +96,7 @@ internal object CallNotifications {
         manager.notify(TAG_MISSED, call.conversationId.hashCode(), builder.build())
     }
 
-    /** The chat was opened, and the missed call seen there. */
+    /** The missed call was seen in the chat, or there's a new one from it. */
     fun cancelMissed(context: Context, conversationId: String) =
         NotificationManagerCompat.from(context).cancel(TAG_MISSED, conversationId.hashCode())
 
