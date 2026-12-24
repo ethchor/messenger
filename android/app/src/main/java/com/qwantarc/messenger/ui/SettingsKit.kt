@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -89,7 +88,7 @@ fun KitPage(title: String, onBack: () -> Unit, back: String = "You", content: @C
     ) { top ->
         HomeGround(Modifier.matchParentSize())
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top)
+            Modifier.fillMaxSize().verticalScroll(top.scroll).padding(top)
                 .padding(start = 16.dp, end = 16.dp, bottom = 40.dp).navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,

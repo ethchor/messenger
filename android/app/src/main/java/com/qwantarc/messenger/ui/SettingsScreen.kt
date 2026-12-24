@@ -41,7 +41,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -336,7 +335,7 @@ private fun MainPage(
             },
         ) { top ->
             HomeGround(Modifier.matchParentSize())
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(top).padding(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(top.scroll).imePadding().padding(top).padding(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
                 SettingsResults(query) { place -> if (place == SettingsPlace.Remove) confirmRemove = true else onFound(pageOf(place)) }
             }
         } else HeaderPage(
@@ -349,7 +348,7 @@ private fun MainPage(
         ) { top ->
             HomeGround(Modifier.matchParentSize())
             Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top)
+                Modifier.fillMaxSize().verticalScroll(top.scroll).padding(top)
                     .padding(start = 16.dp, end = 16.dp, bottom = 120.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -600,7 +599,7 @@ private fun DeleteAccountPage(username: String, model: AppViewModel, onBack: () 
         )
     }) { top ->
         Column(
-            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.fillMaxSize().imePadding().verticalScroll(top.scroll).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

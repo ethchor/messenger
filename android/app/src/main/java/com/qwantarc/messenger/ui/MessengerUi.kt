@@ -100,6 +100,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -308,6 +309,13 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
     if (filter != ChatFilter.All) BackHandler { filter = ChatFilter.All }
     if (searching) BackHandler { searching = false; query = "" }
     val listState = rememberLazyListState()
+    // The first pinned card comes in above the list's first line. Left to
+    // itself the list stays with that line, and the card is out of sight.
+    val hadPins = remember { booleanArrayOf(pins.isNotEmpty()) }
+    SideEffect {
+        if (pins.isNotEmpty() && !hadPins[0] && listState.moved == 0) listState.requestScrollToItem(0)
+        hadPins[0] = pins.isNotEmpty()
+    }
     // Scrolled well down: the title shrinks out of the way.
     val farPx = with(LocalDensity.current) { 44.dp.toPx() }
     val scrolledFar by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > farPx } }
@@ -340,7 +348,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
         )
     }
 
-    HeaderPage(header = {
+    HeaderPage(moved = { listState.moved }, header = {
         // The big title, the round buttons, and the filter chips.
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             if (searching) {

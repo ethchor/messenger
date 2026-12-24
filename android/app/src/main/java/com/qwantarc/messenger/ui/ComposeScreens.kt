@@ -331,7 +331,7 @@ private fun NewChatContent(state: UiState, model: AppViewModel, onDismiss: () ->
         }
     }) { top ->
         Column(
-            Modifier.fillMaxSize().background(t.home).verticalScroll(rememberScrollState()).padding(top).padding(bottom = 30.dp),
+            Modifier.fillMaxSize().background(t.home).verticalScroll(top.scroll).padding(top).padding(bottom = 30.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -526,7 +526,7 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
             }
             ComposeSearchField(query, { query = it })
         } }) { top ->
-            Column(Modifier.fillMaxSize().background(t.home).verticalScroll(rememberScrollState()).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 30.dp)) {
+            Column(Modifier.fillMaxSize().background(t.home).verticalScroll(top.scroll).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 30.dp)) {
                 KitCard(radius = 24.dp) {
                     people.forEach { name ->
                         val on = name in picked

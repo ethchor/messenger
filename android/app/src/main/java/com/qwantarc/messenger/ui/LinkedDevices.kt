@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -126,7 +125,7 @@ fun LinkThisDeviceScreen(model: AppViewModel, onBack: () -> Unit) {
         )
     }) { top ->
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.fillMaxSize().verticalScroll(top.scroll).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -346,7 +345,7 @@ fun LinkDevicePage(state: UiState, model: AppViewModel, claude: Boolean = false,
             return@BarPage
         }
         Column(
-            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(top).padding(bottom = 40.dp),
+            Modifier.fillMaxSize().imePadding().verticalScroll(top.scroll).padding(top).padding(bottom = 40.dp),
         ) {
             val approving = code
             if (approving == null) {
@@ -423,6 +422,8 @@ internal fun QrScanner(onCode: (String) -> Unit) {
     AndroidView(
         factory = { viewContext ->
             val view = PreviewView(viewContext)
+            // Part of the page, so the header can blur it as it goes under.
+            view.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             val future = ProcessCameraProvider.getInstance(viewContext)
             future.addListener({
                 val provider = future.get()
@@ -484,7 +485,7 @@ fun ResetIdentityPage(model: AppViewModel, onDone: () -> Unit) {
         )
     }) { top ->
         Column(
-            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            Modifier.fillMaxSize().imePadding().verticalScroll(top.scroll).padding(top).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("If one of your devices was lost or stolen, this signs out every device except this one and takes them out of every chat.")

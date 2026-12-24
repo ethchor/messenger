@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -292,7 +291,7 @@ fun AddPeopleScreen(conversationId: String, already: List<String>, state: UiStat
             }
             ComposeSearchField(query, { query = it })
         } }) { top ->
-            Column(Modifier.fillMaxSize().background(t.home).verticalScroll(rememberScrollState()).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxSize().background(t.home).verticalScroll(top.scroll).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 error?.let { Text(it, fontSize = 13.sp, color = t.danger) }
                 KitCard(radius = 24.dp) {
                     people.forEach { name ->

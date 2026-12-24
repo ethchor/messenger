@@ -343,7 +343,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         Column(
             Modifier.fillMaxWidth()
                 // 6 of the 16 under the header are its own.
-                .headerBlur(page, sheet, below = 10.dp)
+                .headerBlur(page, sheet, below = 10.dp) { listState.movedPastEnd }
                 // With the status bar: the messages go up under that too.
                 .onSizeChanged { headerHeight = it.height }
                 .statusBarsPadding(),
@@ -1066,7 +1066,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
             HomeGround(Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 44.dp),
+                    Modifier.fillMaxSize().verticalScroll(top.scroll).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 44.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     conversation?.let { c ->

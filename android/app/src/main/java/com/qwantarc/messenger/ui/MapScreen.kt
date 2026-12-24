@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -148,9 +149,11 @@ fun MapScreen(state: UiState, model: AppViewModel) {
     // and its reassurance over it.
     Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { _ ->
         // Further down than elsewhere: the names on a map are sharper than what's on a page.
-        HeaderPage(header = { MapTitle() }, gap = 30.dp) { _ ->
+        HeaderPage(header = { MapTitle() }, gap = 30.dp, moved = { Int.MAX_VALUE }) { top ->
             MapLibreView(
                 modifier = Modifier.fillMaxSize(),
+                // Its compass goes where the blur has ended.
+                clear = top.calculateTopPadding() + 26.dp,
                 onMap = { m ->
                     map = m
                     m.addOnCameraMoveStartedListener { reason ->
@@ -256,7 +259,7 @@ private fun MapTitle() {
 }
 
 /** Where a pin goes so that its tip (the bottom centre) is on `point`. */
-private fun androidx.compose.ui.unit.Density.pinAt(point: android.graphics.PointF, face: androidx.compose.ui.unit.Dp): IntOffset {
+private fun androidx.compose.ui.unit.Density.pinAt(point: android.graphics.PointF, face: Dp): IntOffset {
     val outer = (face + 8.dp).roundToPx()
     val height = outer + 9.dp.roundToPx()
     return IntOffset(point.x.roundToInt() - outer / 2, point.y.roundToInt() - height)
@@ -380,7 +383,7 @@ fun sharingUntilText(untilMs: Long?): String {
 
 /** A MapLibre map, tied to the screen's lifecycle. */
 @Composable
-private fun MapLibreView(modifier: Modifier, onMap: (MapLibreMap) -> Unit) {
+private fun MapLibreView(modifier: Modifier, clear: Dp, onMap: (MapLibreMap) -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val mapView = remember {
@@ -415,7 +418,15 @@ private fun MapLibreView(modifier: Modifier, onMap: (MapLibreMap) -> Unit) {
             mapView.onDestroy()
         }
     }
-    AndroidView(factory = { mapView }, modifier = modifier)
+    val density = LocalDensity.current
+    AndroidView(
+        factory = { mapView },
+        modifier = modifier,
+        update = { view ->
+            val (top, side) = with(density) { clear.roundToPx() to 12.dp.roundToPx() }
+            view.getMapAsync { it.uiSettings.setCompassMargins(side, top, side, side) }
+        },
+    )
 }
 
 /** This phone's position while the map is open, if location access is granted. */

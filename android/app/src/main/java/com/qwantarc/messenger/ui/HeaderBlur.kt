@@ -1,12 +1,15 @@
 package com.qwantarc.messenger.ui
 
 import android.os.Build
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -44,8 +47,9 @@ import androidx.compose.ui.unit.dp
 /**
  * A page that goes up under its [header]. The header keeps [gap] free under
  * it, where the blur thins out, so the page itself starts without one: its
- * scrolling part takes the padding it's given. The page draws its own ground,
- * as what's blurred has to be solid.
+ * scrolling part takes the room it's given as its padding, and the scrolling
+ * that comes with it. (A list has its own: it says how far it has [moved].)
+ * The page draws its own ground, as what's blurred has to be solid.
  */
 @Composable
 fun HeaderPage(
@@ -53,14 +57,16 @@ fun HeaderPage(
     modifier: Modifier = Modifier,
     colour: Color = tones().home,
     gap: Dp = 16.dp,
-    content: @Composable BoxScope.(PaddingValues) -> Unit,
+    moved: (() -> Int)? = null,
+    content: @Composable BoxScope.(HeaderRoom) -> Unit,
 ) {
     val page = rememberPage()
-    val room = remember { HeaderRoom() }
+    val scroll = rememberScrollState()
+    val room = remember(scroll) { HeaderRoom(scroll) }
     Layout(
         content = {
             Box(Modifier.keptAs(page)) { content(room) }
-            Box(Modifier.headerBlur(page, colour).padding(bottom = gap)) { header() }
+            Box(Modifier.headerBlur(page, colour, moved = moved ?: { scroll.value }).padding(bottom = gap)) { header() }
         },
         modifier = modifier.fillMaxSize(),
     ) { (content, header), constraints ->
@@ -78,7 +84,7 @@ fun HeaderPage(
 /** The same with Material's bar for a header, on Material's ground and clear of the navigation bar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BarPage(bar: @Composable (TopAppBarColors) -> Unit, content: @Composable BoxScope.(PaddingValues) -> Unit) {
+fun BarPage(bar: @Composable (TopAppBarColors) -> Unit, content: @Composable BoxScope.(HeaderRoom) -> Unit) {
     val ground = MaterialTheme.colorScheme.background
     Scaffold { room ->
         HeaderPage(
@@ -90,9 +96,12 @@ fun BarPage(bar: @Composable (TopAppBarColors) -> Unit, content: @Composable Box
     }
 }
 
-/** How much of the page the header covers. Set as it's measured, just before the page is. */
-private class HeaderRoom : PaddingValues {
+/** How much of the page its header covers, and the scrolling that takes the page under it. */
+class HeaderRoom(val scroll: ScrollState) : PaddingValues {
+    /** Set as the header is measured, just before the page is. */
     var top by mutableStateOf(0.dp)
+        internal set
+
     override fun calculateTopPadding() = top
     override fun calculateBottomPadding() = 0.dp
     override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
@@ -106,6 +115,18 @@ fun PaddingValues.withBottom(bottom: Dp): PaddingValues {
         override fun calculateBottomPadding() = bottom
     }
 }
+
+/** How far a list has gone up from its top. */
+val LazyListState.moved: Int
+    get() = if (firstVisibleItemIndex > 0) Int.MAX_VALUE else firstVisibleItemScrollOffset
+
+/** The same for a list that starts at the bottom, as a chat does: how much of it is over its far end. */
+val LazyListState.movedPastEnd: Int
+    get() {
+        val last = layoutInfo.visibleItemsInfo.lastOrNull() ?: return 0
+        if (last.index < layoutInfo.totalItemsCount - 1) return Int.MAX_VALUE
+        return (last.offset + last.size - (layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding)).coerceAtLeast(0)
+    }
 
 /** Where a page is kept as it's drawn, for [headerBlur]. Null where Android can't blur. */
 @Composable
@@ -141,9 +162,10 @@ private val tintAlone = listOf(80 to 0.97f, 47 to 0.95f, 33 to 0.9f, 20 to 0.72f
 
 /**
  * Behind a header: the [page] under it blurred and in the page's [colour],
- * both thickening towards the top. The header ends [below] under this.
+ * both thickening towards the top. The header ends [below] under this. With
+ * nothing [moved] under it there's neither, so the page is sharp as it opens.
  */
-fun Modifier.headerBlur(page: GraphicsLayer?, colour: Color, below: Dp = 0.dp): Modifier = drawWithCache {
+fun Modifier.headerBlur(page: GraphicsLayer?, colour: Color, below: Dp = 0.dp, moved: () -> Int): Modifier = drawWithCache {
     val end = size.height + below.toPx()
     val layers = if (page == null) emptyList() else blurs.map { blur ->
         val layer = obtainGraphicsLayer()
@@ -162,14 +184,18 @@ fun Modifier.headerBlur(page: GraphicsLayer?, colour: Color, below: Dp = 0.dp): 
         *stops.map { (above, much) -> ((end - above.dp.toPx()) / foot).coerceIn(0f, 1f) to colour.copy(alpha = much) }.toTypedArray(),
         endY = foot,
     )
+    val all = 16.dp.toPx()
     onDrawBehind {
+        val much = (moved() / all).coerceIn(0f, 1f)
+        if (much == 0f) return@onDrawBehind
         layers.forEach { (layer, area, mask) ->
             layer.record(size = area) {
                 drawLayer(page!!)
                 drawRect(mask, blendMode = BlendMode.DstIn)
             }
+            layer.alpha = much
             drawLayer(layer)
         }
-        drawRect(over, size = Size(size.width, foot))
+        drawRect(over, size = Size(size.width, foot), alpha = much)
     }
 }
