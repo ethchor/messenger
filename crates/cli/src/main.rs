@@ -119,6 +119,11 @@ enum Command {
     /// Say who may do something in a group. The first thing you leave to
     /// admins makes you one.
     Allow { conversation: String, what: Doing, who: Whom },
+    /// Have a group's messages wake only the people they're for, or everyone
+    /// again.
+    Quiet { conversation: String, state: Toggle },
+    /// Have a group's calls show in it without ringing anyone, or ring again.
+    QuietCalls { conversation: String, state: Toggle },
     /// Leave a conversation.
     Leave { conversation: String },
     /// Tell the others you're typing (or stopped).
@@ -323,7 +328,8 @@ enum Command {
     React { conversation: String, message: String, emoji: Option<String> },
     /// Edit one of your messages.
     Edit { conversation: String, message: String, text: String },
-    /// Delete one of your messages for everyone.
+    /// Delete one of your messages for everyone, or anyone's in a group you
+    /// lead.
     Delete { conversation: String, message: String },
     /// Fetch and process new messages.
     Sync {
@@ -488,6 +494,13 @@ enum Doing {
     Add,
     /// Changing its name, colour and picture.
     Edit,
+    /// Writing in it. Left to admins, the others can still react, vote and
+    /// answer in threads.
+    Post,
+    /// Mentioning @everyone.
+    MentionEveryone,
+    /// Starting calls.
+    StartCalls,
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
@@ -640,8 +653,17 @@ fn main() -> Result<()> {
             let what = match what {
                 Doing::Add => Permission::Add,
                 Doing::Edit => Permission::Edit,
+                Doing::Post => Permission::Post,
+                Doing::MentionEveryone => Permission::MentionEveryone,
+                Doing::StartCalls => Permission::StartCalls,
             };
             client.set_permission(&id, what, matches!(who, Whom::Admins))?;
+        }
+        Command::Quiet { conversation, state } => {
+            client.set_quiet(&resolve(&client, &conversation)?, state.on())?;
+        }
+        Command::QuietCalls { conversation, state } => {
+            client.set_quiet_calls(&resolve(&client, &conversation)?, state.on())?;
         }
         Command::Leave { conversation } => {
             let id = resolve(&client, &conversation)?;
@@ -1285,6 +1307,19 @@ fn print_rules(rules: &RulesView) {
         let who = |only_admins| if only_admins { "only admins" } else { "everyone" };
         println!("Adding people: {}", who(rules.only_admins_add));
         println!("Changing its name and picture: {}", who(rules.only_admins_edit));
+        println!("Sending messages: {}", who(rules.only_admins_post));
+        println!("Mentioning @everyone: {}", who(rules.only_admins_mention_everyone));
+        println!("Starting calls: {}", who(rules.only_admins_start_calls));
+        println!("Deleting what others wrote: only admins");
+    }
+    if rules.quiet {
+        println!("It's quiet: a message wakes only the people it's for.");
+    }
+    if rules.quiet_calls {
+        println!("Its calls ring nobody.");
+    }
+    if rules.hears_nobody {
+        println!("Only admins write in it, and you blocked them all, so nothing new shows here.");
     }
     if rules.needs_another_admin {
         println!("Make someone else an admin too: if you lose your phone, nobody can change it any more.");
@@ -1315,6 +1350,7 @@ fn print_later(client: &Client, m: &LaterMessage) -> Result<()> {
             format!("held back: your safety number with {chat} changed (messenger send-now sends it)")
         }
         Some(LaterProblem::Blocked) => format!("can't go: you blocked {chat}"),
+        Some(LaterProblem::OnlyAdmins) => "can't go: only admins can send messages there now".into(),
         Some(LaterProblem::FellBehind) => "can't go from here: this device can't follow the chat any more".into(),
         Some(LaterProblem::Ended) => "can't go: you're not in that chat any more".into(),
     };
@@ -1390,6 +1426,7 @@ fn print_message(m: &MessageView) {
     let silent = if m.silent { " (without a sound)" } else { "" };
     let for_us = if m.for_us() { " (mentions you)" } else { "" };
     let text = match &m.poll {
+        _ if m.deleted_by_admin => "Deleted by an admin".to_string(),
         _ if m.deleted => "Message deleted".to_string(),
         Some(poll) => format!("📊 {}", poll.question),
         None => m.text.clone(),

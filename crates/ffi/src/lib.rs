@@ -533,6 +533,9 @@ pub struct ConversationSummary {
     pub marked_unread: bool,
     /// A 1:1 chat with someone we blocked.
     pub blocked: bool,
+    /// False where only admins may send messages, for everyone else: say so
+    /// in place of the text box. They can still answer in threads.
+    pub may_post: bool,
     /// In vanish mode: messages go once seen and the chat is closed.
     pub vanish_mode: bool,
     /// Groups: the colour picked for it ("rose", "blue", "green",
@@ -806,6 +809,8 @@ pub struct MessageView {
     pub reply_to: Option<ReplyPreview>,
     pub edited: bool,
     pub deleted: bool,
+    /// An admin deleted it, not whoever wrote it.
+    pub deleted_by_admin: bool,
     pub reactions: Vec<ReactionSummary>,
     /// Our own messages: who has read them.
     pub read_by: Vec<String>,
@@ -1158,6 +1163,8 @@ pub enum LaterProblem {
     NewSafetyNumber,
     /// We blocked the other person.
     Blocked,
+    /// Only admins may send messages in the chat now.
+    OnlyAdmins,
     /// This device was away too long to follow the chat any more.
     FellBehind,
     /// The chat has ended, or we're not in it any more.
@@ -1181,6 +1188,7 @@ impl From<core::LaterMessage> for LaterMessage {
                 core::LaterProblem::Late => LaterProblem::Late,
                 core::LaterProblem::NewSafetyNumber => LaterProblem::NewSafetyNumber,
                 core::LaterProblem::Blocked => LaterProblem::Blocked,
+                core::LaterProblem::OnlyAdmins => LaterProblem::OnlyAdmins,
                 core::LaterProblem::FellBehind => LaterProblem::FellBehind,
                 core::LaterProblem::Ended => LaterProblem::Ended,
             }),
@@ -1293,6 +1301,26 @@ pub struct RulesView {
     /// Its name, colour and picture.
     pub only_admins_edit: bool,
     pub may_edit: bool,
+    /// Only admins write in the group itself: it's an announcement channel.
+    /// The others react, vote, and answer in threads.
+    pub only_admins_post: bool,
+    pub may_post: bool,
+    /// Only admins write in it and we blocked every one of them, so nothing
+    /// new shows here: say why.
+    pub hears_nobody: bool,
+    /// Offer `@everyone` only to someone who may: from the others it's plain
+    /// text.
+    pub only_admins_mention_everyone: bool,
+    pub may_mention_everyone: bool,
+    /// Anyone can join a call that's going on.
+    pub only_admins_start_calls: bool,
+    pub may_start_calls: bool,
+    /// We may delete what others wrote, for everyone.
+    pub may_delete: bool,
+    /// A message wakes only the people it's for.
+    pub quiet: bool,
+    /// A call shows in the group, and rings nobody.
+    pub quiet_calls: bool,
     /// A group without rules: these have to update before it can have any.
     pub must_update: Vec<MustUpdate>,
     /// And these have to be taken out first, and can then be added again: it
@@ -1321,6 +1349,13 @@ pub enum Permission {
     Add,
     /// Changing its name, colour and picture.
     Edit,
+    /// Writing in the group itself. Left to admins, it's an announcement
+    /// channel, and calls are theirs to start as well.
+    Post,
+    /// Mentioning `@everyone`.
+    MentionEveryone,
+    /// Starting calls. Anyone can join one that's going on.
+    StartCalls,
 }
 
 impl From<core::RulesView> for RulesView {
@@ -1334,6 +1369,16 @@ impl From<core::RulesView> for RulesView {
             may_add: r.may_add,
             only_admins_edit: r.only_admins_edit,
             may_edit: r.may_edit,
+            only_admins_post: r.only_admins_post,
+            may_post: r.may_post,
+            hears_nobody: r.hears_nobody,
+            only_admins_mention_everyone: r.only_admins_mention_everyone,
+            may_mention_everyone: r.may_mention_everyone,
+            only_admins_start_calls: r.only_admins_start_calls,
+            may_start_calls: r.may_start_calls,
+            may_delete: r.may_delete,
+            quiet: r.quiet,
+            quiet_calls: r.quiet_calls,
             must_update: r.must_update.into_iter().map(must_update).collect(),
             must_rejoin: r.must_rejoin,
             needs_another_admin: r.needs_another_admin,
@@ -1486,6 +1531,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             locked: c.locked,
             marked_unread: c.marked_unread,
             blocked: c.blocked,
+            may_post: c.may_post,
             vanish_mode: c.vanish_mode,
             colour: c.colour,
             picture: c.picture.map(Into::into),
@@ -1551,6 +1597,7 @@ impl From<core::MessageView> for MessageView {
             reply_to: m.reply_to.map(Into::into),
             edited: m.edited,
             deleted: m.deleted,
+            deleted_by_admin: m.deleted_by_admin,
             reactions: m
                 .reactions
                 .into_iter()
@@ -2133,8 +2180,24 @@ impl MessengerClient {
         let what = match what {
             Permission::Add => core::Permission::Add,
             Permission::Edit => core::Permission::Edit,
+            Permission::Post => core::Permission::Post,
+            Permission::MentionEveryone => core::Permission::MentionEveryone,
+            Permission::StartCalls => core::Permission::StartCalls,
         };
         Ok(self.inner.set_permission(&conversation_id, what, only_admins)?)
+    }
+
+    /// Makes a group quiet, so that a message wakes only the people it's for:
+    /// those it mentions or answers, and those who follow its thread. The
+    /// others get it when they next look. Until someone picks something else,
+    /// it notifies them only for what's for them.
+    pub fn set_quiet(&self, conversation_id: String, on: bool) -> Result<()> {
+        Ok(self.inner.set_quiet(&conversation_id, on)?)
+    }
+
+    /// Has a group's calls show in it without ringing anyone.
+    pub fn set_quiet_calls(&self, conversation_id: String, on: bool) -> Result<()> {
+        Ok(self.inner.set_quiet_calls(&conversation_id, on)?)
     }
 
     /// The groups we're the only admin of, with others in them: before we

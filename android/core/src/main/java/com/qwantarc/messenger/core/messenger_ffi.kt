@@ -943,6 +943,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_push_target(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_quiet(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_quiet_calls(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_status(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_typing(
@@ -1252,6 +1256,10 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_profile_photo(`ptr`: Long,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_push_target(`ptr`: Long,`target`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_quiet(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_quiet_calls(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_status(`ptr`: Long,`status`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1846,6 +1854,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_push_target() and 0xFFFF) != 58387) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_quiet() and 0xFFFF) != 60868) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_quiet_calls() and 0xFFFF) != 34336) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_status() and 0xFFFF) != 30321) {
@@ -3040,6 +3054,19 @@ public interface MessengerClientInterface {
      * hands out a new token or endpoint.
      */
     fun `setPushTarget`(`target`: PushTarget)
+    
+    /**
+     * Makes a group quiet, so that a message wakes only the people it's for:
+     * those it mentions or answers, and those who follow its thread. The
+     * others get it when they next look. Until someone picks something else,
+     * it notifies them only for what's for them.
+     */
+    fun `setQuiet`(`conversationId`: kotlin.String, `on`: kotlin.Boolean)
+    
+    /**
+     * Has a group's calls show in it without ringing anyone.
+     */
+    fun `setQuietCalls`(`conversationId`: kotlin.String, `on`: kotlin.Boolean)
     
     /**
      * Sets our status (an emoji, and up to 100 characters), or clears it.
@@ -5455,6 +5482,45 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Makes a group quiet, so that a message wakes only the people it's for:
+     * those it mentions or answers, and those who follow its thread. The
+     * others get it when they next look. Until someone picks something else,
+     * it notifies them only for what's for them.
+     */
+    @Throws(MessengerException::class)override fun `setQuiet`(`conversationId`: kotlin.String, `on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_quiet(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Has a group's calls show in it without ringing anyone.
+     */
+    @Throws(MessengerException::class)override fun `setQuietCalls`(`conversationId`: kotlin.String, `on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_quiet_calls(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Sets our status (an emoji, and up to 100 characters), or clears it.
      */
     @Throws(MessengerException::class)override fun `setStatus`(`status`: PersonStatus?)
@@ -6573,6 +6639,12 @@ data class ConversationSummary (
     var `blocked`: kotlin.Boolean
     , 
     /**
+     * False where only admins may send messages, for everyone else: say so
+     * in place of the text box. They can still answer in threads.
+     */
+    var `mayPost`: kotlin.Boolean
+    , 
+    /**
      * In vanish mode: messages go once seen and the chat is closed.
      */
     var `vanishMode`: kotlin.Boolean
@@ -6643,6 +6715,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalTypeGroupPicture.read(buf),
             FfiConverterOptionalLong.read(buf),
@@ -6676,6 +6749,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.allocationSize(value.`locked`) +
             FfiConverterBoolean.allocationSize(value.`markedUnread`) +
             FfiConverterBoolean.allocationSize(value.`blocked`) +
+            FfiConverterBoolean.allocationSize(value.`mayPost`) +
             FfiConverterBoolean.allocationSize(value.`vanishMode`) +
             FfiConverterString.allocationSize(value.`colour`) +
             FfiConverterOptionalTypeGroupPicture.allocationSize(value.`picture`) +
@@ -6709,6 +6783,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.write(value.`locked`, buf)
             FfiConverterBoolean.write(value.`markedUnread`, buf)
             FfiConverterBoolean.write(value.`blocked`, buf)
+            FfiConverterBoolean.write(value.`mayPost`, buf)
             FfiConverterBoolean.write(value.`vanishMode`, buf)
             FfiConverterString.write(value.`colour`, buf)
             FfiConverterOptionalTypeGroupPicture.write(value.`picture`, buf)
@@ -7510,6 +7585,11 @@ data class MessageView (
     , 
     var `deleted`: kotlin.Boolean
     , 
+    /**
+     * An admin deleted it, not whoever wrote it.
+     */
+    var `deletedByAdmin`: kotlin.Boolean
+    , 
     var `reactions`: List<ReactionSummary>
     , 
     /**
@@ -7602,6 +7682,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalTypeReplyPreview.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypeReactionSummary.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterOptionalTypeThreadSummary.read(buf),
@@ -7631,6 +7712,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalTypeReplyPreview.allocationSize(value.`replyTo`) +
             FfiConverterBoolean.allocationSize(value.`edited`) +
             FfiConverterBoolean.allocationSize(value.`deleted`) +
+            FfiConverterBoolean.allocationSize(value.`deletedByAdmin`) +
             FfiConverterSequenceTypeReactionSummary.allocationSize(value.`reactions`) +
             FfiConverterSequenceString.allocationSize(value.`readBy`) +
             FfiConverterOptionalTypeThreadSummary.allocationSize(value.`thread`) +
@@ -7659,6 +7741,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalTypeReplyPreview.write(value.`replyTo`, buf)
             FfiConverterBoolean.write(value.`edited`, buf)
             FfiConverterBoolean.write(value.`deleted`, buf)
+            FfiConverterBoolean.write(value.`deletedByAdmin`, buf)
             FfiConverterSequenceTypeReactionSummary.write(value.`reactions`, buf)
             FfiConverterSequenceString.write(value.`readBy`, buf)
             FfiConverterOptionalTypeThreadSummary.write(value.`thread`, buf)
@@ -8763,6 +8846,50 @@ data class RulesView (
     var `mayEdit`: kotlin.Boolean
     , 
     /**
+     * Only admins write in the group itself: it's an announcement channel.
+     * The others react, vote, and answer in threads.
+     */
+    var `onlyAdminsPost`: kotlin.Boolean
+    , 
+    var `mayPost`: kotlin.Boolean
+    , 
+    /**
+     * Only admins write in it and we blocked every one of them, so nothing
+     * new shows here: say why.
+     */
+    var `hearsNobody`: kotlin.Boolean
+    , 
+    /**
+     * Offer `@everyone` only to someone who may: from the others it's plain
+     * text.
+     */
+    var `onlyAdminsMentionEveryone`: kotlin.Boolean
+    , 
+    var `mayMentionEveryone`: kotlin.Boolean
+    , 
+    /**
+     * Anyone can join a call that's going on.
+     */
+    var `onlyAdminsStartCalls`: kotlin.Boolean
+    , 
+    var `mayStartCalls`: kotlin.Boolean
+    , 
+    /**
+     * We may delete what others wrote, for everyone.
+     */
+    var `mayDelete`: kotlin.Boolean
+    , 
+    /**
+     * A message wakes only the people it's for.
+     */
+    var `quiet`: kotlin.Boolean
+    , 
+    /**
+     * A call shows in the group, and rings nobody.
+     */
+    var `quietCalls`: kotlin.Boolean
+    , 
+    /**
      * A group without rules: these have to update before it can have any.
      */
     var `mustUpdate`: List<MustUpdate>
@@ -8801,6 +8928,16 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypeMustUpdate.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
@@ -8814,6 +8951,16 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.allocationSize(value.`mayAdd`) +
             FfiConverterBoolean.allocationSize(value.`onlyAdminsEdit`) +
             FfiConverterBoolean.allocationSize(value.`mayEdit`) +
+            FfiConverterBoolean.allocationSize(value.`onlyAdminsPost`) +
+            FfiConverterBoolean.allocationSize(value.`mayPost`) +
+            FfiConverterBoolean.allocationSize(value.`hearsNobody`) +
+            FfiConverterBoolean.allocationSize(value.`onlyAdminsMentionEveryone`) +
+            FfiConverterBoolean.allocationSize(value.`mayMentionEveryone`) +
+            FfiConverterBoolean.allocationSize(value.`onlyAdminsStartCalls`) +
+            FfiConverterBoolean.allocationSize(value.`mayStartCalls`) +
+            FfiConverterBoolean.allocationSize(value.`mayDelete`) +
+            FfiConverterBoolean.allocationSize(value.`quiet`) +
+            FfiConverterBoolean.allocationSize(value.`quietCalls`) +
             FfiConverterSequenceTypeMustUpdate.allocationSize(value.`mustUpdate`) +
             FfiConverterSequenceString.allocationSize(value.`mustRejoin`) +
             FfiConverterBoolean.allocationSize(value.`needsAnotherAdmin`)
@@ -8826,6 +8973,16 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.write(value.`mayAdd`, buf)
             FfiConverterBoolean.write(value.`onlyAdminsEdit`, buf)
             FfiConverterBoolean.write(value.`mayEdit`, buf)
+            FfiConverterBoolean.write(value.`onlyAdminsPost`, buf)
+            FfiConverterBoolean.write(value.`mayPost`, buf)
+            FfiConverterBoolean.write(value.`hearsNobody`, buf)
+            FfiConverterBoolean.write(value.`onlyAdminsMentionEveryone`, buf)
+            FfiConverterBoolean.write(value.`mayMentionEveryone`, buf)
+            FfiConverterBoolean.write(value.`onlyAdminsStartCalls`, buf)
+            FfiConverterBoolean.write(value.`mayStartCalls`, buf)
+            FfiConverterBoolean.write(value.`mayDelete`, buf)
+            FfiConverterBoolean.write(value.`quiet`, buf)
+            FfiConverterBoolean.write(value.`quietCalls`, buf)
             FfiConverterSequenceTypeMustUpdate.write(value.`mustUpdate`, buf)
             FfiConverterSequenceString.write(value.`mustRejoin`, buf)
             FfiConverterBoolean.write(value.`needsAnotherAdmin`, buf)
@@ -10151,6 +10308,10 @@ enum class LaterProblem {
      */
     BLOCKED,
     /**
+     * Only admins may send messages in the chat now.
+     */
+    ONLY_ADMINS,
+    /**
      * This device was away too long to follow the chat any more.
      */
     FELL_BEHIND,
@@ -10648,7 +10809,20 @@ enum class Permission {
     /**
      * Changing its name, colour and picture.
      */
-    EDIT;
+    EDIT,
+    /**
+     * Writing in the group itself. Left to admins, it's an announcement
+     * channel, and calls are theirs to start as well.
+     */
+    POST,
+    /**
+     * Mentioning `@everyone`.
+     */
+    MENTION_EVERYONE,
+    /**
+     * Starting calls. Anyone can join one that's going on.
+     */
+    START_CALLS;
 
     
 
