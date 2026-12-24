@@ -34,13 +34,13 @@ How things were in December 2026, before any of this:
 
 | Place | Who changes it | Holds today | Gains |
 |---|---|---|---|
-| `GroupMeta`, the group context extension every member agrees on | anyone in the chat, by a commit (as the chat's rules allow) | kind, title, colour, the chat it replaces | nothing (see below) |
+| `GroupMeta`, the group context extension every member agrees on | anyone in the chat, by a commit (as the chat's rules allow) | kind, title, colour, picture, the chat it replaces | nothing (see below) |
 | **`ChatRules`**, a new group context extension | the chat's admins, by a commit, or anyone while it has none | – | admins; who may add, edit, post, start calls and hand over recent messages, and add bots; quiet; the timer; pins; a description; the invite link; the space, and its guests |
 | `ChatPrefs`, synced over your own devices' group | you alone, for one chat | pin, archive, mute, lock | nothing (see below) |
 | **`Setting`**, new, synced the same way | you alone, for one chat or for all of them | – | a group's notification level; keywords; the space a chat is filed under; working hours; saved messages; your profiles |
 | **A space group**, new, never shown as a chat | the space's admins | – | the channel list, user groups, who may make channels |
 
-Older apps rebuild `GroupMeta` from the fields they know (a rename does), so they'd wipe anything new in it. New chat-wide state goes in `ChatRules` instead, which no older app can share a chat with (see Chat rules).
+Older apps rebuild `GroupMeta` from the fields they know (a rename does), so they'd wipe anything new in it. A group's picture is the one thing that went in all the same, as it belongs with the name: newer apps keep the last one they saw, and put it back with the next change. New chat-wide state goes in `ChatRules` instead, which no older app can share a chat with (see Chat rules).
 
 What's yours alone is a **setting**: what kind it is, the chat or word it's about, its value, and when it was changed. They sync between your devices over `DeviceSync`, each on its own, and the one changed last wins in whatever order they arrive. So two devices adding different keywords at the same moment both get their way.
 
