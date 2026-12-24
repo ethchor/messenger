@@ -94,7 +94,7 @@ Ten ideas were better than what we had, and moved in:
 
 Being honest about it, these are worse than in Slack because the server can't read anything:
 
-- **Send later** needs one of your devices to be on at that time. An iPhone alone can only remind you.
+- **Send later** needs one of your devices to be on at that time, or within an hour of it. An iPhone alone can only remind you.
 - **Search** covers what this device has, not everything ever written.
 - **Someone new** sees only what a member chooses to hand over, and has to take that member's word for it.
 - **Summaries and translation** happen on your device or go to a service you picked, never by default.

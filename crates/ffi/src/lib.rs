@@ -493,6 +493,13 @@ pub struct ConversationSummary {
     /// The last message is a reply in a thread.
     pub last_in_thread: bool,
     pub last_activity_ms: i64,
+    /// What was being written in it when it was left (`set_draft`): shown as
+    /// "Draft: …" in place of the last message.
+    pub draft: Option<String>,
+    /// How many of our messages wait for their time in it, and whether
+    /// something is in the way of any (`later_messages`).
+    pub later: u32,
+    pub later_stuck: bool,
     pub unread: u32,
     /// Groups: how many of the unread messages are for us (they mention us,
     /// use one of our keywords, or answer us). More than none shows an @.
@@ -809,6 +816,8 @@ pub struct MessageView {
     pub vanish: bool,
     /// A copy of a message from another chat: shown as "Forwarded".
     pub forwarded: bool,
+    /// Sent without a sound: nobody was notified.
+    pub silent: bool,
     /// What its sender wrote it with, such as "Claude": shown as "with
     /// Claude" next to the time.
     pub via: Option<String>,
@@ -1083,6 +1092,14 @@ pub struct SendOptions {
     /// From there it shows in the chat too.
     #[uniffi(default = false)]
     pub also_in_chat: bool,
+    /// Nobody's device is woken for it, and none makes a sound. It's unread
+    /// like any other.
+    #[uniffi(default = false)]
+    pub silent: bool,
+    /// Not now but at this time, at most a year ahead: until then it's one of
+    /// `later_messages`. Not for files.
+    #[uniffi(default = None)]
+    pub at_ms: Option<i64>,
 }
 
 impl SendOptions {
@@ -1091,6 +1108,84 @@ impl SendOptions {
             reply_to: self.reply_to.as_deref(),
             in_thread: self.in_thread,
             also_in_chat: self.also_in_chat,
+            silent: self.silent,
+            at_ms: self.at_ms,
+        }
+    }
+}
+
+/// Something typed and not sent yet.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Draft {
+    pub text: String,
+    /// The message it answers, to show above it.
+    pub reply_to: Option<ReplyPreview>,
+}
+
+/// A message that waits for its time, on all our devices.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct LaterMessage {
+    /// The id it'll have once it's sent.
+    pub id: String,
+    pub conversation_id: String,
+    pub send_at_ms: i64,
+    /// As it was typed, and how to draw it (see `MessageView`).
+    pub text: String,
+    pub blocks: Vec<TextBlock>,
+    /// Set for a poll, to show instead of its text.
+    pub poll: Option<PollView>,
+    pub reply_to: Option<ReplyPreview>,
+    /// It goes in the thread under this message.
+    pub thread_root: Option<String>,
+    pub also_in_chat: bool,
+    pub silent: bool,
+    /// Why it doesn't go by itself, when something's in the way.
+    pub problem: Option<LaterProblem>,
+    /// Whether it goes if the person says so now (`send_later_now`).
+    pub can_send: bool,
+    /// When to notify that it's ready to go, on a device that can't wake up by
+    /// itself to send it: our others have had their turn by then. Take the
+    /// notification back once the message is off this list.
+    pub say_ready_at_ms: i64,
+}
+
+/// What keeps a message from going out at its time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LaterProblem {
+    /// None of our devices was on at its time, or for an hour after it.
+    Late,
+    /// The other person's safety number has changed since it was written.
+    NewSafetyNumber,
+    /// We blocked the other person.
+    Blocked,
+    /// This device was away too long to follow the chat any more.
+    FellBehind,
+    /// The chat has ended, or we're not in it any more.
+    Ended,
+}
+
+impl From<core::LaterMessage> for LaterMessage {
+    fn from(m: core::LaterMessage) -> Self {
+        Self {
+            id: m.id,
+            conversation_id: m.conversation_id,
+            send_at_ms: m.send_at_ms,
+            text: m.text,
+            blocks: m.blocks.into_iter().map(Into::into).collect(),
+            poll: m.poll.map(Into::into),
+            reply_to: m.reply_to.map(Into::into),
+            thread_root: m.thread_root,
+            also_in_chat: m.also_in_chat,
+            silent: m.silent,
+            problem: m.problem.map(|p| match p {
+                core::LaterProblem::Late => LaterProblem::Late,
+                core::LaterProblem::NewSafetyNumber => LaterProblem::NewSafetyNumber,
+                core::LaterProblem::Blocked => LaterProblem::Blocked,
+                core::LaterProblem::FellBehind => LaterProblem::FellBehind,
+                core::LaterProblem::Ended => LaterProblem::Ended,
+            }),
+            can_send: m.can_send,
+            say_ready_at_ms: m.say_ready_at_ms,
         }
     }
 }
@@ -1229,6 +1324,9 @@ impl From<core::ConversationSummary> for ConversationSummary {
             last_sender: c.last_sender,
             last_in_thread: c.last_in_thread,
             last_activity_ms: c.last_activity_ms,
+            draft: c.draft,
+            later: c.later,
+            later_stuck: c.later_stuck,
             unread: c.unread,
             unread_for_us: c.unread_for_us,
             level: c.level.into(),
@@ -1283,6 +1381,12 @@ impl From<core::TextBlock> for TextBlock {
     }
 }
 
+impl From<core::ReplyPreview> for ReplyPreview {
+    fn from(r: core::ReplyPreview) -> Self {
+        Self { id: r.id, sender: r.sender, text: r.text }
+    }
+}
+
 impl From<core::MessageView> for MessageView {
     fn from(m: core::MessageView) -> Self {
         Self {
@@ -1300,7 +1404,7 @@ impl From<core::MessageView> for MessageView {
                 core::MessageStatus::Failed => MessageStatus::Failed,
                 core::MessageStatus::Received => MessageStatus::Received,
             },
-            reply_to: m.reply_to.map(|r| ReplyPreview { id: r.id, sender: r.sender, text: r.text }),
+            reply_to: m.reply_to.map(Into::into),
             edited: m.edited,
             deleted: m.deleted,
             reactions: m
@@ -1312,6 +1416,7 @@ impl From<core::MessageView> for MessageView {
             attachments: m.attachments.into_iter().map(Into::into).collect(),
             vanish: m.vanish,
             forwarded: m.forwarded,
+            silent: m.silent,
             via: m.via,
             poll: m.poll.map(Into::into),
             thread_root: m.thread_root,
@@ -1894,6 +1999,49 @@ impl MessengerClient {
     ) -> Result<String> {
         let preview = preview.map(Into::into);
         Ok(self.inner.send_with_preview(&conversation_id, &text, &options.as_core(), preview)?)
+    }
+
+    /// Our messages that wait for their time (`SendOptions.at_ms`), the next
+    /// one first: in one chat, or in all of them but the locked ones. A sync
+    /// sends each when it's due, and returns in time for that; an app that's
+    /// asleep then wakes up for one.
+    pub fn later_messages(&self, conversation_id: Option<String>) -> Result<Vec<LaterMessage>> {
+        Ok(self.inner.later_messages(conversation_id.as_deref())?.into_iter().map(Into::into).collect())
+    }
+
+    /// Changes what a waiting message says, or when it goes; nil leaves it.
+    pub fn change_later(&self, message_id: String, text: Option<String>, at_ms: Option<i64>) -> Result<()> {
+        Ok(self.inner.change_later(&message_id, text.as_deref(), at_ms)?)
+    }
+
+    /// Sends a waiting message now.
+    pub fn send_later_now(&self, message_id: String) -> Result<()> {
+        Ok(self.inner.send_later_now(&message_id)?)
+    }
+
+    /// Drops a waiting message, on all our devices.
+    pub fn cancel_later(&self, message_id: String) -> Result<()> {
+        Ok(self.inner.cancel_later(&message_id)?)
+    }
+
+    /// What was being written in a chat, or in the thread under `thread`, for
+    /// putting back in the text box.
+    pub fn draft(&self, conversation_id: String, thread: Option<String>) -> Result<Option<Draft>> {
+        let draft = self.inner.draft(&conversation_id, thread.as_deref())?;
+        Ok(draft.map(|d| Draft { text: d.text, reply_to: d.reply_to.map(Into::into) }))
+    }
+
+    /// Keeps what's in the text box of a chat, or of the thread under
+    /// `thread`: when typing pauses, and when it's left. An empty text clears
+    /// it, and so does sending what it says. It stays on this device.
+    pub fn set_draft(
+        &self,
+        conversation_id: String,
+        thread: Option<String>,
+        text: String,
+        reply_to: Option<String>,
+    ) -> Result<()> {
+        Ok(self.inner.set_draft(&conversation_id, thread.as_deref(), &text, reply_to.as_deref())?)
     }
 
     /// Sends a poll with 2 to 10 answers. Returns its message's id.

@@ -182,9 +182,14 @@ message Status {
   - Vanish messages are never indexed. A message that's deleted or disappears leaves the index with it. What's in a locked chat is found only by searching inside it.
   - The messages already there are indexed once the app is updated.
 - **A chat's photos, files and links** have a page of their own in chat info, newest first, each opening at its message. It's what this device has.
-- **Drafts** are kept for each chat and each thread, in the encrypted database, until sent. A chat with one says "Draft" in the list. They stay on the device they were written on.
-- **Send later.** The server can't hold a message for later: a message is locked to the chat as it is when it's sealed, and the chat may have changed by then. So your own devices hold it, synced over `DeviceSync` with its message id already chosen. At its time, each device that's running sends it; the first one wins, and the others see it's gone. So a Mac or an Android phone sends on time. An iPhone alone shows "Your message to Design is ready to send", and sends it when you tap. If the chat has ended or you may no longer post there, the message says so and stays with you.
-- **Send without a sound** (`Text.silent = 12`): no device is woken, and the ones that are awake don't notify. It still counts as unread. Both are in the send button's menu.
+- **Drafts** are kept for each chat and each thread, in the encrypted database, until sent, with the message they answer. A chat with one says "Draft" in the list. They stay on the device they were written on. A chat in vanish mode has none, and clearing a chat clears its drafts.
+- **Send later.** The server can't hold a message for later: a message is locked to the chat as it is when it's sealed, and the chat may have changed by then. So your own devices hold it, as a setting they share, with its message id already chosen ([ARCHITECTURE.md](ARCHITECTURE.md#messages-that-wait)).
+  - At its time, the device it was written on sends it. If that one is off, the next does 20 seconds later, and so on. So a Mac or an Android phone sends on time. An iPhone alone shows "Your message to Design is ready to send", and sends it once the app is open.
+  - It can be changed, sent now or dropped on any of your devices until then.
+  - Some don't go by themselves, and say why: your devices were all off for more than an hour after its time, since what it says may no longer hold; the other person's safety number has changed since you wrote it; you blocked them; the chat has ended, or you may no longer post there. The first two go when you say so.
+  - Text, replies and polls can wait, up to a year, and 100 of them at a time. Files can't yet: the server keeps a file 30 days, so it would have to go up at the last moment. In a chat in vanish mode nothing waits. What waits in a locked chat shows only inside it.
+- **Send without a sound** (`Text.silent = 12`): no device is woken, and the ones that are awake don't notify. It still counts as unread, with the @ if it's for you. An app from before this notifies if it happens to be running.
+- Both are in the send button's menu.
 - **Saved messages** and **reminders** ("in 20 minutes", "tomorrow at 9", or a time) are a list of your own, synced over `DeviceSync`. Each device shows a reminder as a local notification, and marking it done on one marks it done on all. A saved message that's deleted or disappears leaves the list.
 
 ### Chat rules: admins, announcement channels, calls, timers
@@ -505,7 +510,9 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 | When | What happens |
 |---|---|
-| Two of you start a chat at the same moment, and the two are merged | Saved messages, reminders, drafts and messages to send later move along. The chat that stays takes the shorter of the two timers. |
+| Two of you start a chat at the same moment, and the two are merged | Saved messages, reminders, drafts and messages to send later move along, as they do when a 1:1 chat starts again. The chat that stays takes the shorter of the two timers. |
+| Two of your devices send a waiting message at once, one of them without a connection | It's one message, with one id. Everyone keeps the copy that reached the server first, in the same place. |
+| You change a waiting message on one device while another sends it | It went as it was. |
 | A 1:1 chat is started again after a device fell behind | The new one starts with the old one's timer. |
 
 **Vanish mode, locked, muted and archived chats**
@@ -578,7 +585,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | Calls in a group | anyone may start one and it rings, as today; admins only and no ringing are rules. Channels start without ringing |
 | Pins | at most 10, each with a copy of up to 500 bytes |
 | Polls | 2 to 10 options; votes show who cast them; the author closes them; no editing |
-| Sending later | from your own devices; an iPhone alone needs a tap |
+| Sending later | from your own devices; an iPhone alone needs the app opened; text and polls, a year ahead at most; more than an hour late, it asks first |
 | Drafts | on the device they were written on |
 | Disappearing timer | off, 1 day, 1 week, 4 weeks or 90 days, from when a message arrives |
 | Invite links | approval on; a week unless set otherwise; no wake-ups |
@@ -613,7 +620,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 ## Building it, in order
 
-Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Of step 4 there's search, also without its screens: the command line and Claude can use it.
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Of step 4 there's search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts, and sending later or without a sound, also without their screens: the command line can do all of it, and Claude can search.
 
 | Step | What |
 |---|---|
@@ -638,6 +645,7 @@ Each step also works against a server that hasn't been updated yet, so the apps 
 
 - Calls and huddles, which have their own design in [CALLS.md](CALLS.md).
 - Channels shared between servers.
+- Waking an iPhone at the time a message is to go out. It could work once the app is signed for Apple's pushes and its notification extension can open the chats: the server would wake a device at a time it asked for, and learn that someone has something planned.
 - What [TEAMS-COMPARED.md](TEAMS-COMPARED.md) marks as later: custom emoji, translation on the device, drafts on all your devices, sections of your own in the list, people who always get through.
 - Bots run by anyone outside the team, such as a shared service for many teams: whoever runs a bot holds the keys of every chat it's in.
 - Online and last-seen indicators. They'd show coworkers each other's routines and give the server a steady signal; statuses cover most of the need.

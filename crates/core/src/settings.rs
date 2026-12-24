@@ -15,10 +15,13 @@ use crate::{
     connector, profile, store, sync, Result,
 };
 
-/// Most settings told in one message.
+/// Most settings told in one message, and about how many bytes of them: the
+/// server takes no more than a megabyte at a time.
 const BATCH: usize = 500;
-/// The longest one kept, in bytes.
-const MAX_BYTES: usize = 16 * 1024;
+const BATCH_BYTES: usize = 256 * 1024;
+/// The longest one kept, in bytes: a message for later can be long, and its
+/// link's preview has a picture. (Apps before those kept 16 KiB.)
+const MAX_BYTES: usize = 192 * 1024;
 
 /// A setting's value; empty when it isn't set.
 pub(crate) fn get(conn: &Connection, kind: Kind, item: &[u8]) -> Result<Vec<u8>> {
@@ -54,6 +57,24 @@ pub(crate) fn items(conn: &Connection, kind: Kind) -> Result<Vec<Vec<u8>>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Everything set of a kind: what each is about, and its value.
+pub(crate) fn all(conn: &Connection, kind: Kind) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    let mut stmt =
+        conn.prepare_cached("SELECT item, value FROM settings WHERE kind = ?1 AND value != x'' ORDER BY item")?;
+    let rows = stmt.query_map(params![kind as i32], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Unsets a setting on this device alone, when the others find out by
+/// themselves that it's done with.
+pub(crate) fn unset_here(ctx: &Ctx<'_>, kind: Kind, item: &[u8]) -> Result<()> {
+    if get(ctx.conn, kind, item)?.is_empty() {
+        return Ok(());
+    }
+    let changed_at_ms = ctx.now.max(changed_at(ctx.conn, kind, item)?.saturating_add(1));
+    keep(ctx.conn, &Setting { kind: kind.into(), item: item.to_vec(), value: Vec::new(), changed_at_ms })
+}
+
 /// Changes a setting, here and on our other devices; an empty value unsets
 /// it. Returns whether there's something to send them.
 pub(crate) fn set(ctx: &Ctx<'_>, kind: Kind, item: &[u8], value: &[u8]) -> Result<bool> {
@@ -79,10 +100,28 @@ pub(crate) fn set_all(ctx: &Ctx<'_>, changes: &[(Kind, Vec<u8>, Vec<u8>)]) -> Re
         settings.push(setting);
     }
     let mut queued = false;
-    for batch in settings.chunks(BATCH) {
-        queued |= sync::queue_sync(ctx, DeviceSync { settings: batch.to_vec(), ..Default::default() })?;
+    for settings in batches(settings) {
+        queued |= sync::queue_sync(ctx, DeviceSync { settings, ..Default::default() })?;
     }
     Ok(queued)
+}
+
+/// Settings in lots that each fit in a message.
+fn batches(settings: Vec<Setting>) -> Vec<Vec<Setting>> {
+    let mut out: Vec<Vec<Setting>> = Vec::new();
+    let mut bytes = 0;
+    for setting in settings {
+        let size = setting.item.len() + setting.value.len();
+        match out.last_mut().filter(|batch| batch.len() < BATCH && bytes + size <= BATCH_BYTES) {
+            Some(batch) => batch.push(setting),
+            None => {
+                out.push(vec![setting]);
+                bytes = 0;
+            }
+        }
+        bytes += size;
+    }
+    out
 }
 
 /// Keeps a setting, unless we have a later one. Two changed in the same
@@ -146,8 +185,8 @@ fn tell_those(ctx: &Ctx<'_>, only: Option<Kind>) -> Result<()> {
             Ok(Setting { kind: r.get(0)?, item: r.get(1)?, value: r.get(2)?, changed_at_ms: r.get(3)? })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    for batch in settings.chunks(BATCH) {
-        sync::queue_sync(ctx, DeviceSync { settings: batch.to_vec(), ..Default::default() })?;
+    for settings in batches(settings) {
+        sync::queue_sync(ctx, DeviceSync { settings, ..Default::default() })?;
     }
     Ok(())
 }
@@ -195,6 +234,20 @@ mod tests {
     fn keyword(word: &str, on: bool, changed_at_ms: i64) -> Setting {
         let value = if on { vec![1] } else { Vec::new() };
         Setting { kind: Kind::Keyword.into(), item: word.into(), value, changed_at_ms }
+    }
+
+    /// However many and however long, each lot fits in a message.
+    #[test]
+    fn settings_are_told_in_lots_that_fit() {
+        let sizes = |lengths: &[usize]| -> Vec<usize> {
+            let settings = lengths.iter().map(|n| Setting { value: vec![1; *n], ..Default::default() }).collect();
+            batches(settings).iter().map(Vec::len).collect()
+        };
+        assert!(sizes(&[]).is_empty());
+        assert_eq!(sizes(&[1; 1200]), [500, 500, 200]);
+        assert_eq!(sizes(&[100 * 1024; 5]), [2, 2, 1]);
+        // One that's longer than a lot goes by itself.
+        assert_eq!(sizes(&[1, 300 * 1024, 1, 1]), [1, 1, 2]);
     }
 
     /// Two devices that hear of the same changes in a different order.

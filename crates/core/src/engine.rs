@@ -33,7 +33,7 @@ use crate::{
     },
     connector,
     error::mls,
-    group_pictures, keys,
+    group_pictures, keys, later,
     location::apply_location,
     media::{self, MAX_ATTACHMENTS},
     mentions,
@@ -127,7 +127,7 @@ impl Client {
         self.tend_calls()?;
         self.retry_ops()?;
         self.flush()?;
-        let mut wait = self.wait_for_calls(wait_ms)?;
+        let mut wait = self.wait_for_later(self.wait_for_calls(wait_ms)?)?;
         let mut tended = false;
         for _ in 0..MAX_ROUNDS {
             let (intro, mut cursors) = self.cursors()?;
@@ -157,9 +157,21 @@ impl Client {
                 again |= self.flush()?;
             }
             // Only once we've caught up: a device that was away mustn't undo
-            // what the others of ours decided meanwhile.
+            // what the others of ours decided meanwhile, nor send what they
+            // have sent.
             if !again && !tended {
                 tended = true;
+                self.note_caught_up();
+                match self.send_due() {
+                    Ok(chats) => {
+                        again = !chats.is_empty();
+                        report.updated_conversations.extend(chats.iter().map(hex::encode));
+                    }
+                    Err(e) => log::warn!("sending what was due failed, will retry: {e}"),
+                }
+                if again {
+                    self.flush()?;
+                }
                 match self.tend_connectors() {
                     Ok(true) => {
                         self.retry_ops()?;
@@ -710,6 +722,7 @@ fn on_accepted(ctx: &Ctx<'_>, row_id: i64, seq: u64) -> Result<()> {
                 if let Some(epoch) = row.epoch {
                     store::set_message_position(ctx.conn, &row.conversation_id, content_id, epoch, seq)?;
                 }
+                later::sent(ctx, content_id)?;
             }
         }
         // Kept until it comes back, so the echo isn't processed as someone
@@ -1087,6 +1100,7 @@ fn process_envelope(
         if let Some(content_id) = &own.content_id {
             store::set_message_status(ctx.conn, &conv.id, content_id, message_status::SENT)?;
             store::set_message_position(ctx.conn, &conv.id, content_id, conv.epoch, envelope.seq)?;
+            later::sent(ctx, content_id)?;
         }
         conv.cursor = envelope.seq;
         store::update_position(ctx.conn, conv)?;
@@ -1510,6 +1524,9 @@ fn apply_content(
                 if in_chat && thread_root.is_some() {
                     store::show_in_chat(ctx.conn, &conv.id, &content.id)?;
                 }
+                if text.silent {
+                    store::mark_silent(ctx.conn, &conv.id, &content.id)?;
+                }
                 // One that doesn't say it's from Claude is still from a
                 // connector.
                 if from_connector || text.via != 0 {
@@ -1537,9 +1554,16 @@ fn apply_content(
                 if ours && !from_connector && in_chat {
                     store::mark_read(ctx.conn, &conv.id, None)?;
                 }
-                if !counts || ours {
+                if !counts || ours || text.silent {
                     store::set_notified(ctx.conn, &conv.id, &content.id)?;
                 }
+            } else if ours {
+                // It waited for its time on this device too, which has just
+                // sent it as well: the other one was first.
+                store::sent_elsewhere(ctx.conn, &conv.id, &content.id, (conv.epoch, seq))?;
+            }
+            if ours {
+                later::came(ctx, &content.id)?;
             }
             // Sending a message ends their typing indicator.
             Ok(Effects {

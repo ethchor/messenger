@@ -165,6 +165,16 @@ Photos, videos, voice notes and other files travel outside MLS, as encrypted blo
 - **Fetching in the apps.** Photos and voice messages are fetched as soon as they arrive, a few at a time; videos and other files wait for a tap. A file that's still on its way while its message is deleted, or the device erased, is thrown away rather than kept.
 - **Sharing out.** A file opened in another app, shared or saved is linked under the name it was sent with, in a temporary folder. The apps clear those links when they start and when the account leaves the device, since a link would keep a file readable after the core erased it.
 
+## Messages that wait
+
+- **Later.** The server can't hold a message for us: it's sealed for the chat as it is at that moment. So our own devices do, as one of their settings (`later.rs`): the message, its time, and the id it'll have. Everything that depends on the moment (who's mentioned, vanish mode) is worked out when it goes.
+- **Who sends it.** The device it was written on, at its time; then each of the others, 20 s apart, if it hasn't come in by then. A device only sends once it has caught up. If two send it anyway, it has one id, so everyone keeps the first one, and the device that was second takes the first one's place in the chat for its own.
+- **What it was written for.** In a 1:1 chat it names the other person's account key. If that has changed, the message waits for its writer to say so.
+- **Late.** An hour after its time it no longer goes by itself. A device says so only once it has caught up, since another may have sent it.
+- A fetch that waits for news ends in time for the next one, so an app that's open sends to the second.
+- **Drafts** (`drafts.rs`) stay on their device. The step that sends a message also clears the draft that said it, so an app that's stopped right then can't offer it again.
+- **Without a sound** is a mark in the message. Its post names nobody to wake, and a device that gets it doesn't notify.
+
 ## Search
 
 Messages are found on the device, through an index in the encrypted database: the words of each message and of its files' names, and what it has in it (a photo, video, voice note, file, link or poll). The server has no part in it.

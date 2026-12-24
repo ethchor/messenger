@@ -120,6 +120,21 @@ pub(crate) fn of_text(text: &Text) -> Option<Poll> {
     (tidy && text.attachments.is_empty() && written_out(poll) == text.text).then(|| poll.clone())
 }
 
+/// The poll in a message that isn't sent yet. `asked` is as in
+/// [`Polls::view`].
+pub(crate) fn unasked(text: &Text, asked: impl FnOnce() -> Vec<TextBlock>) -> Option<PollView> {
+    let poll = of_text(text)?;
+    let option = |text| PollOption { text, voters: Vec::new(), mine: false };
+    Some(PollView {
+        question: poll.question,
+        question_blocks: without_sign(asked()),
+        options: poll.options.into_iter().map(option).collect(),
+        multiple: poll.multiple,
+        closed: false,
+        voters: 0,
+    })
+}
+
 pub(crate) fn keep(conn: &Connection, conversation_id: &[u8], content_id: &[u8], poll: &Poll) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO polls (conversation_id, content_id, poll) VALUES (?1, ?2, ?3)",

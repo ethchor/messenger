@@ -19,8 +19,8 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
     is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
-    ConversationSummary, GroupPicture, LinkDraft, LocationFix, MessageStatus, MessageView, NewAttachment,
-    NewGroupPicture, NewPreview, NotificationLevel, PrivacySettings, PushTarget, SendOptions,
+    ConversationSummary, GroupPicture, LaterMessage, LaterProblem, LinkDraft, LocationFix, MessageStatus, MessageView,
+    NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, PrivacySettings, PushTarget, SendOptions,
 };
 
 #[derive(Debug, Parser)]
@@ -206,6 +206,41 @@ enum Command {
         /// The reply in the thread shows in the chat too.
         #[arg(long, requires = "thread")]
         also_in_chat: bool,
+        /// Without a sound: nobody is notified of it.
+        #[arg(long)]
+        silent: bool,
+        /// Not now but after this long: 30m, 4h, 3d. A device of yours has to
+        /// be on then: `messenger watch` will do.
+        #[arg(long = "in")]
+        after: Option<String>,
+    },
+    /// List your messages that wait for their time.
+    Later {
+        /// Only in this chat, locked or not.
+        #[arg(long)]
+        chat: Option<String>,
+    },
+    /// Change what a waiting message says, or how long from now it goes.
+    ChangeLater {
+        /// Its id (or a prefix).
+        message: String,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long = "in")]
+        after: Option<String>,
+    },
+    /// Send a waiting message now.
+    SendNow { message: String },
+    /// Drop a waiting message.
+    CancelLater { message: String },
+    /// Show what you were writing in a chat, or keep `text` there for the next
+    /// time (an empty one clears it).
+    Draft {
+        conversation: String,
+        text: Option<String>,
+        /// In the thread under this message (id or prefix).
+        #[arg(long)]
+        thread: Option<String>,
     },
     /// Ask everyone in a chat to choose: a question and 2 to 10 answers.
     Poll {
@@ -242,6 +277,9 @@ enum Command {
         /// The reply in the thread shows in the chat too.
         #[arg(long, requires = "thread")]
         also_in_chat: bool,
+        /// Without a sound: nobody is notified of it.
+        #[arg(long)]
+        silent: bool,
     },
     /// Fetch a file someone sent.
     Download {
@@ -649,7 +687,7 @@ fn main() -> Result<()> {
             println!("{}", describe(&client.profile()?.unwrap_or_default()));
         }
         Command::Status { emoji, text, r#for } => {
-            let until_ms = r#for.map(|span| Ok::<_, anyhow::Error>(now_ms() + span_ms(&span)?)).transpose()?;
+            let until_ms = r#for.map(|span| from_now(&span)).transpose()?;
             let (emoji, text) = (emoji.unwrap_or_default(), text.unwrap_or_default());
             client.set_status(Some(&messenger_core::Status { emoji, text, until_ms }))?;
             println!("{}", describe(&client.profile()?.unwrap_or_default()));
@@ -671,15 +709,49 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Command::Send { conversation, text, reply_to, thread, also_in_chat } => {
+        Command::Send { conversation, text, reply_to, thread, also_in_chat, silent, after } => {
             let id = resolve(&client, &conversation)?;
             let in_thread = thread.is_some();
             let answers = thread.or(reply_to).map(|m| resolve_message(&client, &id, &m)).transpose()?;
-            let how = SendOptions { reply_to: answers.as_deref(), in_thread, also_in_chat };
+            let at_ms = after.map(|span| from_now(&span)).transpose()?;
+            let how = SendOptions { reply_to: answers.as_deref(), in_thread, also_in_chat, silent, at_ms };
             let preview = preview_for(&client, &text)?;
             let message = client.send_with_preview(&id, &text, &how, preview)?;
             client.sync(0).ok();
             println!("{message}");
+        }
+        Command::Later { chat } => {
+            client.sync(0).ok();
+            let chat = chat.map(|c| resolve(&client, &c)).transpose()?;
+            let waiting = client.later_messages(chat.as_deref())?;
+            if waiting.is_empty() {
+                println!("Nothing is waiting.");
+            }
+            for m in waiting {
+                print_later(&client, &m)?;
+            }
+        }
+        Command::ChangeLater { message, text, after } => {
+            let id = resolve_later(&client, &message)?;
+            let at_ms = after.map(|span| from_now(&span)).transpose()?;
+            client.change_later(&id, text.as_deref(), at_ms)?;
+        }
+        Command::SendNow { message } => {
+            client.send_later_now(&resolve_later(&client, &message)?)?;
+            client.sync(0).ok();
+        }
+        Command::CancelLater { message } => client.cancel_later(&resolve_later(&client, &message)?)?,
+        Command::Draft { conversation, text, thread } => {
+            let id = resolve(&client, &conversation)?;
+            let thread = thread.map(|t| resolve_message(&client, &id, &t)).transpose()?;
+            match text {
+                Some(text) => client.set_draft(&id, thread.as_deref(), &text, None)?,
+                None => {
+                    if let Some(draft) = client.draft(&id, thread.as_deref())? {
+                        println!("{}", draft.text);
+                    }
+                }
+            }
         }
         Command::Poll { conversation, question, answers, multiple, thread } => {
             let id = resolve(&client, &conversation)?;
@@ -705,14 +777,15 @@ fn main() -> Result<()> {
             client.close_poll(&id, &message)?;
             client.sync(0).ok();
         }
-        Command::SendFile { conversation, files, caption, thread, also_in_chat } => {
+        Command::SendFile { conversation, files, caption, thread, also_in_chat, silent } => {
             let id = resolve(&client, &conversation)?;
             let root = thread.map(|t| resolve_message(&client, &id, &t)).transpose()?;
             let mut attachments = Vec::new();
             for path in &files {
                 attachments.push(attachment_for(&cli.data, path)?);
             }
-            let how = SendOptions { reply_to: root.as_deref(), in_thread: root.is_some(), also_in_chat };
+            let (reply_to, in_thread) = (root.as_deref(), root.is_some());
+            let how = SendOptions { reply_to, in_thread, also_in_chat, silent, at_ms: None };
             let message = client.send_media(&id, &caption, attachments, &how)?;
             client.send_pending()?;
             client.sync(0).ok();
@@ -1108,9 +1181,52 @@ fn print_conversation(c: &ConversationSummary) {
     } else {
         " (ended)"
     };
-    let last = c.last_message.as_deref().unwrap_or("");
-    let thread = if c.last_in_thread { "(in a thread) " } else { "" };
-    println!("{}  {:<20} {kind}{unread}{state}  {thread}{last}", &c.id[..8], c.title);
+    let waiting = match (c.later, c.later_stuck) {
+        (0, _) => String::new(),
+        (n, false) => format!(" [{n} for later]"),
+        (n, true) => format!(" [{n} for later, needs you]"),
+    };
+    let last = match &c.draft {
+        Some(draft) => format!("Draft: {draft}"),
+        None => {
+            let thread = if c.last_in_thread { "(in a thread) " } else { "" };
+            format!("{thread}{}", c.last_message.as_deref().unwrap_or(""))
+        }
+    };
+    println!("{}  {:<20} {kind}{unread}{waiting}{state}  {last}", &c.id[..8], c.title);
+}
+
+fn print_later(client: &Client, m: &LaterMessage) -> Result<()> {
+    let chat = client.conversation(&m.conversation_id)?.title;
+    let when = match m.problem {
+        None if m.send_at_ms <= now_ms() => "now".into(),
+        None => format!("in {}", how_long(m.send_at_ms - now_ms())),
+        Some(LaterProblem::Late) => "not sent: none of your devices was on (messenger send-now sends it)".into(),
+        Some(LaterProblem::NewSafetyNumber) => {
+            format!("held back: your safety number with {chat} changed (messenger send-now sends it)")
+        }
+        Some(LaterProblem::Blocked) => format!("can't go: you blocked {chat}"),
+        Some(LaterProblem::FellBehind) => "can't go from here: this device can't follow the chat any more".into(),
+        Some(LaterProblem::Ended) => "can't go: you're not in that chat any more".into(),
+    };
+    let thread = if m.thread_root.is_some() { " (in a thread)" } else { "" };
+    let silent = if m.silent { " (without a sound)" } else { "" };
+    println!("{}  {chat}, {when}{thread}{silent}: {}", &m.id[..8], m.text.replace('\n', "\n          "));
+    Ok(())
+}
+
+/// Finds a waiting message by a prefix of its id, in locked chats too.
+fn resolve_later(client: &Client, query: &str) -> Result<String> {
+    let query = query.trim().to_lowercase();
+    let mut found = Vec::new();
+    for c in client.conversations()?.iter().filter(|c| c.later > 0) {
+        found.extend(client.later_messages(Some(&c.id))?.into_iter().map(|m| m.id).filter(|id| id.starts_with(&query)));
+    }
+    match found.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => bail!("no waiting message's id starts with {query:?} (try: messenger later)"),
+        _ => bail!("{query:?} matches several waiting messages; use more characters"),
+    }
 }
 
 fn print_message(m: &MessageView) {
@@ -1125,6 +1241,7 @@ fn print_message(m: &MessageView) {
         _ => "",
     };
     let edited = if m.edited { " (edited)" } else { "" };
+    let silent = if m.silent { " (without a sound)" } else { "" };
     let for_us = if m.for_us() { " (mentions you)" } else { "" };
     let text = match &m.poll {
         _ if m.deleted => "Message deleted".to_string(),
@@ -1138,7 +1255,7 @@ fn print_message(m: &MessageView) {
         println!("          ↳ {}: {}", reply.sender, reply.text);
     }
     let reactions: String = m.reactions.iter().map(|r| format!(" {}{}", r.emoji, r.count)).collect();
-    println!("{}  {}: {text}{for_us}{edited}{status}{reactions}", &m.id[..8], m.sender);
+    println!("{}  {}: {text}{for_us}{edited}{silent}{status}{reactions}", &m.id[..8], m.sender);
     if let Some(poll) = &m.poll {
         for (i, option) in poll.options.iter().enumerate() {
             let mine = if option.mine { "✓" } else { " " };
@@ -1320,9 +1437,10 @@ fn describe(p: &messenger_core::Profile) -> String {
     said.iter().filter(|(_, v)| !v.is_empty()).map(|(what, v)| format!("{what} {v}")).collect::<Vec<_>>().join(", ")
 }
 
-/// "30m", "4h" or "3d", in milliseconds.
+/// "45s", "30m", "4h" or "3d", in milliseconds.
 fn span_ms(span: &str) -> Result<i64> {
     let unit = match span.chars().last() {
+        Some('s') => 1000,
         Some('m') => 60_000,
         Some('h') => 3_600_000,
         Some('d') => 86_400_000,
@@ -1330,6 +1448,24 @@ fn span_ms(span: &str) -> Result<i64> {
     };
     let count: i64 = span[..span.len() - 1].parse().with_context(|| format!("{span:?} isn't a time"))?;
     Ok(count.clamp(1, 3650) * unit)
+}
+
+/// That long from now.
+fn from_now(span: &str) -> Result<i64> {
+    Ok(now_ms() + span_ms(span)?)
+}
+
+/// "1 min", "3 h 20 min", "2 days 4 h".
+fn how_long(ms: i64) -> String {
+    let minutes = (ms.max(0) + 59_999) / 60_000;
+    let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+    let parts = match (days, hours) {
+        (0, 0) => [(minutes, "min"), (0, "")],
+        (0, _) => [(hours, "h"), (minutes, "min")],
+        _ => [(days, if days == 1 { "day" } else { "days" }), (hours, "h")],
+    };
+    let said: Vec<_> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, unit)| format!("{n} {unit}")).collect();
+    said.join(" ")
 }
 
 fn or_default(name: &str) -> &str {

@@ -7,7 +7,7 @@ use rusqlite::Connection;
 
 use crate::{
     client::Client,
-    settings,
+    later, settings,
     store::{self, conversation_kind},
     Error, Result,
 };
@@ -165,6 +165,7 @@ impl Client {
             let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
             (conv.active, store::fell_behind(&state.conn, &id)?)
         };
+        self.change_setting(|ctx| later::drop_with(ctx, &id))?;
         // A chat this device fell behind in can't be left: it just goes.
         if active && !fell_behind {
             self.update_prefs(conversation_id, |p| p.hidden = true)?;

@@ -733,6 +733,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_can_call(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_cancel_later(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_change_later(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_chat_check(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector(
@@ -773,6 +777,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_download_attachment(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_draft(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_edit_message(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_end_call(
@@ -792,6 +798,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_keep_preview(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_keywords(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_later_messages(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation(
     ): Int
@@ -871,6 +879,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_search(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_later_now(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_media(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_pending(
@@ -896,6 +906,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_card_colour(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_connector(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_draft(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look(
     ): Int
@@ -1015,6 +1027,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_can_call(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_cancel_later(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_change_later(`ptr`: Long,`messageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`atMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_chat_check(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1055,6 +1071,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_download_attachment(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`position`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_draft(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`thread`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_edit_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_end_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1074,6 +1092,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_keep_preview(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`preview`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_keywords(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_later_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_leave_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1153,6 +1173,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_search(`ptr`: Long,`typed`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_send_later_now(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_media(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`attachments`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_pending(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1178,6 +1200,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_card_colour(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_connector(`ptr`: Long,`id`: RustBuffer.ByValue,`chats`: RustBuffer.ByValue,`maySend`: Byte,`withEarlier`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_draft(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`thread`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_group_look(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,`picture`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1477,6 +1501,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_can_call() and 0xFFFF) != 2765) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_cancel_later() and 0xFFFF) != 36779) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_change_later() and 0xFFFF) != 63377) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() and 0xFFFF) != 616) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1537,6 +1567,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_download_attachment() and 0xFFFF) != 25326) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_draft() and 0xFFFF) != 11170) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_edit_message() and 0xFFFF) != 42771) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1565,6 +1598,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_keywords() and 0xFFFF) != 16947) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_later_messages() and 0xFFFF) != 58515) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() and 0xFFFF) != 15632) {
@@ -1684,6 +1720,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_search() and 0xFFFF) != 60463) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_later_now() and 0xFFFF) != 1589) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_media() and 0xFFFF) != 17196) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1721,6 +1760,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() and 0xFFFF) != 13900) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_draft() and 0xFFFF) != 57028) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look() and 0xFFFF) != 65472) {
@@ -2388,6 +2430,16 @@ public interface MessengerClientInterface {
     fun `canCall`(`conversationId`: kotlin.String): kotlin.Boolean
     
     /**
+     * Drops a waiting message, on all our devices.
+     */
+    fun `cancelLater`(`messageId`: kotlin.String)
+    
+    /**
+     * Changes what a waiting message says, or when it goes; nil leaves it.
+     */
+    fun `changeLater`(`messageId`: kotlin.String, `text`: kotlin.String?, `atMs`: kotlin.Long?)
+    
+    /**
      * The chat's state right now, to compare with everyone in it.
      */
     fun `chatCheck`(`conversationId`: kotlin.String): ChatCheck
@@ -2484,6 +2536,12 @@ public interface MessengerClientInterface {
      */
     fun `downloadAttachment`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `position`: kotlin.UInt): kotlin.String
     
+    /**
+     * What was being written in a chat, or in the thread under `thread`, for
+     * putting back in the text box.
+     */
+    fun `draft`(`conversationId`: kotlin.String, `thread`: kotlin.String?): Draft?
+    
     fun `editMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String)
     
     /**
@@ -2537,6 +2595,14 @@ public interface MessengerClientInterface {
      * know them.
      */
     fun `keywords`(): List<kotlin.String>
+    
+    /**
+     * Our messages that wait for their time (`SendOptions.at_ms`), the next
+     * one first: in one chat, or in all of them but the locked ones. A sync
+     * sends each when it's due, and returns in time for that; an app that's
+     * asleep then wakes up for one.
+     */
+    fun `laterMessages`(`conversationId`: kotlin.String?): List<LaterMessage>
     
     fun `leaveConversation`(`conversationId`: kotlin.String)
     
@@ -2736,6 +2802,11 @@ public interface MessengerClientInterface {
     fun `search`(`typed`: kotlin.String, `conversationId`: kotlin.String?, `after`: kotlin.String?, `limit`: kotlin.UInt): SearchPage
     
     /**
+     * Sends a waiting message now.
+     */
+    fun `sendLaterNow`(`messageId`: kotlin.String)
+    
+    /**
      * Sends files with `caption` as their text. Returns at once with the
      * message's id; call `send_pending` to upload and send.
      */
@@ -2807,6 +2878,13 @@ public interface MessengerClientInterface {
      * that's no longer in `chats` is erased from its computer.
      */
     fun `setConnector`(`id`: kotlin.String, `chats`: List<kotlin.String>, `maySend`: kotlin.Boolean, `withEarlier`: kotlin.Boolean)
+    
+    /**
+     * Keeps what's in the text box of a chat, or of the thread under
+     * `thread`: when typing pauses, and when it's left. An empty text clears
+     * it, and so does sending what it says. It stays on this device.
+     */
+    fun `setDraft`(`conversationId`: kotlin.String, `thread`: kotlin.String?, `text`: kotlin.String, `replyTo`: kotlin.String?)
     
     /**
      * Changes a group's colour and picture, for everyone in it; anyone in
@@ -3347,6 +3425,42 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Drops a waiting message, on all our devices.
+     */
+    @Throws(MessengerException::class)override fun `cancelLater`(`messageId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_cancel_later(
+        it,
+        
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Changes what a waiting message says, or when it goes; nil leaves it.
+     */
+    @Throws(MessengerException::class)override fun `changeLater`(`messageId`: kotlin.String, `text`: kotlin.String?, `atMs`: kotlin.Long?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_change_later(
+        it,
+        
+        FfiConverterString.lower(`messageId`),
+        FfiConverterOptionalString.lower(`text`),
+        FfiConverterOptionalLong.lower(`atMs`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * The chat's state right now, to compare with everyone in it.
      */
     @Throws(MessengerException::class)override fun `chatCheck`(`conversationId`: kotlin.String): ChatCheck {
@@ -3693,6 +3807,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    /**
+     * What was being written in a chat, or in the thread under `thread`, for
+     * putting back in the text box.
+     */
+    @Throws(MessengerException::class)override fun `draft`(`conversationId`: kotlin.String, `thread`: kotlin.String?): Draft? {
+            return FfiConverterOptionalTypeDraft.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_draft(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterOptionalString.lower(`thread`),_status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(MessengerException::class)override fun `editMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String)
         = 
     callWithHandle {
@@ -3869,6 +4003,27 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_keywords(
         it,
         _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Our messages that wait for their time (`SendOptions.at_ms`), the next
+     * one first: in one chat, or in all of them but the locked ones. A sync
+     * sends each when it's due, and returns in time for that; an app that's
+     * asleep then wakes up for one.
+     */
+    @Throws(MessengerException::class)override fun `laterMessages`(`conversationId`: kotlin.String?): List<LaterMessage> {
+            return FfiConverterSequenceTypeLaterMessage.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_later_messages(
+        it,
+        
+        FfiConverterOptionalString.lower(`conversationId`),_status)
 }
     }
     )
@@ -4575,6 +4730,23 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Sends a waiting message now.
+     */
+    @Throws(MessengerException::class)override fun `sendLaterNow`(`messageId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_send_later_now(
+        it,
+        
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Sends files with `caption` as their text. Returns at once with the
      * message's id; call `send_pending` to upload and send.
      */
@@ -4821,6 +4993,28 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterSequenceString.lower(`chats`),
         FfiConverterBoolean.lower(`maySend`),
         FfiConverterBoolean.lower(`withEarlier`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Keeps what's in the text box of a chat, or of the thread under
+     * `thread`: when typing pauses, and when it's left. An empty text clears
+     * it, and so does sending what it says. It stays on this device.
+     */
+    @Throws(MessengerException::class)override fun `setDraft`(`conversationId`: kotlin.String, `thread`: kotlin.String?, `text`: kotlin.String, `replyTo`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_draft(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterOptionalString.lower(`thread`),
+        FfiConverterString.lower(`text`),
+        FfiConverterOptionalString.lower(`replyTo`),_status)
 }
     }
     
@@ -6016,6 +6210,20 @@ data class ConversationSummary (
     , 
     var `lastActivityMs`: kotlin.Long
     , 
+    /**
+     * What was being written in it when it was left (`set_draft`): shown as
+     * "Draft: …" in place of the last message.
+     */
+    var `draft`: kotlin.String?
+    , 
+    /**
+     * How many of our messages wait for their time in it, and whether
+     * something is in the way of any (`later_messages`).
+     */
+    var `later`: kotlin.UInt
+    , 
+    var `laterStuck`: kotlin.Boolean
+    , 
     var `unread`: kotlin.UInt
     , 
     /**
@@ -6141,6 +6349,9 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterLong.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterUInt.read(buf),
             FfiConverterTypeNotificationLevel.read(buf),
@@ -6172,6 +6383,9 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalString.allocationSize(value.`lastSender`) +
             FfiConverterBoolean.allocationSize(value.`lastInThread`) +
             FfiConverterLong.allocationSize(value.`lastActivityMs`) +
+            FfiConverterOptionalString.allocationSize(value.`draft`) +
+            FfiConverterUInt.allocationSize(value.`later`) +
+            FfiConverterBoolean.allocationSize(value.`laterStuck`) +
             FfiConverterUInt.allocationSize(value.`unread`) +
             FfiConverterUInt.allocationSize(value.`unreadForUs`) +
             FfiConverterTypeNotificationLevel.allocationSize(value.`level`) +
@@ -6202,6 +6416,9 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalString.write(value.`lastSender`, buf)
             FfiConverterBoolean.write(value.`lastInThread`, buf)
             FfiConverterLong.write(value.`lastActivityMs`, buf)
+            FfiConverterOptionalString.write(value.`draft`, buf)
+            FfiConverterUInt.write(value.`later`, buf)
+            FfiConverterBoolean.write(value.`laterStuck`, buf)
             FfiConverterUInt.write(value.`unread`, buf)
             FfiConverterUInt.write(value.`unreadForUs`, buf)
             FfiConverterTypeNotificationLevel.write(value.`level`, buf)
@@ -6222,6 +6439,50 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalTypeGroupPicture.write(value.`picture`, buf)
             FfiConverterOptionalLong.write(value.`safetyChangedMs`, buf)
             FfiConverterBoolean.write(value.`fellBehind`, buf)
+    }
+}
+
+
+
+/**
+ * Something typed and not sent yet.
+ */
+data class Draft (
+    var `text`: kotlin.String
+    , 
+    /**
+     * The message it answers, to show above it.
+     */
+    var `replyTo`: ReplyPreview?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeDraft: FfiConverterRustBuffer<Draft> {
+    override fun read(buf: ByteBuffer): Draft {
+        return Draft(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalTypeReplyPreview.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Draft) = (
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterOptionalTypeReplyPreview.allocationSize(value.`replyTo`)
+    )
+
+    override fun write(value: Draft, buf: ByteBuffer) {
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterOptionalTypeReplyPreview.write(value.`replyTo`, buf)
     }
 }
 
@@ -6266,6 +6527,125 @@ public object FfiConverterTypeInvite: FfiConverterRustBuffer<Invite> {
     override fun write(value: Invite, buf: ByteBuffer) {
             FfiConverterString.write(value.`code`, buf)
             FfiConverterULong.write(value.`expiresAtMs`, buf)
+    }
+}
+
+
+
+/**
+ * A message that waits for its time, on all our devices.
+ */
+data class LaterMessage (
+    /**
+     * The id it'll have once it's sent.
+     */
+    var `id`: kotlin.String
+    , 
+    var `conversationId`: kotlin.String
+    , 
+    var `sendAtMs`: kotlin.Long
+    , 
+    /**
+     * As it was typed, and how to draw it (see `MessageView`).
+     */
+    var `text`: kotlin.String
+    , 
+    var `blocks`: List<TextBlock>
+    , 
+    /**
+     * Set for a poll, to show instead of its text.
+     */
+    var `poll`: PollView?
+    , 
+    var `replyTo`: ReplyPreview?
+    , 
+    /**
+     * It goes in the thread under this message.
+     */
+    var `threadRoot`: kotlin.String?
+    , 
+    var `alsoInChat`: kotlin.Boolean
+    , 
+    var `silent`: kotlin.Boolean
+    , 
+    /**
+     * Why it doesn't go by itself, when something's in the way.
+     */
+    var `problem`: LaterProblem?
+    , 
+    /**
+     * Whether it goes if the person says so now (`send_later_now`).
+     */
+    var `canSend`: kotlin.Boolean
+    , 
+    /**
+     * When to notify that it's ready to go, on a device that can't wake up by
+     * itself to send it: our others have had their turn by then. Take the
+     * notification back once the message is off this list.
+     */
+    var `sayReadyAtMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLaterMessage: FfiConverterRustBuffer<LaterMessage> {
+    override fun read(buf: ByteBuffer): LaterMessage {
+        return LaterMessage(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeTextBlock.read(buf),
+            FfiConverterOptionalTypePollView.read(buf),
+            FfiConverterOptionalTypeReplyPreview.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeLaterProblem.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: LaterMessage) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`conversationId`) +
+            FfiConverterLong.allocationSize(value.`sendAtMs`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterSequenceTypeTextBlock.allocationSize(value.`blocks`) +
+            FfiConverterOptionalTypePollView.allocationSize(value.`poll`) +
+            FfiConverterOptionalTypeReplyPreview.allocationSize(value.`replyTo`) +
+            FfiConverterOptionalString.allocationSize(value.`threadRoot`) +
+            FfiConverterBoolean.allocationSize(value.`alsoInChat`) +
+            FfiConverterBoolean.allocationSize(value.`silent`) +
+            FfiConverterOptionalTypeLaterProblem.allocationSize(value.`problem`) +
+            FfiConverterBoolean.allocationSize(value.`canSend`) +
+            FfiConverterLong.allocationSize(value.`sayReadyAtMs`)
+    )
+
+    override fun write(value: LaterMessage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`conversationId`, buf)
+            FfiConverterLong.write(value.`sendAtMs`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterSequenceTypeTextBlock.write(value.`blocks`, buf)
+            FfiConverterOptionalTypePollView.write(value.`poll`, buf)
+            FfiConverterOptionalTypeReplyPreview.write(value.`replyTo`, buf)
+            FfiConverterOptionalString.write(value.`threadRoot`, buf)
+            FfiConverterBoolean.write(value.`alsoInChat`, buf)
+            FfiConverterBoolean.write(value.`silent`, buf)
+            FfiConverterOptionalTypeLaterProblem.write(value.`problem`, buf)
+            FfiConverterBoolean.write(value.`canSend`, buf)
+            FfiConverterLong.write(value.`sayReadyAtMs`, buf)
     }
 }
 
@@ -6885,6 +7265,11 @@ data class MessageView (
     var `forwarded`: kotlin.Boolean
     , 
     /**
+     * Sent without a sound: nobody was notified.
+     */
+    var `silent`: kotlin.Boolean
+    , 
+    /**
      * What its sender wrote it with, such as "Claude": shown as "with
      * Claude" next to the time.
      */
@@ -6943,6 +7328,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterSequenceTypeAttachmentView.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypePollView.read(buf),
             FfiConverterOptionalString.read(buf),
@@ -6969,6 +7355,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterSequenceTypeAttachmentView.allocationSize(value.`attachments`) +
             FfiConverterBoolean.allocationSize(value.`vanish`) +
             FfiConverterBoolean.allocationSize(value.`forwarded`) +
+            FfiConverterBoolean.allocationSize(value.`silent`) +
             FfiConverterOptionalString.allocationSize(value.`via`) +
             FfiConverterOptionalTypePollView.allocationSize(value.`poll`) +
             FfiConverterOptionalString.allocationSize(value.`threadRoot`) +
@@ -6994,6 +7381,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterSequenceTypeAttachmentView.write(value.`attachments`, buf)
             FfiConverterBoolean.write(value.`vanish`, buf)
             FfiConverterBoolean.write(value.`forwarded`, buf)
+            FfiConverterBoolean.write(value.`silent`, buf)
             FfiConverterOptionalString.write(value.`via`, buf)
             FfiConverterOptionalTypePollView.write(value.`poll`, buf)
             FfiConverterOptionalString.write(value.`threadRoot`, buf)
@@ -8076,6 +8464,18 @@ data class SendOptions (
      * From there it shows in the chat too.
      */
     var `alsoInChat`: kotlin.Boolean = false 
+    , 
+    /**
+     * Nobody's device is woken for it, and none makes a sound. It's unread
+     * like any other.
+     */
+    var `silent`: kotlin.Boolean = false 
+    , 
+    /**
+     * Not now but at this time, at most a year ahead: until then it's one of
+     * `later_messages`. Not for files.
+     */
+    var `atMs`: kotlin.Long? = null 
     
 ){
     
@@ -8095,19 +8495,25 @@ public object FfiConverterTypeSendOptions: FfiConverterRustBuffer<SendOptions> {
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
     override fun allocationSize(value: SendOptions) = (
             FfiConverterOptionalString.allocationSize(value.`replyTo`) +
             FfiConverterBoolean.allocationSize(value.`inThread`) +
-            FfiConverterBoolean.allocationSize(value.`alsoInChat`)
+            FfiConverterBoolean.allocationSize(value.`alsoInChat`) +
+            FfiConverterBoolean.allocationSize(value.`silent`) +
+            FfiConverterOptionalLong.allocationSize(value.`atMs`)
     )
 
     override fun write(value: SendOptions, buf: ByteBuffer) {
             FfiConverterOptionalString.write(value.`replyTo`, buf)
             FfiConverterBoolean.write(value.`inThread`, buf)
             FfiConverterBoolean.write(value.`alsoInChat`, buf)
+            FfiConverterBoolean.write(value.`silent`, buf)
+            FfiConverterOptionalLong.write(value.`atMs`, buf)
     }
 }
 
@@ -9069,6 +9475,61 @@ public object FfiConverterTypeGroupPicture : FfiConverterRustBuffer<GroupPicture
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
+ * What keeps a message from going out at its time.
+ */
+
+enum class LaterProblem {
+    
+    /**
+     * None of our devices was on at its time, or for an hour after it.
+     */
+    LATE,
+    /**
+     * The other person's safety number has changed since it was written.
+     */
+    NEW_SAFETY_NUMBER,
+    /**
+     * We blocked the other person.
+     */
+    BLOCKED,
+    /**
+     * This device was away too long to follow the chat any more.
+     */
+    FELL_BEHIND,
+    /**
+     * The chat has ended, or we're not in it any more.
+     */
+    ENDED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeLaterProblem: FfiConverterRustBuffer<LaterProblem> {
+    override fun read(buf: ByteBuffer) = try {
+        LaterProblem.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: LaterProblem) = 4UL
+
+    override fun write(value: LaterProblem, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -10043,6 +10504,38 @@ public object FfiConverterOptionalTypeCallMedia: FfiConverterRustBuffer<CallMedi
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeDraft: FfiConverterRustBuffer<Draft?> {
+    override fun read(buf: ByteBuffer): Draft? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeDraft.read(buf)
+    }
+
+    override fun allocationSize(value: Draft?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeDraft.allocationSize(value)
+        }
+    }
+
+    override fun write(value: Draft?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeDraft.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeLinkDraft: FfiConverterRustBuffer<LinkDraft?> {
     override fun read(buf: ByteBuffer): LinkDraft? {
         if (buf.get().toInt() == 0) {
@@ -10395,6 +10888,38 @@ public object FfiConverterOptionalTypeGroupPicture: FfiConverterRustBuffer<Group
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeLaterProblem: FfiConverterRustBuffer<LaterProblem?> {
+    override fun read(buf: ByteBuffer): LaterProblem? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeLaterProblem.read(buf)
+    }
+
+    override fun allocationSize(value: LaterProblem?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeLaterProblem.allocationSize(value)
+        }
+    }
+
+    override fun write(value: LaterProblem?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeLaterProblem.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypePushTarget: FfiConverterRustBuffer<PushTarget?> {
     override fun read(buf: ByteBuffer): PushTarget? {
         if (buf.get().toInt() == 0) {
@@ -10613,6 +11138,34 @@ public object FfiConverterSequenceTypeConversationSummary: FfiConverterRustBuffe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeConversationSummary.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeLaterMessage: FfiConverterRustBuffer<List<LaterMessage>> {
+    override fun read(buf: ByteBuffer): List<LaterMessage> {
+        val len = buf.getInt()
+        return List<LaterMessage>(len) {
+            FfiConverterTypeLaterMessage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<LaterMessage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeLaterMessage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<LaterMessage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeLaterMessage.write(it, buf)
         }
     }
 }
