@@ -25,6 +25,8 @@ internal object CallNotifications {
     private const val RINGING_ID = 10
     private const val CHANNEL_RINGING = "calls-ringing"
     private const val CHANNEL_ONGOING = "calls-ongoing"
+    private const val CHANNEL_MISSED = "calls-missed"
+    private const val TAG_MISSED = "missed-call"
 
     /** Just longer than the core lets a call ring. */
     private const val RINGS_FOR_MS = 52_000L
@@ -49,6 +51,9 @@ internal object CallNotifications {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setOngoing(true)
             .setTimeoutAfter(RINGS_FOR_MS)
+            // Android sends this when the time is up or it's swiped away, also
+            // while the app itself is frozen and would ring on.
+            .setDeleteIntent(CallService.silenceIntent(context))
             .setContentIntent(open(context, 2))
             .addAction(0, "Decline", CallService.hangUpIntent(context))
             .addAction(0, if (ongoing.call.isGroup) "Join" else "Answer", open(context, 3, ongoing.call))
@@ -62,6 +67,32 @@ internal object CallNotifications {
     }
 
     fun cancelRinging(context: Context) = NotificationManagerCompat.from(context).cancel(RINGING_ID)
+
+    /** Nobody answered; without a [name], it doesn't say whose call. It opens the chat. */
+    @SuppressLint("MissingPermission") // checked in Notifier.allowed()
+    fun showMissed(context: Context, call: CallView, name: String?) {
+        if (!Notifier.allowed(context)) return
+        val manager = NotificationManagerCompat.from(context)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "When someone called and you didn't answer"
+            },
+        )
+        val builder = NotificationCompat.Builder(context, CHANNEL_MISSED)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(name?.takeIf { Push.showsPreviews(context) } ?: "Qchat")
+            .setContentText(if (call.video) "Missed video call" else "Missed call")
+            .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setAutoCancel(true)
+            .setWhen(call.startedAtMs)
+            .setShowWhen(true)
+            .setContentIntent(Notifier.openIntent(context, call.conversationId, null))
+        manager.notify(TAG_MISSED, call.conversationId.hashCode(), builder.build())
+    }
+
+    /** The chat was opened, and the missed call seen there. */
+    fun cancelMissed(context: Context, conversationId: String) =
+        NotificationManagerCompat.from(context).cancel(TAG_MISSED, conversationId.hashCode())
 
     /** For as long as a call goes on; Android needs it for the microphone. */
     fun ongoing(context: Context, ongoing: OngoingCall?): Notification {
