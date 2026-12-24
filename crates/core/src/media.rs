@@ -24,7 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     api::RequestSigner,
-    client::{active_conversation, meta_key, parse_id, queue_content, reply_target, Client},
+    client::{active_conversation, meta_key, parse_id, queue_content, reply_target, Client, SendOptions},
     keys, mentions, previews,
     store::{self, attachment_state, message_status, AttachmentRow, NewMessage},
     Error, Result,
@@ -517,19 +517,17 @@ impl Client {
         Ok(dir)
     }
 
-    /// Sends files, with `caption` as their text, maybe as a reply to
-    /// `reply_to` or (with `in_thread`) in the thread under it. The message
-    /// shows at once, as sending; `send_pending` uploads the files and sends
-    /// it. Returns its id.
+    /// Sends files, with `caption` as their text. The message shows at once,
+    /// as sending; `send_pending` uploads the files and sends it. Returns its
+    /// id.
     pub fn send_media(
         &self,
         conversation_id: &str,
         caption: &str,
         attachments: Vec<NewAttachment>,
-        reply_to: Option<&str>,
-        in_thread: bool,
+        how: &SendOptions<'_>,
     ) -> Result<String> {
-        self.keep_media(conversation_id, caption, attachments, (reply_to, in_thread), false)
+        self.keep_media(conversation_id, caption, attachments, how, false)
     }
 
     fn keep_media(
@@ -537,7 +535,7 @@ impl Client {
         conversation_id: &str,
         caption: &str,
         attachments: Vec<NewAttachment>,
-        (reply_to, in_thread): (Option<&str>, bool),
+        how: &SendOptions<'_>,
         forwarded: bool,
     ) -> Result<String> {
         let caption = caption.trim_end();
@@ -551,7 +549,7 @@ impl Client {
             return Err(Error::InvalidInput("the caption is too long".into()));
         }
         let id = self.chat_id(conversation_id)?;
-        let reply_to = reply_to.map(parse_id).transpose()?;
+        let reply_to = how.reply_to.map(parse_id).transpose()?;
         let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec();
         let media = self.media_dir()?;
         // The files become ours first; the message exists only once they are.
@@ -606,7 +604,7 @@ impl Client {
             self.with_tx(|ctx| {
                 let conv = active_conversation(ctx.conn, &id)?;
                 crate::chats::check_can_send(ctx.conn, &conv)?;
-                let (reply_to, thread_root) = reply_target(ctx.conn, &conv.id, reply_to.clone(), in_thread)?;
+                let (reply_to, thread_root) = reply_target(ctx.conn, &conv.id, reply_to.clone(), how.in_thread)?;
                 store::insert_message(
                     ctx.conn,
                     &NewMessage {
@@ -626,6 +624,9 @@ impl Client {
                 )?;
                 for row in &rows {
                     store::insert_attachment(ctx.conn, row)?;
+                }
+                if thread_root.is_some() && how.also_in_chat {
+                    store::show_in_chat(ctx.conn, &conv.id, &content_id)?;
                 }
                 if forwarded {
                     store::mark_forwarded_message(ctx.conn, &conv.id, &content_id)?;
@@ -718,6 +719,7 @@ impl Client {
                     vanish: store::is_vanish_message(ctx.conn, conversation, content_id)?,
                     forwarded: store::is_forwarded_message(ctx.conn, conversation, content_id)?,
                     mentions: mentions::to_proto(&mentions::of_message(ctx.conn, conversation, content_id)?),
+                    also_in_chat: message.also_in_chat,
                     // A connector sends no files.
                     ..Default::default()
                 })),
@@ -809,7 +811,7 @@ impl Client {
                     waveform: row.waveform.clone().unwrap_or_default(),
                 });
             }
-            ids.push(self.keep_media(target, &text, attachments, (None, false), true)?);
+            ids.push(self.keep_media(target, &text, attachments, &SendOptions::default(), true)?);
         }
         Ok(ids)
     }

@@ -280,6 +280,9 @@ type Table = (&'static str, &'static str, String);
 /// Chats, not our devices' own group or a call's.
 const IN_CHATS: &str = "conversation_id IN (SELECT id FROM conversations WHERE kind NOT IN (3, 4))";
 
+/// Votes the server has. The others arrive once it does.
+const CAST: &str = "seq IS NOT NULL";
+
 /// What goes into the archive: (table, columns, which rows). Messages that
 /// vanish once seen stay behind, and so do files that never got uploaded.
 ///
@@ -287,6 +290,7 @@ const IN_CHATS: &str = "conversation_id IN (SELECT id FROM conversations WHERE k
 /// doesn't, but skips tables it doesn't know. So nothing is ever added to a
 /// table here: something new gets a table of its own.
 fn archived_tables() -> Vec<Table> {
+    let stays = |message: &str| format!("{message} NOT IN (SELECT content_id FROM messages WHERE vanish = 1)");
     vec![
         (
             "conversations",
@@ -319,6 +323,9 @@ fn archived_tables() -> Vec<Table> {
         ("mentions", "conversation_id, content_id, start, length, kind, account_id, username", IN_CHATS.into()),
         ("for_us", "conversation_id, content_id, why", IN_CHATS.into()),
         ("via", "conversation_id, content_id, what", IN_CHATS.into()),
+        ("in_chat", "conversation_id, content_id", IN_CHATS.into()),
+        ("polls", "conversation_id, content_id, poll", format!("{IN_CHATS} AND {}", stays("content_id"))),
+        ("votes", VOTE, format!("{IN_CHATS} AND {CAST} AND {}", stays("target"))),
         (
             "link_previews",
             "conversation_id, content_id, url, title, description, width, height, picture",
@@ -332,6 +339,8 @@ fn archived_tables() -> Vec<Table> {
         ("people", "space, username, account_id, account_key, profile, sent_at", "1".into()),
     ]
 }
+
+const VOTE: &str = "conversation_id, content_id, target, account_id, username, choices, closes, epoch, seq";
 
 /// Most earlier messages of a chat a connector gets.
 const CONNECTOR_HISTORY: u32 = 2000;
@@ -376,6 +385,9 @@ fn connector_tables(chats: &[Vec<u8>]) -> Vec<Table> {
             format!("kind != 2 AND {}", of("content_id")),
         ),
         ("via", "conversation_id, content_id, what", of("content_id")),
+        ("in_chat", "conversation_id, content_id", of("content_id")),
+        ("polls", "conversation_id, content_id, poll", of("content_id")),
+        ("votes", VOTE, format!("{CAST} AND {}", of("target"))),
     ]
 }
 
@@ -403,7 +415,7 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "messages" => Some(("receipt_sent, notified", "1, 1")),
         "attachments" => Some(("state", "2")),
         "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
-        | "for_us" | "via" | "link_previews" | "settings" | "people" => Some(("", "")),
+        | "for_us" | "via" | "in_chat" | "polls" | "votes" | "link_previews" | "settings" | "people" => Some(("", "")),
         _ => None,
     }
 }

@@ -20,7 +20,7 @@ use clap::{Parser, Subcommand};
 use messenger_core::{
     is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
     ConversationSummary, GroupPicture, LinkDraft, LocationFix, MessageStatus, MessageView, NewAttachment,
-    NewGroupPicture, NewPreview, NotificationLevel, PrivacySettings, PushTarget,
+    NewGroupPicture, NewPreview, NotificationLevel, PrivacySettings, PushTarget, SendOptions,
 };
 
 #[derive(Debug, Parser)]
@@ -203,7 +203,32 @@ enum Command {
         /// Reply in the thread under this message (id or prefix).
         #[arg(long)]
         thread: Option<String>,
+        /// The reply in the thread shows in the chat too.
+        #[arg(long, requires = "thread")]
+        also_in_chat: bool,
     },
+    /// Ask everyone in a chat to choose: a question and 2 to 10 answers.
+    Poll {
+        conversation: String,
+        question: String,
+        #[arg(required = true)]
+        answers: Vec<String>,
+        /// More than one answer can be chosen.
+        #[arg(long)]
+        multiple: bool,
+        /// In the thread under this message (id or prefix).
+        #[arg(long)]
+        thread: Option<String>,
+    },
+    /// Vote in a poll: the numbers of its answers. None takes your vote back.
+    Vote {
+        conversation: String,
+        /// Id (or prefix) of the poll.
+        message: String,
+        answers: Vec<u32>,
+    },
+    /// Close a poll of yours, so nobody can vote any more.
+    ClosePoll { conversation: String, message: String },
     /// Send files (photos, videos, voice notes, anything), maybe with a caption.
     SendFile {
         conversation: String,
@@ -214,6 +239,9 @@ enum Command {
         /// Reply in the thread under this message (id or prefix).
         #[arg(long)]
         thread: Option<String>,
+        /// The reply in the thread shows in the chat too.
+        #[arg(long, requires = "thread")]
+        also_in_chat: bool,
     },
     /// Fetch a file someone sent.
     Download {
@@ -631,23 +659,49 @@ fn main() -> Result<()> {
                 }
             }
         }
-        Command::Send { conversation, text, reply_to, thread } => {
+        Command::Send { conversation, text, reply_to, thread, also_in_chat } => {
             let id = resolve(&client, &conversation)?;
             let in_thread = thread.is_some();
-            let to = thread.or(reply_to).map(|m| resolve_message(&client, &id, &m)).transpose()?;
+            let answers = thread.or(reply_to).map(|m| resolve_message(&client, &id, &m)).transpose()?;
+            let how = SendOptions { reply_to: answers.as_deref(), in_thread, also_in_chat };
             let preview = preview_for(&client, &text)?;
-            let message = client.send_with_preview(&id, &text, to.as_deref(), in_thread, preview)?;
+            let message = client.send_with_preview(&id, &text, &how, preview)?;
             client.sync(0).ok();
             println!("{message}");
         }
-        Command::SendFile { conversation, files, caption, thread } => {
+        Command::Poll { conversation, question, answers, multiple, thread } => {
+            let id = resolve(&client, &conversation)?;
+            let root = thread.map(|t| resolve_message(&client, &id, &t)).transpose()?;
+            let how = root.as_deref().map(SendOptions::in_thread).unwrap_or_default();
+            let message = client.send_poll(&id, &question, &answers, multiple, &how)?;
+            client.sync(0).ok();
+            println!("{message}");
+        }
+        Command::Vote { conversation, message, answers } => {
+            let id = resolve(&client, &conversation)?;
+            let message = resolve_message(&client, &id, &message)?;
+            if answers.contains(&0) {
+                bail!("answers are numbered from 1");
+            }
+            let choices: Vec<u32> = answers.iter().map(|a| a - 1).collect();
+            client.vote(&id, &message, &choices)?;
+            client.sync(0).ok();
+        }
+        Command::ClosePoll { conversation, message } => {
+            let id = resolve(&client, &conversation)?;
+            let message = resolve_message(&client, &id, &message)?;
+            client.close_poll(&id, &message)?;
+            client.sync(0).ok();
+        }
+        Command::SendFile { conversation, files, caption, thread, also_in_chat } => {
             let id = resolve(&client, &conversation)?;
             let root = thread.map(|t| resolve_message(&client, &id, &t)).transpose()?;
             let mut attachments = Vec::new();
             for path in &files {
                 attachments.push(attachment_for(&cli.data, path)?);
             }
-            let message = client.send_media(&id, &caption, attachments, root.as_deref(), root.is_some())?;
+            let how = SendOptions { reply_to: root.as_deref(), in_thread: root.is_some(), also_in_chat };
+            let message = client.send_media(&id, &caption, attachments, &how)?;
             client.send_pending()?;
             client.sync(0).ok();
             println!("{message}");
@@ -1042,12 +1096,33 @@ fn print_message(m: &MessageView) {
     };
     let edited = if m.edited { " (edited)" } else { "" };
     let for_us = if m.for_us() { " (mentions you)" } else { "" };
-    let text = if m.deleted { "Message deleted".to_string() } else { m.text.clone() };
+    let text = match &m.poll {
+        _ if m.deleted => "Message deleted".to_string(),
+        Some(poll) => format!("📊 {}", poll.question),
+        None => m.text.clone(),
+    };
+    if m.also_in_chat {
+        println!("          ⤷ also in the thread");
+    }
     if let Some(reply) = &m.reply_to {
         println!("          ↳ {}: {}", reply.sender, reply.text);
     }
     let reactions: String = m.reactions.iter().map(|r| format!(" {}{}", r.emoji, r.count)).collect();
     println!("{}  {}: {text}{for_us}{edited}{status}{reactions}", &m.id[..8], m.sender);
+    if let Some(poll) = &m.poll {
+        for (i, option) in poll.options.iter().enumerate() {
+            let mine = if option.mine { "✓" } else { " " };
+            println!(
+                "         {mine}{}. {} ({}) {}",
+                i + 1,
+                option.text,
+                option.voters.len(),
+                option.voters.join(", ")
+            );
+        }
+        let many = if poll.multiple { ", more than one answer" } else { "" };
+        println!("          {} voted{many}{}", poll.voters, if poll.closed { ", closed" } else { "" });
+    }
     for a in &m.attachments {
         let kind = match a.kind {
             AttachmentKind::Photo => "photo",

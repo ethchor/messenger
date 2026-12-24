@@ -1195,8 +1195,8 @@ pub(crate) fn can_say(body: &Option<Body>) -> bool {
 pub(crate) fn keeps(body: &Option<Body>) -> bool {
     match body {
         Some(Body::Text(text)) => !text.vanish,
-        Some(Body::Reaction(_) | Body::Edit(_) | Body::Delete(_) | Body::VanishMode(_) | Body::Wake(_)) => true,
-        Some(Body::Profile(_)) => true,
+        Some(Body::Reaction(_) | Body::Vote(_) | Body::Edit(_) | Body::Delete(_)) => true,
+        Some(Body::VanishMode(_) | Body::Wake(_) | Body::Profile(_)) => true,
         _ => false,
     }
 }

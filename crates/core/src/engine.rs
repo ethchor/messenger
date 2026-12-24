@@ -39,7 +39,7 @@ use crate::{
     mentions,
     mls::{self as group_ops},
     names::{mark, mark_all},
-    previews,
+    polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
     store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
@@ -1500,6 +1500,13 @@ fn apply_content(
                 if text.vanish {
                     store::mark_vanish_message(ctx.conn, &conv.id, &content.id)?;
                 }
+                if let Some(poll) = polls::of_text(&text) {
+                    polls::keep(ctx.conn, &conv.id, &content.id, &poll)?;
+                }
+                let in_chat = thread_root.is_none() || text.also_in_chat;
+                if in_chat && thread_root.is_some() {
+                    store::show_in_chat(ctx.conn, &conv.id, &content.id)?;
+                }
                 // One that doesn't say it's from Claude is still from a
                 // connector.
                 if from_connector || text.via != 0 {
@@ -1515,14 +1522,16 @@ fn apply_content(
                         store::insert_attachment(ctx.conn, &row)?;
                     }
                 }
-                // In a group, a reply in a thread counts only for the people
-                // it's for; the others see it under the thread's first message.
+                // In a group, a reply that shows only in its thread counts
+                // for the people it's for; the others see it under the
+                // thread's first message.
+                let only_in_thread = root_known && !in_chat;
                 let counts = conv.kind != conversation_kind::GROUP
-                    || mentions::received(ctx, conv, &content.id, (&text.text, &text.mentions), root_known, ours)?;
+                    || mentions::received(ctx, conv, &content.id, (&text.text, &text.mentions), only_in_thread, ours)?;
                 store::touch_conversation(ctx.conn, &conv.id, (counts && !ours) as i64)?;
                 // Writing in the chat on another device means it was read
                 // there. Claude writing doesn't.
-                if ours && !from_connector && thread_root.is_none() {
+                if ours && !from_connector && in_chat {
                     store::mark_read(ctx.conn, &conv.id, None)?;
                 }
                 if !counts || ours {
@@ -1546,6 +1555,13 @@ fn apply_content(
             store::set_reaction(ctx.conn, &conv.id, &reaction.target, &sender.account_id, &sender.username, emoji)?;
             Ok(Effects::changed())
         }
+        Some(Body::Vote(vote)) if valid_target(&vote.target) => {
+            let who = (sender.account_id.as_slice(), sender.username.as_str());
+            polls::cast(ctx.conn, &conv.id, who, &content.id, &vote, Some((conv.epoch, seq)))?;
+            Ok(Effects::changed())
+        }
+        // People voted on what a poll said: it stays as it is.
+        Some(Body::Edit(edit)) if polls::is_poll(ctx.conn, &conv.id, &edit.target)? => Ok(Effects::default()),
         Some(Body::Edit(edit)) if valid_target(&edit.target) && edit.text.len() <= MAX_TEXT_BYTES => {
             if store::edit_message(ctx.conn, &conv.id, &edit.target, &sender.account_id, &edit.text)? {
                 mentions::edited(ctx, conv, &edit.target, (&edit.text, &edit.mentions), ours)?;
@@ -1677,7 +1693,7 @@ mod tests {
     use messenger_protocol::{
         api::Envelope,
         auth::device_certificate_payload,
-        v1::{group_picture::What, Delete, Edit, Profile, Text, VanishMode},
+        v1::{group_picture::What, Delete, Edit, Profile, Text, VanishMode, Vote},
     };
     use openmls::prelude::{KeyPackage, Lifetime};
     use openmls_basic_credential::SignatureKeyPair;
@@ -2024,11 +2040,13 @@ mod tests {
         let text = |text: &str| Body::Text(Text { text: text.into(), ..Text::default() });
         let edit =
             |text: &str| Body::Edit(Edit { target: vec![20; CONTENT_ID_LEN], text: text.into(), ..Edit::default() });
+        let vote = || Body::Vote(Vote { target: vec![20; CONTENT_ID_LEN], choices: vec![0], close: false });
         bob.read(&chat, 1, MessageKind::Application, alice.say(&chat, 20, text("At seven")));
         let bodies = [
             edit("At nine"),
             Body::Delete(Delete { target: vec![20; CONTENT_ID_LEN] }),
             Body::VanishMode(VanishMode { on: true }),
+            vote(),
             text("From Claude"),
         ];
         for (seq, body) in (2..).zip(bodies) {
@@ -2037,9 +2055,12 @@ mod tests {
         let count = |what: &str| bob.number(&format!("SELECT count(*) FROM messages WHERE {what} AND deleted = 0"));
         assert_eq!((count("text = 'At seven'"), count("text = 'From Claude'")), (1, 1));
         assert!(!store::is_vanish(&bob.conn, &chat).unwrap());
+        let votes = || bob.number("SELECT count(*) FROM votes");
+        assert_eq!(votes(), 0);
         // Unlike a device of hers.
-        bob.read(&chat, 6, MessageKind::Application, alice.say(&chat, 30, edit("At eight")));
-        assert_eq!(count("text = 'At eight'"), 1);
+        bob.read(&chat, 7, MessageKind::Application, alice.say(&chat, 30, edit("At eight")));
+        bob.read(&chat, 8, MessageKind::Application, alice.say(&chat, 31, vote()));
+        assert_eq!((count("text = 'At eight'"), votes()), (1, 1));
     }
 
     fn goes_by(name: &str, changed_at_ms: i64) -> Body {

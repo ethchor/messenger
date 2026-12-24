@@ -36,6 +36,7 @@ import com.qwantarc.messenger.core.PersonStatus
 import com.qwantarc.messenger.core.PrivacySettings
 import com.qwantarc.messenger.core.ReportReason
 import com.qwantarc.messenger.core.SafetyNumber
+import com.qwantarc.messenger.core.SendOptions
 import com.qwantarc.messenger.core.SharedLocation
 import com.qwantarc.messenger.core.SyncReport
 import com.qwantarc.messenger.core.mutedForever
@@ -1001,7 +1002,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- messages ----
 
     fun send(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = null) = perform(conversationId) {
-        it.sendText(conversationId, text, replyTo, preview)
+        it.sendText(conversationId, text, SendOptions(replyTo = replyTo), preview)
     }
 
     /**
@@ -1019,7 +1020,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Replies in the thread under [rootId]; the reply shows there, not in the chat. */
     fun replyInThread(conversationId: String, rootId: String, text: String, preview: NewPreview? = null) = perform(conversationId) {
-        it.replyInThread(conversationId, rootId, text, preview)
+        it.sendText(conversationId, text, SendOptions(replyTo = rootId, inThread = true), preview)
     }
 
     fun react(conversationId: String, messageId: String, emoji: String?) = perform(conversationId) {
@@ -1096,7 +1097,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendMedia(conversationId: String, caption: String, files: List<NewAttachment>, replyTo: String?, inThread: Boolean) {
         viewModelScope.launch {
             try {
-                core { it.sendMedia(conversationId, caption, files, replyTo, inThread) }
+                core { it.sendMedia(conversationId, caption, files, SendOptions(replyTo = replyTo, inThread = inThread)) }
                 if (unsentMedia == 0u) unsentMedia = 1u
                 sendPendingMedia()
             } catch (e: Exception) {

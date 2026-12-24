@@ -26,6 +26,7 @@ use crate::{
     client::{leaving, meta_key, queue_content, Client, Ctx},
     keys,
     names::Names,
+    polls,
     store::{self, conversation_kind, latest_only, ConversationRow},
     views::MessageNotification,
     Error, Result,
@@ -150,10 +151,13 @@ impl Client {
             let state = self.lock()?;
             names = Names::of(&state.conn)?;
             for row in rows.iter_mut() {
-                // A message that is only files is named by them: "Photo".
+                // A message that is only files is named by them: "Photo". Of a
+                // poll, what it asks.
                 row.text = if row.text.is_empty() {
                     let files = store::attachments(&state.conn, &row.conversation_id, &row.content_id)?;
                     crate::media::summary(&files).unwrap_or_default()
+                } else if polls::is_poll(&state.conn, &row.conversation_id, &row.content_id)? {
+                    crate::formatting::plain(polls::asks(&row.text))
                 } else {
                     crate::formatting::plain(&row.text)
                 };

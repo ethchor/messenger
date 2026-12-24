@@ -398,14 +398,14 @@ pub(crate) fn of_message(conn: &Connection, conversation_id: &[u8], content_id: 
 }
 
 /// A message came into a group: keeps its mentions, and notes if it's for
-/// us. Returns whether it counts as unread and can notify: a reply in a
-/// thread only when it's for us, anything else always.
+/// us. Returns whether it counts as unread and can notify: a reply that shows
+/// only in its thread when it's for us, anything else always.
 pub(crate) fn received(
     ctx: &Ctx<'_>,
     conv: &ConversationRow,
     content_id: &[u8],
     (text, mentions): (&str, &[Mention]),
-    in_known_thread: bool,
+    only_in_thread: bool,
     ours: bool,
 ) -> Result<bool> {
     let found = in_their_text(ctx, conv, text, mentions, ours)?;
@@ -417,7 +417,7 @@ pub(crate) fn received(
             params![conv.id, content_id, reason],
         )?;
     }
-    Ok(!in_known_thread || reason.is_some())
+    Ok(!only_in_thread || reason.is_some())
 }
 
 /// A message in a group was edited: the new text's mentions take the place
@@ -454,18 +454,20 @@ fn why_for_us(ctx: &Ctx<'_>, conversation_id: &[u8], content_id: &[u8], found: &
     if found.iter().any(|f| f.kind == kind::PERSON && f.account_id == *me) {
         return Ok(Some(why::MENTION));
     }
-    // What it answers is ours; and its thread, if we have that.
-    let (answers_us, thread): (bool, Option<Vec<u8>>) = ctx
+    // What it answers is ours; its thread, if we have that; and whether it
+    // shows nowhere else.
+    let (answers_us, thread, only_there): (bool, Option<Vec<u8>>, bool) = ctx
         .conn
         .query_row(
             &format!(
                 "SELECT EXISTS (SELECT 1 FROM messages r WHERE r.conversation_id = m.conversation_id \
-                 AND r.content_id = m.reply_to AND r.outgoing = 1), CASE WHEN {} THEN m.thread_root END \
+                 AND r.content_id = m.reply_to AND r.outgoing = 1), CASE WHEN {} THEN m.thread_root END, ({}) \
                  FROM messages m WHERE m.conversation_id = ?1 AND m.content_id = ?2",
-                store::IN_KNOWN_THREAD
+                store::IN_KNOWN_THREAD,
+                store::ONLY_IN_THREAD
             ),
             params![conversation_id, content_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?
         .unwrap_or_default();
@@ -474,7 +476,7 @@ fn why_for_us(ctx: &Ctx<'_>, conversation_id: &[u8], content_id: &[u8], found: &
         None => false,
     };
     // In a thread, @everyone means everyone in the thread.
-    if found.iter().any(|f| f.kind == kind::EVERYONE) && (thread.is_none() || follows) {
+    if found.iter().any(|f| f.kind == kind::EVERYONE) && (!only_there || follows) {
         return Ok(Some(why::EVERYONE));
     }
     if found.iter().any(|f| f.kind == kind::KEYWORD) {
