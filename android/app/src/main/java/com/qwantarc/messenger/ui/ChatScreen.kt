@@ -1077,16 +1077,16 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                             GroupMembersCard(members, activeGroup, onAdd = { addingPeople = true }, onRemove = { removing = it })
                         } else Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             // Tap the picture (photo, sticker or initials) to see it full size.
-                            val photo = if (isGroup) null else LocalProfilePhotos.current[c.title]
+                            val photo = LocalProfilePhotos.current[c.title]
                             var viewing by remember { mutableStateOf(false) }
                             Box(Modifier.clip(RoundedCornerShape(36.dp)).clickable(onClickLabel = "Show picture") { viewing = true }) {
-                                Avatar(c.title, isGroup = isGroup, size = 108, stamp = true)
+                                Avatar(c.title, size = 108, stamp = true)
                             }
                             if (viewing) AvatarViewer(name ?: c.title, photo, onDismiss = { viewing = false }) { side ->
-                                Avatar(c.title, isGroup = isGroup, size = side.value.toInt(), stamp = true)
+                                Avatar(c.title, size = side.value.toInt(), stamp = true)
                             }
                             Text(state.profiles.bareNameOf(c.title), style = displayStyle(28.sp), color = t.text, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-                            Text(if (isGroup) "Group · ${members.size} members" else "@${c.title}", fontSize = 14.5.sp, color = t.secondary)
+                            Text("@${c.title}", fontSize = 14.5.sp, color = t.secondary)
                             PersonDetails(c.title)
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp)) {
                                 Icon(Glyphs.Lock, contentDescription = null, tint = t.secondary, modifier = Modifier.size(12.dp))
@@ -1706,7 +1706,7 @@ private fun ChatHeader(conversation: ConversationSummary?, people: String?, typi
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 if (conversation != null) {
-                    Avatar(conversation.title, isGroup = conversation.kind == ConversationKind.GROUP, size = 36)
+                    ChatAvatar(conversation, size = 36)
                 }
                 Column {
                     Text(name, style = displayStyle(17.sp), color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

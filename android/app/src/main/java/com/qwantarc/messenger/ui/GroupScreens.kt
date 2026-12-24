@@ -1,9 +1,6 @@
 package com.qwantarc.messenger.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +27,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -66,7 +61,7 @@ import kotlinx.coroutines.launch
 /** The colour a group was made in, if any. */
 val ConversationSummary.groupColour: GroupColour? get() = GroupColour.byId(colour)
 
-/** The group's card: its stamp, its name (tap the pencil to rename), and faces. */
+/** The group's card: its picture and its name (tap either to change it), and faces. */
 @Composable
 fun GroupHeroCard(conversation: ConversationSummary, members: List<MemberView>, model: AppViewModel) {
     val colour = conversation.groupColour ?: GroupColour.Green
@@ -75,14 +70,8 @@ fun GroupHeroCard(conversation: ConversationSummary, members: List<MemberView>, 
     var renaming by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf(conversation.title) }
     var error by remember { mutableStateOf<String?>(null) }
-    val bounce = remember { Animatable(1f) }
-    var boing by remember { mutableStateOf(0) }
-    LaunchedEffect(boing) {
-        if (boing == 0) return@LaunchedEffect
-        bounce.animateTo(0.84f, tween(90))
-        bounce.animateTo(1.1f, tween(120))
-        bounce.animateTo(1f, spring(dampingRatio = 0.5f))
-    }
+    val look = conversation.look(LocalGroupPhotos.current)
+    var picturing by remember { mutableStateOf(false) }
 
     fun save() {
         val title = draft.trim()
@@ -107,15 +96,20 @@ fun GroupHeroCard(conversation: ConversationSummary, members: List<MemberView>, 
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Box(
-                Modifier.graphicsLayer { scaleX = bounce.value; scaleY = bounce.value }
-                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) { boing++ },
-            ) {
-                Box(Modifier.padding(top = 7.dp).size(100.dp).background(Palette.Ink, RoundedCornerShape(33.dp)))
-                Box(
-                    Modifier.size(100.dp).clip(RoundedCornerShape(33.dp)).background(Color.White).border(2.dp, Palette.Ink, RoundedCornerShape(33.dp)),
-                    contentAlignment = Alignment.Center,
-                ) { Text(groupInitials(conversation.title), style = displayStyle(36.sp, bold = true), color = colour.deep) }
+            // Changes it, or once we're out of the group, shows it full size.
+            GroupTile(
+                conversation.title, look, 100, editable = conversation.active,
+                label = if (conversation.active) "Group picture. Change" else "Group picture",
+            ) { picturing = true }
+            if (picturing && !conversation.active) GroupPictureViewer(conversation.title, look) { picturing = false }
+            else if (picturing) GroupPicturePage(conversation.title, look, onDismiss = { picturing = false }) { new, newFace ->
+                try {
+                    val done = model.setLook(conversation, new, newFace)
+                    showToast(if (done) "Everyone in the group sees it" else "It changes once you’re online")
+                    null
+                } catch (e: Exception) {
+                    e.userMessage
+                }
             }
             if (renaming) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -168,7 +162,8 @@ fun GroupHeroCard(conversation: ConversationSummary, members: List<MemberView>, 
         }
         ShapeSticker(ShapeKind.Clover, Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 16.dp), size = 44.dp, delayMs = 80, tappable = true)
         ShapeSticker(ShapeKind.Sparkle, Modifier.align(Alignment.TopStart).padding(top = 26.dp, start = 22.dp), size = 28.dp, delayMs = 180, tappable = true)
-        ShapeSticker(ShapeKind.Bolt, Modifier.align(Alignment.BottomEnd).padding(bottom = 54.dp, end = 30.dp), size = 24.dp, delayMs = 300, phase = -1f, tappable = true)
+        // Beside the picture: further down, it lay on the name and on Save.
+        ShapeSticker(ShapeKind.Bolt, Modifier.align(Alignment.TopStart).padding(top = 92.dp, start = 58.dp), size = 24.dp, delayMs = 300, phase = -1f, tappable = true)
     }
 }
 
@@ -316,18 +311,5 @@ fun AddPeopleScreen(conversationId: String, already: List<String>, state: UiStat
                 if (people.isEmpty()) Text("Type a username to add someone you don't chat with yet.", fontSize = 13.sp, color = t.secondary)
             }
         }
-    }
-}
-
-/** A group's stamp: its initials on its colour's tint. */
-@Composable
-fun GroupStamp(title: String, colour: GroupColour?, fallback: Ink, size: Int, stamp: Boolean) {
-    val shape = if (stamp) RoundedCornerShape((size / 3f).dp) else CircleShape
-    val dark = isDark()
-    Box(
-        Modifier.size(size.dp).clip(shape).background(colour?.tint ?: fallback.pastel).then(if (stamp) Modifier.border(1.5.dp, tones().stampLine, shape) else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(groupInitials(title), style = displayStyle((size * 0.36f).sp, bold = true), color = colour?.deep ?: fallback.color(dark), maxLines = 1)
     }
 }

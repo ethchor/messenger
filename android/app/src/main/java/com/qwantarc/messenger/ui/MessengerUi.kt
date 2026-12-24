@@ -6,10 +6,7 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.animation.fadeIn
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.draw.shadow
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.offset
@@ -144,10 +141,7 @@ import java.time.format.FormatStyle
 @Composable
 fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
-    val groupColours = remember(state.conversations) {
-        state.conversations.filter { it.kind == ConversationKind.GROUP && it.colour.isNotEmpty() }.associate { it.title to it.colour }
-    }
-    CompositionLocalProvider(LocalProfiles provides state.profiles, LocalProfilePhotos provides state.profilePhotos, LocalGroupColours provides groupColours, LocalMyName provides state.account?.username) {
+    CompositionLocalProvider(LocalProfiles provides state.profiles, LocalProfilePhotos provides state.profilePhotos, LocalGroupPhotos provides state.groupPhotos, LocalMyName provides state.account?.username) {
         // The splash sits over the app until the core is open and its
         // animation has played (about 1.2 s), then scales away.
         var timeUp by remember { mutableStateOf(false) }
@@ -156,7 +150,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
         val canGo = timeUp && state.phase != Phase.Starting && state.phase !is Phase.Failed
         LaunchedEffect(canGo) { if (canGo) gone = true }
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalShowToast provides model::showToast, LocalPreviewPicture provides model::previewPicture, LocalFillPreview provides model::fillPreview) {
+            CompositionLocalProvider(LocalShowToast provides model::showToast, LocalToast provides state.toast, LocalPreviewPicture provides model::previewPicture, LocalFillPreview provides model::fillPreview) {
                 AsksBeforeLinks(model) { Screens(state, model, lock, onTurnOnLock) }
                 // Once, before the system asks: what notifications mean here.
                 val context = LocalContext.current
@@ -187,24 +181,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
                         },
                     )
                 }
-            }
-            // Confirmations: a dark pill above the tab bar.
-            val t = tones()
-            AnimatedVisibility(
-                visible = state.toast != null,
-                enter = fadeIn(tween(200)) + androidx.compose.animation.slideInVertically(tween(300)) { it / 2 },
-                exit = fadeOut(tween(200)),
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp),
-            ) {
-                var last by remember { mutableStateOf("") }
-                state.toast?.let { last = it }
-                Text(
-                    last,
-                    fontSize = 14.sp, fontWeight = FontWeight.Medium, color = t.home,
-                    modifier = Modifier.shadow(12.dp, CircleShape).clip(CircleShape).background(t.text)
-                        .padding(horizontal = 18.dp, vertical = 11.dp)
-                        .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
-                )
+                ToastPill()
             }
             AnimatedVisibility(
                 visible = !gone,
@@ -610,7 +587,7 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
     ) {
         // Large text, as designed: names and previews get two lines, avatars
         // grow, and at the largest sizes the time drops below the name.
-        Avatar(conversation.title, isGroup = conversation.kind == ConversationKind.GROUP, size = (54 * scale.coerceAtMost(1.33f)).toInt(), stamp = true)
+        ChatAvatar(conversation, size = (54 * scale.coerceAtMost(1.33f)).toInt(), stamp = true)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (largest) {
@@ -688,26 +665,18 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
 
 /**
  * Someone's avatar: the drawing they picked, or the first letter of their
- * name, on the pastel of their ink. Groups get a pair of figures. A [stamp]
- * is a rounded square with an outline, as in the chat list and headers.
+ * name, on the pastel of their ink. A [stamp] is a rounded square with an
+ * outline, as in the chat list and headers. A chat's is a [ChatAvatar].
  */
 @Composable
-fun Avatar(name: String, isGroup: Boolean = false, size: Int = 44, stamp: Boolean = false) {
+fun Avatar(name: String, size: Int = 44, stamp: Boolean = false) {
     val profiles = LocalProfiles.current
-    val ink = inkFor(name, profiles)
-    if (isGroup) {
-        // Groups: their initials, in the colour they were made in.
-        GroupStamp(name, GroupColour.byId(LocalGroupColours.current[name]), ink, size, stamp)
-        return
-    }
-    val drawing = if (isGroup) null else avatarDrawing(profiles[name]?.avatar)
-    val photo = if (isGroup) null else LocalProfilePhotos.current[name]
-    AvatarFace(drawing, ink, initialOf(profiles.nameOf(name)), isGroup, size, stamp, photo)
+    AvatarFace(avatarDrawing(profiles[name]?.avatar), inkFor(name, profiles), initialOf(profiles.nameOf(name)), size, stamp, LocalProfilePhotos.current[name])
 }
 
-/** A drawing, or a letter or a pair of figures, on an ink's pastel; round, or a stamp. */
+/** A drawing, or a letter, on an ink's pastel; round, or a stamp. */
 @Composable
-fun AvatarFace(drawing: AvatarDrawing?, ink: Ink, letter: String, isGroup: Boolean, size: Int, stamp: Boolean, photo: String? = null) {
+fun AvatarFace(drawing: AvatarDrawing?, ink: Ink, letter: String, size: Int, stamp: Boolean, photo: String? = null) {
     val shape = if (stamp) RoundedCornerShape((size / 3f).dp) else CircleShape
     val outline = if (stamp) Modifier.border(1.5.dp, tones().stampLine, shape) else Modifier
     val bitmap = photo?.let { ProfilePhotoCache.bitmap(it) }
@@ -729,16 +698,12 @@ fun AvatarFace(drawing: AvatarDrawing?, ink: Ink, letter: String, isGroup: Boole
         Modifier.size(size.dp).clip(shape).background(ink.pastel).then(outline),
         contentAlignment = Alignment.Center,
     ) {
-        if (isGroup) {
-            Icon(Glyphs.People, contentDescription = null, tint = ink.light, modifier = Modifier.size((size / 2).dp))
-        } else {
-            Text(
-                letter,
-                color = ink.light,
-                fontWeight = if (stamp) FontWeight.SemiBold else FontWeight.Medium,
-                fontSize = (size * if (stamp) 0.36 else 0.44).sp,
-            )
-        }
+        Text(
+            letter,
+            color = ink.light,
+            fontWeight = if (stamp) FontWeight.SemiBold else FontWeight.Medium,
+            fontSize = (size * if (stamp) 0.36 else 0.44).sp,
+        )
     }
 }
 
@@ -955,7 +920,7 @@ private fun PinnedCards(
                     Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
                         Box {
                             Box(Modifier.border(1.5.dp, Palette.Ink, RoundedCornerShape(17.dp))) {
-                                Avatar(chat.title, isGroup = chat.kind == ConversationKind.GROUP, size = 52, stamp = true)
+                                ChatAvatar(chat, size = 52, stamp = true)
                             }
                             if (unread) {
                                 Box(

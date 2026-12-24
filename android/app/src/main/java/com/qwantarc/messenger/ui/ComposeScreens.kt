@@ -459,7 +459,8 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
     var query by remember { mutableStateOf("") }
     var naming by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
-    var colour by remember { mutableStateOf(GroupColour.Green) }
+    var look by remember { mutableStateOf(GroupLook(GroupColour.Green)) }
+    var picturing by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val me = state.account?.username ?: ""
@@ -480,7 +481,7 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
         working = true
         scope.launch {
             try {
-                model.createGroup(name, picked.toList(), colour.id)
+                model.createGroup(name, picked.toList(), look)
                 onDone()
             } catch (e: Exception) {
                 error = e.userMessage
@@ -552,21 +553,16 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             ScreenHeader("Name it", { naming = false })
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val tint by animateColorAsState(colour.tint, tween(250), label = "tint")
-                Box {
-                    Box(Modifier.padding(top = 6.dp).size(104.dp).background(Palette.Ink, RoundedCornerShape(34.dp)))
-                    Box(
-                        Modifier.size(104.dp).clip(RoundedCornerShape(34.dp)).background(tint).border(2.dp, Palette.Ink, RoundedCornerShape(34.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(groupInitials(title.ifBlank { "New group" }), style = displayStyle(38.sp, bold = true), color = colour.deep) }
-                }
+                val name = title.ifBlank { "New group" }
+                GroupTile(name, look, 104, editable = true, label = "Group picture. Change") { picturing = true }
+                if (picturing) GroupPicturePage(name, look, onDismiss = { picturing = false }) { new, _ -> look = new; null }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     GroupColour.entries.forEach { option ->
                         Box(
                             Modifier.size(30.dp).clip(CircleShape).background(option.tint)
-                                .border(if (option == colour) 3.dp else 1.5.dp, if (option == colour) t.text else t.line, CircleShape)
-                                .clickable(role = Role.RadioButton) { colour = option }
-                                .semantics { contentDescription = option.label; selected = option == colour },
+                                .border(if (option == look.colour) 3.dp else 1.5.dp, if (option == look.colour) t.text else t.line, CircleShape)
+                                .clickable(role = Role.RadioButton) { look = look.copy(colour = option) }
+                                .semantics { contentDescription = option.label; selected = option == look.colour },
                         )
                     }
                 }

@@ -157,7 +157,7 @@ fun ChatActionsMenu(
                 androidx.compose.foundation.layout.Box(Modifier.align(Alignment.CenterHorizontally).size(38.dp, 5.dp).clip(CircleShape).background(t.line))
                 if (iconsOpen && confirm == null) CardPreview(conversation, name, cardIcon(conversation, live), cardColour?.color ?: automatic)
                 else Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Avatar(conversation.title, isGroup = conversation.kind == ConversationKind.GROUP, size = 52, stamp = true)
+                    ChatAvatar(conversation, size = 52, stamp = true)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(name, style = displayStyle(21.sp), color = t.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         Text(
@@ -321,7 +321,7 @@ private fun CardPreview(chat: ConversationSummary, name: String, icon: CardIcon,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         androidx.compose.foundation.layout.Box(Modifier.border(1.5.dp, Palette.Ink, RoundedCornerShape(17.dp))) {
-            Avatar(chat.title, isGroup = group, size = 52, stamp = true)
+            ChatAvatar(chat, size = 52, stamp = true)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = displayStyle(21.sp), color = Palette.Ink, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -365,34 +365,10 @@ private fun ColourPicker(picked: CardColour?, automatic: androidx.compose.ui.gra
 /** The drawings to pick from for a pinned chat's card, then any emoji. */
 @Composable
 private fun IconPicker(picked: CardIcon?, onEmoji: () -> Unit, onPick: (String?) -> Unit) {
-    val t = tones()
     KitCard(radius = 22.dp) {
         ActionRow("Automatic", Glyphs.Sparkles, detail = "Shows how the chat is doing: unread, muted, live", checked = picked == null) { onPick(null) }
     }
-    KitCard(radius = 22.dp) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ShapeKind.picks.chunked(6).forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    line.forEach { kind ->
-                        val on = picked == CardIcon.Drawing(kind)
-                        val shape = RoundedCornerShape(15.dp)
-                        androidx.compose.foundation.layout.Box(
-                            Modifier.weight(1f).height(52.dp).clip(shape)
-                                .background(if (on) Palette.Marigold.copy(alpha = 0.28f) else androidx.compose.ui.graphics.Color.Transparent)
-                                .border(1.5.dp, if (on) t.text else androidx.compose.ui.graphics.Color.Transparent, shape)
-                                .clickable(role = androidx.compose.ui.semantics.Role.Button) { onPick(kind.id) }
-                                .semantics(mergeDescendants = true) { contentDescription = kind.title; selected = on },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            // Only the picked one moves.
-                            CardSticker(CardIcon.Drawing(kind), size = 38.dp, still = !on)
-                        }
-                    }
-                    repeat(6 - line.size) { androidx.compose.foundation.layout.Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
+    KitCard(radius = 22.dp) { IconGrid(picked) { onPick(it.id) } }
     KitCard(radius = 22.dp) {
         ActionRow("Any emoji", Glyphs.Smile, drawn = picked as? CardIcon.Emoji, onClick = onEmoji)
     }

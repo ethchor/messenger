@@ -40,7 +40,6 @@ import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.ConnectorChoice
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.Connector
-import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.maxConnectorChats
 import com.qwantarc.messenger.core.maxConnectors
@@ -146,7 +145,7 @@ private fun ConnectorChoices(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Avatar(chat.title, isGroup = chat.kind == ConversationKind.GROUP, size = 40, stamp = true)
+                ChatAvatar(chat, size = 40, stamp = true)
                 Text(state.profiles.nameOf(chat), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
                 PickTick(on)
             }

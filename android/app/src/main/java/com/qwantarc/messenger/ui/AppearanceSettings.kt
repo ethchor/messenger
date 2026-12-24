@@ -3,9 +3,6 @@ package com.qwantarc.messenger.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -266,35 +263,9 @@ private fun AvatarStylePicker(state: UiState, model: AppViewModel) {
         when (shown) {
             0 -> {
                 Text("Pick a sticker · ${AvatarDrawing.entries.size} in the app", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = t.secondary)
-                // Four to a row, as on the design; the chosen one lifts. All of
-                // them, in a box that scrolls.
-                Column(Modifier.fillMaxWidth().height(300.dp).verticalScroll(rememberScrollState()).padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AvatarDrawing.entries.chunked(4).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { drawing ->
-                            val index = AvatarDrawing.entries.indexOf(drawing)
-                            val on = !hasPhoto && avatar == drawing
-                            val shape = RoundedCornerShape(20.dp)
-                            val lift by androidx.compose.animation.core.animateDpAsState(
-                                if (on) (-3).dp else 0.dp,
-                                androidx.compose.animation.core.spring(dampingRatio = 0.55f),
-                                label = "lift",
-                            )
-                            Box(
-                                Modifier.weight(1f).aspectRatio(1f).offset(y = lift).clip(shape)
-                                    .background(if (on) STICKER_TILES[index % 4] else if (dark) Color(0xFF1F1F23) else Color(0xFFF7F5EE))
-                                    .border(if (on) 2.dp else 1.5.dp, if (on) t.text else t.line, shape)
-                                    .clickable(role = Role.RadioButton) {
-                                        if (hasPhoto) model.setProfilePhoto(null)
-                                        model.setProfile(drawing, ink)
-                                    }
-                                    .semantics { contentDescription = drawing.title; selected = on }
-                                    .padding(10.dp),
-                            ) { AvatarArt(drawing, Color.Transparent, Modifier.fillMaxSize()) }
-                        }
-                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
+                AvatarGrid(if (hasPhoto) null else avatar) { drawing ->
+                    if (hasPhoto) model.setProfilePhoto(null)
+                    model.setProfile(drawing, ink)
                 }
             }
             1 -> {
@@ -317,6 +288,3 @@ private fun AvatarStylePicker(state: UiState, model: AppViewModel) {
         }
     }
 }
-
-/** The tile behind a chosen sticker, as on the design: four colours in turn. */
-private val STICKER_TILES = listOf(Color(0xFFFFD23F), Color(0xFFF4A6D0), Color(0xFFC3B5FF), Color(0xFF5DC584))
