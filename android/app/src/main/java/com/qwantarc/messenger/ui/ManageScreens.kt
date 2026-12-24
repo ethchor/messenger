@@ -724,9 +724,9 @@ fun MiniMap(label: String, modifier: Modifier = Modifier) {
 
 // ---- states ----
 
-/** Before the system asks: what turning notifications on means. */
+/** Before the system asks: what turning notifications on means, and who learns what by it. */
 @Composable
-fun NotificationPrompt(onTurnOn: () -> Unit, onLater: () -> Unit) {
+fun NotificationPrompt(byGoogle: Boolean, onTurnOn: () -> Unit, onLater: () -> Unit) {
     val t = tones()
     ScreenDialog(onLater, lightTop = !isDark()) {
         Box(Modifier.fillMaxSize()) {
@@ -760,7 +760,14 @@ fun NotificationPrompt(onTurnOn: () -> Unit, onLater: () -> Unit) {
                 Text("Want a nudge when someone messages?", style = displayStyle(34.sp), color = t.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("✓", fontWeight = FontWeight.Bold, color = Kit.OkGreen, fontSize = 15.sp)
-                    Text("The push itself carries nothing readable. This phone fetches and decrypts the message, then shows it.", fontSize = 15.sp, lineHeight = 21.sp, color = t.text)
+                    Text(
+                        if (byGoogle) {
+                            "Google's service only wakes this phone. It sees that a message or a call came, never what it says or whom it's from."
+                        } else {
+                            "The push itself carries nothing readable. This phone fetches and decrypts the message, then shows it."
+                        },
+                        fontSize = 15.sp, lineHeight = 21.sp, color = t.text,
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("!", fontWeight = FontWeight.Bold, color = Color(0xFFB07A00), fontSize = 15.sp)

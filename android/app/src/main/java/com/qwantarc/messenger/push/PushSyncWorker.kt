@@ -13,12 +13,23 @@ import androidx.work.WorkerParameters
 import com.qwantarc.messenger.AppVisibility
 import com.qwantarc.messenger.MessengerCore
 import com.qwantarc.messenger.calls.Calls
+import com.qwantarc.messenger.core.CallState
+import com.qwantarc.messenger.core.MessengerClient
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Runs when a push arrives: fetches, decrypts and shows notifications. A
  * job rather than work in the push callback, so Android lets it finish.
+ *
+ * It lasts for as long as a call rings. Android freezes an app that has
+ * nothing to do, its ringtone goes on without it, and nobody would hear that
+ * the caller has given up.
  */
 class PushSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -26,14 +37,27 @@ class PushSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
             ?: return@withContext Result.success()
         if (runCatching { client.account() }.getOrNull() == null) return@withContext Result.success()
         Calls.prepare(applicationContext)
-        runCatching { client.sync(0u) }.onSuccess { Calls.changed(it.callsChanged) }
-        // On screen, the app shows what's new itself.
-        if (!AppVisibility.onScreen.value) {
-            val notes = runCatching { client.takeNotifications(50u) }.getOrDefault(emptyList())
-            Notifier.show(applicationContext, notes)
-            runCatching { Notifier.clearRead(applicationContext) { client.stillUnread(it) } }
+        var seen = pushes.value
+        fetch(client)
+        withTimeoutOrNull(RINGS_FOR_MS) {
+            while (true) {
+                val now = combine(Calls.ongoing, pushes) { ongoing, count -> count.takeIf { ongoing?.call?.state == CallState.RINGING } }
+                    .first { it != seen } ?: break
+                // A push meanwhile, which may well be a message.
+                seen = now
+                fetch(client)
+            }
         }
         Result.success()
+    }
+
+    private suspend fun fetch(client: MessengerClient) {
+        runCatching { client.sync(0u) }.onSuccess { Calls.catchUp(it.callsChanged) }
+        // On screen, the app shows what's new itself.
+        if (AppVisibility.onScreen.value) return
+        val notes = runCatching { client.takeNotifications(50u) }.getOrDefault(emptyList())
+        Notifier.show(applicationContext, notes)
+        runCatching { Notifier.clearRead(applicationContext) { client.stillUnread(it) } }
     }
 
     // Before Android 12, urgent work runs as a foreground service and needs a notification.
@@ -41,12 +65,19 @@ class PushSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         ForegroundInfo(Notifier.CHECKING_ID, Notifier.checkingNotification(applicationContext))
 
     companion object {
+        /** Longer than the core lets a call ring. */
+        private const val RINGS_FOR_MS = 60_000L
+
+        /** How many pushes came since the app started. */
+        private val pushes = MutableStateFlow(0)
+
         fun enqueue(context: Context) {
+            pushes.update { it + 1 }
             val request = OneTimeWorkRequestBuilder<PushSyncWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            // A push during a sync gets a sync of its own afterwards.
+            // A push during a sync gets a sync of its own afterwards, if not before.
             WorkManager.getInstance(context).enqueueUniqueWork("push-sync", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }

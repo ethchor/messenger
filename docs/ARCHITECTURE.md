@@ -13,7 +13,7 @@ flowchart TB
         core["messenger-core<br/>OpenMLS on libcrux<br/>SQLite store, outbox, sync<br/>read models"]
     end
     core <-->|"HTTPS and JSON,<br/>signed requests"| server["messenger-server<br/>accounts and key packages<br/>ordered mailboxes<br/>encrypted files"]
-    server -->|"a wake-up<br/>with no content"| push["Apple's push service<br/>or a UnifiedPush distributor"]
+    server -->|"a wake-up<br/>with no content"| push["Apple's or Google's push service,<br/>or a UnifiedPush app's"]
     push -.->|"wakes the app"| device
 ```
 
@@ -196,7 +196,7 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 - Who can wake whom: registering a push target gets an account a random wake token from the server. Members share their token inside each chat as an MLS message (again whenever someone joins), and send the others' tokens along with each text message, each person's once and as many as the server takes (500, which it says in `GET /v1/server`; past that, the people the message is for are kept first); the server wakes the accounts whose tokens a message names. A reply in a group thread names only the people following the thread. Receipts, typing and location updates name nobody, so they never wake anyone. An invitation to a new chat wakes the person invited.
 - The server spaces pushes to one device at least 2 s apart, folding a burst into one push, and stops at 300 an hour. Targets the push service reports gone are deleted.
 - A post can ask to ring, for calls ([CALLS.md](CALLS.md)): the push then goes out at once and expires after 45 s, at most 10 a minute to one account, past which it's an ordinary push. A device can register a second target only for rings (an iPhone's VoIP token). The core uses the first when it starts a call; no app registers the second yet.
-- Android: UnifiedPush, so no Google services. A distributor app (ntfy, for one) keeps one connection open for all apps and gives Messenger a Web Push endpoint. The server encrypts each push to the device's key (RFC 8291) and signs it with VAPID (RFC 8292). Endpoints have to be https on public addresses, so nobody can point the server at its own network.
+- Android: UnifiedPush. A distributor keeps one connection open for all apps and gives Messenger a Web Push endpoint. That's an app for it (ntfy, for one), or Google Play services, through UnifiedPush's embedded distributor: it asks the Play services on the phone for an endpoint of their own, with nothing but the server's VAPID key, so there's no Google library, account or key in the app. An installed app comes before Google, and Settings has the choice. Nothing registers before the person has said yes on a page that names Google; a yes from before Google was an option doesn't count for it. The server encrypts each push to the device's key (RFC 8291) and signs it with VAPID (RFC 8292). Endpoints have to be https on public addresses, so nobody can point the server at its own network.
 - iPhone and Mac: Apple's push service, when the server has an APNs key and the app is signed for push; both take a paid Apple developer account. The alert says only "New message", and the app replaces it with the real notification once it has synced. Without push, the Mac shows notifications while Messenger runs (also with its window closed), and the iPhone while Messenger is open or sharing its location, and whenever iOS lets it refresh in the background.
 - Settings can hide names and messages, or turn notifications off, which takes the device's push target and wake token off the server.
 
@@ -219,7 +219,7 @@ Receipts, typing indicators and shared locations are encrypted, but their timing
 
 Files are fetched by id alone, but whoever fetches one does so from an IP address, usually soon after it was sent. Timing and addresses can link a file's sender to the people who fetched it, as they can for messages.
 
-With notifications on, the server also learns which accounts each message wakes, and so who is in a chat with whom, much as Signal's server knows the recipients of every message. The push service (a UnifiedPush distributor's server, or Apple's) sees when a device gets a push, but not who it's from. Turning notifications off takes both away.
+With notifications on, the server also learns which accounts each message wakes, and so who is in a chat with whom, much as Signal's server knows the recipients of every message. The push service (Apple's, Google's or a UnifiedPush app's) sees when a device gets a push and whether it's for a call, but not who it's from. Turning notifications off takes both away.
 
 ### Rate limits
 

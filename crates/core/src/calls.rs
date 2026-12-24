@@ -1377,6 +1377,10 @@ impl Client {
     pub(crate) fn wait_for_calls(&self, wait_ms: u32) -> Result<u32> {
         let now = self.now();
         let state = self.lock()?;
+        // One that just rang out would ring on for as long as this waits.
+        if state.conn.query_row("SELECT EXISTS (SELECT 1 FROM calls WHERE changed = 1)", [], |r| r.get(0))? {
+            return Ok(0);
+        }
         let calls = going(&state.conn)?;
         if calls.is_empty() || wait_ms == 0 {
             return Ok(wait_ms);

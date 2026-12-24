@@ -18,6 +18,7 @@ import androidx.core.app.Person
 import androidx.core.content.ContextCompat
 import com.qwantarc.messenger.MainActivity
 import com.qwantarc.messenger.R
+import com.qwantarc.messenger.calls.CallNotifications
 import com.qwantarc.messenger.core.MessageNotification
 
 /** Message notifications: one per chat, decrypted on the phone. */
@@ -155,9 +156,10 @@ object Notifier {
             .setShowWhen(true)
             .setContentIntent(openIntent(context, conversationId, thread))
 
-    /** The chat was opened: its notification has done its job. */
+    /** The chat was opened: its notifications have done their job. */
     fun cancel(context: Context, conversationId: String) {
         NotificationManagerCompat.from(context).cancel(TAG, conversationId.hashCode())
+        CallNotifications.cancelMissed(context, conversationId)
     }
 
     fun cancelAll(context: Context) {
@@ -180,7 +182,7 @@ object Notifier {
             .build()
     }
 
-    private fun openIntent(context: Context, conversationId: String, thread: String?): PendingIntent {
+    internal fun openIntent(context: Context, conversationId: String, thread: String?): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .putExtra(EXTRA_CONVERSATION, conversationId)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)

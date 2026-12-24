@@ -132,7 +132,7 @@ The app is **Qchat** there, with the package name `com.qwantarc.messenger`.
 
 ### Notifications
 
-Install [ntfy](https://ntfy.sh) from F-Droid or its website. It delivers pushes for Messenger without Google services. Messenger's Settings → Notifications then says **Instant**.
+Say yes when Messenger asks; they come through Google Play services, and Settings → Notifications says **Instant**. On a phone without those, or to do without Google, install [ntfy](https://ntfy.sh) from F-Droid or its website, then choose it there under **Delivery**.
 
 ## 3. Mac
 

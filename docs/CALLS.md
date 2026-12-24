@@ -199,7 +199,7 @@ Tokens are JWTs signed with HMAC-SHA256, which the server makes with the crates 
 
 **Android:**
 - LiveKit's Android SDK, and Jetpack's `core-telecom` (1.1.0) to hand the call to the system: Bluetooth, watches and Android Auto. Ringing is a `CallStyle` notification with a full-screen intent, which shows over the lock screen. During a call there's a foreground service of types `phoneCall`, `microphone` and `camera`.
-- Ring pushes come through UnifiedPush at high urgency, which suits testers with a distributor such as ntfy. Before a public release, rings also go through FCM on phones with Google Play services, and through Messenger's own background connection (a foreground service holding the server's long poll) on phones with neither.
+- Ring pushes come at high urgency, the way the phone's other pushes do: through Google Play services or a UnifiedPush app such as ntfy. The app fetches the offer in an expedited job, and the job lasts as long as the phone rings. Without that, Android freezes the app after half a minute; the ringtone plays on, and nobody hears that the caller has given up. If the job is cut short, the notification's own timeout ends the ringing. Swiping the notification away does too, and the call can still be answered in the app. A call nobody answered leaves a notification. For phones with neither service, Messenger's own background connection (a foreground service holding the server's long poll) may come later.
 - On Android 14 and later, the app checks that it may still use full-screen intents, and asks to be allowed if not.
 - The SDK's `setKey` takes only a string, so the app installs the raw key bytes through the SDK's native key provider, byte for byte the same as on Apple devices.
 
@@ -236,7 +236,7 @@ As with the chat check, everyone in a call can open a code made from the call gr
 | who is speaking when: apps send audio levels in the clear so the SFU can tell who's talking, as Signal's do | |
 | whether each person's camera is on, and which video layer each receives; and whether their microphone picks anything up (muted looks the same as silent) | |
 
-Apple's push service sees that a device got a VoIP push (so, a call), and a UnifiedPush distributor sees a high-urgency push; neither sees from whom. Beyond what it learns, a malicious media server could replay recent frames (see Media keys).
+Apple's push service sees that a device got a VoIP push (so, a call), and on Android Google's or the UnifiedPush app's can tell one by its topic and its 45 seconds to live; none sees from whom. Beyond what it learns, a malicious media server could replay recent frames (see Media keys).
 
 ## Limits and choices
 
@@ -301,7 +301,7 @@ A week on the media machine before building the rest. [CALLS-TRIAL.md](CALLS-TRI
 Made:
 1. **The call server:** self-hosted LiveKit, with our own str0m SFU as an option later.
 2. **Media on a separate small VPS** with open ports, so messenger-server's VPS stays hidden behind its Tunnel. Cloudflare's TURN only as a fallback, if the trial shows calls failing.
-3. **Android ringing:** UnifiedPush at high urgency now; FCM and Messenger's own background connection before a public release (18 December).
+3. **Android ringing:** UnifiedPush at high urgency, through Google Play services or an app such as ntfy (24 December). Messenger's own background connection, for phones with neither, may come later.
 4. **Key lifetime:** keys change every 10 minutes, as well as on every join and leave (18 December).
 
 Open:

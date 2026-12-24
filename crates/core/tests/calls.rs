@@ -986,4 +986,14 @@ fn a_long_poll_returns_when_a_call_needs_something() {
     alice.sync(0).unwrap();
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     assert_eq!(ended(&alice, &call), Some(EndReason::NoAnswer));
+
+    // The caller's app dies. Bob's phone rings until his app hears that the
+    // time is up, so it hears at once, not after another wait.
+    let call = alice.start_call(&chat, false).unwrap();
+    bob.sync(0).unwrap();
+    skip(&[&bob], 51 * SECOND);
+    let started = std::time::Instant::now();
+    assert_eq!(bob.sync(20_000).unwrap().calls_changed, vec![call.clone()]);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    assert_eq!(ended(&bob, &call), Some(EndReason::Missed));
 }

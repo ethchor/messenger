@@ -31,8 +31,8 @@ class CallService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_HANG_UP) {
-            Calls.end()
+        if (intent?.action == ACTION_HANG_UP || intent?.action == ACTION_SILENCE) {
+            if (intent.action == ACTION_HANG_UP) Calls.end() else Calls.silence()
             if (!watching) stopSelf()
             return START_NOT_STICKY
         }
@@ -69,6 +69,7 @@ class CallService : Service() {
 
     companion object {
         private const val ACTION_HANG_UP = "com.qwantarc.messenger.HANG_UP"
+        private const val ACTION_SILENCE = "com.qwantarc.messenger.SILENCE"
 
         /** Only works while the app is on screen, which it is when someone calls or answers. */
         fun start(context: Context) {
@@ -76,9 +77,14 @@ class CallService : Service() {
                 .onFailure { Log.w("CallService", "can't start", it) }
         }
 
-        fun hangUpIntent(context: Context): PendingIntent = PendingIntent.getService(
-            context, 4,
-            Intent(context, CallService::class.java).setAction(ACTION_HANG_UP),
+        fun hangUpIntent(context: Context): PendingIntent = intent(context, 4, ACTION_HANG_UP)
+
+        /** Stops a call's ringing, not the call. */
+        fun silenceIntent(context: Context): PendingIntent = intent(context, 5, ACTION_SILENCE)
+
+        private fun intent(context: Context, request: Int, action: String): PendingIntent = PendingIntent.getService(
+            context, request,
+            Intent(context, CallService::class.java).setAction(action),
             PendingIntent.FLAG_IMMUTABLE,
         )
     }

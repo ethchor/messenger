@@ -16,6 +16,7 @@ import com.qwantarc.messenger.core.CallView
 import com.qwantarc.messenger.core.ChatCheck
 import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.MessengerException
+import com.qwantarc.messenger.push.Notifier
 import io.livekit.android.renderer.TextureViewRenderer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -115,6 +116,9 @@ object Calls {
     /** The call we hung up ourselves, rather than fell out of. */
     private var hungUp: String? = null
 
+    /** The call whose ringing was put away, or ran out of time. */
+    private var silenced: String? = null
+
     /**
      * Before any sync, when there's an account: once per process, tidies up
      * after a call the app was in when it stopped, and tells the chats that
@@ -169,7 +173,17 @@ object Calls {
 
     /** A sync said these calls changed. */
     fun changed(callIds: List<String>) {
-        if (callIds.isNotEmpty()) scope.launch { refresh() }
+        if (callIds.isNotEmpty()) scope.launch { catchUp(callIds) }
+    }
+
+    /** As [changed], but it rings, or has stopped, by the time this returns. */
+    suspend fun catchUp(callIds: List<String>) {
+        if (callIds.isEmpty()) return
+        withContext(Dispatchers.Main.immediate) {
+            refresh()
+            // On its own: a call that's over ends the job that heard so.
+            scope.launch { tellOfMissed(callIds) }
+        }
     }
 
     fun hasMicrophone(context: Context): Boolean = allowed(context, Manifest.permission.RECORD_AUDIO)
@@ -212,6 +226,12 @@ object Calls {
         session?.setCamera(false)
         ringer?.stop()
         scope.launch { act { it.endCall(call.id) } }
+    }
+
+    /** Stops the ringing, not the call: it can still be answered in the app. */
+    fun silence() {
+        silenced = _ongoing.value?.call?.id
+        ringer?.stop()
     }
 
     fun setMuted(value: Boolean) {
@@ -353,7 +373,7 @@ object Calls {
     private fun follow(call: CallView) {
         val ringer = ringer ?: Ringer(app).also { ringer = it }
         when (call.state) {
-            CallState.RINGING -> if (!call.silent) ringer.ring()
+            CallState.RINGING -> if (ringsAloud(call)) ringer.ring()
             CallState.CALLING -> ringer.ringOut()
             else -> ringer.stop()
         }
@@ -373,6 +393,23 @@ object Calls {
         }
         followVideo()
         if (syncJob?.isActive != true) syncJob = scope.launch { syncWithoutTheApp() }
+    }
+
+    /** Not in a muted chat, not once it's put away, and not with nothing to see of it. */
+    private fun ringsAloud(call: CallView) =
+        !call.silent && call.id != silenced && (AppVisibility.onScreen.value || Notifier.allowed(app))
+
+    /** With the app off screen, a call nobody answered leaves a notification. */
+    private suspend fun tellOfMissed(callIds: List<String>) {
+        for (id in callIds) {
+            if (AppVisibility.onScreen.value) return
+            runCatching {
+                val call = core { it.call(id) }
+                if (call.endReason != CallEndReason.MISSED || call.silent) return@runCatching
+                val chat = core { it.conversations() }.first { it.id == call.conversationId }
+                CallNotifications.showMissed(app, call, if (chat.locked) null else chat.title)
+            }.onFailure { Log.w(TAG, "couldn't tell of a missed call", it) }
+        }
     }
 
     /** How it ended, for a moment; then it's gone. */
@@ -411,7 +448,7 @@ object Calls {
             appSyncing.first { !it }
             try {
                 val report = core { it.sync(10_000u) }
-                if (report.callsChanged.isNotEmpty()) refresh()
+                catchUp(report.callsChanged)
             } catch (e: MessengerException) {
                 delay(2_000)
             }

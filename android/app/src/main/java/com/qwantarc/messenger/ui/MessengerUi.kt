@@ -52,6 +52,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -119,6 +121,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.qwantarc.messenger.push.Push
+import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.AppLock
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.CAMERA_TRAY
@@ -157,31 +161,29 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
                 reporting?.let { ReportSheet(it, state, model) { reporting = null } }
                 // Once, before the system asks: what notifications mean here.
                 val context = LocalContext.current
-                val prefs = remember { context.getSharedPreferences("messenger.ui", android.content.Context.MODE_PRIVATE) }
-                var prompted by remember { mutableStateOf(prefs.getBoolean("notifications.prompted", false)) }
-                val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
-                fun finish() {
-                    prompted = true
-                    prefs.edit().putBoolean("notifications.prompted", true).apply()
+                var asking by remember(state.phase) { mutableStateOf(state.phase == Phase.Ready && !Push.isDecided(context)) }
+                fun answer(yes: Boolean) {
+                    asking = false
+                    if (yes) {
+                        (context as? android.app.Activity)?.let(Push::turnOn)
+                    } else {
+                        Push.decline(context)
+                        model.showToast("You can turn them on in Settings › Notifications")
+                    }
                 }
-                val needsAsking = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                } else {
-                    !com.qwantarc.messenger.push.Push.isEnabled(context)
-                }
-                if (gone && state.phase == Phase.Ready && !prompted && needsAsking) {
+                // Android's own no counts, too: the push would come for nothing.
+                val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { answer(yes = it) }
+                if (gone && asking) {
                     NotificationPrompt(
+                        byGoogle = remember { Push.isGoogle(context, Push.likelyService(context)) },
                         onTurnOn = {
-                            (context as? android.app.Activity)?.let { com.qwantarc.messenger.push.Push.turnOn(it) }
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU || Notifier.allowed(context)) {
+                                answer(yes = true)
+                            } else {
                                 ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             }
-                            finish()
                         },
-                        onLater = {
-                            model.showToast("You can turn them on in Settings › Notifications")
-                            finish()
-                        },
+                        onLater = { answer(yes = false) },
                     )
                 }
                 ToastPill()
