@@ -9,7 +9,7 @@ val minSdkVersion = 26
 
 android {
     namespace = "com.qwantarc.messenger.core"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = minSdkVersion

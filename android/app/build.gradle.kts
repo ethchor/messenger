@@ -16,16 +16,21 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "com.qwantarc.messenger"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.qwantarc.messenger"
         minSdk = 26
-        targetSdk = 35
+        // Google Play takes new apps from 36 on.
+        targetSdk = 36
         // Hours since 1970: a newer build installs over an older one, wherever
         // either was built.
         versionCode = (System.currentTimeMillis() / 3_600_000).toInt()
         versionName = "0.1.0"
+        // What the Rust core is built for (core/build.gradle.kts). The other
+        // libraries bring more, and with those alone the app would install on
+        // an old 32-bit phone and close at once.
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
     signingConfigs {

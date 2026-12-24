@@ -1,7 +1,8 @@
 name: Release builds
 
-# Builds the files to install Messenger with: an APK for Android, a disk
-# image for the Mac, and the extension that lets Claude Desktop into chats.
+# Builds the files to install Messenger with: an APK for Android and the
+# bundle Google Play wants instead, a disk image for the Mac, and the
+# extension that lets Claude Desktop into chats.
 # Run it from the Actions tab (Run workflow) for files to download, or push a
 # tag like v0.2.0 for a draft release with all of them attached.
 # iPhones install through Xcode instead; see docs/DEPLOY.md.
@@ -49,17 +50,22 @@ jobs:
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=$KEY_PASSWORD"
           } > android/keystore.properties
-      - name: Assemble release APK
+      - name: Build the release APK and bundle
         working-directory: android
-        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
-      - name: Name the APK
+        run: ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon --console=plain
+      - name: Name them
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/Messenger-${GITHUB_REF_NAME//\//-}.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "dist/Messenger-${GITHUB_REF_NAME//\//-}.aab"
       - uses: actions/upload-artifact@v7
         with:
           name: android-apk
           path: dist/*.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-bundle
+          path: dist/*.aab
 
   mac:
     runs-on: macos-latest
@@ -104,6 +110,7 @@ jobs:
       - uses: actions/download-artifact@v7
         with:
           path: dist
+          pattern: '{android-apk,mac-dmg,claude-extension}'
           merge-multiple: true
       - name: Draft a release with the files
         env:
