@@ -13,7 +13,7 @@
 use messenger_protocol::{
     api::NewBlobRequest,
     b64,
-    v1::{content::Body, group_meta::Kind, ChatPrefs, Content, DeviceSync, ReadTo},
+    v1::{content::Body, group_meta::Kind, ChatPrefs, Content, DeviceSync, GroupMeta, ReadTo},
     BLOB_ID_LEN,
 };
 use rusqlite::{types::Value, Connection};
@@ -145,7 +145,7 @@ impl Client {
         if self.with_tx(|ctx| Ok(device_group(ctx)?.is_some()))? {
             return Ok(());
         }
-        self.create_conversation(Kind::Devices, "", "", None, Vec::new())?;
+        self.create_conversation(GroupMeta { kind: Kind::Devices as i32, ..GroupMeta::default() }, None, Vec::new())?;
         Ok(())
     }
 

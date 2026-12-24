@@ -19,8 +19,8 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
     is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
-    ConversationSummary, LinkDraft, LocationFix, MessageStatus, MessageView, NewAttachment, NewPreview,
-    NotificationLevel, PrivacySettings, PushTarget,
+    ConversationSummary, GroupPicture, LinkDraft, LocationFix, MessageStatus, MessageView, NewAttachment,
+    NewGroupPicture, NewPreview, NotificationLevel, PrivacySettings, PushTarget,
 };
 
 #[derive(Debug, Parser)]
@@ -87,6 +87,26 @@ enum Command {
     },
     /// Rename a group.
     Rename { conversation: String, title: String },
+    /// Change a group's picture, its colour, or both. With neither, say what
+    /// they are.
+    GroupLook {
+        conversation: String,
+        /// One of the apps' avatars: "fox".
+        #[arg(long, group = "picture")]
+        avatar: Option<String>,
+        /// One of the apps' drawings ("sun"), or an emoji.
+        #[arg(long, group = "picture")]
+        icon: Option<String>,
+        /// A JPEG, already square.
+        #[arg(long, group = "picture")]
+        photo: Option<String>,
+        /// No picture: its initials show.
+        #[arg(long, group = "picture")]
+        initials: bool,
+        /// Default: the one it has.
+        #[arg(long)]
+        colour: Option<String>,
+    },
     /// Add people to a group.
     Add { conversation: String, members: Vec<String> },
     /// Remove someone from a group.
@@ -452,6 +472,30 @@ fn main() -> Result<()> {
         Command::Rename { conversation, title } => {
             let id = resolve(&client, &conversation)?;
             client.rename_group(&id, &title)?;
+        }
+        Command::GroupLook { conversation, avatar, icon, photo, initials, colour } => {
+            let id = resolve(&client, &conversation)?;
+            let now = client.conversation(&id)?;
+            let picture = match (avatar, icon, photo) {
+                (Some(name), ..) => NewGroupPicture::Avatar(name),
+                (_, Some(name), _) => NewGroupPicture::Icon(name),
+                (.., Some(path)) => NewGroupPicture::Photo(path),
+                _ if initials => NewGroupPicture::Initials,
+                _ if colour.is_some() => NewGroupPicture::Same,
+                _ => {
+                    let picture = match now.picture {
+                        Some(GroupPicture::Avatar(name)) => format!("avatar {name}"),
+                        Some(GroupPicture::Icon(name)) => format!("icon {name}"),
+                        Some(GroupPicture::Photo(_)) => {
+                            format!("photo {}", client.group_photo(&id)?.unwrap_or_default())
+                        }
+                        None => "initials".into(),
+                    };
+                    println!("{} · {picture}", if now.colour.is_empty() { "no colour" } else { &now.colour });
+                    return Ok(());
+                }
+            };
+            client.set_group_look(&id, &colour.unwrap_or(now.colour), picture)?;
         }
         Command::Add { conversation, members } => {
             let id = resolve(&client, &conversation)?;

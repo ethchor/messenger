@@ -53,7 +53,7 @@ const MAX_STATUS: usize = 100;
 /// Largest profile photo we send or fetch.
 pub const MAX_PROFILE_PHOTO_BYTES: u64 = 1024 * 1024;
 /// Our photo goes up again after this long, well inside the server's retention.
-const PHOTO_REFRESH_MS: i64 = 14 * 24 * 60 * 60 * 1000;
+pub(crate) const PHOTO_REFRESH_MS: i64 = 14 * 24 * 60 * 60 * 1000;
 
 /// How someone appears. What's empty they didn't say.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -312,6 +312,15 @@ pub(crate) fn trust_only(conn: &Connection, username: &str, account_key: &[u8]) 
     Ok(())
 }
 
+/// Whether a photo is well formed, and small enough to fetch.
+pub(crate) fn can_be_fetched(photo: &Attachment) -> bool {
+    photo.blob_id.len() == BLOB_ID_LEN
+        && photo.key.len() == 32
+        && photo.digest.len() == 32
+        && photo.size > 0
+        && photo.size <= MAX_PROFILE_PHOTO_BYTES
+}
+
 /// A profile as we keep it: only what's well formed, and no longer than ours
 /// can be.
 fn checked(p: &Message) -> Message {
@@ -324,14 +333,7 @@ fn checked(p: &Message) -> Message {
         text: line(&s.text, MAX_STATUS),
         until_ms: s.until_ms,
     });
-    // Only a photo that's well formed and small enough to fetch.
-    let photo = p.photo.as_ref().filter(|p| {
-        p.blob_id.len() == BLOB_ID_LEN
-            && p.key.len() == 32
-            && p.digest.len() == 32
-            && p.size > 0
-            && p.size <= MAX_PROFILE_PHOTO_BYTES
-    });
+    let photo = p.photo.as_ref().filter(|p| can_be_fetched(p));
     Message {
         avatar: look(&p.avatar),
         ink: look(&p.ink),
@@ -509,8 +511,12 @@ impl Client {
     }
 
     /// Uploads our photo again if it's been up for two weeks, so it never
-    /// expires on the server. Call it now and then; it's cheap otherwise.
+    /// expires on the server; and the photos of our groups, where that's up
+    /// to this device. Call it now and then; it's cheap otherwise.
     pub fn refresh_profile_photo(&self) -> Result<()> {
+        if let Err(e) = self.refresh_group_photos() {
+            log::warn!("looking after the groups' photos: {e}");
+        }
         self.tidy_photos();
         let (photo, at, username) = {
             let state = self.lock()?;
@@ -550,32 +556,37 @@ impl Client {
         Ok(person(&state.conn, username)?.and_then(|p| Some((p.account_id, p.profile.photo?))))
     }
 
-    /// Seals and uploads a photo, keeping a plain copy of our own.
+    /// Seals and uploads our photo, keeping a plain copy.
     fn upload_profile_photo(&self, source: &Path) -> Result<Attachment> {
+        let account_id = self.lock()?.account.as_ref().ok_or(Error::NotRegistered)?.account_id.clone();
+        let photo = self.upload_photo(source, "profile")?;
+        std::fs::copy(source, self.media_dir()?.join(photo_file(&account_id, &photo)))
+            .map_err(|e| Error::InvalidInput(format!("can't keep the photo: {e}")))?;
+        Ok(photo)
+    }
+
+    /// Seals and uploads a photo that is `what`'s: "profile" or "group".
+    pub(crate) fn upload_photo(&self, source: &Path, what: &str) -> Result<Attachment> {
         let size =
             std::fs::metadata(source).map_err(|e| Error::InvalidInput(format!("can't read the photo: {e}")))?.len();
         if size == 0 || size > MAX_PROFILE_PHOTO_BYTES {
             return Err(Error::InvalidInput("the photo should be a JPEG of at most 1 MB".into()));
         }
-        let account_id = self.lock()?.account.as_ref().ok_or(Error::NotRegistered)?.account_id.clone();
         let key = crate::media::new_file_key()?;
-        let sealed = self.transit_dir()?.join("out-profile-photo");
+        let sealed = self.transit_dir()?.join(format!("out-{what}-photo"));
         let uploaded = self.seal_and_upload(&key, source, size, &sealed);
         let _ = std::fs::remove_file(&sealed);
         let (blob_id, digest) = uploaded?;
-        let photo = Attachment {
+        Ok(Attachment {
             kind: FileKind::Photo as i32,
             blob_id,
             key,
             digest: digest.to_vec(),
             size,
             content_type: "image/jpeg".into(),
-            file_name: "profile.jpg".into(),
+            file_name: format!("{what}.jpg"),
             ..Default::default()
-        };
-        std::fs::copy(source, self.media_dir()?.join(photo_file(&account_id, &photo)))
-            .map_err(|e| Error::InvalidInput(format!("can't keep the photo: {e}")))?;
-        Ok(photo)
+        })
     }
 
     /// Deletes the copies of photos that aren't anyone's any more.
@@ -587,16 +598,21 @@ impl Client {
                 .iter()
                 .filter_map(|p| Some(photo_file(&p.account_id, p.profile.photo.as_ref()?)))
                 .collect();
-            for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                let name = file.file_name().to_string_lossy().into_owned();
-                if name.starts_with(PHOTO_FILE) && !current.contains(&name) {
-                    let _ = std::fs::remove_file(file.path());
-                }
-            }
+            keep_only(&dir, PHOTO_FILE, &current);
             Ok(())
         };
         if let Err(e) = tidy() {
             log::warn!("tidying up profile photos: {e}");
+        }
+    }
+}
+
+/// Deletes the files in `dir` whose names begin with `start`, but `current`.
+pub(crate) fn keep_only(dir: &Path, start: &str, current: &[String]) {
+    for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        if name.starts_with(start) && !current.contains(&name) {
+            let _ = std::fs::remove_file(file.path());
         }
     }
 }

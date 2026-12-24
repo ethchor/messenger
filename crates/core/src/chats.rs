@@ -20,7 +20,7 @@ pub const MUTED_FOREVER: i64 = i64::MAX;
 
 /// The longest name of a drawing or a colour, or emoji: some are a dozen
 /// characters.
-const MAX_PICK_BYTES: usize = 64;
+pub(crate) const MAX_PICK_BYTES: usize = 64;
 
 /// What we picked for a chat's card, if anything: [`Kind::Icon`] or
 /// [`Kind::CardColour`].

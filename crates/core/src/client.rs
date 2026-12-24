@@ -36,6 +36,7 @@ use crate::{
     api::{Api, RequestSigner},
     calls, connector,
     error::mls,
+    group_pictures::{self, NewGroupPicture},
     keys::{self, RecoveryKey, CIPHERSUITE},
     mentions,
     mls::{self as group_ops},
@@ -205,9 +206,20 @@ pub(crate) enum Op {
     RemoveDevices {
         device_keys: Vec<Vec<u8>>,
     },
-    /// Give the group a new name (its colour stays).
+    /// Give the group a new name (the rest stays).
     Rename {
         title: String,
+    },
+    /// Give the group another colour, and unless it's `None` another
+    /// picture (the protocol's `GroupPicture`).
+    Look {
+        colour: String,
+        picture: Option<Vec<u8>>,
+    },
+    /// The group's photo went up again: say where it is now, unless the
+    /// group has another picture by then.
+    RenewPhoto {
+        picture: Vec<u8>,
     },
     /// Give a call new keys, if it's still in this epoch.
     Rekey {
@@ -226,7 +238,7 @@ fn check_group_title(title: &str) -> Result<&str> {
     Ok(title)
 }
 
-fn check_group_colour(colour: &str) -> Result<&str> {
+pub(crate) fn check_group_colour(colour: &str) -> Result<&str> {
     if colour.is_empty() || GROUP_COLOURS.contains(&colour) {
         Ok(colour)
     } else {
@@ -992,7 +1004,8 @@ impl Client {
         }
         let mut invitees = self.invitees(&username)?;
         invitees.extend(self.own_other_devices()?);
-        let id = self.create_conversation(Kind::Direct, "", "", Some(&username), invitees)?;
+        let meta = GroupMeta { kind: Kind::Direct as i32, ..GroupMeta::default() };
+        let id = self.create_conversation(meta, Some(&username), invitees)?;
         // A chat that ended before carries on in this one.
         store::absorb_ended_direct(&self.lock()?.conn, &username, &id)?;
         self.settle();
@@ -1022,7 +1035,8 @@ impl Client {
         let mut invitees = self.invitees(&peer)?;
         let their_key = invitees.first().map(|i| i.identity_key.clone());
         invitees.extend(self.own_other_devices()?);
-        let new = self.create_conversation_replacing(Kind::Direct, "", "", Some(&peer), invitees, &id)?;
+        let meta = GroupMeta { kind: Kind::Direct as i32, replaces: id.clone(), ..GroupMeta::default() };
+        let new = self.create_conversation(meta, Some(&peer), invitees)?;
         self.with_tx(|ctx| {
             let same_person = store::peer_key(ctx.conn, &id)? == their_key;
             connector::chat_moved(ctx, &id, &new, same_person)?;
@@ -1035,8 +1049,19 @@ impl Client {
     /// Creates a group with the given members, in one of [`GROUP_COLOURS`]
     /// (or none). Returns the conversation id.
     pub fn create_group(&self, title: &str, usernames: &[String], colour: &str) -> Result<String> {
-        let title = check_group_title(title)?;
-        let colour = check_group_colour(colour)?;
+        self.create_group_with(title, usernames, colour, NewGroupPicture::Initials)
+    }
+
+    /// Like [`Client::create_group`], with a picture from the start.
+    pub fn create_group_with(
+        &self,
+        title: &str,
+        usernames: &[String],
+        colour: &str,
+        picture: NewGroupPicture,
+    ) -> Result<String> {
+        let title = check_group_title(title)?.to_string();
+        let colour = check_group_colour(colour)?.to_string();
         let (account, _) = self.identity()?;
         let mut invitees = Vec::new();
         for name in dedupe_usernames(usernames)? {
@@ -1045,7 +1070,9 @@ impl Client {
             }
         }
         invitees.extend(self.own_other_devices()?);
-        let id = self.create_conversation(Kind::Group, title, colour, None, invitees)?;
+        let picture = self.new_group_picture(&picture)?;
+        let meta = GroupMeta { kind: Kind::Group as i32, title, colour, picture, ..GroupMeta::default() };
+        let id = self.create_conversation(meta, None, invitees)?;
         self.settle();
         Ok(hex::encode(id))
     }
@@ -1070,26 +1097,12 @@ impl Client {
         Ok(())
     }
 
+    /// Makes a chat, or our devices' group, of the kind `meta` says.
     pub(crate) fn create_conversation(
         &self,
-        kind: Kind,
-        title: &str,
-        colour: &str,
+        meta: GroupMeta,
         peer: Option<&str>,
         invitees: Vec<Invitee>,
-    ) -> Result<Vec<u8>> {
-        self.create_conversation_replacing(kind, title, colour, peer, invitees, &[])
-    }
-
-    /// Like `create_conversation`, for a 1:1 chat that replaces `replaces`.
-    pub(crate) fn create_conversation_replacing(
-        &self,
-        kind: Kind,
-        title: &str,
-        colour: &str,
-        peer: Option<&str>,
-        invitees: Vec<Invitee>,
-        replaces: &[u8],
     ) -> Result<Vec<u8>> {
         self.with_tx(|ctx| {
             let group = group_ops::create_group(
@@ -1098,13 +1111,7 @@ impl Client {
                 &ctx.account.account_id,
                 &ctx.account.username,
                 ctx.account.device.as_ref(),
-                &GroupMeta {
-                    kind: kind as i32,
-                    title: title.to_string(),
-                    colour: colour.to_string(),
-                    replaces: replaces.to_vec(),
-                    chat: Vec::new(),
-                },
+                &meta,
             )?;
             let now = store::now_ms();
             let id = group.group_id().as_slice().to_vec();
@@ -1112,12 +1119,12 @@ impl Client {
                 ctx.conn,
                 &ConversationRow {
                     id: id.clone(),
-                    kind: match kind {
+                    kind: match meta.kind() {
                         Kind::Direct => conversation_kind::DIRECT,
                         Kind::Devices => conversation_kind::DEVICES,
                         _ => conversation_kind::GROUP,
                     },
-                    title: title.to_string(),
+                    title: meta.title.clone(),
                     peer_username: peer.map(str::to_string),
                     mailbox: group_ops::delivery_id(ctx.provider, &group)?,
                     cursor: 0,
@@ -1130,9 +1137,10 @@ impl Client {
                     updated_at: now,
                 },
             )?;
-            if !colour.is_empty() {
-                store::set_conversation_meta(ctx.conn, &id, title, colour)?;
+            if !meta.colour.is_empty() {
+                store::set_conversation_meta(ctx.conn, &id, &meta.title, &meta.colour)?;
             }
+            group_pictures::keep(ctx.conn, &id, &meta)?;
             if !invitees.is_empty() {
                 store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Add { members: invitees })?)?;
             }

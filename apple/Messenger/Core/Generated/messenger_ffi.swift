@@ -769,9 +769,10 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func conversations() throws  -> [ConversationSummary]
     
     /**
-     * Makes a group, in one of the group colours (or "" for none).
+     * Makes a group, in one of the group colours (or "" for none), with a
+     * picture if it's to have one.
      */
-    func createGroup(title: String, usernames: [String], colour: String) throws  -> String
+    func createGroup(title: String, usernames: [String], colour: String, picture: NewGroupPicture) throws  -> String
     
     /**
      * A new invite code for someone to sign up with. It works once, for a
@@ -845,6 +846,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * copy. Returns the new messages' ids.
      */
     func forwardMessage(conversationId: String, messageId: String, to: [String]) throws  -> [String]
+    
+    /**
+     * Where a group's photo is on this device, fetching it first if needed.
+     * None: it has no photo.
+     */
+    func groupPhoto(conversationId: String) throws  -> String?
     
     /**
      * Joins a group's call: we're in it once its state is `Active`.
@@ -978,7 +985,8 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     
     /**
      * Uploads our photo again when it's been up two weeks, so it never
-     * expires on the server. Cheap otherwise; call it after each sync loop start.
+     * expires on the server; and those of our groups, by turns with the
+     * others. Cheap otherwise; call it after each sync loop start.
      */
     func refreshProfilePhoto() throws 
     
@@ -1103,6 +1111,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * that's no longer in `chats` is erased from its computer.
      */
     func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: Bool) throws 
+    
+    /**
+     * Changes a group's colour and picture, for everyone in it; anyone in
+     * it can. A photo is uploaded, so that needs the network.
+     */
+    func setGroupLook(conversationId: String, colour: String, picture: NewGroupPicture) throws 
     
     /**
      * Picks what's drawn on a chat's card while it's pinned, here and on our
@@ -1619,16 +1633,18 @@ open func conversations()throws  -> [ConversationSummary]  {
 }
     
     /**
-     * Makes a group, in one of the group colours (or "" for none).
+     * Makes a group, in one of the group colours (or "" for none), with a
+     * picture if it's to have one.
      */
-open func createGroup(title: String, usernames: [String], colour: String)throws  -> String  {
+open func createGroup(title: String, usernames: [String], colour: String, picture: NewGroupPicture)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_create_group(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(title),
         FfiConverterSequenceString.lower(usernames),
-        FfiConverterString.lower(colour),uniffiCallStatus
+        FfiConverterString.lower(colour),
+        FfiConverterTypeNewGroupPicture_lower(picture),uniffiCallStatus
     )
 })
 }
@@ -1810,6 +1826,20 @@ open func forwardMessage(conversationId: String, messageId: String, to: [String]
         FfiConverterString.lower(conversationId),
         FfiConverterString.lower(messageId),
         FfiConverterSequenceString.lower(to),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Where a group's photo is on this device, fetching it first if needed.
+     * None: it has no photo.
+     */
+open func groupPhoto(conversationId: String)throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_group_photo(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
 }
@@ -2160,7 +2190,8 @@ open func recover(username: String, recoveryKey: String)throws  -> AccountInfo  
     
     /**
      * Uploads our photo again when it's been up two weeks, so it never
-     * expires on the server. Cheap otherwise; call it after each sync loop start.
+     * expires on the server; and those of our groups, by turns with the
+     * others. Cheap otherwise; call it after each sync loop start.
      */
 open func refreshProfilePhoto()throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
@@ -2478,6 +2509,21 @@ open func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: 
         FfiConverterSequenceString.lower(chats),
         FfiConverterBool.lower(maySend),
         FfiConverterBool.lower(withEarlier),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Changes a group's colour and picture, for everyone in it; anyone in
+     * it can. A photo is uploaded, so that needs the network.
+     */
+open func setGroupLook(conversationId: String, colour: String, picture: NewGroupPicture)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_group_look(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(colour),
+        FfiConverterTypeNewGroupPicture_lower(picture),uniffiCallStatus
     )
 }
 }
@@ -3696,10 +3742,15 @@ public struct ConversationSummary: Equatable, Hashable {
      */
     public var vanishMode: Bool
     /**
-     * Groups: the colour it was made in ("rose", "blue", "green",
+     * Groups: the colour picked for it ("rose", "blue", "green",
      * "marigold", "lilac", "graphite"); empty for none.
      */
     public var colour: String
+    /**
+     * Groups: what it shows for a face, to everyone in it. Nil: its
+     * initials.
+     */
+    public var picture: GroupPicture?
     /**
      * 1:1 chats: when the other person's safety number changed, until
      * it's been compared again.
@@ -3765,9 +3816,13 @@ public struct ConversationSummary: Equatable, Hashable {
          * In vanish mode: messages go once seen and the chat is closed.
          */vanishMode: Bool, 
         /**
-         * Groups: the colour it was made in ("rose", "blue", "green",
+         * Groups: the colour picked for it ("rose", "blue", "green",
          * "marigold", "lilac", "graphite"); empty for none.
          */colour: String, 
+        /**
+         * Groups: what it shows for a face, to everyone in it. Nil: its
+         * initials.
+         */picture: GroupPicture?, 
         /**
          * 1:1 chats: when the other person's safety number changed, until
          * it's been compared again.
@@ -3801,6 +3856,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.blocked = blocked
         self.vanishMode = vanishMode
         self.colour = colour
+        self.picture = picture
         self.safetyChangedMs = safetyChangedMs
         self.fellBehind = fellBehind
     }
@@ -3845,6 +3901,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 blocked: FfiConverterBool.read(from: &buf), 
                 vanishMode: FfiConverterBool.read(from: &buf), 
                 colour: FfiConverterString.read(from: &buf), 
+                picture: FfiConverterOptionTypeGroupPicture.read(from: &buf), 
                 safetyChangedMs: FfiConverterOptionInt64.read(from: &buf), 
                 fellBehind: FfiConverterBool.read(from: &buf)
         )
@@ -3875,6 +3932,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterBool.write(value.blocked, into: &buf)
         FfiConverterBool.write(value.vanishMode, into: &buf)
         FfiConverterString.write(value.colour, into: &buf)
+        FfiConverterOptionTypeGroupPicture.write(value.picture, into: &buf)
         FfiConverterOptionInt64.write(value.safetyChangedMs, into: &buf)
         FfiConverterBool.write(value.fellBehind, into: &buf)
     }
@@ -6888,6 +6946,100 @@ public func FfiConverterTypeConversationKind_lower(_ value: ConversationKind) ->
 
 
 /**
+ * What a group shows for a face.
+ */
+
+public enum GroupPicture: Equatable, Hashable {
+    
+    /**
+     * One of the app's avatars, by name.
+     */
+    case avatar(name: String
+    )
+    /**
+     * One of the app's small drawings, by name, or an emoji.
+     */
+    case icon(name: String
+    )
+    /**
+     * A photo, by an id that changes with it: `group_photo` fetches it.
+     */
+    case photo(id: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension GroupPicture: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeGroupPicture: FfiConverterRustBuffer {
+    typealias SwiftType = GroupPicture
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> GroupPicture {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .avatar(name: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .icon(name: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .photo(id: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: GroupPicture, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .avatar(name):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(name, into: &buf)
+            
+        
+        case let .icon(name):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(name, into: &buf)
+            
+        
+        case let .photo(id):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(id, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupPicture_lift(_ buf: RustBuffer) throws -> GroupPicture {
+    return try FfiConverterTypeGroupPicture.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeGroupPicture_lower(_ value: GroupPicture) -> RustBuffer {
+    return FfiConverterTypeGroupPicture.lower(value)
+}
+
+
+
+/**
  * Where a link goes, for its look and its icon.
  */
 
@@ -7520,6 +7672,120 @@ public func FfiConverterTypeMessengerError_lift(_ buf: RustBuffer) throws -> Mes
 public func FfiConverterTypeMessengerError_lower(_ value: MessengerError) -> RustBuffer {
     return FfiConverterTypeMessengerError.lower(value)
 }
+
+
+/**
+ * What to make a group's picture.
+ */
+
+public enum NewGroupPicture: Equatable, Hashable {
+    
+    /**
+     * The one it has.
+     */
+    case same
+    /**
+     * None: its initials show.
+     */
+    case initials
+    /**
+     * One of the app's avatars, by name.
+     */
+    case avatar(name: String
+    )
+    /**
+     * One of the app's small drawings, by name, or an emoji.
+     */
+    case icon(name: String
+    )
+    /**
+     * The JPEG at this path (at most 1 MB, already cropped square).
+     */
+    case photo(path: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension NewGroupPicture: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNewGroupPicture: FfiConverterRustBuffer {
+    typealias SwiftType = NewGroupPicture
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NewGroupPicture {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .same
+        
+        case 2: return .initials
+        
+        case 3: return .avatar(name: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 4: return .icon(name: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .photo(path: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NewGroupPicture, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .same:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .initials:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .avatar(name):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(name, into: &buf)
+            
+        
+        case let .icon(name):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(name, into: &buf)
+            
+        
+        case let .photo(path):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(path, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewGroupPicture_lift(_ buf: RustBuffer) throws -> NewGroupPicture {
+    return try FfiConverterTypeNewGroupPicture.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewGroupPicture_lower(_ value: NewGroupPicture) -> RustBuffer {
+    return FfiConverterTypeNewGroupPicture.lower(value)
+}
+
 
 
 /**
@@ -8180,6 +8446,30 @@ fileprivate struct FfiConverterOptionTypeCallEndReason: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeCallEndReason.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeGroupPicture: FfiConverterRustBuffer {
+    typealias SwiftType = GroupPicture?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeGroupPicture.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeGroupPicture.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -8896,7 +9186,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_conversations() != 16620) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_create_group() != 57379) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_create_group() != 54595) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_create_invite() != 32424) {
@@ -8939,6 +9229,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_forward_message() != 60799) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_group_photo() != 38650) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_join_call() != 44671) {
@@ -9025,7 +9318,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_recover() != 2511) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo() != 30875) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo() != 16808) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_register() != 49125) {
@@ -9095,6 +9388,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() != 13900) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look() != 65472) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_icon() != 51862) {

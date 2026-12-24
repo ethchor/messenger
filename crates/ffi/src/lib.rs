@@ -476,9 +476,12 @@ pub struct ConversationSummary {
     pub blocked: bool,
     /// In vanish mode: messages go once seen and the chat is closed.
     pub vanish_mode: bool,
-    /// Groups: the colour it was made in ("rose", "blue", "green",
+    /// Groups: the colour picked for it ("rose", "blue", "green",
     /// "marigold", "lilac", "graphite"); empty for none.
     pub colour: String,
+    /// Groups: what it shows for a face, to everyone in it. Nil: its
+    /// initials.
+    pub picture: Option<GroupPicture>,
     /// 1:1 chats: when the other person's safety number changed, until
     /// it's been compared again.
     pub safety_changed_ms: Option<i64>,
@@ -486,6 +489,54 @@ pub struct ConversationSummary {
     /// can't follow it any more: a 1:1 chat can be started again
     /// (`start_over`); in a group, someone has to remove us and add us again.
     pub fell_behind: bool,
+}
+
+/// What a group shows for a face.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum GroupPicture {
+    /// One of the app's avatars, by name.
+    Avatar { name: String },
+    /// One of the app's small drawings, by name, or an emoji.
+    Icon { name: String },
+    /// A photo, by an id that changes with it: `group_photo` fetches it.
+    Photo { id: String },
+}
+
+impl From<core::GroupPicture> for GroupPicture {
+    fn from(p: core::GroupPicture) -> Self {
+        match p {
+            core::GroupPicture::Avatar(name) => Self::Avatar { name },
+            core::GroupPicture::Icon(name) => Self::Icon { name },
+            core::GroupPicture::Photo(id) => Self::Photo { id },
+        }
+    }
+}
+
+/// What to make a group's picture.
+#[derive(Debug, Clone, uniffi::Enum)]
+pub enum NewGroupPicture {
+    /// The one it has.
+    Same,
+    /// None: its initials show.
+    Initials,
+    /// One of the app's avatars, by name.
+    Avatar { name: String },
+    /// One of the app's small drawings, by name, or an emoji.
+    Icon { name: String },
+    /// The JPEG at this path (at most 1 MB, already cropped square).
+    Photo { path: String },
+}
+
+impl From<NewGroupPicture> for core::NewGroupPicture {
+    fn from(p: NewGroupPicture) -> Self {
+        match p {
+            NewGroupPicture::Same => Self::Same,
+            NewGroupPicture::Initials => Self::Initials,
+            NewGroupPicture::Avatar { name } => Self::Avatar(name),
+            NewGroupPicture::Icon { name } => Self::Icon(name),
+            NewGroupPicture::Photo { path } => Self::Photo(path),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -978,6 +1029,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             blocked: c.blocked,
             vanish_mode: c.vanish_mode,
             colour: c.colour,
+            picture: c.picture.map(Into::into),
             safety_changed_ms: c.safety_changed_ms,
             fell_behind: c.fell_behind,
         }
@@ -1541,9 +1593,28 @@ impl MessengerClient {
         Ok(self.inner.start_direct_chat(&username)?)
     }
 
-    /// Makes a group, in one of the group colours (or "" for none).
-    pub fn create_group(&self, title: String, usernames: Vec<String>, colour: String) -> Result<String> {
-        Ok(self.inner.create_group(&title, &usernames, &colour)?)
+    /// Makes a group, in one of the group colours (or "" for none), with a
+    /// picture if it's to have one.
+    pub fn create_group(
+        &self,
+        title: String,
+        usernames: Vec<String>,
+        colour: String,
+        picture: NewGroupPicture,
+    ) -> Result<String> {
+        Ok(self.inner.create_group_with(&title, &usernames, &colour, picture.into())?)
+    }
+
+    /// Changes a group's colour and picture, for everyone in it; anyone in
+    /// it can. A photo is uploaded, so that needs the network.
+    pub fn set_group_look(&self, conversation_id: String, colour: String, picture: NewGroupPicture) -> Result<()> {
+        Ok(self.inner.set_group_look(&conversation_id, &colour, picture.into())?)
+    }
+
+    /// Where a group's photo is on this device, fetching it first if needed.
+    /// None: it has no photo.
+    pub fn group_photo(&self, conversation_id: String) -> Result<Option<String>> {
+        Ok(self.inner.group_photo(&conversation_id)?)
     }
 
     /// Renames a group; anyone in it can.
@@ -1816,7 +1887,8 @@ impl MessengerClient {
     }
 
     /// Uploads our photo again when it's been up two weeks, so it never
-    /// expires on the server. Cheap otherwise; call it after each sync loop start.
+    /// expires on the server; and those of our groups, by turns with the
+    /// others. Cheap otherwise; call it after each sync loop start.
     pub fn refresh_profile_photo(&self) -> Result<()> {
         Ok(self.inner.refresh_profile_photo()?)
     }

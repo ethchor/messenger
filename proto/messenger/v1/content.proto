@@ -459,4 +459,25 @@ message GroupMeta {
   bytes replaces = 4;
   // Calls: the chat the call is in, by its group id.
   bytes chat = 5;
+  // Groups: the picture someone picked for it. One that says nothing means it
+  // has none, and its initials show. Missing from apps older than pictures,
+  // which drop it when they rename the group: then it has the one it had.
+  GroupPicture picture = 6;
+}
+
+// What a group shows for a face, the same to everyone in it.
+message GroupPicture {
+  oneof what {
+    // One of the apps' avatars, by name: "fox".
+    string avatar = 1;
+    // One of the apps' small drawings, by name ("sun"), or an emoji.
+    string icon = 2;
+    // A photo: a small JPEG, sealed and uploaded like any attachment.
+    Attachment photo = 3;
+  }
+  // Photos: SHA-256 of the photo itself. The server lets go of files after a
+  // while, so it goes up again in time, sealed anew: still the same photo.
+  bytes photo_digest = 4;
+  // Photos: when it last went up, by the clock of the device it went up from.
+  int64 uploaded_at_ms = 5;
 }
