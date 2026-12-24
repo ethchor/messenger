@@ -43,7 +43,7 @@ internal object CallNotifications {
         )
         val builder = NotificationCompat.Builder(context, CHANNEL_RINGING)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (Push.showsPreviews(context)) ongoing.name else "Messenger")
+            .setContentTitle(if (Push.showsPreviews(context)) ongoing.name else "Qchat")
             .setContentText(incoming(context, ongoing.call))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -74,7 +74,7 @@ internal object CallNotifications {
         val active = ongoing?.call?.state == CallState.ACTIVE
         val builder = NotificationCompat.Builder(context, CHANNEL_ONGOING)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (ongoing != null && Push.showsPreviews(context)) ongoing.name else "Messenger")
+            .setContentTitle(if (ongoing != null && Push.showsPreviews(context)) ongoing.name else "Qchat")
             .setContentText(
                 when {
                     !active -> if (ongoing?.call?.state == CallState.JOINING) "Joining…" else "Calling…"

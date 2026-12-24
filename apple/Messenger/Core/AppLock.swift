@@ -178,7 +178,7 @@ final class AppLock {
             leftAt = nil
             return
         }
-        if await authenticate(reason: "Unlock Messenger") {
+        if await authenticate(reason: "Unlock Qchat") {
             locked = false
             leftAt = nil
         }
@@ -206,7 +206,7 @@ final class AppLock {
             context.localizedFallbackTitle = ""
         }
         do {
-            let ok = try await context.evaluatePolicy(policy, localizedReason: "Unlock Messenger")
+            let ok = try await context.evaluatePolicy(policy, localizedReason: "Unlock Qchat")
             lastError = nil
             return ok ? .ok : .failed
         } catch let error as LAError where error.code == .userCancel || error.code == .appCancel || error.code == .systemCancel || error.code == .userFallback {

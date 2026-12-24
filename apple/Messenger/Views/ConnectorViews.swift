@@ -67,7 +67,7 @@ struct ConnectorsSection: View {
     }
 
     private func about(_ connector: Connector) -> String {
-        guard connector.connected else { return "Connecting. Keep Messenger open for a moment." }
+        guard connector.connected else { return "Connecting. Keep Qchat open for a moment." }
         let chats = connector.chats.count == 1 ? "1 chat" : "\(connector.chats.count) chats"
         return chats + (connector.maySend ? " · reads and writes" : " · reads only")
     }

@@ -82,11 +82,11 @@ struct ChatLocationSection: View {
                 }
             }
             if model.location.isDenied {
-                Text("Location access is off for Messenger. Turn it on in System Settings to share your location.")
+                Text("Location access is off for Qchat. Turn it on in System Settings to share your location.")
                     .font(.footnote)
                     .foregroundStyle(.orange)
             } else if share != nil && !model.location.sharesInBackground {
-                Button("Keep sharing when Messenger is closed") { model.location.requestAccess() }
+                Button("Keep sharing when Qchat is closed") { model.location.requestAccess() }
             }
             if let error {
                 Text(error).font(.footnote).foregroundStyle(.red)
@@ -534,7 +534,7 @@ struct LiveLocationSetup: View {
             if needsAlways {
                 HStack(alignment: .top, spacing: 10) {
                     Text("📍").font(.system(size: 16))
-                    Text("To keep sharing when Messenger is closed, allow location **Always** next. Otherwise it pauses while the app is in the background.")
+                    Text("To keep sharing when Qchat is closed, allow location **Always** next. Otherwise it pauses while the app is in the background.")
                         .font(.system(size: 13.5))
                         .fixedSize(horizontal: false, vertical: true)
                 }

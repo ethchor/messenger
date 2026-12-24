@@ -108,7 +108,7 @@ internal fun MeCard(username: String, online: Boolean, onEdit: (() -> Unit)?, on
         Row(Modifier.align(Alignment.TopEnd).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onEdit != null) CardButton(Glyphs.Pencil, "Edit profile", onEdit)
             CardButton(Glyphs.Share, "Share @$username") {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Find me on Messenger: @$username")
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Find me on Qchat: @$username")
                 context.startActivity(Intent.createChooser(send, null))
             }
         }

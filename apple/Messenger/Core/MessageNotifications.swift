@@ -180,7 +180,7 @@ final class MessageNotifications: NSObject {
                 content.body = note.text
             } else {
                 // Nothing about who or what; the chat shows it once opened.
-                content.title = "Messenger"
+                content.title = "Qchat"
                 content.body = "New message"
             }
             content.sound = .default
@@ -198,7 +198,7 @@ final class MessageNotifications: NSObject {
         let call = ongoing.call
         let what = call.video ? "video call" : "call"
         let content = UNMutableNotificationContent()
-        content.title = previews ? ongoing.name : "Messenger"
+        content.title = previews ? ongoing.name : "Qchat"
         content.body = call.isGroup && previews ? "\(call.startedBy) started a \(what)" : "Incoming \(what)"
         content.sound = .default
         content.categoryIdentifier = call.isGroup ? Self.groupCallCategory : Self.callCategory

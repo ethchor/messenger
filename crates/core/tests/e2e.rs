@@ -1853,7 +1853,7 @@ fn muted_and_locked_chats_in_notifications() {
     settle(&[&alice, &bob]);
     let notes = bob.take_notifications(10).unwrap();
     assert_eq!(notes.len(), 1);
-    assert_eq!((notes[0].title.as_str(), notes[0].text.as_str()), ("Messenger", "New message"));
+    assert_eq!((notes[0].title.as_str(), notes[0].text.as_str()), ("Qchat", "New message"));
 
     // A mute that has run out is no mute.
     bob.mute_conversation(&chat_b, Some(1)).unwrap();

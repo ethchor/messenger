@@ -190,7 +190,7 @@ struct OwnServerView: View {
                     .font(.display(32))
                     .displayTracking(32)
                     .padding(.horizontal, 20)
-                Text("Run Messenger's server yourself and sign up on it. Everyone you want to chat with needs an account on the same server.")
+                Text("Run Qchat's server yourself and sign up on it. Everyone you want to chat with needs an account on the same server.")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.secondary)
                     .padding(.horizontal, 22)
@@ -282,8 +282,8 @@ struct OwnServerView: View {
         switch state {
         case .idle: ""
         case .checking: "Checking \(cleaned)…"
-        case .ok: "Messenger server found"
-        case .bad: "No Messenger server answered there. Check the address with whoever runs it."
+        case .ok: "Qchat server found"
+        case .bad: "No Qchat server answered there. Check the address with whoever runs it."
         }
     }
 

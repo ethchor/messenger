@@ -1077,7 +1077,7 @@ private struct DoneStep: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Lock with \(lock.methodName)").font(.system(size: 16, weight: .semibold)).foregroundStyle(t.text)
-                    Text("Only you can open Messenger").font(.system(size: 13.5)).foregroundStyle(t.sub)
+                    Text("Only you can open Qchat").font(.system(size: 13.5)).foregroundStyle(t.sub)
                 }
                 Spacer()
                 GreenSwitch(t: t, label: "Lock with \(lock.methodName)", on: $lockOn)

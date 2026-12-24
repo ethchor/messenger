@@ -2,6 +2,8 @@
 
 An end-to-end encrypted messenger for a small circle: you, your partner, your friends, and later a work space. Every conversation is an MLS group (RFC 9420) on the X-Wing hybrid post-quantum ciphersuite. The server only relays ciphertext between mailboxes it can't link together.
 
+The apps are called **Qchat**. The code, the ids and Claude's connector say `messenger`.
+
 One Rust core runs on every platform. Native apps sit on top of it: SwiftUI for iPhone and Mac (iOS 17, macOS 14), Jetpack Compose for Android (8.0 and later), and a command-line client for development, tests, and [letting Claude into the chats you pick](docs/CONNECT-CLAUDE.md).
 
 - [What works](#what-works)

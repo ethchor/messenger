@@ -278,8 +278,8 @@ final class Calls {
         return try? await core.run { try client.callCheck(callId: id) }.code
     }
 
-    private static let needsMicrophone = "Calls need the microphone. Allow it for Messenger in Settings."
-    private static let needsCamera = "Your camera is off. Allow it for Messenger in Settings."
+    private static let needsMicrophone = "Calls need the microphone. Allow it for Qchat in Settings."
+    private static let needsCamera = "Your camera is off. Allow it for Qchat in Settings."
 
     private func microphoneAllowed() async -> Bool {
         switch VoiceRecorder.access {

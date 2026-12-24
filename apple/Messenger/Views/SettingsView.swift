@@ -154,7 +154,7 @@ struct SettingsView: View {
                 if let error {
                     Text(error).foregroundStyle(Palette.danger).font(.footnote).frame(maxWidth: .infinity)
                 }
-                Text("Messenger \(appVersion) · MLS encryption with a post-quantum key exchange")
+                Text("Qchat \(appVersion) · MLS encryption with a post-quantum key exchange")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.secondary)
                     .multilineTextAlignment(.center)
@@ -469,7 +469,7 @@ private struct NotificationsSection: View {
         case .serverCantPush:
             note("Your server isn't set up to wake Apple devices. \(withoutPush)")
         case .notSigned:
-            note("Waking this device takes Apple's push service, and this copy of Messenger isn't signed for it (that needs a paid Apple developer account). \(withoutPush)")
+            note("Waking this device takes Apple's push service, and this copy of Qchat isn't signed for it (that needs a paid Apple developer account). \(withoutPush)")
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
@@ -481,9 +481,9 @@ private struct NotificationsSection: View {
 
     private var withoutPush: String {
         #if os(macOS)
-        return "Notifications come while Messenger is running, also with its window closed."
+        return "Notifications come while Qchat is running, also with its window closed."
         #else
-        return "Notifications come while Messenger is open or sharing your location, and when iOS lets it check in the background now and then."
+        return "Notifications come while Qchat is open or sharing your location, and when iOS lets it check in the background now and then."
         #endif
     }
 

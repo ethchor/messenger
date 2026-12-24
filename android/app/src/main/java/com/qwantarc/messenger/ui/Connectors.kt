@@ -84,7 +84,7 @@ private fun ConnectorRow(connector: Connector, onClick: () -> Unit) {
     val t = tones()
     val chats = if (connector.chats.size == 1) "1 chat" else "${connector.chats.size} chats"
     val about = when {
-        !connector.connected -> "Connecting. Keep Messenger open for a moment."
+        !connector.connected -> "Connecting. Keep Qchat open for a moment."
         connector.maySend -> "$chats · reads and writes"
         else -> "$chats · reads only"
     }

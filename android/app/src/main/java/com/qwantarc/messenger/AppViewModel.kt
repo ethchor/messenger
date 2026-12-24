@@ -88,7 +88,7 @@ sealed interface Phase {
 }
 
 /** Said on a video call that goes ahead without our camera. */
-const val NO_CAMERA = "Your camera is off: allow it for Messenger in Android settings"
+const val NO_CAMERA = "Your camera is off: allow it for Qchat in Android settings"
 
 /** The tray key of the chat list's camera button: its shots wait for a chat. */
 const val CAMERA_TRAY = "camera"

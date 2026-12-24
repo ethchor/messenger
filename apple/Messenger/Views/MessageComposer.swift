@@ -244,9 +244,9 @@ struct MessageComposer: View {
             Task { _ = await VoiceRecorder.requestAccess() }
         case .denied:
             #if os(iOS)
-            show("To record voice messages, allow Messenger to use the microphone in Settings.")
+            show("To record voice messages, allow Qchat to use the microphone in Settings.")
             #else
-            show("To record voice messages, allow Messenger in System Settings → Privacy & Security → Microphone.")
+            show("To record voice messages, allow Qchat in System Settings → Privacy & Security → Microphone.")
             #endif
         }
     }

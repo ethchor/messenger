@@ -53,10 +53,10 @@ struct SplashView: View {
                 QMark(ink: ink, played: played)
                     .frame(width: 140, height: 140)
                     .position(center)
-                    .accessibilityLabel("Messenger")
+                    .accessibilityLabel("Qchat")
 
                 VStack(spacing: 8) {
-                    Text("Messenger")
+                    Text("Qchat")
                         .font(.display(38, weight: 700))
                         .tracking(-1.1)
                         .foregroundStyle(ink)

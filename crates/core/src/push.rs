@@ -168,7 +168,7 @@ impl Client {
                     return MessageNotification {
                         message_id: hex::encode(&row.content_id),
                         conversation_id: hex::encode(&row.conversation_id),
-                        title: "Messenger".into(),
+                        title: "Qchat".into(),
                         is_group: false,
                         sender: String::new(),
                         sender_name: String::new(),

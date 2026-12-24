@@ -172,7 +172,7 @@ fun LockScreen(lock: AppLock.State, onUnlock: () -> Unit, onPasscode: () -> Unit
                     val s = if (welcome || still) 1f else breathe
                     scaleX = s; scaleY = s
                 }
-                .semantics { contentDescription = "Messenger is locked" },
+                .semantics { contentDescription = "Qchat is locked" },
         ) {
             Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = ring.value; scaleY = ring.value }) {
                 val k = size.width / 100f

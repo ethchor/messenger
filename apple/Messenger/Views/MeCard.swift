@@ -112,7 +112,7 @@ struct MeCard<Profile: View>: View {
                 NavigationLink { profile() } label: { icon("pencil") }
                     .accessibilityLabel("Edit profile")
             }
-            ShareLink(item: "Find me on Messenger: @\(username)") { icon("square.and.arrow.up", up: 1) }
+            ShareLink(item: "Find me on Qchat: @\(username)") { icon("square.and.arrow.up", up: 1) }
                 .accessibilityLabel("Share @\(username)")
         }
         .buttonStyle(PressScale())
