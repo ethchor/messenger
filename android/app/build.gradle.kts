@@ -81,14 +81,16 @@ dependencies {
     implementation(libs.androidx.appcompat)
     // Maps for location sharing: open source, no API key, OpenStreetMap data.
     implementation(libs.maplibre.android)
-    // Push without Google: a UnifiedPush distributor app (ntfy, for one)
-    // hands out a Web Push endpoint and wakes the app; WorkManager runs the
-    // sync a push asks for.
+    // Push: a UnifiedPush distributor hands out a Web Push endpoint and wakes
+    // the app; WorkManager runs the sync a push asks for. The distributor is
+    // an app of the person's choice (ntfy, for one), or the one built in,
+    // which goes through the phone's own Google Play services.
     implementation(libs.unifiedpush.connector) {
         // Its Tink is the server's edition, whose full protobuf clashes with
         // the light one LiveKit brings. Android's has none of its own.
         exclude(group = "com.google.crypto.tink", module = "tink")
     }
+    implementation(libs.unifiedpush.google) { isTransitive = false }
     implementation(libs.tink.android)
     implementation(libs.androidx.work.runtime)
     // Videos: Transformer re-encodes them to 720p H.264 before sending (and

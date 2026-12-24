@@ -18,7 +18,8 @@ class MessengerPushService : PushService() {
         PushSyncWorker.enqueue(applicationContext)
     }
 
-    override fun onRegistrationFailed(reason: FailedReason, instance: String) = Push.onRegistrationFailed(reason)
+    override fun onRegistrationFailed(reason: FailedReason, instance: String) =
+        Push.onRegistrationFailed(applicationContext, reason)
 
     override fun onUnregistered(instance: String) = Push.onUnregistered(applicationContext)
 }

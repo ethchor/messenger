@@ -448,37 +448,43 @@ private fun MainPage(
     }
 
     if (pickTimeout) {
-        AlertDialog(
-            onDismissRequest = { pickTimeout = false },
-            title = { Text("Lock") },
-            text = {
-                Column {
-                    AppLock.Timeout.entries.forEach { timeout ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .selectable(selected = timeout == lock.timeout, role = Role.RadioButton) {
-                                    model.lock.setTimeout(timeout)
-                                    pickTimeout = false
-                                }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = timeout == lock.timeout, onClick = null)
-                            Spacer(Modifier.width(12.dp))
-                            Text(timeout.label)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { pickTimeout = false }) { Text("Cancel") } },
-        )
+        PickOne("Lock", AppLock.Timeout.entries, lock.timeout, { it.label }, onPick = model.lock::setTimeout) { pickTimeout = false }
     }
 }
 
+/** A choice between a few things, in a dialog that goes once one is picked. */
+@Composable
+private fun <T> PickOne(title: String, options: List<T>, picked: T?, label: (T) -> String, onPick: (T) -> Unit, onDone: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { option ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .selectable(selected = option == picked, role = Role.RadioButton) {
+                                onPick(option)
+                                onDone()
+                            }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = option == picked, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(label(option))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
+}
+
 /**
- * Notifications: a push that says only "wake up", from a UnifiedPush
- * distributor app; the app then fetches and decrypts what's new itself.
+ * Notifications: a push that says only "wake up", through Google's service
+ * or a UnifiedPush app; the app then fetches and decrypts what's new itself.
  */
 @Composable
 private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
@@ -487,19 +493,28 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
     var enabled by remember { mutableStateOf(Push.isEnabled(context)) }
     var previews by remember { mutableStateOf(Push.showsPreviews(context)) }
     var allowed by remember { mutableStateOf(Notifier.allowed(context)) }
-    var distributor by remember { mutableStateOf(Push.distributorName(context)) }
+    var services by remember { mutableStateOf(Push.services(context)) }
+    var service by remember { mutableStateOf(Push.likelyService(context)) }
+    var pickService by remember { mutableStateOf(false) }
+    val google = services.firstOrNull { Push.isGoogle(context, it) }
+    val throughGoogle = service != null && service == google
+    val name = service?.let { Push.nameOf(context, it) }
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         allowed = Notifier.allowed(context)
     }
     // Back from Android's settings or a distributor app: look again.
     LifecycleResumeEffect(Unit) {
         allowed = Notifier.allowed(context)
-        distributor = Push.distributorName(context)
+        services = Push.services(context)
+        service = Push.likelyService(context)
         onPauseOrDispose { }
     }
-    LaunchedEffect(status) { distributor = Push.distributorName(context) }
+    LaunchedEffect(status) { service = Push.likelyService(context) }
     fun retry() {
         context.findActivity()?.let { Push.start(it) }
+    }
+    fun use(picked: String) {
+        context.findActivity()?.let { Push.use(it, picked) }
     }
 
     KitCard {
@@ -526,12 +541,29 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
                 ActionRow("Allow in Android settings") { runCatching { context.startActivity(Notifier.settingsIntent(context)) } }
             }
             when (status) {
-                Push.Status.On -> KitRow("Delivery", hint = distributor?.let { "Through $it" }) { KitValueText("Instant") }
+                Push.Status.On -> {
+                    val choice = services.size > 1
+                    KitRow(
+                        "Delivery",
+                        hint = name?.let { "Through $it" },
+                        modifier = if (choice) Modifier.clickable(role = Role.Button) { pickService = true } else Modifier,
+                    ) {
+                        KitValueText("Instant")
+                        if (choice) KitChevron()
+                    }
+                }
                 Push.Status.Connecting -> ListItem(
                     headlineContent = { Text("Connecting…") },
                     leadingContent = { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) },
                 )
-                Push.Status.NoDistributor -> {
+                Push.Status.NoDistributor -> if (google != null) {
+                    HelperCard(
+                        title = "Instant notifications",
+                        text = "Google's service on this phone can wake Qchat when something arrives. " +
+                            "It sees that a message or a call came, never what it says or whom it's from.",
+                    )
+                    ActionRow("Use Google's service") { use(google) }
+                } else {
                     HelperCard(
                         title = "Instant notifications without Google",
                         text = "Qchat is woken by a UnifiedPush app, which keeps one connection open for all your apps. " +
@@ -545,13 +577,17 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
                         headlineContent = { Text("Not connected") },
                         supportingContent = {
                             Text(
-                                distributor?.let { "$it or the server didn't take the registration. Check that $it is set up, then try again." }
-                                    ?: "The push app or the server didn't take the registration.",
+                                when {
+                                    throughGoogle -> "Google's service or the server didn't answer. Qchat keeps trying by itself."
+                                    name != null -> "$name or the server didn't take the registration. Check that $name is set up, then try again."
+                                    else -> "The push app or the server didn't take the registration."
+                                },
                             )
                         },
                         leadingContent = { Icon(Glyphs.Warning, contentDescription = null, tint = Color(0xFFE5940B)) },
                     )
                     ActionRow("Try again") { retry() }
+                    if (services.size > 1) ActionRow("Choose who delivers") { pickService = true }
                 }
                 Push.Status.Off -> Unit
             }
@@ -571,8 +607,13 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
     }
     KitFoot(
         "A push carries nothing readable. This phone fetches and decrypts new messages itself. To wake the right phones, " +
-            "the server learns who you chat with, and the push app sees only that a push came; with notifications off, neither does.",
+            "the server learns who you chat with, and ${if (throughGoogle) "Google's service" else "the push app"} sees only that a message or a call came; " +
+            "with notifications off, neither does." +
+            if (services == listOf(google)) " Rather not use Google? Install a UnifiedPush app such as ntfy, then choose it here under Delivery." else "",
     )
+    if (pickService) {
+        PickOne("Delivered by", services, service, { Push.nameOf(context, it) }, onPick = ::use) { pickService = false }
+    }
 }
 
 /** An explanation that stands apart from the settings around it. */

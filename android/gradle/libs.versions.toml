@@ -19,6 +19,10 @@ camerax = "1.4.1"
 unifiedpush = "3.0.10"
 # The version unifiedpush asks for.
 tink = "1.17.0"
+# UnifiedPush through the phone's own Google Play services. No Google library,
+# account or key in it. Each upgrade: does it still run with our Kotlin and
+# coroutines? It asks for newer ones, which are left out.
+unifiedpushGoogle = "3.1.0"
 work = "2.10.0"
 # Transformer re-encodes videos before they're sent; ExoPlayer plays them.
 media3 = "1.5.1"
@@ -50,6 +54,7 @@ androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycl
 androidx-camera-video = { group = "androidx.camera", name = "camera-video", version.ref = "camerax" }
 androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
 unifiedpush-connector = { group = "org.unifiedpush.android", name = "connector", version.ref = "unifiedpush" }
+unifiedpush-google = { group = "org.unifiedpush.android", name = "embedded-fcm-distributor", version.ref = "unifiedpushGoogle" }
 tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tink" }
 androidx-work-runtime = { group = "androidx.work", name = "work-runtime", version.ref = "work" }
 androidx-media3-transformer = { group = "androidx.media3", name = "media3-transformer", version.ref = "media3" }

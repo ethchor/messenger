@@ -80,8 +80,9 @@
         <service
             android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService"
             tools:node="remove" />
-        <!-- Pushes from the UnifiedPush distributor. They carry nothing but
-             "wake up"; the app fetches and decrypts what's new. -->
+        <!-- Pushes from the UnifiedPush distributor, an app or Google Play
+             services. They carry nothing but "wake up"; the app fetches and
+             decrypts what's new. -->
         <service
             android:name=".push.MessengerPushService"
             android:exported="false">

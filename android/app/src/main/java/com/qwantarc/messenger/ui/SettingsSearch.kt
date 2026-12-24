@@ -63,7 +63,7 @@ internal class SettingsEntry(
             SettingsEntry("Theme", SettingsArea.Look, SettingsPlace.Look, "dark light night day mode"),
             SettingsEntry("Ink", SettingsArea.Look, SettingsPlace.Look, "colour color bubbles accent"),
             SettingsEntry("Chat paper", SettingsArea.Look, SettingsPlace.Look, "wallpaper background pattern"),
-            SettingsEntry("Notifications", SettingsArea.Notifications, SettingsPlace.Notifications, "alerts push sounds"),
+            SettingsEntry("Notifications", SettingsArea.Notifications, SettingsPlace.Notifications, "alerts push sounds delivery google ntfy unifiedpush"),
             SettingsEntry("Show names and messages", SettingsArea.Notifications, SettingsPlace.Notifications, "preview lock screen content hide"),
             SettingsEntry("Keywords", SettingsArea.Notifications, SettingsPlace.Keywords, "mentions words alert groups"),
             SettingsEntry("Privacy", SettingsArea.Privacy, SettingsPlace.Privacy),
