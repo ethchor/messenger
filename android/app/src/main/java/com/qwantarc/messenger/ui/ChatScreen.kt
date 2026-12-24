@@ -343,7 +343,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         Column(
             Modifier.fillMaxWidth()
                 // 6 of the 16 under the header are its own.
-                .headerBlur(page, sheet, below = 10.dp) { listState.movedPastEnd }
+                .headerBlur(page, sheet, below = 10.dp) { listState.moved }
                 // With the status bar: the messages go up under that too.
                 .onSizeChanged { headerHeight = it.height }
                 .statusBarsPadding(),
