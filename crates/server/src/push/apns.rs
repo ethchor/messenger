@@ -168,7 +168,7 @@ mod tests {
         .is_err());
         assert_eq!(hex(&[0x0a, 0xff]), "0aff");
 
-        let wake = apns.shape(Push::Wake, false);
+        let wake = apns.shape(Push::Wake { turn: 0 }, false);
         assert_eq!((wake.topic.as_str(), wake.push_type, wake.lifetime), ("com.qwantarc.messenger", "alert", EXPIRY));
         assert_eq!(wake.body["aps"]["alert"]["body"], "New message");
         assert!(wake.body["aps"].get("interruption-level").is_none());
