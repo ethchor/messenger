@@ -115,6 +115,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - **Preparing** strips metadata: photos re-encoded to JPEG (2048 px, no EXIF), videos re-encoded at 720p. Android's videos go through Media3 and then `Mp4Scrubber`, which blanks `udta`, `meta` and `uuid` boxes and creation times in place.
 - **Showing:** a grid of photos and videos in the bubble ("+N" after four), voice messages with a waveform and seeking, files with name and size; a full-screen viewer with zoom, video and sharing (and Save on the Mac). Photos and voice messages are fetched as they arrive, videos and files on a tap.
 - **Sending** runs in the background: `sendPending` after sending, at launch and when a sync reports unsent files, with background time on iPhone and a WorkManager job on Android.
+- On iPhone, the lock screen and what the app switcher shows have a window of their own (`CoverWindow` in `AppLock.swift`), over the app's and under a call's: sheets open above the page, so a cover on the page leaves them in sight and in reach.
 - On Android, the phone's own pickers are registered on `MainActivity` and their answers go to the view model, which keeps each chat's tray: with app lock set to "immediately", the lock screen replaces the chat screen while a picker is open.
 
 ## Next, in order
