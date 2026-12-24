@@ -20,8 +20,8 @@ use clap::{Parser, Subcommand};
 use messenger_core::{
     is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
     ConversationSummary, GroupPicture, LaterMessage, LaterProblem, LinkDraft, LocationFix, MessageStatus, MessageView,
-    NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, PrivacySettings, PushTarget, Reminder, ReminderKind,
-    SavedMessage, SendOptions,
+    NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission, PrivacySettings, PushTarget, Reminder,
+    ReminderKind, RulesView, SavedMessage, SendOptions,
 };
 
 #[derive(Debug, Parser)]
@@ -112,6 +112,13 @@ enum Command {
     Add { conversation: String, members: Vec<String> },
     /// Remove someone from a group.
     Remove { conversation: String, member: String },
+    /// Say who leads a group, and what's left to them.
+    Rules { conversation: String },
+    /// Make someone an admin of a group, or not any more.
+    Admin { conversation: String, member: String, state: Toggle },
+    /// Say who may do something in a group. The first thing you leave to
+    /// admins makes you one.
+    Allow { conversation: String, what: Doing, who: Whom },
     /// Leave a conversation.
     Leave { conversation: String },
     /// Tell the others you're typing (or stopped).
@@ -474,6 +481,21 @@ enum Toggle {
     Off,
 }
 
+/// Something a group can leave to its admins.
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum Doing {
+    /// Adding people.
+    Add,
+    /// Changing its name, colour and picture.
+    Edit,
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum Whom {
+    Everyone,
+    Admins,
+}
+
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 enum About {
     All,
@@ -604,8 +626,28 @@ fn main() -> Result<()> {
             client.remove_member(&id, &member)?;
             println!("Removing {member}");
         }
+        Command::Rules { conversation } => {
+            let id = resolve(&client, &conversation)?;
+            print_rules(&client.chat_rules(&id)?);
+        }
+        Command::Admin { conversation, member, state } => {
+            let id = resolve(&client, &conversation)?;
+            client.set_admin(&id, &member, state.on())?;
+            println!("{} {member} an admin", if state.on() { "Making" } else { "No longer making" });
+        }
+        Command::Allow { conversation, what, who } => {
+            let id = resolve(&client, &conversation)?;
+            let what = match what {
+                Doing::Add => Permission::Add,
+                Doing::Edit => Permission::Edit,
+            };
+            client.set_permission(&id, what, matches!(who, Whom::Admins))?;
+        }
         Command::Leave { conversation } => {
             let id = resolve(&client, &conversation)?;
+            if client.only_admin_in()?.contains(&id) {
+                println!("You're its only admin. Everyone may change it from now on.");
+            }
             client.leave_conversation(&id)?;
             println!("Leaving; the others see it once one of them is online.");
         }
@@ -918,7 +960,9 @@ fn main() -> Result<()> {
         Command::Members { conversation } => {
             let id = resolve(&client, &conversation)?;
             for m in client.members(&id)? {
-                println!("{}{}", m.username, if m.is_me { " (you)" } else { "" });
+                let about = [(m.is_me, " (you)"), (m.is_admin, " · admin")];
+                let about: String = about.iter().filter(|(so, _)| *so).map(|(_, what)| *what).collect();
+                println!("{}{about}", m.username);
             }
         }
         Command::Safety { conversation } => {
@@ -1231,6 +1275,34 @@ fn print_conversation(c: &ConversationSummary) {
         }
     };
     println!("{}  {:<20} {kind}{unread}{waiting}{state}  {last}", &c.id[..8], c.title);
+}
+
+fn print_rules(rules: &RulesView) {
+    if rules.admins.is_empty() {
+        println!("Nobody leads it, so everyone may change it.");
+    } else {
+        println!("Led by {}{}.", rules.admins.join(", "), if rules.may_lead { " (you too)" } else { "" });
+        let who = |only_admins| if only_admins { "only admins" } else { "everyone" };
+        println!("Adding people: {}", who(rules.only_admins_add));
+        println!("Changing its name and picture: {}", who(rules.only_admins_edit));
+    }
+    if rules.needs_another_admin {
+        println!("Make someone else an admin too: if you lose your phone, nobody can change it any more.");
+    }
+    if !rules.must_update.is_empty() || !rules.must_rejoin.is_empty() {
+        println!("Before it can have admins:");
+        for m in &rules.must_update {
+            let what = match (m.connector, m.is_me) {
+                (true, _) => "the program their Claude is connected with has to be updated",
+                (_, true) => "your other devices have to be updated",
+                _ => "has to update the app on every device",
+            };
+            println!("  {}: {what}", m.username);
+        }
+        for username in &rules.must_rejoin {
+            println!("  {username}: has to be taken out, and added again");
+        }
+    }
 }
 
 fn print_later(client: &Client, m: &LaterMessage) -> Result<()> {

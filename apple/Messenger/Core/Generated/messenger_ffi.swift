@@ -739,6 +739,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func chatCheck(conversationId: String) throws  -> ChatCheck
     
     /**
+     * Who leads a group, and what's left to them. Nothing is allowed in one
+     * we're no longer in.
+     */
+    func chatRules(conversationId: String) throws  -> RulesView
+    
+    /**
      * The chats that can be picked for Claude, the latest active first. Not
      * locked ones, nor ones in vanish mode.
      */
@@ -963,6 +969,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func noteTimeZone(zone: String) throws 
     
+    /**
+     * The groups we're the only admin of, with others in them: before we
+     * leave one, or delete our account, someone else should become one. When
+     * their last admin goes, everyone may do everything again.
+     */
+    func onlyAdminIn() throws  -> [String]
+    
     func pendingRecoveryKey() throws  -> String?
     
     /**
@@ -1067,7 +1080,7 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func removeMember(conversationId: String, username: String) throws 
     
     /**
-     * Renames a group; anyone in it can.
+     * Renames a group, if its rules let us.
      */
     func renameGroup(conversationId: String, title: String) throws 
     
@@ -1160,6 +1173,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func setAbout(name: String, pronouns: String, title: String) throws 
     
+    /**
+     * Makes someone in a group an admin, or takes that away again. In a
+     * group without admins, whoever makes the first one becomes one too.
+     */
+    func setAdmin(conversationId: String, username: String, on: Bool) throws 
+    
     func setArchived(conversationId: String, archived: Bool) throws 
     
     /**
@@ -1207,8 +1226,8 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func setDraft(conversationId: String, thread: String?, text: String, replyTo: String?) throws 
     
     /**
-     * Changes a group's colour and picture, for everyone in it; anyone in
-     * it can. A photo is uploaded, so that needs the network.
+     * Changes a group's colour and picture, for everyone in it, if its rules
+     * let us. A photo is uploaded, so that needs the network.
      */
     func setGroupLook(conversationId: String, colour: String, picture: NewGroupPicture) throws 
     
@@ -1227,6 +1246,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Sets what a group notifies for, here and on our other devices.
      */
     func setNotificationLevel(conversationId: String, level: NotificationLevel) throws 
+    
+    /**
+     * Leaves something in a group to its admins, or to everyone. In a group
+     * without admins, whoever leaves the first thing to them becomes one.
+     */
+    func setPermission(conversationId: String, what: Permission, onlyAdmins: Bool) throws 
     
     /**
      * Pins a chat to the top, or unpins it; at most `max_pinned()` chats.
@@ -1661,6 +1686,20 @@ open func chatCheck(conversationId: String)throws  -> ChatCheck  {
     return try  FfiConverterTypeChatCheck_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_chat_check(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Who leads a group, and what's left to them. Nothing is allowed in one
+     * we're no longer in.
+     */
+open func chatRules(conversationId: String)throws  -> RulesView  {
+    return try  FfiConverterTypeRulesView_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_chat_rules(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),uniffiCallStatus
     )
@@ -2238,6 +2277,20 @@ open func noteTimeZone(zone: String)throws   {try rustCallWithError(FfiConverter
 }
 }
     
+    /**
+     * The groups we're the only admin of, with others in them: before we
+     * leave one, or delete our account, someone else should become one. When
+     * their last admin goes, everyone may do everything again.
+     */
+open func onlyAdminIn()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_only_admin_in(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func pendingRecoveryKey()throws  -> String?  {
     return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
@@ -2496,7 +2549,7 @@ open func removeMember(conversationId: String, username: String)throws   {try ru
 }
     
     /**
-     * Renames a group; anyone in it can.
+     * Renames a group, if its rules let us.
      */
 open func renameGroup(conversationId: String, title: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
@@ -2723,6 +2776,21 @@ open func setAbout(name: String, pronouns: String, title: String)throws   {try r
 }
 }
     
+    /**
+     * Makes someone in a group an admin, or takes that away again. In a
+     * group without admins, whoever makes the first one becomes one too.
+     */
+open func setAdmin(conversationId: String, username: String, on: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_admin(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(username),
+        FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
 open func setArchived(conversationId: String, archived: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_set_archived(
@@ -2839,8 +2907,8 @@ open func setDraft(conversationId: String, thread: String?, text: String, replyT
 }
     
     /**
-     * Changes a group's colour and picture, for everyone in it; anyone in
-     * it can. A photo is uploaded, so that needs the network.
+     * Changes a group's colour and picture, for everyone in it, if its rules
+     * let us. A photo is uploaded, so that needs the network.
      */
 open func setGroupLook(conversationId: String, colour: String, picture: NewGroupPicture)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
@@ -2896,6 +2964,21 @@ open func setNotificationLevel(conversationId: String, level: NotificationLevel)
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),
         FfiConverterTypeNotificationLevel_lower(level),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Leaves something in a group to its admins, or to everyone. In a group
+     * without admins, whoever leaves the first thing to them becomes one.
+     */
+open func setPermission(conversationId: String, what: Permission, onlyAdmins: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_permission(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterTypePermission_lower(what),
+        FfiConverterBool.lower(onlyAdmins),uniffiCallStatus
     )
 }
 }
@@ -5175,13 +5258,21 @@ public struct MemberView: Equatable, Hashable {
     public var username: String
     public var accountId: String
     public var isMe: Bool
+    /**
+     * They lead the group (`chat_rules`).
+     */
+    public var isAdmin: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(username: String, accountId: String, isMe: Bool) {
+    public init(username: String, accountId: String, isMe: Bool, 
+        /**
+         * They lead the group (`chat_rules`).
+         */isAdmin: Bool) {
         self.username = username
         self.accountId = accountId
         self.isMe = isMe
+        self.isAdmin = isAdmin
     }
 
     
@@ -5202,7 +5293,8 @@ public struct FfiConverterTypeMemberView: FfiConverterRustBuffer {
             try MemberView(
                 username: FfiConverterString.read(from: &buf), 
                 accountId: FfiConverterString.read(from: &buf), 
-                isMe: FfiConverterBool.read(from: &buf)
+                isMe: FfiConverterBool.read(from: &buf), 
+                isAdmin: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5210,6 +5302,7 @@ public struct FfiConverterTypeMemberView: FfiConverterRustBuffer {
         FfiConverterString.write(value.username, into: &buf)
         FfiConverterString.write(value.accountId, into: &buf)
         FfiConverterBool.write(value.isMe, into: &buf)
+        FfiConverterBool.write(value.isAdmin, into: &buf)
     }
 }
 
@@ -5634,6 +5727,79 @@ public func FfiConverterTypeMessagesAround_lift(_ buf: RustBuffer) throws -> Mes
 #endif
 public func FfiConverterTypeMessagesAround_lower(_ value: MessagesAround) -> RustBuffer {
     return FfiConverterTypeMessagesAround.lower(value)
+}
+
+
+/**
+ * Someone whose app has to be updated before a group can have rules.
+ */
+public struct MustUpdate: Equatable, Hashable {
+    public var username: String
+    /**
+     * It's another device of ours.
+     */
+    public var isMe: Bool
+    /**
+     * It's not one of their devices but the Claude they connected.
+     */
+    public var connector: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(username: String, 
+        /**
+         * It's another device of ours.
+         */isMe: Bool, 
+        /**
+         * It's not one of their devices but the Claude they connected.
+         */connector: Bool) {
+        self.username = username
+        self.isMe = isMe
+        self.connector = connector
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MustUpdate: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMustUpdate: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MustUpdate {
+        return
+            try MustUpdate(
+                username: FfiConverterString.read(from: &buf), 
+                isMe: FfiConverterBool.read(from: &buf), 
+                connector: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MustUpdate, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterBool.write(value.isMe, into: &buf)
+        FfiConverterBool.write(value.connector, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMustUpdate_lift(_ buf: RustBuffer) throws -> MustUpdate {
+    return try FfiConverterTypeMustUpdate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMustUpdate_lower(_ value: MustUpdate) -> RustBuffer {
+    return FfiConverterTypeMustUpdate.lower(value)
 }
 
 
@@ -6903,6 +7069,135 @@ public func FfiConverterTypeReportChoice_lift(_ buf: RustBuffer) throws -> Repor
 #endif
 public func FfiConverterTypeReportChoice_lower(_ value: ReportChoice) -> RustBuffer {
     return FfiConverterTypeReportChoice.lower(value)
+}
+
+
+/**
+ * A group's rules, and what they mean for us (docs/TEAMS.md).
+ */
+public struct RulesView: Equatable, Hashable {
+    /**
+     * Who leads the group, by username. With nobody, everyone in it may do
+     * everything.
+     */
+    public var admins: [String]
+    /**
+     * We may change its rules and take people out.
+     */
+    public var mayLead: Bool
+    public var onlyAdminsAdd: Bool
+    public var mayAdd: Bool
+    /**
+     * Its name, colour and picture.
+     */
+    public var onlyAdminsEdit: Bool
+    public var mayEdit: Bool
+    /**
+     * A group without rules: these have to update before it can have any.
+     */
+    public var mustUpdate: [MustUpdate]
+    /**
+     * And these have to be taken out first, and can then be added again: it
+     * isn't clear who they are, as when someone lost their phone and is in
+     * it twice, once with their old keys.
+     */
+    public var mustRejoin: [String]
+    /**
+     * We're its only admin, and it's big enough to need another: if we lose
+     * our phone, nobody can change it any more.
+     */
+    public var needsAnotherAdmin: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Who leads the group, by username. With nobody, everyone in it may do
+         * everything.
+         */admins: [String], 
+        /**
+         * We may change its rules and take people out.
+         */mayLead: Bool, onlyAdminsAdd: Bool, mayAdd: Bool, 
+        /**
+         * Its name, colour and picture.
+         */onlyAdminsEdit: Bool, mayEdit: Bool, 
+        /**
+         * A group without rules: these have to update before it can have any.
+         */mustUpdate: [MustUpdate], 
+        /**
+         * And these have to be taken out first, and can then be added again: it
+         * isn't clear who they are, as when someone lost their phone and is in
+         * it twice, once with their old keys.
+         */mustRejoin: [String], 
+        /**
+         * We're its only admin, and it's big enough to need another: if we lose
+         * our phone, nobody can change it any more.
+         */needsAnotherAdmin: Bool) {
+        self.admins = admins
+        self.mayLead = mayLead
+        self.onlyAdminsAdd = onlyAdminsAdd
+        self.mayAdd = mayAdd
+        self.onlyAdminsEdit = onlyAdminsEdit
+        self.mayEdit = mayEdit
+        self.mustUpdate = mustUpdate
+        self.mustRejoin = mustRejoin
+        self.needsAnotherAdmin = needsAnotherAdmin
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RulesView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRulesView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RulesView {
+        return
+            try RulesView(
+                admins: FfiConverterSequenceString.read(from: &buf), 
+                mayLead: FfiConverterBool.read(from: &buf), 
+                onlyAdminsAdd: FfiConverterBool.read(from: &buf), 
+                mayAdd: FfiConverterBool.read(from: &buf), 
+                onlyAdminsEdit: FfiConverterBool.read(from: &buf), 
+                mayEdit: FfiConverterBool.read(from: &buf), 
+                mustUpdate: FfiConverterSequenceTypeMustUpdate.read(from: &buf), 
+                mustRejoin: FfiConverterSequenceString.read(from: &buf), 
+                needsAnotherAdmin: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RulesView, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.admins, into: &buf)
+        FfiConverterBool.write(value.mayLead, into: &buf)
+        FfiConverterBool.write(value.onlyAdminsAdd, into: &buf)
+        FfiConverterBool.write(value.mayAdd, into: &buf)
+        FfiConverterBool.write(value.onlyAdminsEdit, into: &buf)
+        FfiConverterBool.write(value.mayEdit, into: &buf)
+        FfiConverterSequenceTypeMustUpdate.write(value.mustUpdate, into: &buf)
+        FfiConverterSequenceString.write(value.mustRejoin, into: &buf)
+        FfiConverterBool.write(value.needsAnotherAdmin, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRulesView_lift(_ buf: RustBuffer) throws -> RulesView {
+    return try FfiConverterTypeRulesView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRulesView_lower(_ value: RulesView) -> RustBuffer {
+    return FfiConverterTypeRulesView.lower(value)
 }
 
 
@@ -9686,6 +9981,81 @@ public func FfiConverterTypeNotificationLevel_lower(_ value: NotificationLevel) 
 
 
 /**
+ * Something a group can leave to its admins.
+ */
+
+public enum Permission: Equatable, Hashable {
+    
+    /**
+     * Adding people.
+     */
+    case add
+    /**
+     * Changing its name, colour and picture.
+     */
+    case edit
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension Permission: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePermission: FfiConverterRustBuffer {
+    typealias SwiftType = Permission
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Permission {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .add
+        
+        case 2: return .edit
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: Permission, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .add:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .edit:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermission_lift(_ buf: RustBuffer) throws -> Permission {
+    return try FfiConverterTypePermission.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePermission_lower(_ value: Permission) -> RustBuffer {
+    return FfiConverterTypePermission.lower(value)
+}
+
+
+
+/**
  * Where to push this device. Pushes carry no content; they only make the
  * app fetch.
  */
@@ -10984,6 +11354,31 @@ fileprivate struct FfiConverterSequenceTypeMessageView: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeMustUpdate: FfiConverterRustBuffer {
+    typealias SwiftType = [MustUpdate]
+
+    public static func write(_ value: [MustUpdate], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMustUpdate.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MustUpdate] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MustUpdate]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMustUpdate.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeNewAttachment: FfiConverterRustBuffer {
     typealias SwiftType = [NewAttachment]
 
@@ -11545,6 +11940,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() != 616) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_chat_rules() != 15650) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector() != 21522) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11680,6 +12078,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_note_time_zone() != 22158) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_only_admin_in() != 41085) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key() != 39315) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11740,7 +12141,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_member() != 38568) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_rename_group() != 25204) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_rename_group() != 12064) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_report() != 65025) {
@@ -11785,6 +12186,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_about() != 20282) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_admin() != 6337) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_archived() != 16237) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11809,7 +12213,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_draft() != 57028) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look() != 65472) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look() != 29028) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_icon() != 51862) {
@@ -11822,6 +12226,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level() != 65332) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_permission() != 49031) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_pinned() != 3755) {
