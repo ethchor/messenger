@@ -30,6 +30,9 @@ pub const CIPHERSUITE_ID: u16 = 0x004D;
 /// Private-use group context extension holding [`v1::GroupMeta`].
 pub const GROUP_META_EXTENSION_TYPE: u16 = 0xF5A0;
 
+/// Private-use group context extension holding [`v1::ChatRules`].
+pub const CHAT_RULES_EXTENSION_TYPE: u16 = 0xF5A1;
+
 /// MLS exporter label for the per-epoch delivery id (the group's mailbox).
 pub const DELIVERY_ID_LABEL: &str = "messenger delivery id v1";
 

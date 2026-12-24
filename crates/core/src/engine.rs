@@ -13,11 +13,11 @@
 use messenger_protocol::{
     api::{Cursor, FetchRequest, MailboxBatch, MessageKind, PostMessage},
     padding,
-    v1::{content::Body, group_meta::Kind, Content, GroupMeta, GroupPicture, MemberIdentity},
+    v1::{content::Body, group_meta::Kind, ChatRules, Content, GroupMeta, GroupPicture, MemberIdentity},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
 };
 use openmls::prelude::{
-    LeafNodeIndex, LeafNodeParameters, MlsGroup, MlsMessageIn, ProcessedMessageContent, Proposal, Sender, StagedCommit,
+    LeafNodeIndex, MlsGroup, MlsMessageIn, ProcessedMessageContent, Proposal, Sender, StagedCommit,
 };
 use openmls_traits::OpenMlsProvider;
 use prost::Message;
@@ -33,7 +33,7 @@ use crate::{
     },
     connector,
     error::mls,
-    group_pictures, keys, later,
+    group_pictures, judge, keys, later,
     location::apply_location,
     media::{self, MAX_ATTACHMENTS},
     mentions,
@@ -42,7 +42,7 @@ use crate::{
     polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
-    saved,
+    rules, saved,
     store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::SyncReport,
     Error, Result,
@@ -125,6 +125,7 @@ impl Client {
             log::warn!("adding a linked device to our chats failed, will retry: {e}");
         }
         self.ask_for_settings()?;
+        self.speak_up_everywhere()?;
         self.tend_calls()?;
         self.retry_ops()?;
         self.flush()?;
@@ -366,7 +367,7 @@ impl Client {
                 let parsed: Op = serde_json::from_str(&op.op)?;
                 // A connector sees out whoever asks to leave, as every
                 // member does. It changes nothing else about a chat.
-                if ctx.is_connector() && !matches!(parsed, Op::Leave | Op::CommitProposals) {
+                if ctx.is_connector() && !matches!(parsed, Op::Leave | Op::CommitProposals | Op::Refresh) {
                     return store::set_op_state(ctx.conn, op.id, op_state::FAILED);
                 }
                 // While we're leaving we make no commits: they would carry our
@@ -375,7 +376,8 @@ impl Client {
                     return store::set_op_state(ctx.conn, op.id, op_state::DONE);
                 }
                 // Leaving never gives up: it is proposed again in every epoch.
-                if op.attempts >= MAX_OP_ATTEMPTS && !matches!(parsed, Op::Leave) {
+                // Nor does telling what this app knows.
+                if op.attempts >= MAX_OP_ATTEMPTS && !matches!(parsed, Op::Leave | Op::Refresh) {
                     store::set_op_state(ctx.conn, op.id, op_state::FAILED)?;
                     if conv.kind == conversation_kind::CALL {
                         return Ok(());
@@ -391,87 +393,89 @@ impl Client {
                 if let Op::Leave = parsed {
                     return propose_leaving(ctx, &conv, &mut group, op.id);
                 }
-                let (commit, welcome, invitees) = match parsed {
+                let done = || store::set_op_state(ctx.conn, op.id, op_state::DONE);
+                let regardless = ctx.fault == Some(rules::BREAK_THE_RULES);
+                let mut change = group_ops::Change { regardless, ..Default::default() };
+                let mut invitees = Vec::new();
+                let new_rule;
+                match parsed {
                     Op::Add { members: wanted } => {
                         // Each device is its own member: a new device of
                         // someone already here is still new.
-                        let new: Vec<_> = wanted
-                            .into_iter()
-                            .filter(|w| !members.iter().any(|m| m.signature_key == w.device_key()))
-                            .collect();
-                        if new.is_empty() {
-                            return store::set_op_state(ctx.conn, op.id, op_state::DONE);
+                        invitees = wanted;
+                        invitees.retain(|w| !members.iter().any(|m| m.signature_key == w.device_key()));
+                        let crypto = ctx.provider.crypto_ref();
+                        if judge::has_rules(group.extensions()) {
+                            rules::leave_out(crypto, &members, &mut invitees);
                         }
-                        let key_packages = new
-                            .iter()
-                            .map(|w| {
-                                group_ops::check_key_package(
-                                    ctx.provider.crypto_ref(),
-                                    &w.key_package,
-                                    &w.account_id,
-                                    &w.username,
-                                    &w.identity_key,
-                                    w.device_key(),
-                                )
-                            })
-                            .collect::<Result<Vec<_>>>()?;
-                        let (commit, welcome, _) =
-                            group.add_members(ctx.provider, ctx.signer, &key_packages).map_err(mls)?;
-                        (commit, Some(welcome), new)
+                        if invitees.is_empty() {
+                            return done();
+                        }
+                        change.adds = invitees.iter().map(|w| w.checked(crypto)).collect::<Result<_>>()?;
                     }
                     Op::Remove { account_ids } => {
-                        let indices: Vec<_> = members
-                            .iter()
-                            .filter(|m| account_ids.contains(&m.identity.account_id))
-                            .map(|m| m.index)
-                            .collect();
-                        if indices.is_empty() {
-                            return store::set_op_state(ctx.conn, op.id, op_state::DONE);
+                        let going = members.iter().filter(|m| account_ids.contains(&m.identity.account_id));
+                        change.removes = going.map(|m| m.index).collect();
+                        if change.removes.is_empty() {
+                            return done();
                         }
-                        let (commit, _, _) = group.remove_members(ctx.provider, ctx.signer, &indices).map_err(mls)?;
-                        (commit, None, Vec::new())
                     }
                     Op::RemoveDevices { device_keys } => {
                         let own = group.own_leaf_index();
-                        let indices: Vec<_> = members
-                            .iter()
-                            .filter(|m| m.index != own && device_keys.contains(&m.signature_key))
-                            .map(|m| m.index)
-                            .collect();
-                        if indices.is_empty() {
-                            return store::set_op_state(ctx.conn, op.id, op_state::DONE);
+                        let going = members.iter().filter(|m| device_keys.contains(&m.signature_key));
+                        change.removes = going.map(|m| m.index).filter(|index| *index != own).collect();
+                        if change.removes.is_empty() {
+                            return done();
                         }
-                        let (commit, _, _) = group.remove_members(ctx.provider, ctx.signer, &indices).map_err(mls)?;
-                        (commit, None, Vec::new())
                     }
-                    Op::CommitProposals => {
-                        // Someone else may have committed them already.
-                        if !group.has_pending_proposals() {
-                            return store::set_op_state(ctx.conn, op.id, op_state::DONE);
-                        }
-                        let (commit, _, _) =
-                            group.commit_to_pending_proposals(ctx.provider, ctx.signer).map_err(mls)?;
-                        (commit, None, Vec::new())
-                    }
+                    // Someone else may have committed them already.
+                    Op::CommitProposals => {}
                     Op::Rename { .. } | Op::Look { .. } | Op::RenewPhoto { .. } => {
-                        let Some(meta) = changed_details(ctx, &conv, &group, parsed)? else {
-                            return store::set_op_state(ctx.conn, op.id, op_state::DONE);
-                        };
-                        let extensions = group_ops::group_extensions(&meta)?;
-                        let (commit, _, _) =
-                            group.update_group_context_extensions(ctx.provider, extensions, ctx.signer).map_err(mls)?;
-                        (commit, None, Vec::new())
+                        change.details = changed_details(ctx, &conv, &group, parsed)?;
+                        if change.details.is_none() {
+                            return done();
+                        }
                     }
                     Op::Rekey { epoch } => {
                         // Someone's commit changed them meanwhile.
                         if group.epoch().as_u64() != epoch {
-                            return store::set_op_state(ctx.conn, op.id, op_state::DONE);
+                            return done();
                         }
-                        let bundle =
-                            group.self_update(ctx.provider, ctx.signer, LeafNodeParameters::default()).map_err(mls)?;
-                        (bundle.into_commit(), None, Vec::new())
+                        change.renew = true;
+                    }
+                    Op::Rules { change: rule } => {
+                        // The first rules need everyone in the chat to know
+                        // them. That's those on their way out too, so they go
+                        // first; and it has to hear that we do.
+                        if !judge::has_rules(group.extensions()) {
+                            if group.has_pending_proposals() {
+                                return commit_proposals(ctx, &conv, &group, &[]);
+                            }
+                            if group_ops::is_outdated(ctx.provider, &group) {
+                                return rules::speak_up_now(ctx, &conv);
+                            }
+                        }
+                        // They may have left since.
+                        if matches!(&rule, rules::RuleChange::Admin { account_id, .. }
+                            if !members.iter().any(|m| m.identity.account_id == *account_id))
+                        {
+                            return done();
+                        }
+                        new_rule = move |known: &mut ChatRules| rule.make(known, &ctx.account.account_id);
+                        change.rules = Some(&new_rule);
+                    }
+                    Op::Refresh => {
+                        if !group_ops::is_outdated(ctx.provider, &group) {
+                            return done();
+                        }
+                        change.renew = true;
+                        // Should another change get in first.
+                        store::delay_op(ctx.conn, op.id, rules::some_time_soon(ctx, &group)?)?;
                     }
                     Op::Leave => unreachable!("handled above"),
+                };
+                let Some((commit, welcome)) = group_ops::commit(ctx.provider, ctx.signer, &mut group, change)? else {
+                    return done();
                 };
                 let commit_id = store::insert_outbox(
                     ctx.conn,
@@ -529,6 +533,8 @@ impl Client {
                 store::bump_op(ctx.conn, op.id)
             });
             match result {
+                // The chat's rules don't allow it, or not any more.
+                Err(Error::NotAllowed(why)) => self.with_tx(|ctx| turned_down(ctx, &op, &why))?,
                 // The change can't be made in this group (say, a key package
                 // that no longer validates). Drop it rather than block sync.
                 Err(Error::Mls(e)) => {
@@ -825,6 +831,36 @@ fn propose_leaving(ctx: &Ctx<'_>, conv: &ConversationRow, group: &mut MlsGroup, 
     store::bump_op(ctx.conn, op_id)
 }
 
+/// Queues seeing out those who asked to leave. During a call its members take
+/// turns, after the device with the key `asked`.
+fn commit_proposals(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGroup, asked: &[u8]) -> Result<()> {
+    if store::has_open_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)? {
+        return Ok(());
+    }
+    let op = store::insert_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)?;
+    if conv.kind == conversation_kind::CALL {
+        store::delay_op(ctx.conn, op, calls::our_turn(ctx, group, asked))?;
+    }
+    Ok(())
+}
+
+/// A chat's rules don't allow a change of ours: it's dropped, and if it's one
+/// we asked for ourselves the chat says so.
+fn turned_down(ctx: &Ctx<'_>, op: &store::OpRow, why: &str) -> Result<()> {
+    log::warn!("dropping a change the chat's rules don't allow: {why}");
+    store::set_op_state(ctx.conn, op.id, op_state::FAILED)?;
+    let by_us = match serde_json::from_str(&op.op)? {
+        // Our own new device, or Claude, comes in by itself.
+        Op::Add { members } => members.iter().any(|m| m.account_id != ctx.account.account_id),
+        Op::Remove { .. } | Op::Rename { .. } | Op::Look { .. } | Op::Rules { .. } => true,
+        _ => false,
+    };
+    if by_us {
+        system_message(ctx, &op.conversation_id, None, &format!("That didn’t work: {why}"), None)?;
+    }
+    Ok(())
+}
+
 /// Members a commit removes because they asked to leave (self-removal
 /// proposals), as opposed to being removed by someone else.
 fn leavers(group: &MlsGroup, staged: &StagedCommit) -> Vec<String> {
@@ -979,6 +1015,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     }
     // Every device in it must be vouched for by its account key.
     group_ops::check_members(&group)?;
+    judge::check_chat(&group).map_err(|why| Error::Mls(format!("a chat against its own rules: {why}")))?;
     let meta = group_ops::group_meta(&group);
     let members = group_ops::members(&group);
     let people = group_ops::people(&group);
@@ -1030,6 +1067,9 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     if conv.kind == conversation_kind::GROUP {
         group_pictures::keep(conn, &id, &meta)?;
     }
+    rules::keep(conn, &id, &group)?;
+    // The keys we were added with may be from before an update.
+    rules::speak_up(ctx, &conv)?;
     note_peer_key(ctx, &conv, &group)?;
     // A connector is where one of our devices put it, and says nothing.
     if ctx.is_connector() {
@@ -1119,7 +1159,8 @@ fn process_envelope(
         let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
         let processed = group.process_message(ctx.provider, protocol)?;
         let sender = keys::identity_of(processed.credential());
-        let sender_key = match processed.sender() {
+        let sent_by = processed.sender().clone();
+        let sender_key = match &sent_by {
             Sender::Member(index) => group.member_at(*index).map(|m| m.signature_key).unwrap_or_default(),
             _ => Vec::new(),
         };
@@ -1130,6 +1171,8 @@ fn process_envelope(
                 Ok((Step::Continue, effects))
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
+                judge::check(&group, &sent_by, &staged)
+                    .map_err(|why| Error::Mls(format!("a change against the chat's rules: {why}")))?;
                 // A commit from someone else won this epoch; ours (if any) lost.
                 if let Some(row) = store::pending_commit_row(ctx.conn, &conv.id)? {
                     group.clear_pending_commit(ctx.provider.storage())?;
@@ -1195,21 +1238,13 @@ fn process_envelope(
                 // The only proposals we act on: members asking to leave. Any
                 // of us commits them; storing them holds back our own
                 // messages until that commit lands, which is immediate.
-                let members = group_ops::members(&group);
-                let self_removal = match (queued.proposal(), queued.sender()) {
-                    (Proposal::Remove(remove), Sender::Member(index)) => {
-                        same_account(&members, *index, remove.removed())
-                    }
+                let wants_out = match (queued.proposal(), queued.sender()) {
+                    (Proposal::Remove(remove), Sender::Member(asks)) => judge::keeps(&group, *asks, remove.removed()),
                     _ => false,
                 };
-                if self_removal {
+                if wants_out {
                     group.store_pending_proposal(ctx.provider.storage(), *queued)?;
-                    if !store::has_open_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)? {
-                        let op = store::insert_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)?;
-                        if conv.kind == conversation_kind::CALL {
-                            store::delay_op(ctx.conn, op, calls::our_turn(ctx, &group, &sender_key))?;
-                        }
-                    }
+                    commit_proposals(ctx, conv, &group, &sender_key)?;
                 }
                 Ok((Step::Continue, Effects::default()))
             }
@@ -1296,6 +1331,7 @@ fn enter_new_epoch(
             system_message(ctx, &conv.id, actor, &format!("{who} {what}"), position)?;
         }
     }
+    let old_rules = rules::keep(ctx.conn, &conv.id, group)?;
     note_peer_key(ctx, conv, group)?;
     // Our leave proposal (if any) didn't make it into this epoch; it is
     // proposed again in the new one.
@@ -1320,6 +1356,9 @@ fn enter_new_epoch(
     }
     if !gone.is_empty() && conv.kind != conversation_kind::DEVICES {
         system_message(ctx, &conv.id, None, &format!("{} left", mark_all(&gone)), position)?;
+    }
+    for what in rules::news(ctx, &old_rules.known, group, (&who, actor)) {
+        system_message(ctx, &conv.id, actor, &what, position)?;
     }
     if ended {
         store::touch_conversation(ctx.conn, &conv.id, 0)?;
@@ -1723,7 +1762,7 @@ pub(crate) fn note_peer_key(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGr
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use messenger_protocol::{
         api::Envelope,
         auth::device_certificate_payload,
@@ -1735,14 +1774,20 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::{client::Account, provider::Provider, sync::device_group};
+    use crate::{
+        client::{make_chat, Account},
+        provider::Provider,
+        sync::device_group,
+    };
 
     /// A device without a server: the tests hand over what it would post.
-    struct Device {
-        conn: Connection,
-        crypto: CryptoProvider,
-        signer: SignatureKeyPair,
-        account: Account,
+    pub(crate) struct Device {
+        pub conn: Connection,
+        pub crypto: CryptoProvider,
+        pub signer: SignatureKeyPair,
+        pub account: Account,
+        /// Its app knows chat rules.
+        pub knows_rules: bool,
         _dir: TempDir,
     }
 
@@ -1759,23 +1804,29 @@ mod tests {
                 crypto: CryptoProvider::new().unwrap(),
                 signer,
                 account: Account { account_id, username: username.into(), intro_inbox: vec![0; 32], device },
+                knows_rules: false,
                 _dir: dir,
             }
         }
 
         /// An account's first device, which signs with the account key. Two
         /// made with one id are two people saying they're the same one.
-        fn first(account: u8, username: &str) -> Self {
+        pub fn first(account: u8, username: &str) -> Self {
             Self::new(vec![account; 16], username, keys::new_signer().unwrap(), None)
         }
 
+        /// The same with an app that knows chat rules.
+        pub fn knowing_rules(self) -> Self {
+            Self { knows_rules: true, ..self }
+        }
+
         /// A device that says it's linked to `self`, vouched for by `voucher`.
-        fn linked_by(&self, voucher: &SignatureKeyPair) -> Self {
+        pub fn linked_by(&self, voucher: &SignatureKeyPair) -> Self {
             self.let_in(voucher, |_| vec![7; 16])
         }
 
         /// A connector that says it's `self`'s, vouched for by `voucher`.
-        fn connector_by(&self, voucher: &SignatureKeyPair) -> Self {
+        pub fn connector_by(&self, voucher: &SignatureKeyPair) -> Self {
             self.let_in(voucher, keys::connector_id)
         }
 
@@ -1793,8 +1844,8 @@ mod tests {
             Self::new(self.account.account_id.clone(), &self.account.username, signer, Some(device))
         }
 
-        fn with<T>(&self, f: impl FnOnce(&Ctx<'_>) -> Result<T>) -> Result<T> {
-            let provider = Provider::new(&self.crypto, &self.conn);
+        pub fn with<T>(&self, f: impl FnOnce(&Ctx<'_>) -> Result<T>) -> Result<T> {
+            let provider = Provider::new(&self.crypto, &self.conn).saying(self.knows_rules);
             f(&Ctx {
                 conn: &self.conn,
                 provider: &provider,
@@ -1805,7 +1856,17 @@ mod tests {
             })
         }
 
-        fn key_package(&self) -> KeyPackage {
+        /// A key package no other app has looked at.
+        pub fn any_key_package(&self) -> KeyPackage {
+            let Account { account_id, username, device, .. } = &self.account;
+            self.with(|ctx| {
+                let credential = keys::credential(account_id, username, ctx.signer, device.as_ref());
+                keys::key_package(ctx.provider, ctx.signer, &credential, false)
+            })
+            .unwrap()
+        }
+
+        pub fn key_package(&self) -> KeyPackage {
             let Account { account_id, username, device, .. } = &self.account;
             let account_key = device.as_ref().map_or(self.signer.public(), |d| &d.account_key);
             self.with(|ctx| {
@@ -1823,7 +1884,7 @@ mod tests {
                 let Account { account_id, username, device, .. } = ctx.account;
                 let credential = keys::credential(account_id, username, ctx.signer, device.as_ref());
                 let made = KeyPackage::builder()
-                    .leaf_node_capabilities(keys::capabilities())
+                    .leaf_node_capabilities(keys::capabilities(ctx.provider.knows_rules()))
                     .key_package_lifetime(Lifetime::new(seconds))
                     .build(keys::CIPHERSUITE, ctx.provider, ctx.signer, credential)
                     .map_err(mls)?;
@@ -1860,12 +1921,61 @@ mod tests {
             .unwrap()
         }
 
-        fn join(&self, welcome: &[u8]) -> Result<Vec<u8>> {
+        /// Makes a chat that only this device is in yet.
+        pub fn make(&self, kind: Kind) -> Vec<u8> {
+            let meta = GroupMeta { kind: kind as i32, title: "Trip".into(), ..GroupMeta::default() };
+            self.with(|ctx| make_chat(ctx, &meta, None)).unwrap()
+        }
+
+        /// Makes a change as its app would, which will be message `seq` of the
+        /// chat. This device reads it with everyone else. Returns the
+        /// commit, and the invitation for whoever comes in with it, or `None`
+        /// if there's nothing to change.
+        pub fn change(
+            &self,
+            chat: &[u8],
+            seq: u64,
+            change: group_ops::Change<'_>,
+        ) -> Result<Option<(Vec<u8>, Vec<u8>)>> {
+            let bytes = |message: openmls::prelude::MlsMessageOut| message.tls_serialize_detached().map_err(mls);
+            self.with(|ctx| {
+                savepoint(ctx.conn, |conn| {
+                    let conv = store::conversation(conn, chat)?.expect("a chat we're in");
+                    let mut group = group_ops::load_group(ctx.provider, chat)?;
+                    let made = group_ops::commit(ctx.provider, ctx.signer, &mut group, change)?;
+                    let Some((commit, welcome)) = made else { return Ok(None) };
+                    let commit = bytes(commit)?;
+                    let row = OutboxRow {
+                        id: 0,
+                        conversation_id: chat.to_vec(),
+                        kind: MessageKind::Commit.as_i64(),
+                        state: outbox_state::ACCEPTED,
+                        mailbox: Some(conv.mailbox),
+                        client_msg_id: vec![seq as u8; 16],
+                        prev_commit_seq: None,
+                        payload: Some(commit.clone()),
+                        plaintext: None,
+                        content_id: None,
+                        depends_on: None,
+                        op_id: None,
+                        epoch: Some(conv.epoch),
+                        seq: Some(seq),
+                        ephemeral: false,
+                        notify: false,
+                        ring: false,
+                    };
+                    store::insert_outbox(conn, &row)?;
+                    Ok(Some((commit, welcome.map(bytes).transpose()?.unwrap_or_default())))
+                })
+            })
+        }
+
+        pub fn join(&self, welcome: &[u8]) -> Result<Vec<u8>> {
             self.with(|ctx| savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, welcome)))
         }
 
         /// Says something in a chat, whatever its own app would allow.
-        fn say(&self, chat: &[u8], id: u8, body: Body) -> Vec<u8> {
+        pub fn say(&self, chat: &[u8], id: u8, body: Body) -> Vec<u8> {
             let content = Content { id: vec![id; CONTENT_ID_LEN], sent_at_ms: 1, body: Some(body) };
             let framed = padding::pad(&content.encode_to_vec());
             self.with(|ctx| {
@@ -1877,7 +1987,7 @@ mod tests {
         }
 
         /// Reads one message of a chat, as if fetched from the server.
-        fn read(&self, chat: &[u8], seq: u64, kind: MessageKind, payload: Vec<u8>) {
+        pub fn read(&self, chat: &[u8], seq: u64, kind: MessageKind, payload: Vec<u8>) {
             self.try_to_read(chat, seq, kind, payload).unwrap()
         }
 
@@ -1889,7 +1999,7 @@ mod tests {
             })
         }
 
-        fn number(&self, sql: &str) -> i64 {
+        pub fn number(&self, sql: &str) -> i64 {
             self.conn.query_row(sql, [], |row| row.get(0)).unwrap()
         }
     }
@@ -1906,10 +2016,9 @@ mod tests {
                 .with(|ctx| {
                     let mut meta = group_ops::group_meta(&group);
                     change(&mut meta);
-                    let extensions = group_ops::group_extensions(&meta)?;
-                    let (commit, _, _) =
-                        group.update_group_context_extensions(ctx.provider, extensions, ctx.signer).map_err(mls)?;
-                    group.merge_pending_commit(ctx.provider).map_err(mls)?;
+                    let change = group_ops::Change { details: Some(meta), ..Default::default() };
+                    let (commit, _) = group_ops::commit(ctx.provider, ctx.signer, &mut group, change)?.unwrap();
+                    group.merge_pending_commit(ctx.provider)?;
                     commit.tls_serialize_detached().map_err(mls)
                 })
                 .unwrap()

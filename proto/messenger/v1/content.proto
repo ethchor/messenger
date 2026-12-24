@@ -494,6 +494,9 @@ message MemberIdentity {
   // messenger_protocol::auth::device_certificate_payload for this device's
   // signature key.
   bytes certificate = 6;
+  // An account run by a program. Set when the account is made, on every
+  // device of it.
+  bool bot = 7;
 }
 
 // Private-use group context extension (type 0xF5A0) that every member
@@ -541,4 +544,82 @@ message GroupPicture {
   bytes photo_digest = 4;
   // Photos: when it last went up, by the clock of the device it went up from.
   int64 uploaded_at_ms = 5;
+}
+
+// Private-use group context extension (type 0xF5A1): a chat's admins, and
+// what's left to them. A chat gets it when someone first sets a rule, and from
+// then on every device in it has to know it.
+//
+// Every member holds each change to the chat against these before taking it
+// (crates/core/src/judge.rs), and they all have to come to the same answer, or
+// the chat falls apart. Apps that don't know a field let only admins change
+// it, and leave it as it is when people come and go. So that is how every
+// field added later has to work; one that needs anything else belongs in an
+// extension of its own.
+message ChatRules {
+  enum Who {
+    EVERYONE = 0;
+    // What any other number means, too.
+    ADMINS = 1;
+  }
+  // By account id; each is in the chat. With none, everyone may do everything.
+  repeated bytes admins = 1;
+  // Who may add people.
+  Who add = 2;
+  // Who may change its name, colour, picture, description and pins.
+  Who edit = 3;
+  // Who may write in it. With ADMINS it's an announcement channel, where the
+  // others can still react, vote and answer in threads.
+  Who post = 4;
+  // Who may mention @everyone.
+  Who mention_everyone = 5;
+  // A message wakes only the people it's for.
+  bool quiet = 6;
+  // How long a message stays once it has arrived. 0: for good.
+  uint32 disappear_after_s = 7;
+  // Each a Pin. As bytes, so that an app hands on whole what it doesn't know
+  // all of.
+  repeated bytes pins = 8;
+  string description = 9;
+  // A JoinLink, as bytes for the same reason. Empty for none.
+  bytes join_link = 10;
+  // A channel: its space, by group id.
+  bytes space = 11;
+  // Bots are for admins to add, even where everyone may add people.
+  bool admins_add_bots = 12;
+  // Who may start a call.
+  Who start_calls = 13;
+  // A call shows in the chat, and rings nobody.
+  bool quiet_calls = 14;
+  // A channel: who's in it without being in its space, by account id.
+  repeated bytes guests = 15;
+  // Whom an admin took out, by account id: they can't come back by the chat's
+  // link alone.
+  repeated bytes removed = 16;
+  // Who may hand someone new the messages from before.
+  Who share_history = 17;
+}
+
+// A message kept at the top of its chat, with enough of it to show to someone
+// who came later and doesn't have it.
+message Pin {
+  // The message, by its content id, and who wrote it, by username.
+  bytes target = 1;
+  string sender = 2;
+  uint64 sent_at_ms = 3;
+  string text = 4;
+  // When the chat's timer takes the message. 0: it stays.
+  uint64 until_ms = 5;
+}
+
+// A link to a chat, for people to ask to be let in with.
+message JoinLink {
+  bytes secret = 1;
+  // The private half of the key that requests are sealed to.
+  bytes request_key = 2;
+  // Anyone in the chat may let in whoever asks; without this, only those who
+  // may add people. Not for those on the chat's `removed` list.
+  bool open = 3;
+  // When it ends.
+  uint64 until_ms = 4;
 }

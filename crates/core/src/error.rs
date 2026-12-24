@@ -15,6 +15,9 @@ pub enum Error {
     NoKeyPackages(String),
     #[error("{0}")]
     InvalidInput(String),
+    /// A chat's rules don't let us do this.
+    #[error("{0}")]
+    NotAllowed(String),
     #[error("conversation not found")]
     ConversationNotFound,
     #[error("you are no longer a member of this conversation")]

@@ -27,8 +27,9 @@ use sha2::{Digest, Sha256};
 use crate::{
     chats::MAX_PICK_BYTES,
     client::{check_group_colour, is_one_emoji, Client, Ctx, Op},
-    mls::{self as group_ops},
+    mls::{self as group_ops, MemberInfo},
     profile::{can_be_fetched, keep_only, PHOTO_REFRESH_MS},
+    rules::{self, Act},
     store::{self, conversation_kind},
     Error, Result,
 };
@@ -67,29 +68,29 @@ pub enum NewGroupPicture {
 impl Client {
     /// Changes what a group looks like to everyone in it: its colour (one of
     /// [`GROUP_COLOURS`](crate::client::GROUP_COLOURS), or none) and its
-    /// picture. There are no admins, so anyone in it can. A photo is uploaded
-    /// first, so that needs the network.
+    /// picture, if its rules let us. A photo is uploaded first, so that needs
+    /// the network.
     pub fn set_group_look(&self, conversation_id: &str, colour: &str, picture: NewGroupPicture) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
         let colour = check_group_colour(colour)?.to_string();
-        let can_change = |conn: &Connection| -> Result<()> {
-            let conv = store::conversation(conn, &id)?.ok_or(Error::ConversationNotFound)?;
+        let can_change = |ctx: &Ctx<'_>| -> Result<()> {
+            let conv = store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
             if !conv.active {
                 return Err(Error::NotAMember);
             }
             if conv.kind != conversation_kind::GROUP {
                 return Err(Error::InvalidInput("only groups have pictures".into()));
             }
-            Ok(())
+            rules::check(ctx, &id, Act::Edit)
         };
-        can_change(&self.lock()?.conn)?;
+        self.with_tx(can_change)?;
         let picture = match picture {
             NewGroupPicture::Same => None,
             // One that says nothing: there is none any more.
             new => Some(self.new_group_picture(&new)?.unwrap_or_default().encode_to_vec()),
         };
         self.with_tx(|ctx| {
-            can_change(ctx.conn)?;
+            can_change(ctx)?;
             store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Look { colour, picture })?)
         })?;
         self.settle();
@@ -182,7 +183,9 @@ fn our_turn(ctx: &Ctx<'_>) -> Result<Vec<Vec<u8>>> {
         }
         let group = group_ops::load_group(ctx.provider, &id)?;
         let members = group_ops::members(&group);
-        let turn = members.iter().filter(|m| !m.is_connector()).position(|m| m.index == group.own_leaf_index());
+        let rules = rules::of(ctx.conn, &id)?;
+        let may = |m: &&MemberInfo| !m.is_connector() && rules.allow(rules.known.edit, &m.identity.account_id);
+        let turn = members.iter().filter(may).position(|m| m.index == group.own_leaf_index());
         if turn.is_some_and(|turn| up_for >= PHOTO_REFRESH_MS + TURN_MS * turn.min(LAST_TURN) as i64) {
             ours.push(id);
         }

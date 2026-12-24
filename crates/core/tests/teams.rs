@@ -18,9 +18,10 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    AttachmentKind, BlockKind, Client, Error, GroupPicture, LaterProblem, MessageStatus, MessageView, NewAttachment,
-    NewGroupPicture, NotificationLevel, Profile, PushTarget, ReminderChanges, ReminderKind, SearchPage, SendOptions,
-    SharedKind, Status, TextBlock, TextRun, MAX_LATER, MAX_LATER_MS, MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
+    AttachmentKind, BlockKind, Client, Error, GroupPicture, LaterProblem, MessageStatus, MessageView, MustUpdate,
+    NewAttachment, NewGroupPicture, NotificationLevel, Permission, Profile, PushTarget, ReminderChanges, ReminderKind,
+    RulesView, SearchPage, SendOptions, SharedKind, Status, TextBlock, TextRun, MAX_LATER, MAX_LATER_MS,
+    MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
 };
 use messenger_protocol::{
     api::PostMessage,
@@ -29,6 +30,9 @@ use messenger_protocol::{
 use prost::Message as _;
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
+
+#[path = "teams/rules.rs"]
+mod rules;
 
 const EVERYTHING: NotificationLevel = NotificationLevel::All;
 const FOR_US: NotificationLevel = NotificationLevel::ForUs;
@@ -92,6 +96,8 @@ struct Net {
     url: String,
     relay: Relay,
     server_db: PathBuf,
+    /// The apps opened from here on know chat rules.
+    knows_rules: bool,
     dir: TempDir,
     _runtime: tokio::runtime::Runtime,
 }
@@ -126,11 +132,18 @@ impl Net {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let app = Router::new().fallback(Relay::pass).with_state(relay.clone());
         runtime.spawn(async move { axum::serve(listener, app).await });
-        Self { url, relay, server_db, dir, _runtime: runtime }
+        Self { url, relay, server_db, knows_rules: false, dir, _runtime: runtime }
+    }
+
+    /// One where everyone's app knows chat rules.
+    fn with_rules() -> Self {
+        Self { knows_rules: true, ..Self::new() }
     }
 
     fn open(&self, name: &str) -> Client {
-        Client::open(self.dir.path().join(name), &self.url).unwrap()
+        let client = Client::open(self.dir.path().join(name), &self.url).unwrap();
+        client.play_knowing_rules(self.knows_rules);
+        client
     }
 
     /// Someone new, with a phone that can be woken.

@@ -10,7 +10,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicI64, Ordering},
+        atomic::{AtomicBool, AtomicI64, Ordering},
         Arc, Mutex, MutexGuard,
     },
 };
@@ -26,6 +26,7 @@ use messenger_protocol::{
     },
     CONTENT_ID_LEN, MAX_TEXT_BYTES, RESERVED_USERNAMES,
 };
+use openmls::prelude::KeyPackage;
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_libcrux_crypto::CryptoProvider;
 use prost::Message;
@@ -45,6 +46,7 @@ use crate::{
     polls,
     previews::{self, NewPreview},
     provider::Provider,
+    rules::{self, Act, RuleChange},
     saved,
     store::{self, conversation_kind, message_status, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::{AccountInfo, Invite, PrivacySettings, Registration},
@@ -66,6 +68,10 @@ pub(crate) mod meta_key {
     pub const SERVER_URL: &str = "server_url";
     pub const INTRO_CURSOR: &str = "intro_cursor";
     pub const KP_CHECKED_AT: &str = "kp_checked_at";
+    /// The key packages on the server say that we know chat rules.
+    pub const KP_SAY_RULES: &str = "kp_say_rules";
+    /// And so do our leaves in chats, or it's queued (see rules.rs).
+    pub const SAID_IT_KNOWS_RULES: &str = "said_it_knows_rules";
     pub const LAST_RESORT_AT: &str = "last_resort_at";
     /// Recovery key kept until the user confirms they wrote it down.
     pub const PENDING_RECOVERY: &str = "pending_recovery";
@@ -231,6 +237,12 @@ pub(crate) enum Op {
     Rekey {
         epoch: u64,
     },
+    /// Change one of a chat's rules.
+    Rules {
+        change: RuleChange,
+    },
+    /// Tell the others what this device's app knows by now.
+    Refresh,
 }
 
 /// The colours a group can be made in.
@@ -256,6 +268,8 @@ pub(crate) fn check_group_colour(colour: &str) -> Result<&str> {
 pub(crate) const LEAVE_OP: &str = "\"Leave\"";
 /// `Op::CommitProposals` as stored in the ops table.
 pub(crate) const COMMIT_PROPOSALS_OP: &str = "\"CommitProposals\"";
+/// `Op::Refresh` as stored in the ops table.
+pub(crate) const REFRESH_OP: &str = "\"Refresh\"";
 
 /// Typing indicators: who is typing where, and when we last said we were.
 /// Kept in memory only.
@@ -290,6 +304,12 @@ impl Invitee {
             &self.device_key
         }
     }
+
+    /// Its key package, if it's really this device's.
+    pub fn checked(&self, crypto: &CryptoProvider) -> Result<KeyPackage> {
+        let Self { username, account_id, identity_key, key_package, .. } = self;
+        group_ops::check_key_package(crypto, key_package, account_id, username, identity_key, self.device_key())
+    }
 }
 
 pub struct Client {
@@ -310,6 +330,8 @@ pub struct Client {
     clock_ahead: AtomicI64,
     /// When this device last had everything there was; 0 before it has once.
     caught_up_at: AtomicI64,
+    /// Whether it tells chats that it knows their rules.
+    knows_rules: AtomicBool,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -355,6 +377,7 @@ impl Client {
             db_key: db_key.map(<[u8]>::to_vec),
             clock_ahead: AtomicI64::new(0),
             caught_up_at: AtomicI64::new(0),
+            knows_rules: AtomicBool::new(rules::READY || tries_rules()),
         })
     }
 
@@ -372,6 +395,17 @@ impl Client {
     #[cfg(feature = "fault-injection")]
     pub fn skip_time(&self, ms: i64) {
         self.clock_ahead.fetch_add(ms, Ordering::Relaxed);
+    }
+
+    /// Plays an app that knows chat rules, or one from before them (tests
+    /// only).
+    #[cfg(feature = "fault-injection")]
+    pub fn play_knowing_rules(&self, knows: bool) {
+        self.knows_rules.store(knows, Ordering::Relaxed);
+    }
+
+    pub(crate) fn knows_rules(&self) -> bool {
+        self.knows_rules.load(Ordering::Relaxed)
     }
 
     /// The time, for calls.
@@ -428,7 +462,7 @@ impl Client {
         let signer = signer.as_deref().ok_or(Error::NotRegistered)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = {
-            let provider = Provider::new(&self.crypto, &tx);
+            let provider = Provider::new(&self.crypto, &tx).saying(self.knows_rules());
             let ctx = Ctx { conn: &tx, provider: &provider, signer, account, fault: fault.as_deref(), now };
             f(&ctx)?
         };
@@ -855,26 +889,30 @@ impl Client {
 
     // ---- key packages ----
 
-    /// Keeps enough key packages on the server for others to add us.
+    /// Keeps enough key packages on the server for others to add us. They also
+    /// say what this app knows: once it knows more, new ones go before the old.
     pub(crate) fn top_up_key_packages(&self, force: bool) -> Result<()> {
         let (account, signer) = self.identity()?;
         let now = store::now_ms() as u64;
-        let (checked_at, last_resort_at) = {
+        let (checked_at, last_resort_at, say_rules) = {
             let state = self.lock()?;
             (
                 store::meta_get_u64(&state.conn, meta_key::KP_CHECKED_AT)?,
                 store::meta_get_u64(&state.conn, meta_key::LAST_RESORT_AT)?,
+                store::meta_get_bool(&state.conn, meta_key::KP_SAY_RULES, false)?,
             )
         };
-        if !force && now.saturating_sub(checked_at) < 6 * 3600 * 1000 {
+        let outdated = self.knows_rules() && !say_rules;
+        if !force && !outdated && now.saturating_sub(checked_at) < 6 * 3600 * 1000 {
             return Ok(());
         }
         let sign = |payload: &[u8]| keys::sign(&signer, payload);
         let request_signer =
             RequestSigner { account_id: &account.account_id, device_id: account.device_id(), sign: &sign };
         let count = self.api.key_package_count(&request_signer)?;
-        let refresh_last_resort = !count.has_last_resort || now.saturating_sub(last_resort_at) > 14 * 24 * 3600 * 1000;
-        let missing = keys::KEY_PACKAGE_TARGET.saturating_sub(count.count as usize);
+        let refresh_last_resort =
+            outdated || !count.has_last_resort || now.saturating_sub(last_resort_at) > 14 * 24 * 3600 * 1000;
+        let missing = keys::KEY_PACKAGE_TARGET.saturating_sub(if outdated { 0 } else { count.count as usize });
         if count.count >= keys::KEY_PACKAGE_LOW_WATER && !refresh_last_resort {
             self.with_tx(|ctx| store::meta_set_u64(ctx.conn, meta_key::KP_CHECKED_AT, now))?;
             return Ok(());
@@ -893,6 +931,9 @@ impl Client {
             store::meta_set_u64(ctx.conn, meta_key::KP_CHECKED_AT, now)?;
             if refresh_last_resort {
                 store::meta_set_u64(ctx.conn, meta_key::LAST_RESORT_AT, now)?;
+            }
+            if outdated {
+                store::meta_set_bool(ctx.conn, meta_key::KP_SAY_RULES, true)?;
             }
             Ok(())
         })
@@ -932,22 +973,16 @@ impl Client {
         current
             .into_iter()
             .map(|(device, key_package)| {
-                group_ops::check_key_package(
-                    &self.crypto,
-                    &key_package,
-                    &entry.account_id,
-                    &entry.username,
-                    &entry.identity_key,
-                    &device.device_key,
-                )?;
-                Ok(Invitee {
+                let invitee = Invitee {
                     username: entry.username.clone(),
                     account_id: entry.account_id.clone(),
                     identity_key: entry.identity_key.clone(),
                     intro_inbox: device.intro_inbox,
                     key_package,
                     device_key: device.device_key,
-                })
+                };
+                invitee.checked(&self.crypto)?;
+                Ok(invitee)
             })
             .collect()
     }
@@ -1095,8 +1130,8 @@ impl Client {
         Ok(hex::encode(id))
     }
 
-    /// Renames a group. Everyone in it sees the new name once the change
-    /// is committed; there are no admins, so anyone in it can.
+    /// Renames a group, if its rules let us. Everyone in it sees the new name
+    /// once the change is committed.
     pub fn rename_group(&self, conversation_id: &str, title: &str) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
         let title = check_group_title(title)?.to_string();
@@ -1108,6 +1143,7 @@ impl Client {
             if conv.kind != conversation_kind::GROUP {
                 return Err(Error::InvalidInput("only groups have names".into()));
             }
+            rules::check(ctx, &id, Act::Edit)?;
             store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Rename { title })?)?;
             Ok(())
         })?;
@@ -1123,42 +1159,7 @@ impl Client {
         invitees: Vec<Invitee>,
     ) -> Result<Vec<u8>> {
         self.with_tx(|ctx| {
-            let group = group_ops::create_group(
-                ctx.provider,
-                ctx.signer,
-                &ctx.account.account_id,
-                &ctx.account.username,
-                ctx.account.device.as_ref(),
-                &meta,
-            )?;
-            let now = store::now_ms();
-            let id = group.group_id().as_slice().to_vec();
-            store::insert_conversation(
-                ctx.conn,
-                &ConversationRow {
-                    id: id.clone(),
-                    kind: match meta.kind() {
-                        Kind::Direct => conversation_kind::DIRECT,
-                        Kind::Devices => conversation_kind::DEVICES,
-                        _ => conversation_kind::GROUP,
-                    },
-                    title: meta.title.clone(),
-                    peer_username: peer.map(str::to_string),
-                    mailbox: group_ops::delivery_id(ctx.provider, &group)?,
-                    cursor: 0,
-                    prev_commit_seq: None,
-                    epoch: group.epoch().as_u64(),
-                    member_count: 1,
-                    active: true,
-                    unread: 0,
-                    created_at: now,
-                    updated_at: now,
-                },
-            )?;
-            if !meta.colour.is_empty() {
-                store::set_conversation_meta(ctx.conn, &id, &meta.title, &meta.colour)?;
-            }
-            group_pictures::keep(ctx.conn, &id, &meta)?;
+            let id = make_chat(ctx, &meta, peer)?;
             if !invitees.is_empty() {
                 store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Add { members: invitees })?)?;
             }
@@ -1172,6 +1173,8 @@ impl Client {
         if conv.kind == conversation_kind::DIRECT {
             return Err(Error::InvalidInput("start a group to chat with more people".into()));
         }
+        // Before anyone's keys are taken from the server for nothing.
+        self.with_tx(|ctx| rules::check(ctx, &id, Act::Add))?;
         let mut invitees = Vec::new();
         for name in dedupe_usernames(usernames)? {
             invitees.extend(self.invitees(&name)?);
@@ -1179,6 +1182,7 @@ impl Client {
         if invitees.is_empty() {
             return Ok(());
         }
+        self.with_tx(|ctx| rules::can_come(ctx, &id, &invitees))?;
         self.with_tx(|ctx| {
             store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Add { members: invitees })?)?;
             Ok(())
@@ -1206,6 +1210,7 @@ impl Client {
             if member.identity.account_id == ctx.account.account_id {
                 return queue_leave(ctx, &conv);
             }
+            rules::check(ctx, &id, Act::Remove)?;
             let op = Op::Remove { account_ids: vec![member.identity.account_id] };
             store::insert_op(ctx.conn, &id, &serde_json::to_string(&op)?)?;
             Ok(())
@@ -1452,6 +1457,12 @@ impl Client {
     }
 }
 
+/// Whether to try chat rules out before this app is ready for them (tests
+/// only).
+fn tries_rules() -> bool {
+    cfg!(feature = "fault-injection") && std::env::var_os("MESSENGER_RULES").is_some()
+}
+
 fn load_account(conn: &Connection, crypto: &CryptoProvider) -> Result<(Option<Account>, Option<SignatureKeyPair>)> {
     let Some(account_id) = store::meta_get(conn, meta_key::ACCOUNT_ID)? else {
         return Ok((None, None));
@@ -1501,6 +1512,47 @@ pub(crate) fn active_conversation(conn: &Connection, id: &[u8]) -> Result<Conver
         return Err(Error::NotAMember);
     }
     Ok(conv)
+}
+
+/// Makes a chat with only this device in it.
+pub(crate) fn make_chat(ctx: &Ctx<'_>, meta: &GroupMeta, peer: Option<&str>) -> Result<Vec<u8>> {
+    let group = group_ops::create_group(
+        ctx.provider,
+        ctx.signer,
+        &ctx.account.account_id,
+        &ctx.account.username,
+        ctx.account.device.as_ref(),
+        meta,
+    )?;
+    let now = store::now_ms();
+    let id = group.group_id().as_slice().to_vec();
+    store::insert_conversation(
+        ctx.conn,
+        &ConversationRow {
+            id: id.clone(),
+            kind: match meta.kind() {
+                Kind::Direct => conversation_kind::DIRECT,
+                Kind::Devices => conversation_kind::DEVICES,
+                _ => conversation_kind::GROUP,
+            },
+            title: meta.title.clone(),
+            peer_username: peer.map(str::to_string),
+            mailbox: group_ops::delivery_id(ctx.provider, &group)?,
+            cursor: 0,
+            prev_commit_seq: None,
+            epoch: group.epoch().as_u64(),
+            member_count: 1,
+            active: true,
+            unread: 0,
+            created_at: now,
+            updated_at: now,
+        },
+    )?;
+    if !meta.colour.is_empty() {
+        store::set_conversation_meta(ctx.conn, &id, &meta.title, &meta.colour)?;
+    }
+    group_pictures::keep(ctx.conn, &id, meta)?;
+    Ok(id)
 }
 
 /// Whether we've asked to leave a conversation and are waiting for it to

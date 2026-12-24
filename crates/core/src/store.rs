@@ -582,6 +582,13 @@ const MIGRATIONS: &[&str] = &[
         words           BLOB NOT NULL          -- a hash of what it said
     ) WITHOUT ROWID;
     "#,
+    // 27: chats' rules, as they are in their groups (see rules.rs).
+    r#"
+    CREATE TABLE chat_rules (
+        conversation_id BLOB PRIMARY KEY,
+        rules           BLOB NOT NULL          -- the protocol's ChatRules
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -1090,6 +1097,7 @@ pub fn purge_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         "vanish_mode",
         "read_ahead",
         "connector_leaves",
+        "chat_rules",
     ] {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
