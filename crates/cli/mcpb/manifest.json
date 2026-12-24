@@ -41,11 +41,15 @@
     },
     {
       "name": "read_chat",
-      "description": "Reads the newest messages of a chat, oldest first, with replies, reactions, polls and the names of files. Replies inside threads aren't among them, but for those sent to the chat too: a message with a thread says how many it has, `threads` lists other threads with new replies, and read_thread reads one. `people` has what those named by username go by."
+      "description": "Reads the newest messages of a chat, oldest first, with replies, reactions, polls and the names of files. Or, with `around`, what was said before and after one message. Replies inside threads aren't among them, but for those sent to the chat too: a message with a thread says how many it has, `threads` lists other threads with new replies, and read_thread reads one. `people` has what those named by username go by."
     },
     {
       "name": "read_thread",
       "description": "Reads a thread: the message it hangs off, then its newest replies, oldest first."
+    },
+    {
+      "name": "search_messages",
+      "description": "Finds messages in all the chats Claude may see, or in one of them, the latest first. It goes by the words in a message or the names of its files, not by what they mean, and every word asked for has to be there. So ask for one or two that would be, and try others if nothing comes. Of a long message it shows the part around them. For what was said around one, use read_chat with `around`, or read_thread if it has `in_thread`."
     },
     {
       "name": "send_message",

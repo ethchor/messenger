@@ -283,6 +283,18 @@ enum Command {
         #[arg(long, default_value_t = 50)]
         limit: u32,
     },
+    /// Find messages by their words, or the starts of them. "In quotes" are
+    /// the same words in a row, and from:maya, in:design, has:photo,
+    /// before:2026-12-23 and after:yesterday narrow it down.
+    Search {
+        #[arg(required = true)]
+        words: Vec<String>,
+        /// Look only in this chat, locked or not.
+        #[arg(long)]
+        chat: Option<String>,
+        #[arg(long, default_value_t = 30)]
+        limit: u32,
+    },
     /// List the members of a conversation.
     Members { conversation: String },
     /// Show the safety number of a 1:1 chat.
@@ -773,6 +785,24 @@ fn main() -> Result<()> {
             }
             if let Some(first) = thread.first() {
                 client.mark_thread_read(&id, &first.id)?;
+            }
+        }
+        Command::Search { words, chat, limit } => {
+            let chat = chat.map(|c| resolve(&client, &c)).transpose()?;
+            let page = client.search(&words.join(" "), chat.as_deref(), None, limit)?;
+            let titles: std::collections::HashMap<String, String> =
+                client.conversations()?.into_iter().map(|c| (c.id, c.title)).collect();
+            for hit in &page.hits {
+                let title = titles.get(&hit.conversation_id).map_or("", String::as_str);
+                let thread = if hit.thread_root.is_some() { " (in a thread)" } else { "" };
+                let text: String = hit.text.iter().map(|run| run.text.as_str()).collect();
+                println!("{}  {title}{thread}  {}: {text}", &hit.message_id[..8], hit.sender);
+            }
+            match (&page.note, page.hits.is_empty(), page.next.is_some()) {
+                (Some(note), ..) => println!("{note}"),
+                (_, true, _) => println!("Nothing found."),
+                (_, _, true) => println!("There's more: raise --limit."),
+                _ => {}
             }
         }
         Command::Members { conversation } => {

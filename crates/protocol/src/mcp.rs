@@ -256,6 +256,9 @@ pub const SENDING_TOOLS: [&str; 3] = ["send_message", "reply_in_thread", "react"
 /// Most messages one answer holds, and how many without being asked.
 pub const MOST_MESSAGES: u32 = 200;
 pub const USUAL_MESSAGES: u32 = 50;
+/// The same for what a search found.
+pub const MOST_FOUND: u32 = 100;
+pub const USUAL_FOUND: u32 = 20;
 
 /// What Claude is told about Messenger as a whole.
 pub const INSTRUCTIONS: &str = "Messenger is an end-to-end encrypted messenger. This connection reads and writes as \
@@ -316,12 +319,18 @@ pub fn tools(sending: bool) -> Vec<Value> {
             "name": "read_chat",
             "title": "Read a chat",
             "description": "Reads the newest messages of a chat, oldest first, with replies, reactions, polls and the \
-                            names of files. Replies inside threads aren't among them, but for those sent to the chat \
-                            too: a message with a thread says how many it has, `threads` lists other threads with new \
-                            replies, and read_thread reads one. `people` has what those named by username go by.",
+                            names of files. Or, with `around`, what was said before and after one message. Replies \
+                            inside threads aren't among them, but for those sent to the chat too: a message with a \
+                            thread says how many it has, `threads` lists other threads with new replies, and \
+                            read_thread reads one. `people` has what those named by username go by.",
             "inputSchema": schema(
                 json!({
                     "chat": chat, "limit": limit, "before": before, "since": since, "until": until,
+                    "around": message(
+                        "A message id: return that message and those before and after it, such as for one that \
+                         search_messages found. Only `limit` goes with it. To read on, pass what the last answer \
+                         gave as `later`.",
+                    ),
                     "message": message("A message id: return only that message, whole. For one that came shortened."),
                 }),
                 &["chat"],
@@ -340,6 +349,42 @@ pub fn tools(sending: bool) -> Vec<Value> {
                 &["chat", "message"],
             ),
             "annotations": reads("Read a thread"),
+        }),
+        json!({
+            "name": "search_messages",
+            "title": "Search messages",
+            "description": "Finds messages in all the chats Claude may see, or in one of them, the latest first. It \
+                            goes by the words in a message or the names of its files, not by what they mean, and \
+                            every word asked for has to be there. So ask for one or two that would be, and try \
+                            others if nothing comes. Of a long message it shows the part around them. For what was \
+                            said around one, use read_chat with `around`, or read_thread if it has `in_thread`.",
+            "inputSchema": schema(
+                json!({
+                    "query": message(
+                        "The words, each in full or only its start: \"budg\" finds budget and budgets. In \"double \
+                         quotes\", the exact words in a row. Can be left out to go only by the rest.",
+                    ),
+                    "chat": message("Look only in this chat: its id from list_chats, or its exact name."),
+                    "from": message(
+                        "Only messages this person wrote: their username, or `me` for the person you're helping.",
+                    ),
+                    "has": {
+                        "type": "string", "enum": ["photo", "video", "voice", "file", "link", "poll"],
+                        "description": "Only messages with one of these."
+                    },
+                    "since": since, "until": until,
+                    "limit": {
+                        "type": "integer", "minimum": 1, "maximum": MOST_FOUND, "default": USUAL_FOUND,
+                        "description": "Most messages to return."
+                    },
+                    "after": message(
+                        "To see more of what was found: what the last answer gave as `next`, with all the rest as \
+                         it was.",
+                    ),
+                }),
+                &[],
+            ),
+            "annotations": reads("Search messages"),
         }),
     ];
     if sending {
@@ -428,7 +473,7 @@ mod tests {
         assert!(result["ttlMs"].is_u64() && result["cacheScope"] == "private");
 
         let list = answer(&mut session, ask("tools/list", 2));
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
         assert!(list["result"]["ttlMs"].is_u64());
         // Gone from this version.
         assert_eq!(answer(&mut session, ask("ping", 3))["error"]["code"], code::NO_SUCH_METHOD);
@@ -541,7 +586,7 @@ mod tests {
 
     #[test]
     fn every_tool_says_what_it_does() {
-        assert_eq!(tools(false).len(), 3);
+        assert_eq!(tools(false).len(), 4);
         for tool in tools(true) {
             let name = tool["name"].as_str().unwrap();
             assert!(name.len() <= 64 && !tool["title"].as_str().unwrap().is_empty());

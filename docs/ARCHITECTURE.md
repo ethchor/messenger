@@ -165,6 +165,16 @@ Photos, videos, voice notes and other files travel outside MLS, as encrypted blo
 - **Fetching in the apps.** Photos and voice messages are fetched as soon as they arrive, a few at a time; videos and other files wait for a tap. A file that's still on its way while its message is deleted, or the device erased, is thrown away rather than kept.
 - **Sharing out.** A file opened in another app, shared or saved is linked under the name it was sent with, in a temporary folder. The apps clear those links when they start and when the account leaves the device, since a link would keep a file readable after the core erased it.
 
+## Search
+
+Messages are found on the device, through an index in the encrypted database: the words of each message and of its files' names, and what it has in it (a photo, video, voice note, file, link or poll). The server has no part in it.
+
+- **What a word is** gets decided in the core (`search.rs`), for what's written and what's typed alike: small letters without accents, both kinds of Japanese kana as one, and each Chinese or Japanese character and each Korean syllable by itself, since those are written without spaces between words. The index only cuts at the spaces the core puts there, so what's marked in a result is what was found.
+- **What's typed** fits words and the starts of words, and all of it has to be in the message. "Quotes" ask for the same words in a row; `from:`, `in:`, `has:`, `before:` and `after:` narrow it down. The latest message comes first.
+- **Nothing is missed, and nothing stays behind.** Triggers in the database note every message that comes or changes, and the index catches up when someone searches, or after a sync once 500 are waiting. A message that's edited, deleted or cleared leaves the index in that same step, and its words are wiped from the index's own pages too.
+- **What it doesn't find:** notices, vanish messages, and what's in a locked chat, unless you search inside that chat while it's open.
+- The same index lists a chat's photos, files and links (`shared`), and `messages_around` opens a chat at a message from long ago.
+
 ## On the device
 
 The core's database (messages, keys, MLS group state, everything) is SQLCipher, opened with a raw 256-bit key, so there's no password to stretch and opening is quick. The apps make the key once, from the platform's random source:

@@ -20,6 +20,7 @@ use crate::{
     polls::{self, PollView, Polls},
     previews::{self, LinkPreview},
     provider::Provider,
+    search,
     store::{self, conversation_kind, message_status},
     Error, Result,
 };
@@ -546,6 +547,97 @@ impl Client {
         Ok((out, more))
     }
 
+    /// The chat around one of its messages, oldest first: that message, at
+    /// most `earlier` from before it and `later` from after it. For opening a
+    /// chat at a message that was found.
+    pub fn messages_around(
+        &self,
+        conversation_id: &str,
+        message_id: &str,
+        earlier: u32,
+        later: u32,
+    ) -> Result<MessagesAround> {
+        let id = self.chat_id(conversation_id)?;
+        let target = parse_id(message_id)?;
+        let state = self.lock()?;
+        let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
+        let shown = format!("NOT ({})", store::ONLY_IN_THREAD);
+        let place_of = |param: &str| {
+            format!(
+                "(SELECT {} FROM messages b WHERE b.conversation_id = ?1 AND b.content_id = {param})",
+                store::place_of("b")
+            )
+        };
+        let found: bool = state.conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = ?1 AND m.content_id = ?2 AND {shown})"),
+            params![id, target],
+            |r| r.get(0),
+        )?;
+        if !found {
+            return Err(Error::InvalidInput("no such message".into()));
+        }
+        let mut after: Vec<Vec<u8>> = {
+            let place = store::place_of("m");
+            let mut stmt = state.conn.prepare(&format!(
+                "SELECT m.content_id FROM messages m WHERE m.conversation_id = ?1 AND {shown} \
+                 AND ({place}) > {} ORDER BY {place} LIMIT ?3",
+                place_of("?2")
+            ))?;
+            let rows = stmt.query_map(params![id, target, i64::from(later) + 1], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let more_after = after.len() > later as usize;
+        after.truncate(later as usize);
+        let last = after.last().unwrap_or(&target);
+        let mut views = MessageViews::new(&state.conn, &me, &id)?;
+        views.threads = thread_summaries(&state.conn, &id)?;
+        let most = earlier.saturating_add(1 + after.len() as u32);
+        let filter = format!("{shown} AND ({}) <= {}", store::place_of("m"), place_of("?3"));
+        let mut messages = views.query(&filter, &[last], most.saturating_add(1))?;
+        let more_before = messages.len() > most as usize;
+        messages.truncate(most as usize);
+        messages.reverse();
+        Ok(MessagesAround { messages, more_before, more_after })
+    }
+
+    /// The messages in a chat with photos and videos, or files, or links, the
+    /// latest first: for the page that shows only those. `before` is the last
+    /// one there already.
+    pub fn shared(
+        &self,
+        conversation_id: &str,
+        kind: SharedKind,
+        before: Option<&str>,
+        limit: u32,
+    ) -> Result<SharedPage> {
+        let id = self.chat_id(conversation_id)?;
+        let has = match kind {
+            SharedKind::Media => "photo OR video",
+            SharedKind::Files => "file",
+            SharedKind::Links => search::LINK,
+        };
+        self.finish_index()?;
+        let state = self.lock()?;
+        let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
+        let mut views = MessageViews::new(&state.conn, &me, &id)?;
+        let has = format!("kind : ({has})");
+        let mut args: Vec<&dyn rusqlite::ToSql> = vec![&has];
+        let mut filter = "m.local_id IN (SELECT rowid FROM message_words WHERE message_words MATCH ?3)".to_string();
+        let before = before.map(parse_id).transpose()?;
+        if let Some(before) = &before {
+            args.push(before);
+            filter += &format!(
+                " AND ({}) < (SELECT {} FROM messages b WHERE b.conversation_id = ?1 AND b.content_id = ?4)",
+                store::place_of("m"),
+                store::place_of("b")
+            );
+        }
+        let mut messages = views.query(&filter, &args, limit.saturating_add(1))?;
+        let more = messages.len() > limit as usize;
+        messages.truncate(limit as usize);
+        Ok(SharedPage { messages, more })
+    }
+
     /// One message, with how many replies hang off it.
     pub(crate) fn message(&self, conversation_id: &str, message_id: &str) -> Result<Option<MessageView>> {
         let id = self.chat_id(conversation_id)?;
@@ -555,6 +647,17 @@ impl Client {
         let mut views = MessageViews::new(&state.conn, &me, &id)?;
         views.threads = thread_summaries(&state.conn, &id)?;
         Ok(views.query("m.content_id = ?3", &[&message], 1)?.pop())
+    }
+
+    /// These messages of a chat, in no order. What's gone is left out.
+    pub(crate) fn messages_by_id(&self, conversation_id: &str, ids: &[&str]) -> Result<Vec<MessageView>> {
+        let id = self.chat_id(conversation_id)?;
+        let wanted = ids.iter().map(|m| Ok(format!("x'{}'", hex::encode(parse_id(m)?)))).collect::<Result<Vec<_>>>()?;
+        let state = self.lock()?;
+        let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
+        let mut views = MessageViews::new(&state.conn, &me, &id)?;
+        views.threads = thread_summaries(&state.conn, &id)?;
+        views.query(&format!("m.content_id IN ({})", wanted.join(", ")), &[], ids.len() as u32)
     }
 
     /// The messages whose threads had a reply since `since_ms`, the latest
@@ -661,6 +764,30 @@ impl Client {
         let digits = all.as_bytes().chunks(5).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(" ");
         Ok(SafetyNumber { digits, qr_payload: all })
     }
+}
+
+/// Part of a chat (see [`Client::messages_around`]).
+#[derive(Debug, Clone, Default)]
+pub struct MessagesAround {
+    pub messages: Vec<MessageView>,
+    /// The chat goes on before these, and after them.
+    pub more_before: bool,
+    pub more_after: bool,
+}
+
+/// What to look through a chat for (see [`Client::shared`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharedKind {
+    /// Photos and videos.
+    Media,
+    Files,
+    Links,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SharedPage {
+    pub messages: Vec<MessageView>,
+    pub more: bool,
 }
 
 /// Which part of a chat to read (see [`Client::message_page`]).

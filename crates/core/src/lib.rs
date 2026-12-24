@@ -41,6 +41,7 @@ mod profile;
 mod provider;
 mod push;
 mod reports;
+mod search;
 mod settings;
 mod sites;
 mod store;
@@ -68,9 +69,10 @@ pub use polls::{PollOption, PollView, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POL
 pub use previews::{link_from_address, link_to_preview, LinkDraft, LinkPreview, NewPreview, MAX_PREVIEW_PICTURE};
 pub use profile::{PersonProfile, Profile, Status};
 pub use reports::ReportReason;
+pub use search::{SearchHit, SearchPage, SearchRun};
 pub use sites::Site;
 pub use views::{
     AccountInfo, AttachmentState, AttachmentView, ChatCheck, ConversationKind, ConversationSummary, Invite, MemberView,
-    MessageNotification, MessageStatus, MessageView, PrivacySettings, ReactionSummary, Registration, ReplyPreview,
-    SafetyNumber, SyncReport, ThreadSummary,
+    MessageNotification, MessageStatus, MessageView, MessagesAround, PrivacySettings, ReactionSummary, Registration,
+    ReplyPreview, SafetyNumber, SharedKind, SharedPage, SyncReport, ThreadSummary,
 };

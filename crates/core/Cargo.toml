@@ -26,6 +26,7 @@ getrandom.workspace = true
 thiserror.workspace = true
 hex.workspace = true
 log.workspace = true
+icu_normalizer.workspace = true
 
 # The local database is SQLCipher (see store::open_with_key): on Apple
 # platforms with Apple's CommonCrypto, elsewhere with OpenSSL built from

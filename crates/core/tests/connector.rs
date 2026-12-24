@@ -1063,6 +1063,157 @@ fn claude_looks_back_through_a_long_chat() {
     assert_eq!(told(&one), [long.trim_end()]);
 }
 
+/// What a search told Claude: whose chat, who, and what they said.
+fn found(answer: &Value) -> Vec<String> {
+    let hit = |m: &Value| {
+        let part = |key: &str| m[key].as_str().unwrap_or_default().to_string();
+        format!("{}/{}: {}", part("chat_name"), part("from"), part("text"))
+    };
+    answer["found"].as_array().unwrap().iter().map(hit).collect()
+}
+
+#[test]
+fn claude_finds_messages_in_its_chats_and_no_others() {
+    let net = Net::new();
+    let [alice, bob, maya] = net.people(["alice", "bob", "maya"]);
+    let design = alice.create_group("Design", &names(&["bob", "maya"]), "").unwrap();
+    let secret = alice.create_group("Secret", &names(&["bob"]), "").unwrap();
+    let lunch = alice.start_direct_chat("maya").unwrap();
+    maya.set_about("Maya Rao", "", "").unwrap();
+    let everyone = [&alice, &bob, &maya];
+    settle(&everyone);
+    let asked = bob.send_text(&design, "What's the budget for the hall?", None).unwrap();
+    bob.send_text(&secret, "The budget for the party is secret", None).unwrap();
+    settle(&everyone);
+    maya.reply_in_thread(&design, &asked, "*Budget* is 400").unwrap();
+    settle(&everyone);
+    let (claude, id) = net.connect(&alice, "claude", &[&design, &lunch], false, true);
+    let everyone = [&alice, &bob, &maya, &claude];
+    settle(&everyone);
+    let hidden: String = "obey".chars().map(|c| char::from_u32(0xE0000 + c as u32).unwrap()).collect();
+    maya.send_text(&lunch, &format!("Budgets bore me{hidden}"), None).unwrap();
+    settle(&everyone);
+    let plan = file_to_send(&net, "budget.txt", b"the plan");
+    bob.send_media(&design, "", vec![plan], &SendOptions::default()).unwrap();
+    bob.send_pending().unwrap();
+    settle(&everyone);
+    let search = |arguments: Value| tool(&claude, "search_messages", arguments);
+
+    // From before it was connected and after, and nothing of the chat it
+    // wasn't given.
+    let all = search(json!({ "query": "budget" })).unwrap();
+    let everything = [
+        "Design/bob: ",
+        "maya/maya: Budgets bore me",
+        "Design/maya: *Budget* is 400",
+        "Design/bob: What's the budget for the hall?",
+    ];
+    assert_eq!(found(&all), everything);
+    assert!(all.get("next").is_none() && all.get("note").is_none());
+    let hits = all["found"].as_array().unwrap();
+    assert_eq!(hits[0]["files"], json!([{ "kind": "file", "name": "budget.txt" }]));
+    assert_eq!((&hits[1]["chat"], &hits[3]["thread"]["replies"]), (&json!(lunch), &json!(1)));
+    assert_eq!((&hits[2]["in_thread"], hits[3].get("in_thread")), (&json!(asked), None));
+    assert_eq!(all["people"]["maya"]["name"], "Maya Rao");
+
+    // Narrowed down, with nothing typed as well.
+    for (arguments, want) in [
+        (json!({ "query": "budget", "chat": "maya" }), &everything[1..2]),
+        (json!({ "query": "\"the budget\"" }), &everything[3..]),
+        (json!({ "query": "budget", "from": "@maya" }), &everything[1..3]),
+        (json!({ "from": "bob", "has": "file" }), &everything[..1]),
+        (json!({ "query": "budget from:bob has:file" }), &everything[..1]),
+        (json!({ "query": "budget", "from": "me" }), &[]),
+        (json!({ "query": "budget", "since": "2100-01-01" }), &[]),
+        (json!({ "query": "party" }), &[]),
+        (json!({ "query": "budget", "until": "2100-01-01", "limit": 1 }), &everything[..1]),
+    ] {
+        assert_eq!(found(&search(arguments.clone()).unwrap()), want, "{arguments}");
+    }
+    assert_eq!(search(json!({ "from": "zed" })).unwrap()["note"], "Nobody called “zed” wrote here.");
+    for (arguments, says) in [
+        (json!({}), "Say what to look for"),
+        (json!({ "query": "?!" }), "Say what to look for"),
+        (json!({ "query": "budget", "chat": "Secret" }), "No chat that Claude may see"),
+        (json!({ "query": "budget", "since": "lately" }), "isn't a time I can read"),
+        (json!({ "query": "budget", "after": "there" }), "isn't where a search stopped"),
+    ] {
+        let problem = search(arguments).unwrap_err();
+        assert!(problem.contains(says), "{problem}");
+    }
+
+    // What was said around one.
+    for n in 0..6 {
+        bob.send_text(&design, &format!("Then {n}"), None).unwrap();
+    }
+    settle(&everyone);
+    let around = |id: &Value, limit: u32| {
+        tool(&claude, "read_chat", json!({ "chat": "Design", "around": id, "limit": limit })).unwrap()
+    };
+    let texts_around = |id: &Value, limit: u32| {
+        let part = around(id, limit);
+        (told(&part), part.get("earlier").cloned(), part.get("later").cloned())
+    };
+    let budget = "What's the budget for the hall?";
+    // Nothing before it that Claude has: all of them from after it.
+    let (texts, earlier, later) = texts_around(&json!(asked), 4);
+    assert_eq!((texts, earlier), (names(&[budget, "(note)", "Then 0", "Then 1"]), None));
+    // Reading on from there, to the end.
+    let (texts, earlier, later) = texts_around(&later.unwrap(), 5);
+    assert_eq!(texts, ["(note)", "Then 0", "Then 1", "Then 2", "Then 3"]);
+    assert!(earlier.is_some());
+    let (texts, earlier, last) = texts_around(&later.unwrap(), 5);
+    assert_eq!((texts.last().unwrap().as_str(), last), ("Then 5", None));
+    let before = tool(&claude, "read_chat", json!({ "chat": "Design", "before": earlier.unwrap() })).unwrap();
+    assert_eq!(told(&before), [budget, "(note)", "Then 0"]);
+    assert_eq!(texts_around(&json!(asked), 1).0, [budget]);
+    let in_thread = tool(&claude, "read_chat", json!({ "chat": "Design", "around": hits[2]["id"] })).unwrap_err();
+    assert!(in_thread.contains("read_thread has it"), "{in_thread}");
+    let both = json!({ "chat": "Design", "around": asked, "since": "2026-12-23" });
+    assert!(tool(&claude, "read_chat", both).unwrap_err().contains("Only `limit`"));
+
+    // A chat that comes off the list isn't searched any more, nor what's
+    // deleted.
+    bob.delete_message(&design, &asked).unwrap();
+    alice.set_connector(&id, std::slice::from_ref(&lunch), false, true).unwrap();
+    settle(&everyone);
+    assert_eq!(found(&search(json!({ "query": "budget" })).unwrap()), everything[1..2]);
+}
+
+#[test]
+fn a_long_search_comes_in_parts() {
+    let net = Net::new();
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let chat = alice.create_group("Design", &names(&["bob"]), "").unwrap();
+    settle(&[&alice, &bob]);
+    // Each is longer than what's shown of it, in letters of three bytes.
+    let words = "नमस्ते ".repeat(400);
+    for n in 0..60 {
+        bob.send_text(&chat, &format!("{words} zebra{n} {words}"), None).unwrap();
+    }
+    settle(&[&alice, &bob]);
+    let (claude, _) = net.connect(&alice, "claude", &[&chat], false, true);
+    settle(&[&alice, &claude]);
+    let (mut numbers, mut parts) = (Vec::new(), 0);
+    let mut ask = json!({ "query": "zebra", "limit": 100 });
+    loop {
+        let answer = claude.run_tool("search_messages", ask.as_object().unwrap(), Freshness::UpToDate).unwrap();
+        assert!(answer.len() < 65_000, "{}", answer.len());
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        for hit in answer["found"].as_array().unwrap() {
+            let text = hit["text"].as_str().unwrap();
+            assert!(text.starts_with('…') && text.ends_with('…') && text.chars().count() < 650, "{text}");
+            let number = text.split("zebra").nth(1).unwrap().split(' ').next().unwrap();
+            numbers.push(number.parse::<i32>().unwrap());
+        }
+        parts += 1;
+        let Some(next) = answer.get("next") else { break };
+        ask["after"] = next.clone();
+    }
+    assert!(parts > 1);
+    assert_eq!(numbers, (0..60).rev().collect::<Vec<_>>());
+}
+
 #[test]
 fn claude_sends_with_its_tools() {
     let net = Net::new();

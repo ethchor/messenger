@@ -240,10 +240,10 @@ fn it_says_what_it_is_without_touching_anything() {
     for current in [true, false] {
         let mut claude = Claude::start(&net, &[], current);
         let list = claude.ask("tools/list", json!({}));
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
         drop(claude);
         let mut reading = Claude::start(&net, &["--read-only"], current);
-        assert_eq!(reading.ask("tools/list", json!({}))["result"]["tools"].as_array().unwrap().len(), 3);
+        assert_eq!(reading.ask("tools/list", json!({}))["result"]["tools"].as_array().unwrap().len(), 4);
         let refused = reading.ask("tools/call", json!({ "name": "send_message", "arguments": {} }));
         assert_eq!(refused["error"]["code"], -32602);
         assert!(reading.end().is_empty());
