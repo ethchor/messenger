@@ -70,6 +70,16 @@ Posts are idempotent per client message id, so a retry after a lost response ret
 
 Every member reads the same mailbox in the same order, so messages are shown in server order `(epoch, seq)`. Everyone sees the same timeline, and unsent messages sit at the end.
 
+## Chat rules
+
+A group can have admins, and leave adding people and changing how it looks to them. [TEAMS.md](TEAMS.md) has the design. The core has it, switched off (`rules::READY`) until the app keeps to every rule there will be.
+
+- **Where they are.** In a second private-use group context extension (`ChatRules`, `0xF5A1`), so everyone in the chat has the same ones, and whoever comes in gets them with the invitation. A chat has none until someone sets the first.
+- **Who enforces them.** The server can't: it doesn't know them. Every member holds every commit against them before applying it (`judge.rs`), and skips one they don't allow, as it skips an invalid one. To everyone else a changed app's commit never happened.
+- **Everyone has to come to the same answer,** or the chat falls into two that don't hear each other. So the check goes by the chat and the commit alone, compares what's written rather than what this version reads in it, and never changes once it's in use. Its answers are kept in `crates/core/tests/judged.json`.
+- **Changing something** (`rules.rs`). What's asked for is kept as an op and made on the chat as it stands when its turn comes, by the one function that makes commits (`mls::commit`). It puts the result to the same check before anything is posted.
+- **Older apps.** A leaf says which extensions its app knows. An updated app tells each of its chats once, at a moment of its own within 2 s for each device in the chat, and leaves new key packages with the server. Until every device in a chat has, it can't have rules, and `chat_rules` says who's missing.
+
 ## Leaving, and removing an account
 
 - Leaving posts an MLS Remove proposal for ourselves; a member can't commit their own removal. The next member to see it commits it, and everyone shows "alice left". Until then the chat shows as leaving and takes no new messages from us. A 1:1 chat ends when either person leaves.
@@ -269,6 +279,6 @@ The calls anyone can make without signing in are rate-limited per client address
 - Someone who reports a message can make it up: nothing ties the text to whoever wrote it. A server can vouch for that without reading along ("message franking", as Facebook Messenger does); ours doesn't.
 - Photos, videos and files that have been fetched sit decrypted in the app's own folder, protected by the platform's file encryption (iOS Data Protection, Android's file-based encryption) but not by the database key.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
-- In a group, only whoever adds a device checks that its account key vouches for it. Someone in the group with a changed app could bring in a device that says it's somebody else there, and write as them. On your own devices it can't pass for you: only what your account key vouches for counts as yours. In chats with rules every member will check every device ([TEAMS.md](TEAMS.md)).
-- The same goes for a connector: the program changes nothing about a chat, but someone who took over the computer it runs on could use its keys to add or remove people there. In chats with rules the others will skip that.
+- In a group, only whoever adds a device checks that its account key vouches for it. Someone in the group with a changed app could bring in a device that says it's somebody else there, and write as them. On your own devices it can't pass for you: only what your account key vouches for counts as yours. In chats with rules every member checks every device ([Chat rules](#chat-rules)).
+- The same goes for a connector: the program changes nothing about a chat, but someone who took over the computer it runs on could use its keys to add or remove people there. In chats with rules the others skip that.
 - The server could show different members different orders (a fork): they'd end up in different epochs with different keys and stop hearing each other. Chat info shows "This chat right now": the epoch and a 10-digit code from its MLS epoch authenticator (SHA-256 under a label), the same for everyone who saw the same history. Comparing it, at the same epoch, catches a fork; nothing compares it automatically yet.
