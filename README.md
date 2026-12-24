@@ -32,7 +32,7 @@ This is Phase 0 plus the v0.1 apps. Working today:
 - calls between two people or in a group, with voice or video, turning the camera on and off as you go, and going on in a small window over other apps; end-to-end encrypted, with a code to compare. They need a media server, and ring only while the app is running;
 - live location sharing with a map, for an hour, the day, or until stopped; end-to-end encrypted like messages;
 - photos, videos, voice messages and files, encrypted end to end and kept on the server, or in a bucket such as Cloudflare R2, as blobs nobody but the chat can read; photos and videos lose where, when and on what they were taken before they go;
-- notifications from pushes that carry nothing readable: UnifiedPush on Android, Apple's push service on iPhone and Mac with a paid developer account, and local notifications while the app runs;
+- notifications from pushes that carry nothing readable: through Google Play services or a UnifiedPush app on Android, Apple's push service on iPhone and Mac with a paid developer account, and local notifications while the app runs;
 - drawn avatars (30 animals), inks, chat paper (including two that move and answer a touch), colourful illustrations and helper cards;
 - deleting the account, or removing it from a device;
 - panic wipe: triple-tap “Chats” (⌥⇧⌘⌫ on the Mac) to erase the device at once, with no network;
@@ -65,7 +65,7 @@ flowchart TB
         core["messenger-core<br/>OpenMLS on libcrux<br/>SQLite store, outbox, sync<br/>read models"]
     end
     core <-->|"HTTPS and JSON,<br/>signed requests"| server["messenger-server<br/>accounts and key packages<br/>ordered mailboxes<br/>encrypted files"]
-    server -->|"a wake-up<br/>with no content"| push["Apple's push service<br/>or a UnifiedPush distributor"]
+    server -->|"a wake-up<br/>with no content"| push["Apple's or Google's push service,<br/>or a UnifiedPush app's"]
     push -.->|"wakes the app"| device
 ```
 
@@ -244,7 +244,7 @@ sequenceDiagram
 ```
 
 - A push carries nothing: names and text never leave the device. Receipts, typing and locations name nobody, so they never wake anyone, and a reply in a group thread wakes only the people following it.
-- Android uses UnifiedPush: a distributor app such as ntfy gives Messenger a Web Push endpoint, and the server encrypts each push to the device (RFC 8291) and signs it with VAPID (RFC 8292). No Google services needed.
+- Android uses UnifiedPush: a distributor gives Messenger a Web Push endpoint, and the server encrypts each push to the device (RFC 8291) and signs it with VAPID (RFC 8292). The distributor is an app such as ntfy, or the phone's own Google Play services once the person has agreed to that. There's no Google library, account or key in it, and phones without Google services work too.
 - iPhone and Mac use Apple's push service, which needs a paid Apple developer account. The alert says "New message" until the app has synced and replaced it.
 - The server folds bursts, stops at 300 pushes an hour per device, and forgets targets the push service reports gone.
 
@@ -396,7 +396,7 @@ Running from Android Studio compiles the core only for the ABI of the device you
 
 Pushes say only "wake up"; each app decrypts and writes its own notifications.
 
-- Android uses UnifiedPush, so it works without Google services. Install a distributor app such as [ntfy](https://ntfy.sh) (F-Droid or its website), then check Settings → Notifications in Messenger. The server needs nothing extra. For a push service on your own network, start the server with `--allow-private-push`.
+- Android asks once, and then they come through Google Play services; nothing needs setting up. On a phone without those, or to do without Google, install a UnifiedPush app such as [ntfy](https://ntfy.sh) (F-Droid or its website) and choose it under Settings → Notifications → Delivery. Give the server an address push services can write to if something's wrong with its pushes: `--push-contact mailto:you@example.com`. For a push service on your own network, start it with `--allow-private-push`.
 - iPhone and Mac need Apple's push service, which takes a paid Apple developer account: add the Push Notifications capability under Signing & Capabilities, and start the server with your APNs key:
 
   ```sh
