@@ -52,6 +52,11 @@ const IN_FLIGHT: usize = 16;
 pub(crate) const RING_FOR: Duration = Duration::from_secs(45);
 /// Most rings to one device a minute.
 const RINGS_PER_MINUTE: usize = 10;
+/// Undelivered pushes with the same topic replace each other, so a phone that
+/// was offline gets a few wake-ups, not a pile. Google holds such pushes back,
+/// though: 20 of one topic to a phone, and then one every 3 minutes. So they
+/// take turns with as many topics as it keeps for a phone.
+const WAKE_TOPICS: [&str; 4] = ["wake", "wake1", "wake2", "wake3"];
 
 /// Push settings.
 #[derive(Clone)]
@@ -131,8 +136,8 @@ pub type Recorder = Arc<dyn Fn(Delivery) + Send + Sync>;
 /// What a push is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Push {
-    /// Something's new: fetch it.
-    Wake,
+    /// Something's new: fetch it. `turn` picks its topic.
+    Wake { turn: usize },
     /// Someone's calling.
     Ring,
 }
@@ -214,7 +219,7 @@ impl Pusher {
 
     /// Queues a push to an account's devices. Never waits.
     pub fn wake(&self, account_id: Vec<u8>) {
-        self.enqueue(account_id, Push::Wake);
+        self.enqueue(account_id, Push::Wake { turn: 0 });
     }
 
     /// Queues a ring to an account's devices. Never waits.
@@ -247,27 +252,29 @@ impl Pusher {
             Ok(url) => url,
             Err(e) => return Outcome::Failed(e),
         };
-        // Undelivered pushes with the same topic replace each other, so a
-        // phone that was offline gets one wake-up, not a pile. Rings have
-        // their own, so neither replaces the other.
-        let (topic, ttl) = match push {
-            Push::Wake => ("wake", Duration::from_secs(24 * 3600)),
-            Push::Ring => ("ring", RING_FOR),
+        // A ring has no topic: held back, it would come too late.
+        let (says, topic, ttl) = match push {
+            Push::Wake { turn } => {
+                ("wake", Some(WAKE_TOPICS[turn % WAKE_TOPICS.len()]), Duration::from_secs(24 * 3600))
+            }
+            Push::Ring => ("ring", None, RING_FOR),
         };
-        let body = match webpush::encrypt(p256dh, auth, topic.as_bytes()) {
+        let body = match webpush::encrypt(p256dh, auth, says.as_bytes()) {
             Ok(body) => body,
             Err(e) => return Outcome::Failed(e.to_string()),
         };
-        let request = self
+        let mut request = self
             .webpush_client
             .post(url.clone())
             .header("TTL", ttl.as_secs().to_string())
             .header("Urgency", "high")
-            .header("Topic", topic)
             .header("Content-Encoding", "aes128gcm")
             .header("Content-Type", "application/octet-stream")
             .header("Authorization", self.vapid.authorization(&url, &self.config.contact, now_s()))
             .body(body);
+        if let Some(topic) = topic {
+            request = request.header("Topic", topic);
+        }
         match request.send().await {
             Ok(response) if response.status().is_success() => Outcome::Delivered,
             Ok(response) if matches!(response.status().as_u16(), 404 | 410) => Outcome::Gone,
@@ -306,19 +313,19 @@ pub(crate) async fn run(state: Arc<AppState>) {
         let now = Instant::now();
         for account in batch {
             match limiter.check(&account, now) {
-                Decision::Send => {
+                Decision::Send { turn } => {
                     let state = state.clone();
                     let in_flight = in_flight.clone();
                     tokio::spawn(async move {
                         let _permit = in_flight.acquire().await;
-                        deliver(&state, account, Push::Wake).await;
+                        deliver(&state, account, Push::Wake { turn }).await;
                     });
                 }
                 Decision::Later(wait) => {
                     let queue = state.push.queue.clone();
                     tokio::spawn(async move {
                         tokio::time::sleep(wait).await;
-                        let _ = queue.send((account, Push::Wake)).await;
+                        let _ = queue.send((account, Push::Wake { turn: 0 })).await;
                     });
                 }
                 Decision::Drop => {}
@@ -334,7 +341,7 @@ async fn deliver(state: &Arc<AppState>, account_id: Vec<u8>, push: Push) {
     let found = state
         .with_db(move |conn, _| {
             let purpose = match push {
-                Push::Wake => db::Purpose::Wake,
+                Push::Wake { .. } => db::Purpose::Wake,
                 Push::Ring => db::Purpose::Ring,
             };
             let targets = db::push_targets(conn, &lookup, purpose)?;
@@ -390,7 +397,7 @@ pub(crate) fn check_target(target: &PushTarget, allow_private: bool) -> Result<(
 }
 
 enum Decision {
-    Send,
+    Send { turn: usize },
     Later(Duration),
     Drop,
 }
@@ -421,7 +428,7 @@ impl Limiter {
                 account.to_vec(),
                 Pace { last_sent: now, deferred: false, hour_started: now, sent_this_hour: 1 },
             );
-            return Decision::Send;
+            return Decision::Send { turn: 0 };
         };
         if now.duration_since(pace.hour_started) >= Duration::from_secs(3600) {
             pace.hour_started = now;
@@ -440,8 +447,9 @@ impl Limiter {
         }
         pace.deferred = false;
         pace.last_sent = now;
+        let turn = pace.sent_this_hour as usize;
         pace.sent_this_hour += 1;
-        Decision::Send
+        Decision::Send { turn }
     }
 
     fn prune(&mut self, now: Instant) {
@@ -487,23 +495,30 @@ mod tests {
         let mut limiter = Limiter::default();
         let start = Instant::now();
         let a = b"a".as_slice();
-        assert!(matches!(limiter.check(a, start), Decision::Send));
+        assert!(matches!(limiter.check(a, start), Decision::Send { .. }));
         // Too soon: one push later, further wakes are folded into it.
         assert!(
             matches!(limiter.check(a, start + Duration::from_millis(500)), Decision::Later(d) if d == Duration::from_millis(1500))
         );
         assert!(matches!(limiter.check(a, start + Duration::from_millis(900)), Decision::Drop));
-        assert!(matches!(limiter.check(a, start + MIN_GAP), Decision::Send));
+        assert!(matches!(limiter.check(a, start + MIN_GAP), Decision::Send { .. }));
         // Another device isn't held back.
-        assert!(matches!(limiter.check(b"b", start + MIN_GAP), Decision::Send));
+        assert!(matches!(limiter.check(b"b", start + MIN_GAP), Decision::Send { .. }));
+        // One after the other, they take turns with the topics.
+        let c = b"c".as_slice();
+        let turns = (0..8u32).map(|i| match limiter.check(c, start + i * MIN_GAP) {
+            Decision::Send { turn } => WAKE_TOPICS[turn % WAKE_TOPICS.len()],
+            _ => "none",
+        });
+        assert_eq!(turns.collect::<Vec<_>>(), [WAKE_TOPICS, WAKE_TOPICS].concat());
         // At most PER_HOUR pushes an hour.
         let mut t = start + MIN_GAP;
         for _ in 2..PER_HOUR {
             t += MIN_GAP;
-            assert!(matches!(limiter.check(a, t), Decision::Send));
+            assert!(matches!(limiter.check(a, t), Decision::Send { .. }));
         }
         assert!(matches!(limiter.check(a, t + MIN_GAP), Decision::Drop));
-        assert!(matches!(limiter.check(a, start + Duration::from_secs(3601)), Decision::Send));
+        assert!(matches!(limiter.check(a, start + Duration::from_secs(3601)), Decision::Send { .. }));
     }
 
     #[test]
