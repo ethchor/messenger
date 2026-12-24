@@ -31,6 +31,12 @@ internal val MessageView.links: List<String>
 /** The site a link goes to: "youtube.com". */
 internal fun siteOf(link: String): String = Uri.parse(link).host ?: link
 
+/** The pages a server has about itself, for [serverPage]. */
+internal const val TERMS = "terms"
+internal const val PRIVACY_POLICY = "privacy"
+
+internal fun serverPage(server: String, page: String): String = server.trim().trimEnd('/') + "/" + page
+
 /** Opens it at once: links in messages go through [LocalOpenLink], which asks first. */
 internal fun openLink(context: Context, link: String) {
     val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE)

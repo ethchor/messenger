@@ -129,8 +129,8 @@ private fun pageOf(place: SettingsPlace): String = when (place) {
     SettingsPlace.Invite -> INVITE
     SettingsPlace.ResetIdentity -> RESET_IDENTITY
     SettingsPlace.Delete -> DELETE_ACCOUNT
-    // Not a page: it's asked about.
-    SettingsPlace.Remove -> MAIN
+    // Not pages: one's asked about, the others are on the server.
+    SettingsPlace.Remove, SettingsPlace.Terms, SettingsPlace.PrivacyPolicy -> MAIN
 }
 
 /** The pages the first page's rows open. */
@@ -248,6 +248,9 @@ private fun MainPage(
     val safetyChats = state.conversations.count { it.kind == ConversationKind.DIRECT && it.active }
     val safetyCount = if (safetyChats == 1) "1 chat" else "$safetyChats chats"
     val host = runCatching { java.net.URI(account.serverUrl).host }.getOrNull() ?: account.serverUrl
+    val context = LocalContext.current
+    // The server's own, in the browser.
+    fun openPage(page: String) = openLink(context, serverPage(account.serverUrl, page))
     val recoveryPill: @Composable () -> Unit = {
         if (state.unconfirmedRecoveryKey != null) KitPill("Not written down", Kit.NotOk) else KitPill("Written down")
     }
@@ -336,7 +339,14 @@ private fun MainPage(
         ) { top ->
             HomeGround(Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().verticalScroll(top.scroll).imePadding().padding(top).padding(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
-                SettingsResults(query) { place -> if (place == SettingsPlace.Remove) confirmRemove = true else onFound(pageOf(place)) }
+                SettingsResults(query, state.terms) { place ->
+                    when (place) {
+                        SettingsPlace.Remove -> confirmRemove = true
+                        SettingsPlace.Terms -> openPage(TERMS)
+                        SettingsPlace.PrivacyPolicy -> openPage(PRIVACY_POLICY)
+                        else -> onFound(pageOf(place))
+                    }
+                }
             }
         } else HeaderPage(
             header = {
@@ -372,6 +382,12 @@ private fun MainPage(
                     KitRow("Safety numbers", modifier = Modifier.clickable(role = Role.Button) { open(SAFETY_NUMBERS) }) {
                         KitValueText(safetyCount)
                         KitChevron()
+                    }
+                }
+                if (state.terms) {
+                    KitCard(radius = 24.dp) {
+                        KitRow("Privacy policy", modifier = Modifier.clickable(role = Role.Button) { openPage(PRIVACY_POLICY) }) { KitChevron() }
+                        KitRow("Terms", modifier = Modifier.clickable(role = Role.Button) { openPage(TERMS) }) { KitChevron() }
                     }
                 }
                 KitCard(radius = 24.dp) {

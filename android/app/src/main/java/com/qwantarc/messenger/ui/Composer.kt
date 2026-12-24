@@ -171,7 +171,10 @@ internal fun MessageComposer(
 
     Column(Modifier.fillMaxWidth()) {
         if (tray != null && tray.items.isNotEmpty()) {
-            TrayStrip(tray) { tray.panel = MediaSide.Photos }
+            TrayStrip(tray) {
+                tray.panel = null
+                pickers.pickPhotosAndVideos(tray.key)
+            }
         } else {
             // Files go without: the message shows them already.
             LinkTypingBar(links)

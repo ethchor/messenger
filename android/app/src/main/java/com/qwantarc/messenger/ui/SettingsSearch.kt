@@ -26,7 +26,7 @@ import java.text.Normalizer
 /** Where a setting is. */
 internal enum class SettingsPlace {
     Profile, Status, Look, Notifications, Keywords, Privacy, Blocked, Security, SafetyNumbers, Devices, Account,
-    RecoveryKey, Invite, ResetIdentity, Remove, Delete,
+    RecoveryKey, Invite, ResetIdentity, PrivacyPolicy, Terms, Remove, Delete,
 }
 
 /** A page of the settings, as it looks on the first one. */
@@ -85,6 +85,8 @@ internal class SettingsEntry(
             SettingsEntry("Server", SettingsArea.Account, SettingsPlace.Account, "address host"),
             SettingsEntry("Reset identity", SettingsArea.Account, SettingsPlace.ResetIdentity, "stolen lost device"),
             SettingsEntry("Invite someone", SettingsArea.You, SettingsPlace.Invite, "friend code sign up add people"),
+            SettingsEntry("Privacy policy", SettingsArea.You, SettingsPlace.PrivacyPolicy, "data legal"),
+            SettingsEntry("Terms", SettingsArea.You, SettingsPlace.Terms, "rules conditions legal"),
             SettingsEntry("Remove from this device", SettingsArea.You, SettingsPlace.Remove, "log out sign out logout leave"),
             SettingsEntry("Delete account", SettingsArea.You, SettingsPlace.Delete, "close erase"),
         )
@@ -93,7 +95,7 @@ internal class SettingsEntry(
          * What fits every word of [query]: names that start with it first,
          * then names with it, then the rest.
          */
-        fun matching(query: String): List<SettingsEntry> {
+        fun matching(query: String, all: List<SettingsEntry> = this.all): List<SettingsEntry> {
             val asked = parts(query)
             if (asked.isEmpty()) return all
             fun rank(entry: SettingsEntry): Int? {
@@ -117,9 +119,9 @@ internal class SettingsEntry(
 
 /** The settings that fit what's being looked for, each with the page it's on. */
 @Composable
-internal fun SettingsResults(query: String, onOpen: (SettingsPlace) -> Unit) {
+internal fun SettingsResults(query: String, terms: Boolean, onOpen: (SettingsPlace) -> Unit) {
     val t = tones()
-    val found = SettingsEntry.matching(query)
+    val found = SettingsEntry.matching(query, SettingsEntry.all.filter { terms || it.place != SettingsPlace.Terms && it.place != SettingsPlace.PrivacyPolicy })
     if (found.isEmpty()) {
         Text(
             "Nothing here called “${query.trim()}”", color = t.secondary, fontSize = 15.sp, textAlign = TextAlign.Center,

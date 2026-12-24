@@ -256,6 +256,9 @@ fun ChatActionsMenu(
                         } else {
                             ActionRow("Block $name", Glyphs.Hand, danger = true) { confirm = ChatConfirm.Block(conversation) }
                         }
+                        if (conversation.kind == ConversationKind.DIRECT) LocalReport.current?.let { report ->
+                            ActionRow("Report $name", Glyphs.Warning, danger = true) { act { report(ReportTarget(conversation.title)) } }
+                        }
                         ActionRow("Clear chat", Glyphs.Eraser, danger = true) { confirm = ChatConfirm.Clear(conversation) }
                         ActionRow("Delete chat", Glyphs.Trash, danger = true) { confirm = ChatConfirm.Delete(conversation) }
                     }

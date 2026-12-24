@@ -34,6 +34,7 @@ import com.qwantarc.messenger.core.NotificationLevel
 import com.qwantarc.messenger.core.PersonProfile
 import com.qwantarc.messenger.core.PersonStatus
 import com.qwantarc.messenger.core.PrivacySettings
+import com.qwantarc.messenger.core.ReportReason
 import com.qwantarc.messenger.core.SafetyNumber
 import com.qwantarc.messenger.core.SharedLocation
 import com.qwantarc.messenger.core.SyncReport
@@ -51,6 +52,7 @@ import com.qwantarc.messenger.ui.EmojiCatalog
 import com.qwantarc.messenger.ui.GroupLook
 import com.qwantarc.messenger.ui.Ink
 import com.qwantarc.messenger.ui.Mentionable
+import com.qwantarc.messenger.ui.ReportTarget
 import com.qwantarc.messenger.ui.nameOf
 import java.io.File
 import java.util.concurrent.Executors
@@ -136,6 +138,10 @@ data class UiState(
     val toast: String? = null,
     /** The server has what calls need: without it, there are no call buttons. */
     val callsOffered: Boolean = false,
+    /** It has terms and a privacy policy, as pages of its own. */
+    val terms: Boolean = false,
+    /** The account that takes reports about people, if there is one. */
+    val reportsTo: String? = null,
     /** Files on their way down. */
     val fetching: Set<AttachmentRef> = emptySet(),
 ) {
@@ -146,6 +152,9 @@ data class UiState(
 
     val openConversation: ConversationSummary?
         get() = conversations.firstOrNull { it.id == openConversationId }
+
+    /** Someone else takes reports about people. */
+    val canReport: Boolean get() = reportsTo != null && reportsTo != account?.username
 
     /** Our avatar and ink, as others see them. */
     val myProfile: PersonProfile?
@@ -313,7 +322,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { core { it.privacySettings() } }.onSuccess { privacy -> _state.update { it.copy(privacy = privacy) } }
         runCatching { core { it.linkPreviews() } }.onSuccess { on -> _state.update { it.copy(linkPreviews = on) } }
         runCatching { core { it.pendingRecoveryKey() } }.onSuccess { key -> _state.update { it.copy(unconfirmedRecoveryKey = key) } }
-        runCatching { core { it.serverInfo() } }.onSuccess { info -> _state.update { it.copy(callsOffered = info.calls) } }
+        askServer()
+    }
+
+    private var serverAsked = false
+
+    /** What the server offers. Asked again after a sync until it has said so: the app may have started offline. */
+    private suspend fun askServer() {
+        if (serverAsked) return
+        runCatching { core { it.serverInfo() } }.onSuccess { info ->
+            serverAsked = true
+            _state.update { it.copy(callsOffered = info.calls, terms = info.terms, reportsTo = info.reportsTo) }
+        }
     }
 
     fun setServerUrl(url: String) = _state.update { it.copy(serverUrl = url) }
@@ -470,6 +490,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The account is leaving this device: no more pushes or notifications, and the look and tips back to the start. */
     private fun forgetLocalState() {
+        serverAsked = false
         Calls.forget()
         Push.forget(getApplication<Application>())
         Notifier.cancelAll(getApplication<Application>())
@@ -588,6 +609,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update { it.copy(online = true) }
                     backoffMs = 1_000L
                     apply(report)
+                    askServer()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1016,7 +1038,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun trayKey(conversationId: String, thread: String?): String = if (thread == null) conversationId else "$conversationId/$thread"
 
-    fun tray(key: String): AttachmentTray = trays.getOrPut(key) { AttachmentTray(getApplication<Application>(), viewModelScope) }
+    fun tray(key: String): AttachmentTray = trays.getOrPut(key) { AttachmentTray(key, getApplication<Application>(), viewModelScope) }
 
     private fun dropTray(key: String) {
         trays.remove(key)?.clear()
@@ -1414,6 +1436,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setBlocked(username: String, blocked: Boolean) = chatAction(if (blocked) "Blocked" else "Unblocked. They aren’t told") { it.setBlocked(username, blocked) }
+
+    /**
+     * Reports someone to whoever looks after the server, and blocks them too
+     * if [block]. With [withMessage], what they wrote goes along. Returns what
+     * went wrong, if anything.
+     */
+    suspend fun report(target: ReportTarget, reason: ReportReason, note: String, withMessage: Boolean, block: Boolean): String? = try {
+        core {
+            it.report(target.username, reason, note, target.conversationId.takeIf { withMessage }, target.message?.id.takeIf { withMessage })
+            if (block) it.setBlocked(target.username, true)
+        }
+        refreshConversations()
+        showToast("Reported to @${_state.value.reportsTo}")
+        null
+    } catch (e: Exception) {
+        e.userMessage
+    }
 
     /** What to say about a link before it opens, and whether to ask at all. */
     suspend fun checkLink(url: String): LinkCheck? = try {
