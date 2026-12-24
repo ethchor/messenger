@@ -114,7 +114,10 @@ A call isn't one or the other for good:
 - **Each person turns their own camera on and off,** whenever they like. The call shows as a video call while anybody's camera is on: pictures fill the screen, sound comes from the speaker, and the screen stays on. When the last camera goes off it's a voice call again, with the sound at the ear.
 - **Nobody's camera goes on by itself.** The first time one goes on in a 1:1 voice call, the other person is asked whether to turn theirs on. In a group nobody is asked. A video call can be answered with voice only, and goes ahead without a camera if the app may not use it.
 - **Told in the call group:** each device says in its `CallDevice` message whether it's muted and whether its camera is on, again when that changes, and again when someone joins. So it's the person's own device that says so, never the media server, and it's known before the first picture comes.
-- **Off screen, the camera is off.** Phones take the camera away from an app in the background, so the app turns it off itself and says so to the others; it goes on again when the app is back.
+- **Over other apps, the call goes on** in the phone's own small window (picture-in-picture). It comes by itself when someone leaves the app during a call, voice or video, once it's past ringing here. It shows their picture, or else ours, or who it's with; in a group, whoever talks. The camera goes on meanwhile. The app itself counts as away: it locks, messages aren't marked read, and nothing of a chat shows in the window.
+- **Off screen, the camera is off.** That's with the window closed, or the phone locked: the app turns the camera off itself and says so to the others, so nobody looks at a frozen picture. It goes on again when the app or its window is back. On iPhone the system also takes the camera when the window is pushed off the edge of the screen; the app then stops sending it until it gets it back.
+  - iPhone: an app may only use the camera beside other apps with `voip` among its background modes, from iOS 18; before that, the window shows them and the camera is off. A Mac doesn't need any of this.
+  - Android: `MainActivity` itself goes into the small window and shows nothing but the call there. Android 12 and later do that by themselves; before that, the app asks for it as someone leaves.
 - **Seeing yourself** never waits for the encryption: on Apple devices the picture of yourself is a track of its own that isn't sent.
 - **A wide picture on a tall screen** (a Mac seen on a phone) isn't cut down to a strip: at least 9/16 of it is shown, between bars.
 
@@ -266,7 +269,7 @@ Apps from before calls ignore call messages, so a call to someone on one would r
 | 4 | Ringing and the system call screens: PushKit and CallKit, `core-telecom` and full-screen intents, the Mac's notification | 2–3 days |
 | 5 | **Written.** Video: camera, switching, simulcast, layouts | 2 days |
 | 6 | **Written.** Group calls: start, Join, adding and removing, blocked people, the grid, who's speaking | 3–4 days |
-| 7 | Polish: picture-in-picture, Bluetooth and AirPods, a call quality indicator, battery and heat, accessibility | 2–3 days |
+| 7 | Polish: picture-in-picture (**written**), Bluetooth and AirPods, a call quality indicator, battery and heat, accessibility | 2–3 days |
 
 That's about 17–24 days of building for working calls. Hardening and testing on phones add weeks on top, before calls are turned on for everyone. Each step gets its own PR with tests, and from step 3 on, each also needs trying on phones.
 

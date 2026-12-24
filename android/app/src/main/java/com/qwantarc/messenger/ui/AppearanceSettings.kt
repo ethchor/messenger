@@ -1,6 +1,7 @@
 package com.qwantarc.messenger.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.offset
@@ -18,8 +19,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -217,29 +216,33 @@ fun PaperTile(paper: Paper, ink: Ink, selected: Boolean, modifier: Modifier = Mo
     }
 }
 
-/** A chat's info → Chat paper: its own paper, or the one all chats use. */
-@OptIn(ExperimentalLayoutApi::class)
+/** The paper a chat has: its own, or the one all chats use. */
+@Composable
+fun shownPaper(conversationId: String): Paper = LocalAppearance.current.run { chatPapers[conversationId] ?: paper }
+
+/** A chat's info → its paper: a strip of the chat on it, and what else there is. */
 @Composable
 fun ChatPaperChooser(conversationId: String) {
     val appearance = LocalAppearance.current
     val own = appearance.chatPapers[conversationId]
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Chat paper", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = own == null,
-                onClick = { appearance.changeChatPaper(conversationId, null) },
-                label = { Text("Same as other chats") },
-            )
-            Paper.entries.forEach { paper ->
-                FilterChip(
-                    selected = own == paper,
-                    onClick = { appearance.changeChatPaper(conversationId, paper) },
-                    label = { Text(paper.label) },
-                )
+    val shown = shownPaper(conversationId)
+    Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalForceDark provides true) {
+            Box(Modifier.fillMaxWidth().height(64.dp).clip(RoundedCornerShape(16.dp)).clearAndSetSemantics {}) {
+                PaperBackground(shown, appearance.ink, Modifier.matchParentSize(), still = true)
+                Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Bubble("Kal milte hain?", incomingBubble(true), Palette.Cream, outgoing = false)
+                    Spacer(Modifier.weight(1f))
+                    Bubble("Pakka!", appearance.ink.bubble(true), appearance.ink.onBubble, outgoing = true)
+                }
             }
         }
-        Text("Only on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip("Same as others", selected = own == null) { appearance.changeChatPaper(conversationId, null) }
+            Paper.entries.forEach { paper ->
+                FilterChip(paper.label, selected = own == paper) { appearance.changeChatPaper(conversationId, paper) }
+            }
+        }
     }
 }
 

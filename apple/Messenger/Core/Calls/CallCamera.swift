@@ -16,8 +16,14 @@ final class CallCamera {
     let outgoing: LocalVideoTrack
     /// It faces us rather than away.
     private(set) var isFront = true
+    /// The system has it for now: the phone is locked, or the call's window
+    /// is tucked away at the edge.
+    private(set) var isTaken = false
+    /// Told when that changes.
+    var onTaken: ((Bool) -> Void)?
 
     private let relay: CameraRelay
+    private var watching: [NSObjectProtocol] = []
     #if DEBUG
     private var testPicture: TestPicture?
     #endif
@@ -36,8 +42,32 @@ final class CallCamera {
         #if DEBUG
         if TestPicture.isWanted { testPicture = TestPicture(for: preview) }
         #endif
+        #if os(iOS)
+        if let camera = preview.capturer as? CameraCapturer { goOnOffScreen(camera) }
+        #endif
         try await preview.start()
     }
+
+    #if os(iOS)
+    /// Off screen it goes on while the call floats over other apps (from iOS
+    /// 18; this has to be said before it starts). Whenever the system takes it
+    /// all the same, there are no new pictures, and the others mustn't be left
+    /// with the last one.
+    private func goOnOffScreen(_ camera: CameraCapturer) {
+        if camera.isMultitaskingAccessSupported { camera.isMultitaskingAccessEnabled = true }
+        for (name, taken) in [(AVCaptureSession.wasInterruptedNotification, true), (AVCaptureSession.interruptionEndedNotification, false)] {
+            watching.append(NotificationCenter.default.addObserver(forName: name, object: camera.captureSession, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.set(taken: taken) }
+            })
+        }
+    }
+
+    private func set(taken: Bool) {
+        guard taken != isTaken else { return }
+        isTaken = taken
+        onTaken?(taken)
+    }
+    #endif
 
     private static let sent = BufferCaptureOptions(dimensions: .h720_169, fps: 30)
 
@@ -76,6 +106,8 @@ final class CallCamera {
 
     func close() async {
         relay.set(open: false)
+        watching.forEach(NotificationCenter.default.removeObserver)
+        watching = []
         preview.remove(videoRenderer: relay)
         #if DEBUG
         testPicture?.stop()

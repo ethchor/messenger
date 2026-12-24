@@ -16,7 +16,7 @@ struct OngoingCall: Equatable {
     var muted = false
     /// Sound comes from the speaker.
     var speaker = false
-    /// We want our camera on. On the iPhone it's off all the same while the app isn't on screen.
+    /// We want our camera on. On the iPhone it's off all the same while the call can't be seen.
     var camera = false
     /// The camera has another side to turn to.
     var canFlip = false
@@ -59,6 +59,13 @@ final class Calls {
     /// Its pictures, and who's talking.
     private(set) var scene = CallScene()
 
+    /// It's in the system's own small window over other apps (iPhone).
+    private(set) var isFloating = false
+
+    /// The app is off the screen, so its own page for the call needs no
+    /// pictures (iPhone).
+    private(set) var isInBackground = false
+
     /// Calls going on without this device, by the chat they're in: a group's
     /// we could join, or ours on another device.
     private(set) var elsewhere: [String: CallView] = [:]
@@ -81,18 +88,20 @@ final class Calls {
     @ObservationIgnored private var telling: Task<Void, Never>?
     /// The call we hung up ourselves, rather than fell out of.
     @ObservationIgnored private var hungUp: String?
-    @ObservationIgnored private var isInBackground = false
+    /// The system has our camera for now.
+    @ObservationIgnored private var isCameraTaken = false
     /// What the speaker was at before there was video, which turns it on.
     @ObservationIgnored private var speakerBeforeVideo: Bool?
     #if os(macOS)
     @ObservationIgnored private var keepingAwake: NSObjectProtocol?
     #endif
-    private static let log = Logger(subsystem: "com.qwantarc.messenger", category: "Calls")
+    static let log = Logger(subsystem: "com.qwantarc.messenger", category: "Calls")
 
     init(core: CoreQueue) {
         self.core = core
         #if os(iOS)
-        // iOS takes the camera away from an app that isn't on screen.
+        // iOS takes the camera away from an app that isn't on screen, unless
+        // its call floats over the others. That has begun by now, if it does.
         for (name, away) in [(UIApplication.didEnterBackgroundNotification, true), (UIApplication.willEnterForegroundNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -255,6 +264,14 @@ final class Calls {
         watchScreen()
     }
 
+    /// The call's window over other apps came or went. Closed there, the call
+    /// goes on, but not our camera, which nobody would know is on.
+    func setFloating(_ value: Bool) {
+        guard value != isFloating else { return }
+        isFloating = value
+        followCamera()
+    }
+
     /// The code everyone in it can read out; nil while there's none.
     func check() async -> String? {
         guard let client, let id = ongoing?.call.id else { return nil }
@@ -292,13 +309,16 @@ final class Calls {
 
     // MARK: - Our camera
 
-    private var sendsCamera: Bool { ongoing?.camera == true && !isInBackground }
+    private var usesCamera: Bool { ongoing?.camera == true && (!isInBackground || isFloating) }
+    private var sendsCamera: Bool { usesCamera && !isCameraTaken }
 
-    /// The camera as asked for, as long as the app is on screen, and all that
+    /// The camera as asked for, as long as the call can be seen, and all that
     /// hangs on it.
     private func followCamera() {
         guard ongoing?.isHere == true else { return }
-        session?.setCamera(sendsCamera)
+        // A new one starts out ours.
+        if !usesCamera { isCameraTaken = false }
+        session?.setCamera(usesCamera)
         followVideo()
         tellTheOthers()
     }
@@ -437,6 +457,7 @@ final class Calls {
         session?.close()
         session = nil
         scene = CallScene()
+        isCameraTaken = false
         speakerBeforeVideo = nil
         ringer.stop()
         if let id = ongoing?.call.id { MessageNotifications.shared.clearCall(id) }
@@ -485,6 +506,10 @@ final class Calls {
             cameraFailed: { [weak self] in
                 self?.change(callId) { ($0.camera, $0.notice) = (false, "Your camera couldn't be used, so it's off.") }
                 self?.followCamera()
+            },
+            cameraTaken: { [weak self] taken in
+                self?.isCameraTaken = taken
+                self?.tellTheOthers()
             },
             scene: { [weak self] in self?.scene = $0 }
         )

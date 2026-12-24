@@ -1,5 +1,8 @@
 package com.qwantarc.messenger.ui
 
+import android.os.Handler
+import android.os.Looper
+import android.util.Rational
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -98,6 +101,7 @@ import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import livekit.org.webrtc.RendererCommon
+import livekit.org.webrtc.VideoSink
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.ln
@@ -127,16 +131,10 @@ private val HangUpRed = Color(0xFFE5484D)
 @Composable
 fun WithCall(model: AppViewModel, content: @Composable () -> Unit) {
     val ongoing by Calls.ongoing.collectAsStateWithLifecycle()
-    val state by model.state.collectAsStateWithLifecycle()
     val call = ongoing
     Box(Modifier.fillMaxSize()) {
         content()
-        CompositionLocalProvider(
-            LocalProfiles provides state.profiles,
-            LocalProfilePhotos provides state.profilePhotos,
-            LocalMyName provides state.account?.username,
-            LocalForceDark provides true,
-        ) {
+        WithFaces(model) {
             AnimatedVisibility(visible = call != null && !call.minimized, enter = fadeIn(), exit = fadeOut()) {
                 // What it showed last, while it fades.
                 var last by remember { mutableStateOf(call) }
@@ -148,6 +146,19 @@ fun WithCall(model: AppViewModel, content: @Composable () -> Unit) {
             }
         }
     }
+}
+
+/** Who's who, for the names and faces in a call, which is dark. */
+@Composable
+private fun WithFaces(model: AppViewModel, content: @Composable () -> Unit) {
+    val state by model.state.collectAsStateWithLifecycle()
+    CompositionLocalProvider(
+        LocalProfiles provides state.profiles,
+        LocalProfilePhotos provides state.profilePhotos,
+        LocalMyName provides state.account?.username,
+        LocalForceDark provides true,
+        content = content,
+    )
 }
 
 private enum class Look { Ringing, Voice, Video, Group }
@@ -703,6 +714,96 @@ private fun CallCard(ongoing: OngoingCall) {
                     Text(status(ongoing), color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                 }
             }
+        }
+    }
+}
+
+// ---- over other apps ----
+
+/**
+ * What the system's own small window over other apps shows of a call: their
+ * picture, or else ours, or who it's with. In a group, whoever talks.
+ */
+private class Floats(ongoing: OngoingCall, scene: CallScene) {
+    /** In a group; between two, there's no doubt about who. */
+    val person = ongoing.people.takeIf { ongoing.call.isGroup }?.let { people ->
+        people.firstOrNull { it.identity == scene.talker } ?: people.firstOrNull { it.identity in scene.others } ?: people.firstOrNull()
+    }
+    private val theirs = if (ongoing.call.isGroup) scene.others[person?.identity] else ongoing.people.firstNotNullOfOrNull { scene.others[it.identity] }
+    val isOurs = theirs == null
+    val picture: VideoTrack? = theirs ?: scene.own.takeIf { person == null }
+}
+
+/** Keeps [shaped] told what shape that window should have: the picture's. Null while there's no call to take along. */
+@Composable
+fun FloatingShape(shaped: (Rational?) -> Unit) {
+    val ongoing by Calls.ongoing.collectAsStateWithLifecycle()
+    val scene by Calls.scene.collectAsStateWithLifecycle()
+    val call = ongoing
+    // It stays up for a moment to say how it ended.
+    val picture = call?.let { Floats(it, scene).picture }
+    val comesAlong = call != null && call.call.state != CallState.RINGING
+    DisposableEffect(comesAlong, picture) {
+        shaped(if (!comesAlong) null else if (picture == null) Rational(1, 1) else Rational(9, 16))
+        val main = Handler(Looper.getMainLooper())
+        var last: Rational? = null
+        val watch = VideoSink { frame ->
+            // Past these, it would be a sliver.
+            val shape = Rational(frame.rotatedWidth, frame.rotatedHeight).coerceIn(Rational(9, 16), Rational(16, 9))
+            if (shape != last) main.post { shaped(shape) }
+            last = shape
+        }
+        if (comesAlong) picture?.addRenderer(watch)
+        onDispose {
+            main.removeCallbacksAndMessages(null)
+            picture?.removeRenderer(watch)
+        }
+    }
+}
+
+/** The app while its call is all there is of it, in that window. It gets no touches. */
+@Composable
+fun FloatingCall(model: AppViewModel) {
+    val ongoing by Calls.ongoing.collectAsStateWithLifecycle()
+    val scene by Calls.scene.collectAsStateWithLifecycle()
+    WithFaces(model) {
+        MessengerTheme(model.appearance, systemBars = false) {
+            Box(Modifier.fillMaxSize()) {
+                HomeGround(Modifier.matchParentSize())
+                val call = ongoing ?: return@Box
+                val floats = Floats(call, scene)
+                val name = floats.person?.username
+                if (floats.picture != null) {
+                    CallVideo(floats.picture, Modifier.fillMaxSize().background(Color.Black), mirrored = floats.isOurs && scene.mirrored)
+                    val label = if (floats.isOurs) status(call) else name
+                    if (label != null) {
+                        Text(
+                            label, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+                } else {
+                    Someone(name ?: call.name, isGroup = call.call.isGroup && name == null, status(call))
+                }
+            }
+        }
+    }
+}
+
+/** No picture: their face and name, and how long it's been, as big as fits. */
+@Composable
+private fun Someone(name: String, isGroup: Boolean, status: String) {
+    val t = tones()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val side = minOf(maxWidth, maxHeight)
+        val size = with(LocalDensity.current) { { share: Float -> (side * share).toSp() } }
+        Column(Modifier.fillMaxSize().padding(horizontal = side * 0.06f), Arrangement.Center, Alignment.CenterHorizontally) {
+            Avatar(name, isGroup = isGroup, size = (side.value * 0.46f).roundToInt(), stamp = true)
+            Text(
+                name, color = t.text, fontSize = size(0.1f), lineHeight = size(0.13f), fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = side * 0.06f),
+            )
+            Text(status, color = t.secondary, fontSize = size(0.085f), lineHeight = size(0.11f), maxLines = 1, modifier = Modifier.padding(top = side * 0.02f))
         }
     }
 }

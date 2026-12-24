@@ -424,7 +424,8 @@ fun ScreenDialog(onDismiss: () -> Unit, lightTop: Boolean = false, lightBottom: 
                 }
             }
         }
-        content()
+        // Without a Surface around it, text would be black, in the dark too.
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides tones().text, content = content)
     }
 }
 

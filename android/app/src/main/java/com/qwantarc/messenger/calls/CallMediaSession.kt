@@ -31,6 +31,7 @@ import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoCodec
 import io.livekit.android.room.track.VideoPreset169
 import io.livekit.android.room.track.video.CameraCapturerUtils
+import io.livekit.android.room.track.video.CameraCapturerWithSize
 import io.livekit.android.util.flow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import livekit.org.webrtc.CameraVideoCapturer
 import livekit.org.webrtc.FrameCryptor
 import java.security.SecureRandom
 
@@ -57,6 +59,8 @@ data class CallScene(
     val others: Map<String, RemoteVideoTrack> = emptyMap(),
     /** Whose voice is heard, by the same names; ours too. */
     val speaking: Set<String> = emptySet(),
+    /** Which of the others talks, or did last. */
+    val talker: String? = null,
 )
 
 /**
@@ -95,6 +99,9 @@ internal class CallMediaSession(
 
         /** Our camera can't be used, or its picture can't be encrypted: it's off. */
         fun onCameraFailed()
+
+        /** Our camera stopped, mostly because another app took it. */
+        fun onCameraLost()
 
         /** Sound comes from the speaker now, or no longer does. */
         fun onSpeaker(on: Boolean)
@@ -238,6 +245,8 @@ internal class CallMediaSession(
         room.localParticipant.createVideoTrack("camera", options).apply {
             // Black for the others until letThrough(); we see it all the same.
             enabled = false
+            // Without pictures, the others would go on looking at the last one.
+            (capturer as? CameraCapturerWithSize)?.cameraEventsDispatchHandler?.registerHandler(CameraLoss { cameraLost(this) })
             startCapture()
         }
     } catch (e: Exception) {
@@ -245,6 +254,10 @@ internal class CallMediaSession(
         null
     } catch (e: NotImplementedError) {
         null // how LiveKit says there's no camera
+    }
+
+    private fun cameraLost(track: LocalVideoTrack) {
+        scope.launch { if (camera === track) events.onCameraLost() }
     }
 
     private fun forgetCamera() {
@@ -333,8 +346,12 @@ internal class CallMediaSession(
             }
             is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted -> showPictures()
             is RoomEvent.ActiveSpeakersChanged -> {
+                // The loudest comes first.
                 val speaking = event.speakers.mapNotNull { it.identity?.value }.toSet()
-                scene.update { it.copy(speaking = speaking) }
+                scene.update {
+                    val talker = it.talker?.takeIf(speaking::contains) ?: speaking.firstOrNull { name -> name != media?.me?.identity }
+                    it.copy(speaking = speaking, talker = talker ?: it.talker)
+                }
             }
             // LiveKit may publish our tracks afresh, again without their
             // encryptors at first.
@@ -613,4 +630,19 @@ internal class CallMediaSession(
             E2EEManager::class.java.getDeclaredField("frameCryptors").apply { isAccessible = true }
         }
     }
+}
+
+/** Told, on the camera's own thread, when it stops by itself. */
+private class CameraLoss(private val lost: () -> Unit) : CameraVideoCapturer.CameraEventsHandler {
+    override fun onCameraDisconnected() = lost()
+
+    override fun onCameraError(error: String?) = lost()
+
+    override fun onCameraFreezed(error: String?) = lost()
+
+    override fun onCameraOpening(name: String?) = Unit
+
+    override fun onFirstFrameAvailable() = Unit
+
+    override fun onCameraClosed() = Unit
 }

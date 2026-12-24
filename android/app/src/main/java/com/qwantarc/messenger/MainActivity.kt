@@ -1,10 +1,14 @@
 package com.qwantarc.messenger
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,8 +16,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.biometric.BiometricPrompt
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -26,6 +32,8 @@ import com.qwantarc.messenger.media.MediaLimits
 import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.push.Push
 import com.qwantarc.messenger.ui.CallActions
+import com.qwantarc.messenger.ui.FloatingCall
+import com.qwantarc.messenger.ui.FloatingShape
 import com.qwantarc.messenger.ui.LocalCallActions
 import com.qwantarc.messenger.ui.LocalPickers
 import com.qwantarc.messenger.ui.LockScreen
@@ -145,40 +153,100 @@ class MainActivity : FragmentActivity() {
         }
         setContent {
             MessengerTheme(model.appearance) {
-                val lockState by lock.state.collectAsStateWithLifecycle()
-                // A call shows over the app lock too: it gives away no chats.
-                CompositionLocalProvider(LocalCallActions provides callActions) {
-                    WithCall(model) {
-                        if (lockState.locked || lockState.welcoming) {
-                            LockScreen(
-                                lockState,
-                                onUnlock = { authenticate(AppLock.Purpose.UNLOCK) },
-                                onPasscode = { authenticate(AppLock.Purpose.UNLOCK, credentialOnly = true) },
-                                onWelcomed = { lock.welcomed() },
-                            )
-                        } else {
-                            CompositionLocalProvider(LocalPickers provides pickers) {
-                                MessengerUi(model, lockState) { authenticate(AppLock.Purpose.TURN_ON) }
-                            }
-                            com.qwantarc.messenger.ui.ChatUnlockCard(chatUnlock.value)
-                        }
+                FloatingShape(::float)
+                // Nothing else of the app is there then: a chat's open sheet
+                // would come along as well. It gets back what it had.
+                val saved = rememberSaveableStateHolder()
+                if (floating.value) FloatingCall(model) else saved.SaveableStateProvider("app") { WholeApp() }
+            }
+        }
+    }
+
+    @Composable
+    private fun WholeApp() {
+        val lockState by lock.state.collectAsStateWithLifecycle()
+        // A call shows over the app lock too: it gives away no chats.
+        CompositionLocalProvider(LocalCallActions provides callActions) {
+            WithCall(model) {
+                if (lockState.locked || lockState.welcoming) {
+                    LockScreen(
+                        lockState,
+                        onUnlock = { authenticate(AppLock.Purpose.UNLOCK) },
+                        onPasscode = { authenticate(AppLock.Purpose.UNLOCK, credentialOnly = true) },
+                        onWelcomed = { lock.welcomed() },
+                    )
+                } else {
+                    CompositionLocalProvider(LocalPickers provides pickers) {
+                        MessengerUi(model, lockState) { authenticate(AppLock.Purpose.TURN_ON) }
                     }
+                    com.qwantarc.messenger.ui.ChatUnlockCard(chatUnlock.value)
                 }
-                // Hide in recent apps: the splash's settled frame over everything
-                // while we're away (FLAG_SECURE blanks the thumbnail itself).
-                if (covered.value && lockState.hideInRecents) {
-                    androidx.compose.runtime.CompositionLocalProvider(com.qwantarc.messenger.ui.LocalHoldStill provides true) {
-                        com.qwantarc.messenger.ui.SplashScreen(failure = null, slow = false, retry = {})
-                    }
-                }
+            }
+        }
+        // Hide in recent apps: the splash's settled frame over everything
+        // while we're away (FLAG_SECURE blanks the thumbnail itself).
+        if (covered.value && lockState.hideInRecents) {
+            androidx.compose.runtime.CompositionLocalProvider(com.qwantarc.messenger.ui.LocalHoldStill provides true) {
+                com.qwantarc.messenger.ui.SplashScreen(failure = null, slow = false, retry = {})
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
-        lock.appCameBack()
-        model.setForeground(true)
+        follow(started = true, floats = isInPictureInPictureMode)
+    }
+
+    /** What there is to see of the app changed: itself, its call over other apps, or nothing. */
+    private fun follow(started: Boolean, floats: Boolean) {
+        val onScreen = started && !floats
+        // Rotating the screen may recreate the activity; that isn't leaving the app.
+        if (onScreen) lock.appCameBack() else if (!isChangingConfigurations) lock.appWentAway()
+        AppVisibility.floating.value = started && floats
+        model.setForeground(onScreen)
+    }
+
+    // ---- the call over other apps ----
+
+    /** All there is of the app is its call, in the system's own small window. */
+    private val floating = androidx.compose.runtime.mutableStateOf(false)
+
+    /** What shape that window should have; null while there's no call to take along. */
+    private var floatingShape: Rational? = null
+
+    private fun float(shape: Rational?) {
+        if (shape == floatingShape || !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        floatingShape = shape
+        setPictureInPictureParams(floatingParams())
+        // The call is over, and with it what the window is for.
+        if (shape == null && isInPictureInPictureMode) moveTaskToBack(true)
+    }
+
+    private fun floatingParams() = PictureInPictureParams.Builder().apply {
+        floatingShape?.let(::setAspectRatio)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setAutoEnterEnabled(floatingShape != null)
+    }.build()
+
+    /** Before Android 12, which does it by itself. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || floatingShape == null || isCovered()) return
+        // Not where the person doesn't allow it.
+        runCatching { enterPictureInPictureMode(floatingParams()) }
+    }
+
+    /** A picker or a question is coming up over it, which isn't leaving. */
+    private fun isCovered() =
+        getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo }.any { it.taskId == taskId && it.numActivities > 1 }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        floating.value = isInPictureInPictureMode
+        // Closed there rather than opened, it has stopped already.
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        follow(started = true, floats = isInPictureInPictureMode)
+        // Back to the call, even if it was put away.
+        if (!isInPictureInPictureMode) Calls.setMinimized(false)
     }
 
     /** Away from the app: the cover is up. */
@@ -233,9 +301,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        model.setForeground(false)
-        // Rotating the screen recreates the activity; that isn't leaving the app.
-        if (!isChangingConfigurations) lock.appWentAway()
+        follow(started = false, floats = false)
     }
 
     private fun authenticate(purpose: AppLock.Purpose, credentialOnly: Boolean = false) {

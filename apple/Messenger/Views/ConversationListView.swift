@@ -179,13 +179,15 @@ struct ConversationListView: View {
             .environment(\.defaultMinListRowHeight, 0)
             .scrollContentBackground(.hidden)
             .background { HomeGround().ignoresSafeArea() }
-            // These two are for the list alone, so they come before the
-            // header: its filters scroll too, and the room kept for the
-            // floating tabs pushed them up over the title.
+            // These three are for the list alone, so they come before the
+            // header: its filters scroll too. The room kept for the floating
+            // tabs pushed them up over the title, and pulling to refresh let
+            // them be pulled down.
             .modifier(ScrolledFar(far: $scrolledFar))
             #if os(iOS)
             .contentMargins(.bottom, 90, for: .scrollContent)
             #endif
+            .refreshable { await model.syncNow() }
             // The header sits on top and the list starts right under it.
             .pageHeader { listHeader }
             #if os(iOS)
@@ -217,7 +219,6 @@ struct ConversationListView: View {
             .onChange(of: model.composeRequest) { _, _ in sheet = .newChat }
             .chatConfirmation($confirm, model: model)
             .sheet(item: $held) { ChatActionsSheet(conversation: $0.conversation) }
-            .refreshable { await model.syncNow() }
             .toolbar {
                 #if os(macOS)
                 ToolbarItem(placement: .primaryAction) {

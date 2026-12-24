@@ -2,7 +2,11 @@ package com.qwantarc.messenger
 
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Whether the app is on screen. The activity keeps it current; services read it. */
+/** Whether there's something of the app to see. The activity keeps it current; services read it. */
 object AppVisibility {
+    /** The app itself is on screen. */
     val onScreen = MutableStateFlow(false)
+
+    /** It isn't, but its call is, in the system's own small window over other apps. */
+    val floating = MutableStateFlow(false)
 }

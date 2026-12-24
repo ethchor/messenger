@@ -9,10 +9,13 @@ struct CallVideo: View {
     /// Filling cuts off what doesn't fit, which leaves little of a wide
     /// picture on a tall screen. With this, most of it stays, between bars.
     var keepsMost = false
+    /// It has to go on with the app in the background, where the usual way of
+    /// drawing isn't allowed.
+    var isFloating = false
 
     var body: some View {
         // In place even while it's hidden: LiveKit only sends what has one.
-        MovingPicture(track: picture.track, isMirrored: isMirrored, keepsMost: keepsMost)
+        MovingPicture(track: picture.track, isMirrored: isMirrored, keepsMost: keepsMost, isFloating: isFloating)
             .opacity(picture.isReadable ? 1 : 0)
             .id(ObjectIdentifier(picture.track))
             .allowsHitTesting(false)
@@ -24,11 +27,12 @@ private struct MovingPicture: View {
     let track: any Track & VideoTrack
     let isMirrored: Bool
     let keepsMost: Bool
+    let isFloating: Bool
     @StateObject private var info: TrackDelegateObserver
     @State private var hasBegun = false
 
-    init(track: any Track & VideoTrack, isMirrored: Bool, keepsMost: Bool) {
-        (self.track, self.isMirrored, self.keepsMost) = (track, isMirrored, keepsMost)
+    init(track: any Track & VideoTrack, isMirrored: Bool, keepsMost: Bool, isFloating: Bool) {
+        (self.track, self.isMirrored, self.keepsMost, self.isFloating) = (track, isMirrored, keepsMost, isFloating)
         _info = StateObject(wrappedValue: TrackDelegateObserver(track: track))
     }
 
@@ -36,7 +40,7 @@ private struct MovingPicture: View {
         GeometryReader { space in
             let size = size(in: space.size)
             SwiftUIVideoView(
-                track, layoutMode: .fill, mirrorMode: isMirrored ? .mirror : .off,
+                track, layoutMode: .fill, mirrorMode: isMirrored ? .mirror : .off, renderMode: isFloating ? .sampleBuffer : .auto,
                 isRendering: Binding(get: { hasBegun }, set: { if $0 { hasBegun = true } })
             )
             .frame(width: size.width, height: size.height)

@@ -1,10 +1,12 @@
 package com.qwantarc.messenger.ui
 
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
@@ -1141,12 +1143,13 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                         }
                     }
                     if (canLeave) {
-                        InfoCard(title = "Location") {
-                            Box(Modifier.padding(vertical = 8.dp)) {
-                                LocationControls(conversationId, state, model) {
-                                    onDismiss()
-                                    model.openMap()
-                                }
+                        InfoCard(
+                            title = "Location",
+                            foot = "Your location is end-to-end encrypted. Only the people in this chat see it, only while you share, and you can stop at any time.",
+                        ) {
+                            LocationControls(conversationId, state, model) {
+                                onDismiss()
+                                model.openMap()
                             }
                         }
                     }
@@ -1205,24 +1208,24 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                         }
                     }
                     safety?.let { number ->
-                        InfoCard(title = "Safety number", detail = "60 digits") {
-                            Box(Modifier.padding(vertical = 8.dp)) { SafetyNumberCard(number, name ?: "them") }
-                        }
+                        InfoCard(
+                            title = "Safety number", detail = "60 digits",
+                            foot = "Compare these digits with ${name ?: "them"} in person, or scan each other's code. If they match, nobody is listening in the middle.",
+                        ) { SafetyNumberCard(number) }
                     }
                     check?.let { now ->
-                        InfoCard(title = "This chat right now", detail = "version ${now.epoch}") {
+                        InfoCard(
+                            title = "This chat right now", detail = "version ${now.epoch}",
+                            foot = "Compare this with everyone in the chat, at the same version. The same code means the server has shown you all the same chat; a different one means it hasn't, so tell the others before you share anything sensitive.",
+                        ) {
                             Text(
                                 now.code, fontFamily = FontFamily.Monospace, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                                color = tones().text, modifier = Modifier.padding(vertical = 6.dp),
-                            )
-                            Text(
-                                "Compare this with everyone in the chat, at the same version. The same code means the server has shown you all the same chat; a different one means it hasn't, so tell the others before you share anything sensitive.",
-                                fontSize = 13.sp, lineHeight = 18.sp, color = tones().secondary, modifier = Modifier.padding(bottom = 10.dp),
+                                color = t.text, modifier = Modifier.padding(vertical = 10.dp),
                             )
                         }
                     }
-                    InfoCard {
-                        Box(Modifier.padding(vertical = 12.dp)) { ChatPaperChooser(conversationId) }
+                    InfoCard(title = "Paper for this chat", detail = shownPaper(conversationId).label, foot = "Only on this device.") {
+                        ChatPaperChooser(conversationId)
                     }
                     conversation?.let { c ->
                         InfoCard {
@@ -1367,41 +1370,36 @@ private fun LocationControls(conversationId: String, state: UiState, model: AppV
         }
     }
 
-    Text("Location", style = MaterialTheme.typography.titleSmall)
+    val t = tones()
     if (share != null) {
-        Text("Sharing your location · ${sharingUntilText(share.untilMs)}", style = MaterialTheme.typography.bodyMedium)
-        TextButton(
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            onClick = {
-                scope.launch {
-                    try {
-                        model.stopSharingLocation(conversationId)
-                    } catch (e: Exception) {
-                        error = e.userMessage
-                    }
+        InfoRow("Sharing your location", Glyphs.Location, hint = sharingUntilText(share.untilMs))
+        InfoDivider()
+        InfoRow("Stop sharing my location", color = t.danger) {
+            scope.launch {
+                try {
+                    model.stopSharingLocation(conversationId)
+                } catch (e: Exception) {
+                    error = e.userMessage
                 }
-            },
-        ) { Text("Stop sharing my location") }
+            }
+        }
     } else {
-        TextButton(onClick = { choosing = true }) { Text("Share my location") }
+        InfoRow("Share my location", Glyphs.Location, color = MaterialTheme.colorScheme.primary) { choosing = true }
     }
-    theirs.forEach { person ->
-        TextButton(onClick = onShowMap) { Text("${state.profiles.nameOf(person.username)} is sharing their location · Show on map") }
+    if (theirs.isNotEmpty()) {
+        val who = theirs.singleOrNull()?.let { "${state.profiles.nameOf(it.username)} is" } ?: "${theirs.size} people are"
+        InfoDivider()
+        InfoRow("$who sharing their location", Glyphs.Map, color = MaterialTheme.colorScheme.primary, onClick = onShowMap)
     }
-    Text(
-        "Your location is end-to-end encrypted. Only the people in this chat see it, only while you share, and you can stop at any time.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    error?.let { Text(it, fontSize = 13.sp, color = t.danger, modifier = Modifier.padding(bottom = 10.dp)) }
 
     if (choosing) LiveLocationSheet(conversationId, state, model) { choosing = false }
 }
 
 /** The QR code and the 60 digits to compare with the other person. */
 @Composable
-internal fun SafetyNumberCard(number: SafetyNumber, otherName: String) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun SafetyNumberCard(number: SafetyNumber) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         remember(number.qrPayload) { qrCode(number.qrPayload) }?.let { image ->
             Image(
                 bitmap = image,
@@ -1412,14 +1410,9 @@ internal fun SafetyNumberCard(number: SafetyNumber, otherName: String) {
         }
         Text(
             number.digits.split(" ").chunked(4).joinToString("\n") { it.joinToString("  ") },
-            fontFamily = FontFamily.Monospace,
-            textAlign = TextAlign.Center,
+            fontFamily = FontFamily.Monospace, fontSize = 16.5.sp, lineHeight = 23.sp, letterSpacing = 0.sp,
+            color = tones().text, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
-        )
-        Text(
-            "Compare these digits with $otherName in person, or scan each other's code. If they match, nobody is listening in the middle.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -1784,19 +1777,43 @@ private fun InfoAction(title: String, icon: androidx.compose.ui.graphics.vector.
     }
 }
 
-/** A rounded card in a chat's info, with an optional display-face title. */
+/**
+ * A rounded card in a chat's info. As on the iPhone, its title stands over it
+ * and what there is to explain under it.
+ */
 @Composable
-private fun InfoCard(title: String? = null, detail: String? = null, content: @Composable ColumnScope.() -> Unit) {
+private fun InfoCard(title: String? = null, detail: String? = null, foot: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val t = tones()
     val shape = RoundedCornerShape(24.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(t.surface).border(1.dp, t.line, shape).padding(horizontal = 16.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         if (title != null) {
-            Row(Modifier.padding(top = 10.dp, bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 9.dp), verticalAlignment = Alignment.Bottom) {
                 Text(title, style = displayStyle(18.sp), color = t.text, modifier = Modifier.weight(1f).semantics { heading() })
                 if (detail != null) Text(detail, fontSize = 13.sp, color = t.secondary)
             }
         }
-        content()
+        Column(Modifier.fillMaxWidth().clip(shape).background(t.surface).border(1.dp, t.line, shape).padding(horizontal = 16.dp, vertical = 6.dp), content = content)
+        if (foot != null) {
+            Text(foot, fontSize = 13.sp, lineHeight = 18.sp, color = t.secondary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
+        }
+    }
+}
+
+/** A line of a card: what it says, or with [onClick] does. */
+@Composable
+private fun InfoRow(label: String, icon: ImageVector? = null, color: Color = tones().text, hint: String? = null, onClick: (() -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).heightIn(min = 48.dp).padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(13.dp))
+        }
+        Column {
+            Text(label, fontSize = 16.sp, lineHeight = 21.sp, color = color)
+            if (hint != null) Text(hint, fontSize = 13.sp, color = tones().secondary)
+        }
     }
 }
 
