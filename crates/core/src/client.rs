@@ -34,15 +34,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     api::{Api, RequestSigner},
-    calls, connector,
+    calls,
+    chats::check_can_send,
+    connector, drafts,
     error::mls,
     group_pictures::{self, NewGroupPicture},
     keys::{self, RecoveryKey, CIPHERSUITE},
-    mentions,
+    later, mentions,
     mls::{self as group_ops},
     polls,
     previews::{self, NewPreview},
     provider::Provider,
+    saved,
     store::{self, conversation_kind, message_status, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::{AccountInfo, Invite, PrivacySettings, Registration},
     Error, Result,
@@ -106,6 +109,8 @@ pub(crate) mod meta_key {
     /// How many wake tokens the server takes with a post, and when we asked.
     pub const MAX_WAKE: &str = "max_wake";
     pub const MAX_WAKE_AT: &str = "max_wake_at";
+    /// Since when this device rings for reminders (reminders.rs).
+    pub const RINGS_SINCE: &str = "rings_since";
     /// We asked our other devices for the settings they share (settings.rs).
     pub const SETTINGS_ASKED: &str = "settings_asked";
     /// A connector's own: what it asked for and waits on, and its connection
@@ -303,6 +308,8 @@ pub struct Client {
     db_key: Option<Vec<u8>>,
     /// How far ahead tests have moved the clock calls go by, in ms.
     clock_ahead: AtomicI64,
+    /// When this device last had everything there was; 0 before it has once.
+    caught_up_at: AtomicI64,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -347,6 +354,7 @@ impl Client {
             data_dir: dir.to_path_buf(),
             db_key: db_key.map(<[u8]>::to_vec),
             clock_ahead: AtomicI64::new(0),
+            caught_up_at: AtomicI64::new(0),
         })
     }
 
@@ -369,6 +377,15 @@ impl Client {
     /// The time, for calls.
     pub(crate) fn now(&self) -> i64 {
         store::now_ms() + self.clock_ahead.load(Ordering::Relaxed)
+    }
+
+    /// This device has fetched everything there is.
+    pub(crate) fn note_caught_up(&self) {
+        self.caught_up_at.store(self.now(), Ordering::Relaxed);
+    }
+
+    pub(crate) fn caught_up_at(&self) -> i64 {
+        self.caught_up_at.load(Ordering::Relaxed)
     }
 
     /// Latches the client as crashed when `result` is an injected fault.
@@ -1242,93 +1259,41 @@ impl Client {
         self.send_message(conversation_id, copy, &SendOptions::default())
     }
 
+    /// With a time in `how`, the message waits for it (see later.rs).
     pub(crate) fn send_message(
         &self,
         conversation_id: &str,
-        NewText { text, poll, preview, forwarded }: NewText<'_>,
+        new: NewText<'_>,
         how: &SendOptions<'_>,
     ) -> Result<String> {
-        let text = text.trim_end();
-        if text.trim().is_empty() {
-            return Err(Error::InvalidInput("message is empty".into()));
-        }
-        if text.len() > MAX_TEXT_BYTES {
-            return Err(Error::InvalidInput("message is too long".into()));
-        }
+        let text = check_text(new.text)?;
         let reply_to = how.reply_to.map(parse_id).transpose()?;
         let id = self.chat_id(conversation_id)?;
         let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec();
-        let sent_at_ms = store::now_ms() as u64;
         self.with_tx(|ctx| {
             let conv = active_conversation(ctx.conn, &id)?;
-            crate::chats::check_can_send(ctx.conn, &conv)?;
+            check_can_send(ctx.conn, &conv)?;
             let (reply_to, thread_root) = reply_target(ctx.conn, &conv.id, reply_to.clone(), how.in_thread)?;
-            let also_in_chat = thread_root.is_some() && how.also_in_chat;
-            let vanish = store::is_vanish(ctx.conn, &conv.id)?;
-            // A forwarded copy mentions nobody: it wasn't written for them.
-            let found = if forwarded { Vec::new() } else { mentions::in_our_text(ctx, &conv, text)? };
-            // What a connector sends says so.
-            let via = if ctx.is_connector() { Via::Claude } else { Via::Nothing };
-            let preview = previews::to_send(ctx.conn, text, preview.clone())?;
-            let content = Content {
-                id: content_id.clone(),
-                sent_at_ms,
-                body: Some(Body::Text(Text {
-                    text: text.to_string(),
-                    reply_to: reply_to.clone().unwrap_or_default(),
-                    in_thread: thread_root.is_some(),
-                    attachments: Vec::new(),
-                    vanish,
-                    forwarded,
-                    mentions: mentions::to_proto(&found),
-                    poll: poll.clone(),
-                    preview: preview.clone(),
-                    via: via.into(),
-                    also_in_chat,
-                })),
+            let message = Text {
+                text: text.to_string(),
+                reply_to: reply_to.unwrap_or_default(),
+                in_thread: thread_root.is_some(),
+                also_in_chat: thread_root.is_some() && how.also_in_chat,
+                poll: new.poll.clone(),
+                preview: previews::to_send(ctx.conn, text, new.preview.clone())?,
+                forwarded: new.forwarded,
+                silent: how.silent,
+                ..Text::default()
             };
+            match how.at_ms {
+                Some(at_ms) => later::keep(ctx, &conv, &content_id, message, at_ms)?,
+                None => send_in(ctx, &conv, &content_id, message)?,
+            }
+            drafts::sent(ctx.conn, &conv.id, thread_root.as_deref(), text)?;
             if let Ok(mut typing) = self.typing.lock() {
                 typing.sent.remove(&conv.id);
             }
-            store::insert_message(
-                ctx.conn,
-                &NewMessage {
-                    conversation_id: &conv.id,
-                    content_id: &content_id,
-                    sender_account: &ctx.account.account_id,
-                    sender_username: &ctx.account.username,
-                    outgoing: true,
-                    system: false,
-                    sent_at: sent_at_ms as i64,
-                    text,
-                    reply_to: reply_to.as_deref(),
-                    thread_root: thread_root.as_deref(),
-                    status: message_status::SENDING,
-                    position: None,
-                },
-            )?;
-            mentions::keep(ctx.conn, &conv.id, &content_id, &found)?;
-            if let Some(poll) = &poll {
-                polls::keep(ctx.conn, &conv.id, &content_id, poll)?;
-            }
-            if also_in_chat {
-                store::show_in_chat(ctx.conn, &conv.id, &content_id)?;
-            }
-            previews::keep(ctx.conn, &conv.id, &content_id, text, preview.as_ref())?;
-            if via != Via::Nothing {
-                store::set_via(ctx.conn, &conv.id, &content_id, via.into())?;
-            }
-            if vanish {
-                store::mark_vanish_message(ctx.conn, &conv.id, &content_id)?;
-            }
-            if forwarded {
-                store::mark_forwarded_message(ctx.conn, &conv.id, &content_id)?;
-            }
-            store::touch_conversation(ctx.conn, &conv.id, 0)?;
-            let row = queue_content(ctx, &conv, &content, false)?;
-            // A message is worth waking the others for (in a thread, the
-            // people following it: see store::wake_tokens_for_message).
-            store::set_outbox_notify(ctx.conn, row)
+            Ok(())
         })?;
         self.flush_quietly();
         Ok(hex::encode(content_id))
@@ -1353,10 +1318,7 @@ impl Client {
     }
 
     pub fn edit_message(&self, conversation_id: &str, message_id: &str, text: &str) -> Result<()> {
-        let text = text.trim_end();
-        if text.trim().is_empty() || text.len() > MAX_TEXT_BYTES {
-            return Err(Error::InvalidInput("message is empty or too long".into()));
-        }
+        let text = check_text(text)?;
         let target = parse_id(message_id)?;
         let body = Body::Edit(Edit { target: target.clone(), text: text.to_string(), mentions: Vec::new() });
         self.send_changed(conversation_id, body, |ctx, conv, content| {
@@ -1390,6 +1352,7 @@ impl Client {
             if !store::delete_message(ctx.conn, &conv.id, &target, &ctx.account.account_id)? {
                 return Err(Error::InvalidInput("you can only delete your own messages".into()));
             }
+            saved::deleted(ctx, &conv.id, &target)?;
             files = store::take_attachments(ctx.conn, &conv.id, &target)?;
             Ok(())
         })?;
@@ -1618,12 +1581,18 @@ pub struct SendOptions<'a> {
     pub in_thread: bool,
     /// From there it shows in the chat too.
     pub also_in_chat: bool,
+    /// Nobody's device is woken for it, and none makes a sound. It's unread
+    /// like any other.
+    pub silent: bool,
+    /// Not now but at this time (ms since the epoch): until then it's one of
+    /// `Client::later_messages`.
+    pub at_ms: Option<i64>,
 }
 
 impl<'a> SendOptions<'a> {
     /// A reply in the thread under a message.
     pub fn in_thread(message_id: &'a str) -> Self {
-        Self { reply_to: Some(message_id), in_thread: true, also_in_chat: false }
+        Self { reply_to: Some(message_id), in_thread: true, ..Self::default() }
     }
 }
 
@@ -1637,6 +1606,78 @@ pub(crate) struct NewText<'a> {
     pub preview: Option<NewPreview>,
     /// A copy of a message from another chat.
     pub forwarded: bool,
+}
+
+/// A message's text without what trails it, if it can be sent.
+pub(crate) fn check_text(text: &str) -> Result<&str> {
+    let text = text.trim_end();
+    if text.trim().is_empty() {
+        return Err(Error::InvalidInput("message is empty".into()));
+    }
+    if text.len() > MAX_TEXT_BYTES {
+        return Err(Error::InvalidInput("message is too long".into()));
+    }
+    Ok(text)
+}
+
+/// Puts a message of ours in a chat, and queues it to go out. `text` is all of
+/// it but what depends on this moment: who it mentions, whether the chat is in
+/// vanish mode, and what writes it.
+pub(crate) fn send_in(ctx: &Ctx<'_>, conv: &ConversationRow, content_id: &[u8], mut text: Text) -> Result<()> {
+    text.vanish = store::is_vanish(ctx.conn, &conv.id)?;
+    // A forwarded copy mentions nobody: it wasn't written for them.
+    let found = if text.forwarded { Vec::new() } else { mentions::in_our_text(ctx, conv, &text.text)? };
+    text.mentions = mentions::to_proto(&found);
+    // What a connector sends says so.
+    let via = if ctx.is_connector() { Via::Claude } else { Via::Nothing };
+    text.via = via.into();
+    let sent_at_ms = store::now_ms();
+    let reply_to = (!text.reply_to.is_empty()).then_some(text.reply_to.as_slice());
+    store::insert_message(
+        ctx.conn,
+        &NewMessage {
+            conversation_id: &conv.id,
+            content_id,
+            sender_account: &ctx.account.account_id,
+            sender_username: &ctx.account.username,
+            outgoing: true,
+            system: false,
+            sent_at: sent_at_ms,
+            text: &text.text,
+            reply_to,
+            thread_root: reply_to.filter(|_| text.in_thread),
+            status: message_status::SENDING,
+            position: None,
+        },
+    )?;
+    mentions::keep(ctx.conn, &conv.id, content_id, &found)?;
+    if let Some(poll) = &text.poll {
+        polls::keep(ctx.conn, &conv.id, content_id, poll)?;
+    }
+    if text.also_in_chat {
+        store::show_in_chat(ctx.conn, &conv.id, content_id)?;
+    }
+    previews::keep(ctx.conn, &conv.id, content_id, &text.text, text.preview.as_ref())?;
+    if via != Via::Nothing {
+        store::set_via(ctx.conn, &conv.id, content_id, via.into())?;
+    }
+    if text.vanish {
+        store::mark_vanish_message(ctx.conn, &conv.id, content_id)?;
+    }
+    if text.forwarded {
+        store::mark_forwarded_message(ctx.conn, &conv.id, content_id)?;
+    }
+    store::touch_conversation(ctx.conn, &conv.id, 0)?;
+    let silent = text.silent;
+    let content =
+        Content { id: content_id.to_vec(), sent_at_ms: sent_at_ms.max(0) as u64, body: Some(Body::Text(text)) };
+    let row = queue_content(ctx, conv, &content, false)?;
+    if silent {
+        return store::mark_silent(ctx.conn, &conv.id, content_id);
+    }
+    // A message is worth waking the others for (in a thread, the people
+    // following it: see store::wake_tokens_for_message).
+    store::set_outbox_notify(ctx.conn, row)
 }
 
 /// A message's `(reply_to, thread_root)`.

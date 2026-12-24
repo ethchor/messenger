@@ -724,6 +724,16 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func canCall(conversationId: String) throws  -> Bool
     
     /**
+     * Drops a waiting message, on all our devices.
+     */
+    func cancelLater(messageId: String) throws 
+    
+    /**
+     * Changes what a waiting message says, or when it goes; nil leaves it.
+     */
+    func changeLater(messageId: String, text: String?, atMs: Int64?) throws 
+    
+    /**
      * The chat's state right now, to compare with everyone in it.
      */
     func chatCheck(conversationId: String) throws  -> ChatCheck
@@ -820,6 +830,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func downloadAttachment(conversationId: String, messageId: String, position: UInt32) throws  -> String
     
+    /**
+     * What was being written in a chat, or in the thread under `thread`, for
+     * putting back in the text box.
+     */
+    func draft(conversationId: String, thread: String?) throws  -> Draft?
+    
     func editMessage(conversationId: String, messageId: String, text: String) throws 
     
     /**
@@ -873,6 +889,14 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * know them.
      */
     func keywords() throws  -> [String]
+    
+    /**
+     * Our messages that wait for their time (`SendOptions.at_ms`), the next
+     * one first: in one chat, or in all of them but the locked ones. A sync
+     * sends each when it's due, and returns in time for that; an app that's
+     * asleep then wakes up for one.
+     */
+    func laterMessages(conversationId: String?) throws  -> [LaterMessage]
     
     func leaveConversation(conversationId: String) throws 
     
@@ -1009,6 +1033,18 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func register(username: String, invite: String?) throws  -> Registration
     
     /**
+     * Goes through this device's reminders, after each sync and after saving
+     * a message or putting one off: `has` are the ids of those it's showing
+     * or has given the system to show later. At most `limit` new ones come
+     * back.
+     *
+     * `wakes_up` says that this device can wake up at a time by itself, as
+     * Android can: it gets the ones to show now, and when to sync and ask
+     * again. iPhones and Macs get those to come too, to give to the system.
+     */
+    func remindersToShow(has: [String], wakesUp: Bool, limit: UInt32) throws  -> ReminderChanges
+    
+    /**
      * Ends a connection. What it had is erased there once that computer is
      * online.
      */
@@ -1059,6 +1095,20 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func safetyNumber(conversationId: String) throws  -> SafetyNumber
     
     /**
+     * Saves a message for the person alone, on all their devices, and reminds
+     * them of it at `remind_at_ms`. For one that's saved already it changes
+     * the reminder, or drops it with nil.
+     */
+    func saveMessage(conversationId: String, messageId: String, remindAtMs: Int64?) throws 
+    
+    /**
+     * What they saved, in one chat, or in all of them but the locked ones:
+     * first those whose reminder has come, the latest on top, then the rest,
+     * the last one saved on top.
+     */
+    func savedMessages(conversationId: String?) throws  -> [SavedMessage]
+    
+    /**
      * The messages that fit what's typed, the latest first: every word has
      * to be in the message, or start one that is. "Quotes" are for the same
      * words in a row, and from:maya, in:design, has:photo, before:2026-12-23
@@ -1070,6 +1120,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * letter, but drop answers to what's no longer typed.
      */
     func search(typed: String, conversationId: String?, after: String?, limit: UInt32) throws  -> SearchPage
+    
+    /**
+     * Sends a waiting message now.
+     */
+    func sendLaterNow(messageId: String) throws 
     
     /**
      * Sends files with `caption` as their text. Returns at once with the
@@ -1143,6 +1198,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * that's no longer in `chats` is erased from its computer.
      */
     func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: Bool) throws 
+    
+    /**
+     * Keeps what's in the text box of a chat, or of the thread under
+     * `thread`: when typing pauses, and when it's left. An empty text clears
+     * it, and so does sending what it says. It stays on this device.
+     */
+    func setDraft(conversationId: String, thread: String?, text: String, replyTo: String?) throws 
     
     /**
      * Changes a group's colour and picture, for everyone in it; anyone in
@@ -1292,6 +1354,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Who is typing in a conversation right now.
      */
     func typingUsers(conversationId: String) throws  -> [String]
+    
+    /**
+     * Takes a message off what they saved: done with, and so is its reminder.
+     */
+    func unsaveMessage(messageId: String) throws 
     
     /**
      * Sends a new position to every conversation we share in. Returns how
@@ -1562,6 +1629,32 @@ open func canCall(conversationId: String)throws  -> Bool  {
 }
     
     /**
+     * Drops a waiting message, on all our devices.
+     */
+open func cancelLater(messageId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_cancel_later(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Changes what a waiting message says, or when it goes; nil leaves it.
+     */
+open func changeLater(messageId: String, text: String?, atMs: Int64?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_change_later(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(messageId),
+        FfiConverterOptionString.lower(text),
+        FfiConverterOptionInt64.lower(atMs),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * The chat's state right now, to compare with everyone in it.
      */
 open func chatCheck(conversationId: String)throws  -> ChatCheck  {
@@ -1808,6 +1901,21 @@ open func downloadAttachment(conversationId: String, messageId: String, position
 })
 }
     
+    /**
+     * What was being written in a chat, or in the thread under `thread`, for
+     * putting back in the text box.
+     */
+open func draft(conversationId: String, thread: String?)throws  -> Draft?  {
+    return try  FfiConverterOptionTypeDraft.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_draft(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterOptionString.lower(thread),uniffiCallStatus
+    )
+})
+}
+    
 open func editMessage(conversationId: String, messageId: String, text: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_edit_message(
@@ -1937,6 +2045,22 @@ open func keywords()throws  -> [String]  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_keywords(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Our messages that wait for their time (`SendOptions.at_ms`), the next
+     * one first: in one chat, or in all of them but the locked ones. A sync
+     * sends each when it's due, and returns in time for that; an app that's
+     * asleep then wakes up for one.
+     */
+open func laterMessages(conversationId: String?)throws  -> [LaterMessage]  {
+    return try  FfiConverterSequenceTypeLaterMessage.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_later_messages(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(conversationId),uniffiCallStatus
     )
 })
 }
@@ -2293,6 +2417,28 @@ open func register(username: String, invite: String? = nil)throws  -> Registrati
 }
     
     /**
+     * Goes through this device's reminders, after each sync and after saving
+     * a message or putting one off: `has` are the ids of those it's showing
+     * or has given the system to show later. At most `limit` new ones come
+     * back.
+     *
+     * `wakes_up` says that this device can wake up at a time by itself, as
+     * Android can: it gets the ones to show now, and when to sync and ask
+     * again. iPhones and Macs get those to come too, to give to the system.
+     */
+open func remindersToShow(has: [String], wakesUp: Bool, limit: UInt32)throws  -> ReminderChanges  {
+    return try  FfiConverterTypeReminderChanges_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_reminders_to_show(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(has),
+        FfiConverterBool.lower(wakesUp),
+        FfiConverterUInt32.lower(limit),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Ends a connection. What it had is erased there once that computer is
      * online.
      */
@@ -2421,6 +2567,37 @@ open func safetyNumber(conversationId: String)throws  -> SafetyNumber  {
 }
     
     /**
+     * Saves a message for the person alone, on all their devices, and reminds
+     * them of it at `remind_at_ms`. For one that's saved already it changes
+     * the reminder, or drops it with nil.
+     */
+open func saveMessage(conversationId: String, messageId: String, remindAtMs: Int64?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_save_message(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),
+        FfiConverterOptionInt64.lower(remindAtMs),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * What they saved, in one chat, or in all of them but the locked ones:
+     * first those whose reminder has come, the latest on top, then the rest,
+     * the last one saved on top.
+     */
+open func savedMessages(conversationId: String?)throws  -> [SavedMessage]  {
+    return try  FfiConverterSequenceTypeSavedMessage.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_saved_messages(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * The messages that fit what's typed, the latest first: every word has
      * to be in the message, or start one that is. "Quotes" are for the same
      * words in a row, and from:maya, in:design, has:photo, before:2026-12-23
@@ -2442,6 +2619,18 @@ open func search(typed: String, conversationId: String?, after: String?, limit: 
         FfiConverterUInt32.lower(limit),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Sends a waiting message now.
+     */
+open func sendLaterNow(messageId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_send_later_now(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -2628,6 +2817,23 @@ open func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: 
         FfiConverterSequenceString.lower(chats),
         FfiConverterBool.lower(maySend),
         FfiConverterBool.lower(withEarlier),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Keeps what's in the text box of a chat, or of the thread under
+     * `thread`: when typing pauses, and when it's left. An empty text clears
+     * it, and so does sending what it says. It stays on this device.
+     */
+open func setDraft(conversationId: String, thread: String?, text: String, replyTo: String?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_draft(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterOptionString.lower(thread),
+        FfiConverterString.lower(text),
+        FfiConverterOptionString.lower(replyTo),uniffiCallStatus
     )
 }
 }
@@ -3000,6 +3206,18 @@ open func typingUsers(conversationId: String)throws  -> [String]  {
         FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Takes a message off what they saved: done with, and so is its reminder.
+     */
+open func unsaveMessage(messageId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_unsave_message(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -3831,6 +4049,17 @@ public struct ConversationSummary: Equatable, Hashable {
      */
     public var lastInThread: Bool
     public var lastActivityMs: Int64
+    /**
+     * What was being written in it when it was left (`set_draft`): shown as
+     * "Draft: …" in place of the last message.
+     */
+    public var draft: String?
+    /**
+     * How many of our messages wait for their time in it, and whether
+     * something is in the way of any (`later_messages`).
+     */
+    public var later: UInt32
+    public var laterStuck: Bool
     public var unread: UInt32
     /**
      * Groups: how many of the unread messages are for us (they mention us,
@@ -3920,7 +4149,15 @@ public struct ConversationSummary: Equatable, Hashable {
     public init(id: String, kind: ConversationKind, title: String, lastMessage: String?, lastSender: String?, 
         /**
          * The last message is a reply in a thread.
-         */lastInThread: Bool, lastActivityMs: Int64, unread: UInt32, 
+         */lastInThread: Bool, lastActivityMs: Int64, 
+        /**
+         * What was being written in it when it was left (`set_draft`): shown as
+         * "Draft: …" in place of the last message.
+         */draft: String?, 
+        /**
+         * How many of our messages wait for their time in it, and whether
+         * something is in the way of any (`later_messages`).
+         */later: UInt32, laterStuck: Bool, unread: UInt32, 
         /**
          * Groups: how many of the unread messages are for us (they mention us,
          * use one of our keywords, or answer us). More than none shows an @.
@@ -3991,6 +4228,9 @@ public struct ConversationSummary: Equatable, Hashable {
         self.lastSender = lastSender
         self.lastInThread = lastInThread
         self.lastActivityMs = lastActivityMs
+        self.draft = draft
+        self.later = later
+        self.laterStuck = laterStuck
         self.unread = unread
         self.unreadForUs = unreadForUs
         self.level = level
@@ -4036,6 +4276,9 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 lastSender: FfiConverterOptionString.read(from: &buf), 
                 lastInThread: FfiConverterBool.read(from: &buf), 
                 lastActivityMs: FfiConverterInt64.read(from: &buf), 
+                draft: FfiConverterOptionString.read(from: &buf), 
+                later: FfiConverterUInt32.read(from: &buf), 
+                laterStuck: FfiConverterBool.read(from: &buf), 
                 unread: FfiConverterUInt32.read(from: &buf), 
                 unreadForUs: FfiConverterUInt32.read(from: &buf), 
                 level: FfiConverterTypeNotificationLevel.read(from: &buf), 
@@ -4067,6 +4310,9 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.lastSender, into: &buf)
         FfiConverterBool.write(value.lastInThread, into: &buf)
         FfiConverterInt64.write(value.lastActivityMs, into: &buf)
+        FfiConverterOptionString.write(value.draft, into: &buf)
+        FfiConverterUInt32.write(value.later, into: &buf)
+        FfiConverterBool.write(value.laterStuck, into: &buf)
         FfiConverterUInt32.write(value.unread, into: &buf)
         FfiConverterUInt32.write(value.unreadForUs, into: &buf)
         FfiConverterTypeNotificationLevel.write(value.level, into: &buf)
@@ -4103,6 +4349,69 @@ public func FfiConverterTypeConversationSummary_lift(_ buf: RustBuffer) throws -
 #endif
 public func FfiConverterTypeConversationSummary_lower(_ value: ConversationSummary) -> RustBuffer {
     return FfiConverterTypeConversationSummary.lower(value)
+}
+
+
+/**
+ * Something typed and not sent yet.
+ */
+public struct Draft: Equatable, Hashable {
+    public var text: String
+    /**
+     * The message it answers, to show above it.
+     */
+    public var replyTo: ReplyPreview?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, 
+        /**
+         * The message it answers, to show above it.
+         */replyTo: ReplyPreview?) {
+        self.text = text
+        self.replyTo = replyTo
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Draft: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDraft: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Draft {
+        return
+            try Draft(
+                text: FfiConverterString.read(from: &buf), 
+                replyTo: FfiConverterOptionTypeReplyPreview.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Draft, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterOptionTypeReplyPreview.write(value.replyTo, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDraft_lift(_ buf: RustBuffer) throws -> Draft {
+    return try FfiConverterTypeDraft.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDraft_lower(_ value: Draft) -> RustBuffer {
+    return FfiConverterTypeDraft.lower(value)
 }
 
 
@@ -4166,6 +4475,139 @@ public func FfiConverterTypeInvite_lift(_ buf: RustBuffer) throws -> Invite {
 #endif
 public func FfiConverterTypeInvite_lower(_ value: Invite) -> RustBuffer {
     return FfiConverterTypeInvite.lower(value)
+}
+
+
+/**
+ * A message that waits for its time, on all our devices.
+ */
+public struct LaterMessage: Equatable, Hashable {
+    /**
+     * The id it'll have once it's sent.
+     */
+    public var id: String
+    public var conversationId: String
+    public var sendAtMs: Int64
+    /**
+     * As it was typed, and how to draw it (see `MessageView`).
+     */
+    public var text: String
+    public var blocks: [TextBlock]
+    /**
+     * Set for a poll, to show instead of its text.
+     */
+    public var poll: PollView?
+    public var replyTo: ReplyPreview?
+    /**
+     * It goes in the thread under this message.
+     */
+    public var threadRoot: String?
+    public var alsoInChat: Bool
+    public var silent: Bool
+    /**
+     * Why it doesn't go by itself, when something's in the way.
+     */
+    public var problem: LaterProblem?
+    /**
+     * Whether it goes if the person says so now (`send_later_now`).
+     */
+    public var canSend: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The id it'll have once it's sent.
+         */id: String, conversationId: String, sendAtMs: Int64, 
+        /**
+         * As it was typed, and how to draw it (see `MessageView`).
+         */text: String, blocks: [TextBlock], 
+        /**
+         * Set for a poll, to show instead of its text.
+         */poll: PollView?, replyTo: ReplyPreview?, 
+        /**
+         * It goes in the thread under this message.
+         */threadRoot: String?, alsoInChat: Bool, silent: Bool, 
+        /**
+         * Why it doesn't go by itself, when something's in the way.
+         */problem: LaterProblem?, 
+        /**
+         * Whether it goes if the person says so now (`send_later_now`).
+         */canSend: Bool) {
+        self.id = id
+        self.conversationId = conversationId
+        self.sendAtMs = sendAtMs
+        self.text = text
+        self.blocks = blocks
+        self.poll = poll
+        self.replyTo = replyTo
+        self.threadRoot = threadRoot
+        self.alsoInChat = alsoInChat
+        self.silent = silent
+        self.problem = problem
+        self.canSend = canSend
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LaterMessage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLaterMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LaterMessage {
+        return
+            try LaterMessage(
+                id: FfiConverterString.read(from: &buf), 
+                conversationId: FfiConverterString.read(from: &buf), 
+                sendAtMs: FfiConverterInt64.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                blocks: FfiConverterSequenceTypeTextBlock.read(from: &buf), 
+                poll: FfiConverterOptionTypePollView.read(from: &buf), 
+                replyTo: FfiConverterOptionTypeReplyPreview.read(from: &buf), 
+                threadRoot: FfiConverterOptionString.read(from: &buf), 
+                alsoInChat: FfiConverterBool.read(from: &buf), 
+                silent: FfiConverterBool.read(from: &buf), 
+                problem: FfiConverterOptionTypeLaterProblem.read(from: &buf), 
+                canSend: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LaterMessage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.conversationId, into: &buf)
+        FfiConverterInt64.write(value.sendAtMs, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceTypeTextBlock.write(value.blocks, into: &buf)
+        FfiConverterOptionTypePollView.write(value.poll, into: &buf)
+        FfiConverterOptionTypeReplyPreview.write(value.replyTo, into: &buf)
+        FfiConverterOptionString.write(value.threadRoot, into: &buf)
+        FfiConverterBool.write(value.alsoInChat, into: &buf)
+        FfiConverterBool.write(value.silent, into: &buf)
+        FfiConverterOptionTypeLaterProblem.write(value.problem, into: &buf)
+        FfiConverterBool.write(value.canSend, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaterMessage_lift(_ buf: RustBuffer) throws -> LaterMessage {
+    return try FfiConverterTypeLaterMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaterMessage_lower(_ value: LaterMessage) -> RustBuffer {
+    return FfiConverterTypeLaterMessage.lower(value)
 }
 
 
@@ -4933,6 +5375,10 @@ public struct MessageView: Equatable, Hashable {
      */
     public var forwarded: Bool
     /**
+     * Sent without a sound: nobody was notified.
+     */
+    public var silent: Bool
+    /**
      * What its sender wrote it with, such as "Claude": shown as "with
      * Claude" next to the time.
      */
@@ -4954,6 +5400,11 @@ public struct MessageView: Equatable, Hashable {
      * the page. Only with link previews on.
      */
     public var preview: LinkPreview?
+    /**
+     * The person saved it, and when to remind them of it. Nobody else knows.
+     */
+    public var saved: Bool
+    public var remindAtMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4981,6 +5432,9 @@ public struct MessageView: Equatable, Hashable {
          * A copy of a message from another chat: shown as "Forwarded".
          */forwarded: Bool, 
         /**
+         * Sent without a sound: nobody was notified.
+         */silent: Bool, 
+        /**
          * What its sender wrote it with, such as "Claude": shown as "with
          * Claude" next to the time.
          */via: String?, 
@@ -4996,7 +5450,10 @@ public struct MessageView: Equatable, Hashable {
         /**
          * What a link in the text leads to: a card, or a chip when nobody read
          * the page. Only with link previews on.
-         */preview: LinkPreview?) {
+         */preview: LinkPreview?, 
+        /**
+         * The person saved it, and when to remind them of it. Nobody else knows.
+         */saved: Bool, remindAtMs: Int64?) {
         self.id = id
         self.sender = sender
         self.outgoing = outgoing
@@ -5014,11 +5471,14 @@ public struct MessageView: Equatable, Hashable {
         self.attachments = attachments
         self.vanish = vanish
         self.forwarded = forwarded
+        self.silent = silent
         self.via = via
         self.poll = poll
         self.threadRoot = threadRoot
         self.alsoInChat = alsoInChat
         self.preview = preview
+        self.saved = saved
+        self.remindAtMs = remindAtMs
     }
 
     
@@ -5054,11 +5514,14 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 attachments: FfiConverterSequenceTypeAttachmentView.read(from: &buf), 
                 vanish: FfiConverterBool.read(from: &buf), 
                 forwarded: FfiConverterBool.read(from: &buf), 
+                silent: FfiConverterBool.read(from: &buf), 
                 via: FfiConverterOptionString.read(from: &buf), 
                 poll: FfiConverterOptionTypePollView.read(from: &buf), 
                 threadRoot: FfiConverterOptionString.read(from: &buf), 
                 alsoInChat: FfiConverterBool.read(from: &buf), 
-                preview: FfiConverterOptionTypeLinkPreview.read(from: &buf)
+                preview: FfiConverterOptionTypeLinkPreview.read(from: &buf), 
+                saved: FfiConverterBool.read(from: &buf), 
+                remindAtMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -5080,11 +5543,14 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterSequenceTypeAttachmentView.write(value.attachments, into: &buf)
         FfiConverterBool.write(value.vanish, into: &buf)
         FfiConverterBool.write(value.forwarded, into: &buf)
+        FfiConverterBool.write(value.silent, into: &buf)
         FfiConverterOptionString.write(value.via, into: &buf)
         FfiConverterOptionTypePollView.write(value.poll, into: &buf)
         FfiConverterOptionString.write(value.threadRoot, into: &buf)
         FfiConverterBool.write(value.alsoInChat, into: &buf)
         FfiConverterOptionTypeLinkPreview.write(value.preview, into: &buf)
+        FfiConverterBool.write(value.saved, into: &buf)
+        FfiConverterOptionInt64.write(value.remindAtMs, into: &buf)
     }
 }
 
@@ -6105,6 +6571,226 @@ public func FfiConverterTypeRegistration_lower(_ value: Registration) -> RustBuf
 }
 
 
+/**
+ * A notification to show at a time.
+ */
+public struct Reminder: Equatable, Hashable {
+    /**
+     * Starts with "reminder-", and stays the same for as long as it's about
+     * this message at this time.
+     */
+    public var id: String
+    public var kind: ReminderKind
+    /**
+     * When to show it: at once if that has passed.
+     */
+    public var atMs: Int64
+    public var conversationId: String
+    public var messageId: String
+    /**
+     * Its chat is locked: only say that there's something. What follows is
+     * empty then.
+     */
+    public var locked: Bool
+    /**
+     * The message is in the thread under this one: open it there.
+     */
+    public var threadRoot: String?
+    /**
+     * The other person in a 1:1 chat, by the name they go by, or the group's
+     * name.
+     */
+    public var title: String
+    public var isGroup: Bool
+    /**
+     * Who wrote the message, by the name they go by ("You" for us), unless
+     * it's one of ours that waits.
+     */
+    public var senderName: String
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Starts with "reminder-", and stays the same for as long as it's about
+         * this message at this time.
+         */id: String, kind: ReminderKind, 
+        /**
+         * When to show it: at once if that has passed.
+         */atMs: Int64, conversationId: String, messageId: String, 
+        /**
+         * Its chat is locked: only say that there's something. What follows is
+         * empty then.
+         */locked: Bool, 
+        /**
+         * The message is in the thread under this one: open it there.
+         */threadRoot: String?, 
+        /**
+         * The other person in a 1:1 chat, by the name they go by, or the group's
+         * name.
+         */title: String, isGroup: Bool, 
+        /**
+         * Who wrote the message, by the name they go by ("You" for us), unless
+         * it's one of ours that waits.
+         */senderName: String, text: String) {
+        self.id = id
+        self.kind = kind
+        self.atMs = atMs
+        self.conversationId = conversationId
+        self.messageId = messageId
+        self.locked = locked
+        self.threadRoot = threadRoot
+        self.title = title
+        self.isGroup = isGroup
+        self.senderName = senderName
+        self.text = text
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Reminder: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReminder: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Reminder {
+        return
+            try Reminder(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeReminderKind.read(from: &buf), 
+                atMs: FfiConverterInt64.read(from: &buf), 
+                conversationId: FfiConverterString.read(from: &buf), 
+                messageId: FfiConverterString.read(from: &buf), 
+                locked: FfiConverterBool.read(from: &buf), 
+                threadRoot: FfiConverterOptionString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                isGroup: FfiConverterBool.read(from: &buf), 
+                senderName: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Reminder, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterTypeReminderKind.write(value.kind, into: &buf)
+        FfiConverterInt64.write(value.atMs, into: &buf)
+        FfiConverterString.write(value.conversationId, into: &buf)
+        FfiConverterString.write(value.messageId, into: &buf)
+        FfiConverterBool.write(value.locked, into: &buf)
+        FfiConverterOptionString.write(value.threadRoot, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterBool.write(value.isGroup, into: &buf)
+        FfiConverterString.write(value.senderName, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminder_lift(_ buf: RustBuffer) throws -> Reminder {
+    return try FfiConverterTypeReminder.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminder_lower(_ value: Reminder) -> RustBuffer {
+    return FfiConverterTypeReminder.lower(value)
+}
+
+
+/**
+ * What an app is to do about its reminders (`reminders_to_show`).
+ */
+public struct ReminderChanges: Equatable, Hashable {
+    /**
+     * To show at their time, in place of the one with the same id if there
+     * is one.
+     */
+    public var show: [Reminder]
+    /**
+     * To take back, shown or not: their ids.
+     */
+    public var withdraw: [String]
+    /**
+     * For a device that wakes up by itself: when to sync and ask again. Nil:
+     * not until something changes.
+     */
+    public var nextAtMs: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * To show at their time, in place of the one with the same id if there
+         * is one.
+         */show: [Reminder], 
+        /**
+         * To take back, shown or not: their ids.
+         */withdraw: [String], 
+        /**
+         * For a device that wakes up by itself: when to sync and ask again. Nil:
+         * not until something changes.
+         */nextAtMs: Int64?) {
+        self.show = show
+        self.withdraw = withdraw
+        self.nextAtMs = nextAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ReminderChanges: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReminderChanges: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReminderChanges {
+        return
+            try ReminderChanges(
+                show: FfiConverterSequenceTypeReminder.read(from: &buf), 
+                withdraw: FfiConverterSequenceString.read(from: &buf), 
+                nextAtMs: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReminderChanges, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeReminder.write(value.show, into: &buf)
+        FfiConverterSequenceString.write(value.withdraw, into: &buf)
+        FfiConverterOptionInt64.write(value.nextAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminderChanges_lift(_ buf: RustBuffer) throws -> ReminderChanges {
+    return try FfiConverterTypeReminderChanges.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminderChanges_lower(_ value: ReminderChanges) -> RustBuffer {
+    return FfiConverterTypeReminderChanges.lower(value)
+}
+
+
 public struct ReplyPreview: Equatable, Hashable {
     public var id: String
     public var sender: String
@@ -6271,6 +6957,73 @@ public func FfiConverterTypeSafetyNumber_lift(_ buf: RustBuffer) throws -> Safet
 #endif
 public func FfiConverterTypeSafetyNumber_lower(_ value: SafetyNumber) -> RustBuffer {
     return FfiConverterTypeSafetyNumber.lower(value)
+}
+
+
+/**
+ * A message the person saved for themselves, on all their devices.
+ */
+public struct SavedMessage: Equatable, Hashable {
+    public var conversationId: String
+    /**
+     * Also says when to remind them of it, if at all.
+     */
+    public var message: MessageView
+    public var savedAtMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(conversationId: String, 
+        /**
+         * Also says when to remind them of it, if at all.
+         */message: MessageView, savedAtMs: Int64) {
+        self.conversationId = conversationId
+        self.message = message
+        self.savedAtMs = savedAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SavedMessage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSavedMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SavedMessage {
+        return
+            try SavedMessage(
+                conversationId: FfiConverterString.read(from: &buf), 
+                message: FfiConverterTypeMessageView.read(from: &buf), 
+                savedAtMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SavedMessage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.conversationId, into: &buf)
+        FfiConverterTypeMessageView.write(value.message, into: &buf)
+        FfiConverterInt64.write(value.savedAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSavedMessage_lift(_ buf: RustBuffer) throws -> SavedMessage {
+    return try FfiConverterTypeSavedMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSavedMessage_lower(_ value: SavedMessage) -> RustBuffer {
+    return FfiConverterTypeSavedMessage.lower(value)
 }
 
 
@@ -6528,6 +7281,16 @@ public struct SendOptions: Equatable, Hashable {
      * From there it shows in the chat too.
      */
     public var alsoInChat: Bool
+    /**
+     * Nobody's device is woken for it, and none makes a sound. It's unread
+     * like any other.
+     */
+    public var silent: Bool
+    /**
+     * Not now but at this time, at most a year ahead: until then it's one of
+     * `later_messages`. Not for files.
+     */
+    public var atMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -6541,10 +7304,20 @@ public struct SendOptions: Equatable, Hashable {
          */inThread: Bool = false, 
         /**
          * From there it shows in the chat too.
-         */alsoInChat: Bool = false) {
+         */alsoInChat: Bool = false, 
+        /**
+         * Nobody's device is woken for it, and none makes a sound. It's unread
+         * like any other.
+         */silent: Bool = false, 
+        /**
+         * Not now but at this time, at most a year ahead: until then it's one of
+         * `later_messages`. Not for files.
+         */atMs: Int64? = nil) {
         self.replyTo = replyTo
         self.inThread = inThread
         self.alsoInChat = alsoInChat
+        self.silent = silent
+        self.atMs = atMs
     }
 
     
@@ -6565,7 +7338,9 @@ public struct FfiConverterTypeSendOptions: FfiConverterRustBuffer {
             try SendOptions(
                 replyTo: FfiConverterOptionString.read(from: &buf), 
                 inThread: FfiConverterBool.read(from: &buf), 
-                alsoInChat: FfiConverterBool.read(from: &buf)
+                alsoInChat: FfiConverterBool.read(from: &buf), 
+                silent: FfiConverterBool.read(from: &buf), 
+                atMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -6573,6 +7348,8 @@ public struct FfiConverterTypeSendOptions: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.replyTo, into: &buf)
         FfiConverterBool.write(value.inThread, into: &buf)
         FfiConverterBool.write(value.alsoInChat, into: &buf)
+        FfiConverterBool.write(value.silent, into: &buf)
+        FfiConverterOptionInt64.write(value.atMs, into: &buf)
     }
 }
 
@@ -7983,6 +8760,111 @@ public func FfiConverterTypeGroupPicture_lower(_ value: GroupPicture) -> RustBuf
 
 
 /**
+ * What keeps a message from going out at its time.
+ */
+
+public enum LaterProblem: Equatable, Hashable {
+    
+    /**
+     * None of our devices was on at its time, or for an hour after it.
+     */
+    case late
+    /**
+     * The other person's safety number has changed since it was written.
+     */
+    case newSafetyNumber
+    /**
+     * We blocked the other person.
+     */
+    case blocked
+    /**
+     * This device was away too long to follow the chat any more.
+     */
+    case fellBehind
+    /**
+     * The chat has ended, or we're not in it any more.
+     */
+    case ended
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LaterProblem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLaterProblem: FfiConverterRustBuffer {
+    typealias SwiftType = LaterProblem
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LaterProblem {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .late
+        
+        case 2: return .newSafetyNumber
+        
+        case 3: return .blocked
+        
+        case 4: return .fellBehind
+        
+        case 5: return .ended
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LaterProblem, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .late:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .newSafetyNumber:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .blocked:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .fellBehind:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaterProblem_lift(_ buf: RustBuffer) throws -> LaterProblem {
+    return try FfiConverterTypeLaterProblem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLaterProblem_lower(_ value: LaterProblem) -> RustBuffer {
+    return FfiConverterTypeLaterProblem.lower(value)
+}
+
+
+
+/**
  * Where a link goes, for its look and its icon.
  */
 
@@ -8904,6 +9786,90 @@ public func FfiConverterTypePushTarget_lower(_ value: PushTarget) -> RustBuffer 
 
 
 
+
+public enum ReminderKind: Equatable, Hashable {
+    
+    /**
+     * Of a message the person saved.
+     */
+    case saved
+    /**
+     * A message of theirs goes out once the app is opened: this device can't
+     * wake up to send it, and none of their others has.
+     */
+    case readyToSend
+    /**
+     * A message of theirs didn't go out, and waits for them to see to it
+     * (`later_messages` says why).
+     */
+    case notSent
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ReminderKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReminderKind: FfiConverterRustBuffer {
+    typealias SwiftType = ReminderKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReminderKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .saved
+        
+        case 2: return .readyToSend
+        
+        case 3: return .notSent
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReminderKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .saved:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .readyToSend:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notSent:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminderKind_lift(_ buf: RustBuffer) throws -> ReminderKind {
+    return try FfiConverterTypeReminderKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminderKind_lower(_ value: ReminderKind) -> RustBuffer {
+    return FfiConverterTypeReminderKind.lower(value)
+}
+
+
+
 /**
  * Why someone is reported.
  */
@@ -9357,6 +10323,30 @@ fileprivate struct FfiConverterOptionTypeCallMedia: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeDraft: FfiConverterRustBuffer {
+    typealias SwiftType = Draft?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeDraft.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeDraft.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeLinkDraft: FfiConverterRustBuffer {
     typealias SwiftType = LinkDraft?
 
@@ -9621,6 +10611,30 @@ fileprivate struct FfiConverterOptionTypeGroupPicture: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeLaterProblem: FfiConverterRustBuffer {
+    typealias SwiftType = LaterProblem?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeLaterProblem.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeLaterProblem.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypePushTarget: FfiConverterRustBuffer {
     typealias SwiftType = PushTarget?
 
@@ -9812,6 +10826,31 @@ fileprivate struct FfiConverterSequenceTypeConversationSummary: FfiConverterRust
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeConversationSummary.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLaterMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [LaterMessage]
+
+    public static func write(_ value: [LaterMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLaterMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LaterMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LaterMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLaterMessage.read(from: &buf))
         }
         return seq
     }
@@ -10045,6 +11084,31 @@ fileprivate struct FfiConverterSequenceTypeReactionSummary: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeReminder: FfiConverterRustBuffer {
+    typealias SwiftType = [Reminder]
+
+    public static func write(_ value: [Reminder], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeReminder.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Reminder] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Reminder]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeReminder.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer {
     typealias SwiftType = [ReportChoice]
 
@@ -10062,6 +11126,31 @@ fileprivate struct FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeReportChoice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSavedMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [SavedMessage]
+
+    public static func write(_ value: [SavedMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSavedMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SavedMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SavedMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSavedMessage.read(from: &buf))
         }
         return seq
     }
@@ -10447,6 +11536,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_can_call() != 2765) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_cancel_later() != 36779) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_change_later() != 63377) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() != 616) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10507,6 +11602,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_download_attachment() != 25326) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_draft() != 11170) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_edit_message() != 42771) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10535,6 +11633,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_keywords() != 16947) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_later_messages() != 58515) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() != 15632) {
@@ -10621,6 +11722,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_register() != 49125) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_reminders_to_show() != 3014) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_connector() != 23724) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10651,7 +11755,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_safety_number() != 33779) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_save_message() != 27066) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_saved_messages() != 13600) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_search() != 60463) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_later_now() != 1589) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_media() != 17196) {
@@ -10691,6 +11804,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() != 13900) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_draft() != 57028) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look() != 65472) {
@@ -10775,6 +11891,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() != 37456) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_unsave_message() != 2597) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_update_location() != 12751) {

@@ -553,6 +553,35 @@ const MIGRATIONS: &[&str] = &[
     INSERT INTO words_waiting (local_id)
         SELECT local_id FROM messages WHERE system = 0 AND deleted = 0 AND vanish = 0;
     "#,
+    // 25: drafts (see drafts.rs), messages sent without a sound, and where a
+    // chat that's gone carries on.
+    r#"
+    CREATE TABLE drafts (
+        conversation_id BLOB NOT NULL,
+        thread          BLOB NOT NULL,         -- its first message; empty: the chat
+        text            TEXT NOT NULL,
+        reply_to        BLOB,
+        PRIMARY KEY (conversation_id, thread)
+    ) WITHOUT ROWID;
+    CREATE TABLE silent (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        PRIMARY KEY (conversation_id, content_id)
+    ) WITHOUT ROWID;
+    -- 1:1 chats that went on as another: what names the old one leads there.
+    CREATE TABLE carried_on (
+        conversation_id BLOB PRIMARY KEY,      -- the one that's gone
+        into_id         BLOB NOT NULL
+    ) WITHOUT ROWID;
+    "#,
+    // 26: reminders that rang on this device, or that its system was given
+    // (see reminders.rs).
+    r#"
+    CREATE TABLE reminded (
+        id              TEXT PRIMARY KEY,
+        words           BLOB NOT NULL          -- a hash of what it said
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -560,7 +589,7 @@ const MIGRATIONS: &[&str] = &[
 ///
 /// Something new about messages gets a table here rather than a column (see
 /// `archived_tables` in sync.rs, where it may need a line too).
-const ABOUT_MESSAGES: [(&str, &str); 10] = [
+const ABOUT_MESSAGES: [(&str, &str); 11] = [
     ("reactions", "target"),
     ("read_receipts", "target"),
     ("attachments", "content_id"),
@@ -569,6 +598,7 @@ const ABOUT_MESSAGES: [(&str, &str); 10] = [
     ("via", "content_id"),
     ("link_previews", "content_id"),
     ("in_chat", "content_id"),
+    ("silent", "content_id"),
     ("polls", "content_id"),
     ("votes", "target"),
 ];
@@ -1040,7 +1070,7 @@ pub fn clear_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         let rows = stmt.query_map(params![id], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    for table in ABOUT_MESSAGES.into_iter().map(|(table, _)| table).chain(["messages"]) {
+    for table in ABOUT_MESSAGES.into_iter().map(|(table, _)| table).chain(["messages", "drafts"]) {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
     conn.execute("UPDATE conversations SET unread = 0 WHERE id = ?1", params![id])?;
@@ -1064,6 +1094,7 @@ pub fn purge_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
     conn.execute("DELETE FROM settings WHERE kind = ?1 AND item = ?2", params![Kind::Level as i32, id])?;
+    conn.execute("DELETE FROM carried_on WHERE into_id = ?1", params![id])?;
     conn.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
     Ok(paths)
 }
@@ -1119,11 +1150,13 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             params![id, into, shift],
         )?;
         follow_messages(conn, id, into, -shift)?;
+        carry_on(conn, id, into)?;
         conn.execute(
             "UPDATE OR IGNORE conversation_prefs SET conversation_id = ?2 WHERE conversation_id = ?1",
             params![id, into],
         )?;
         for table in ABOUT_MESSAGES.into_iter().map(|(table, _)| table).chain([
+            "drafts",
             "connector_leaves",
             "outbox",
             "ops",
@@ -1170,6 +1203,15 @@ pub fn set_merged_into(conn: &Connection, from: &[u8], into: &[u8]) -> Result<()
         "UPDATE conversations SET merged_into = ?2, merge_offset = ?3 WHERE id = ?1",
         params![from, into, floor - MERGE_GAP],
     )?;
+    carry_on(conn, from, into)
+}
+
+/// The 1:1 chat `from` goes on as `into`: its drafts go there, and so does
+/// what's to be sent in it later (see [`gone_on_as`]).
+fn carry_on(conn: &Connection, from: &[u8], into: &[u8]) -> Result<()> {
+    conn.execute("UPDATE OR IGNORE drafts SET conversation_id = ?2 WHERE conversation_id = ?1", params![from, into])?;
+    conn.execute("UPDATE carried_on SET into_id = ?2 WHERE into_id = ?1", params![from, into])?;
+    conn.execute("INSERT OR REPLACE INTO carried_on (conversation_id, into_id) VALUES (?1, ?2)", params![from, into])?;
     Ok(())
 }
 
@@ -1255,13 +1297,25 @@ pub fn fell_behind_ids(conn: &Connection) -> Result<std::collections::HashSet<Ve
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The chat that something kept for `id` belongs in now: `id` itself, or what
+/// that 1:1 chat has gone on as, even when it's long gone. Not for what the
+/// person does in a chat: [`resolve_merged`] is.
+pub fn gone_on_as(conn: &Connection, id: &[u8]) -> Result<Vec<u8>> {
+    let next: Option<Vec<u8>> = conn
+        .prepare_cached("SELECT into_id FROM carried_on WHERE conversation_id = ?1")?
+        .query_row(params![id], |r| r.get(0))
+        .optional()?;
+    resolve_merged(conn, next.as_deref().unwrap_or(id))
+}
+
 /// The chat `id` was merged into, if it was (and so on, if that one was
 /// too); otherwise `id` itself.
 pub fn resolve_merged(conn: &Connection, id: &[u8]) -> Result<Vec<u8>> {
     let mut id = id.to_vec();
     for _ in 0..8 {
         let next: Option<Vec<u8>> = conn
-            .query_row("SELECT merged_into FROM conversations WHERE id = ?1", params![id], |r| r.get(0))
+            .prepare_cached("SELECT merged_into FROM conversations WHERE id = ?1")?
+            .query_row(params![id], |r| r.get(0))
             .optional()?
             .flatten();
         match next {
@@ -1612,7 +1666,9 @@ pub fn insert_message(conn: &Connection, m: &NewMessage<'_>) -> Result<bool> {
     Ok(changed > 0)
 }
 
-/// Records where the server put one of our messages, or votes.
+/// Records where the server put one of our messages, or votes. Of a message
+/// that two of our devices sent (see later.rs), the first counts: it's the one
+/// everybody else has.
 pub fn set_message_position(
     conn: &Connection,
     conversation_id: &[u8],
@@ -1622,11 +1678,31 @@ pub fn set_message_position(
 ) -> Result<()> {
     for table in ["messages", "votes"] {
         conn.execute(
-            &format!("UPDATE {table} SET epoch = ?3, seq = ?4 WHERE conversation_id = ?1 AND content_id = ?2"),
+            &format!(
+                "UPDATE {table} SET epoch = ?3, seq = ?4 WHERE conversation_id = ?1 AND content_id = ?2 \
+                 AND (seq IS NULL OR (epoch, seq) > (?3, ?4))"
+            ),
             params![conversation_id, content_id, epoch as i64, seq as i64],
         )?;
     }
     Ok(())
+}
+
+/// Another of our devices sent a message that this one has too, at `place`:
+/// there's nothing left to send here.
+pub fn sent_elsewhere(conn: &Connection, conversation_id: &[u8], content_id: &[u8], place: Place) -> Result<()> {
+    conn.execute(
+        "DELETE FROM outbox WHERE conversation_id = ?1 AND content_id = ?2 AND state IN (?3, ?4, ?5)",
+        params![conversation_id, content_id, outbox_state::QUEUED, outbox_state::READY, outbox_state::CONFLICT],
+    )?;
+    set_message_status(conn, conversation_id, content_id, message_status::SENT)?;
+    set_message_position(conn, conversation_id, content_id, place.0, place.1)
+}
+
+pub fn has_message(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<bool> {
+    Ok(conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ?1 AND content_id = ?2)")?
+        .query_row(params![conversation_id, content_id], |r| r.get(0))?)
 }
 
 pub fn set_message_status(conn: &Connection, conversation_id: &[u8], content_id: &[u8], status: i64) -> Result<()> {
@@ -1961,6 +2037,23 @@ pub fn show_in_chat(conn: &Connection, conversation_id: &[u8], content_id: &[u8]
         params![conversation_id, content_id],
     )?;
     Ok(())
+}
+
+/// A message was sent without a sound.
+pub fn mark_silent(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO silent (conversation_id, content_id) VALUES (?1, ?2)",
+        params![conversation_id, content_id],
+    )?;
+    Ok(())
+}
+
+pub fn is_silent(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM silent WHERE conversation_id = ?1 AND content_id = ?2)",
+        params![conversation_id, content_id],
+        |r| r.get(0),
+    )?)
 }
 
 /// The thread a reply to `target` goes in: the thread `target` is in, or the

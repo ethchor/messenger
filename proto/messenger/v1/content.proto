@@ -83,6 +83,9 @@ message Text {
   // A reply in a thread that shows in the chat too. Clients that don't know
   // this show it in its thread only.
   bool also_in_chat = 11;
+  // Sent without a sound: its sender's device woke nobody for it, and a
+  // device that's awake doesn't notify. It's unread like any other.
+  bool silent = 12;
 }
 
 // A question with 2 to 10 answers to choose from.
@@ -194,12 +197,42 @@ message Setting {
     // The colour of that card: `item` is the chat's id; `value` is the name
     // of one of the apps' colours.
     CARD_COLOUR = 7;
+    // A message of ours that waits for its time (see core's later.rs):
+    // `item` is the id it'll have; `value` is a Later. Unset once it's gone.
+    LATER = 8;
+    // A message we saved (see core's saved.rs): `item` is its id; `value` is a
+    // Saved.
+    SAVED = 9;
   }
   Kind kind = 1;
   bytes item = 2;
   // Empty: not set (any more).
   bytes value = 3;
   int64 changed_at_ms = 4;
+}
+
+// A message of ours that waits for its time, the same on all our devices.
+message Later {
+  bytes conversation_id = 1;
+  int64 send_at_ms = 2;
+  // As it'll be sent, but for what's only known then: who it mentions, and
+  // whether the chat is in vanish mode.
+  Text text = 3;
+  // The device it was written or last changed on, which goes first. Empty:
+  // our first device.
+  bytes device_id = 4;
+  // In a 1:1 chat, the other person's account key at that moment. If they
+  // have another one by then, it doesn't go by itself.
+  bytes peer_key = 5;
+}
+
+// A message we saved for ourselves. What it says isn't here: each of our
+// devices looks at the message itself.
+message Saved {
+  bytes conversation_id = 1;
+  int64 saved_at_ms = 2;
+  // When to remind us of it; 0 for not at all.
+  int64 remind_at_ms = 3;
 }
 
 message ChatPrefs {

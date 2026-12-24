@@ -227,12 +227,17 @@ pub(crate) fn to_send(conn: &Connection, text: &str, preview: Option<NewPreview>
     };
     let picture = preview.picture.filter(|p| p.len() <= MAX_PREVIEW_PICTURE).unwrap_or_default();
     let preview = v1::LinkPreview { url: preview.url, title: preview.title, description: preview.description, picture };
-    Ok(checked(text, &preview).map(|kept| v1::LinkPreview {
+    Ok(fit(text, &preview))
+}
+
+/// A preview we made before, if it's still for a link in `text`.
+pub(crate) fn fit(text: &str, preview: &v1::LinkPreview) -> Option<v1::LinkPreview> {
+    checked(text, preview).map(|kept| v1::LinkPreview {
         url: kept.url,
         title: kept.title,
         description: kept.description,
         picture: kept.picture.unwrap_or_default(),
-    }))
+    })
 }
 
 /// Keeps the preview that is in a message, ours or theirs. It's kept with

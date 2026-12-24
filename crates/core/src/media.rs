@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     api::RequestSigner,
     client::{active_conversation, meta_key, parse_id, queue_content, reply_target, Client, SendOptions},
-    keys, mentions, previews,
+    drafts, keys, mentions, previews,
     store::{self, attachment_state, message_status, AttachmentRow, NewMessage},
     Error, Result,
 };
@@ -542,6 +542,9 @@ impl Client {
         if attachments.is_empty() {
             return Err(Error::InvalidInput("nothing to send".into()));
         }
+        if how.at_ms.is_some() {
+            return Err(Error::InvalidInput("files can't wait for a time yet: send them now".into()));
+        }
         if attachments.len() > MAX_ATTACHMENTS {
             return Err(Error::InvalidInput(format!("send at most {MAX_ATTACHMENTS} files at a time")));
         }
@@ -638,6 +641,10 @@ impl Client {
                 if store::is_vanish(ctx.conn, &conv.id)? {
                     store::mark_vanish_message(ctx.conn, &conv.id, &content_id)?;
                 }
+                if how.silent {
+                    store::mark_silent(ctx.conn, &conv.id, &content_id)?;
+                }
+                drafts::sent(ctx.conn, &conv.id, thread_root.as_deref(), caption)?;
                 store::touch_conversation(ctx.conn, &conv.id, 0)
             })
         });
@@ -708,6 +715,7 @@ impl Client {
                 Some(conv) if conv.active => conv,
                 _ => return store::set_message_status(ctx.conn, conversation, content_id, message_status::FAILED),
             };
+            let silent = store::is_silent(ctx.conn, conversation, content_id)?;
             let content = Content {
                 id: content_id.to_vec(),
                 sent_at_ms: message.sent_at.max(0) as u64,
@@ -720,11 +728,15 @@ impl Client {
                     forwarded: store::is_forwarded_message(ctx.conn, conversation, content_id)?,
                     mentions: mentions::to_proto(&mentions::of_message(ctx.conn, conversation, content_id)?),
                     also_in_chat: message.also_in_chat,
+                    silent,
                     // A connector sends no files.
                     ..Default::default()
                 })),
             };
             let row = queue_content(ctx, &conv, &content, false)?;
+            if silent {
+                return Ok(());
+            }
             store::set_outbox_notify(ctx.conn, row)
         })
     }

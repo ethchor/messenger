@@ -324,6 +324,12 @@ fn archived_tables() -> Vec<Table> {
         ("for_us", "conversation_id, content_id, why", IN_CHATS.into()),
         ("via", "conversation_id, content_id, what", IN_CHATS.into()),
         ("in_chat", "conversation_id, content_id", IN_CHATS.into()),
+        ("silent", "conversation_id, content_id", IN_CHATS.into()),
+        (
+            "carried_on",
+            "conversation_id, into_id",
+            "into_id IN (SELECT id FROM conversations WHERE kind NOT IN (3, 4))".into(),
+        ),
         ("polls", "conversation_id, content_id, poll", format!("{IN_CHATS} AND {}", stays("content_id"))),
         ("votes", VOTE, format!("{IN_CHATS} AND {CAST} AND {}", stays("target"))),
         (
@@ -415,7 +421,8 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "messages" => Some(("receipt_sent, notified", "1, 1")),
         "attachments" => Some(("state", "2")),
         "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
-        | "for_us" | "via" | "in_chat" | "polls" | "votes" | "link_previews" | "settings" | "people" => Some(("", "")),
+        | "for_us" | "via" | "in_chat" | "silent" | "carried_on" | "polls" | "votes" | "link_previews" | "settings"
+        | "people" => Some(("", "")),
         _ => None,
     }
 }

@@ -4,15 +4,16 @@
 use std::collections::HashMap;
 
 use messenger_protocol::v1::{setting::Kind, text::Via};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha512};
 
 use crate::{
     chats,
     client::{leaving, parse_id, Client},
+    drafts,
     formatting::{self, TextBlock},
     group_pictures::{self, GroupPicture},
-    links,
+    later, links,
     media::{self, AttachmentKind},
     mentions::{self, NotificationLevel},
     mls::{self as group_ops},
@@ -20,7 +21,7 @@ use crate::{
     polls::{self, PollView, Polls},
     previews::{self, LinkPreview},
     provider::Provider,
-    search,
+    saved, search,
     store::{self, conversation_kind, message_status},
     Error, Result,
 };
@@ -114,6 +115,12 @@ pub struct ConversationSummary {
     /// The last message is a reply in a thread.
     pub last_in_thread: bool,
     pub last_activity_ms: i64,
+    /// What was being written in it when it was left (see drafts.rs).
+    pub draft: Option<String>,
+    /// How many messages of ours wait for their time (see later.rs), and
+    /// whether something is in the way of any.
+    pub later: u32,
+    pub later_stuck: bool,
     pub unread: u32,
     /// Groups: how many of the unread messages are for us (they mention us,
     /// use one of our keywords, or answer us).
@@ -295,6 +302,8 @@ pub struct MessageView {
     pub vanish: bool,
     /// A copy of a message from another chat.
     pub forwarded: bool,
+    /// Sent without a sound.
+    pub silent: bool,
     /// What its sender wrote it with, such as "Claude" (see connector.rs).
     /// The apps show "with Claude" next to the time.
     pub via: Option<String>,
@@ -307,6 +316,10 @@ pub struct MessageView {
     /// What a link in the text leads to. Only with previews on, and never
     /// with files (see previews.rs).
     pub preview: Option<LinkPreview>,
+    /// We saved it, and when to remind us of it (see saved.rs). Nobody else
+    /// knows.
+    pub saved: bool,
+    pub remind_at_ms: Option<i64>,
 }
 
 impl MessageView {
@@ -370,6 +383,7 @@ impl Client {
         let merged = store::merged_ids(conn)?;
         let behind = store::fell_behind_ids(conn)?;
         let names = Names::of(conn)?;
+        let waiting = later::by_chat(conn, self.caught_up_at())?;
         for c in store::conversations(conn)? {
             let prefs = store::conversation_prefs(conn, &c.id)?;
             // Deleted, and still leaving: gone from the list already. So is a
@@ -432,6 +446,9 @@ impl Client {
                 last_sender,
                 last_in_thread,
                 last_activity_ms: c.updated_at,
+                draft: drafts::in_list(conn, &c.id)?,
+                later: waiting.get(&c.id).map_or(0, |w| w.0),
+                later_stuck: waiting.get(&c.id).is_some_and(|w| w.1),
                 unread: c.unread,
                 unread_for_us,
                 level,
@@ -805,6 +822,39 @@ pub(crate) struct Page<'a> {
     pub limit: u32,
 }
 
+/// What a message says where it's quoted. One of only files names them:
+/// "Photo". Of a poll, it's what that asks.
+fn in_short(conn: &Connection, conversation_id: &[u8], content_id: &[u8], text: &str, poll: bool) -> String {
+    if text.is_empty() {
+        let files = store::attachments(conn, conversation_id, content_id).ok();
+        files.and_then(|rows| media::summary(&rows)).unwrap_or_default()
+    } else if poll {
+        formatting::plain(polls::asks(text))
+    } else {
+        formatting::plain(text)
+    }
+}
+
+/// A message to quote over one that answers it but isn't sent yet.
+pub(crate) fn quoted(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<ReplyPreview> {
+    let found: Option<(String, String, bool)> = conn
+        .query_row(
+            "SELECT sender_username, text, deleted FROM messages WHERE conversation_id = ?1 AND content_id = ?2",
+            params![conversation_id, content_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let (sender, text) = match found {
+        Some((sender, _, true)) => (sender, "Message deleted".to_string()),
+        Some((sender, text, _)) => {
+            let poll = polls::is_poll(conn, conversation_id, content_id)?;
+            (sender, in_short(conn, conversation_id, content_id, &text, poll))
+        }
+        None => (String::new(), "Message not available".to_string()),
+    };
+    Ok(ReplyPreview { id: hex::encode(content_id), sender, text })
+}
+
 /// Builds message views for one conversation: the reactions and read
 /// receipts of all its messages are read once.
 struct MessageViews<'a> {
@@ -819,6 +869,8 @@ struct MessageViews<'a> {
     vanish: std::collections::HashSet<Vec<u8>>,
     /// Forwarded copies.
     forwarded: std::collections::HashSet<Vec<u8>>,
+    /// Sent without a sound.
+    silent: std::collections::HashSet<Vec<u8>>,
     /// What messages were written with, for those that say.
     via: HashMap<Vec<u8>, i32>,
     polls: Polls<'a>,
@@ -856,6 +908,8 @@ impl<'a> MessageViews<'a> {
         let vanish = stmt.query_map(params![conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let mut stmt = conn.prepare("SELECT content_id FROM messages WHERE conversation_id = ?1 AND forwarded = 1")?;
         let forwarded = stmt.query_map(params![conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = conn.prepare("SELECT content_id FROM silent WHERE conversation_id = ?1")?;
+        let silent = stmt.query_map(params![conversation_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         let mut stmt = conn.prepare("SELECT content_id, what FROM via WHERE conversation_id = ?1")?;
         let via = stmt
             .query_map(params![conversation_id], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -869,6 +923,7 @@ impl<'a> MessageViews<'a> {
             threads: HashMap::new(),
             vanish,
             forwarded,
+            silent,
             via,
             polls: Polls::of(conn, conversation_id)?,
             previews: previews::in_chat(conn, conversation_id)?,
@@ -950,18 +1005,10 @@ impl<'a> MessageViews<'a> {
         let attachments: Vec<AttachmentView> = store::attachments(self.conn, self.conversation_id, &row.content_id)
             .map(|rows| rows.into_iter().map(AttachmentView::from).collect())
             .unwrap_or_default();
-        // What it answers, in short. Of only files, it names them: "Photo".
         let mut reply_to = row.reply_to;
         if let Some(reply) = &mut reply_to {
             let id = hex::decode(&reply.id).unwrap_or_default();
-            reply.text = if reply.text.is_empty() {
-                let files = store::attachments(self.conn, self.conversation_id, &id).ok();
-                files.and_then(|rows| media::summary(&rows)).unwrap_or_default()
-            } else if self.polls.has(&id) {
-                formatting::plain(polls::asks(&reply.text))
-            } else {
-                formatting::plain(&reply.text)
-            };
+            reply.text = in_short(self.conn, self.conversation_id, &id, &reply.text, self.polls.has(&id));
         }
         let parts = |text: &str| {
             let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
@@ -979,7 +1026,10 @@ impl<'a> MessageViews<'a> {
         };
         let text = if row.system { self.names.fill(&row.text) } else { row.text };
         let thread_root = row.thread_root.map(hex::encode);
+        let saved = saved::of(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
         MessageView {
+            saved: saved.is_some(),
+            remind_at_ms: saved.and_then(|note| note.remind_at),
             blocks,
             poll,
             also_in_chat: row.in_chat && thread_root.is_some(),
@@ -987,6 +1037,7 @@ impl<'a> MessageViews<'a> {
             preview,
             vanish: self.vanish.contains(&row.content_id),
             forwarded: self.forwarded.contains(&row.content_id),
+            silent: self.silent.contains(&row.content_id),
             via: self.via.get(&row.content_id).map(|what| match Via::try_from(*what) {
                 Ok(Via::Claude) => "Claude".to_string(),
                 // From a newer app, or a connector that didn't say.

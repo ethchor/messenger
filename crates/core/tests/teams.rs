@@ -18,11 +18,14 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    AttachmentKind, BlockKind, Client, Error, GroupPicture, MessageView, NewAttachment, NewGroupPicture,
-    NotificationLevel, Profile, PushTarget, SearchPage, SendOptions, SharedKind, Status, TextBlock, TextRun,
-    MUTED_FOREVER,
+    AttachmentKind, BlockKind, Client, Error, GroupPicture, LaterProblem, MessageStatus, MessageView, NewAttachment,
+    NewGroupPicture, NotificationLevel, Profile, PushTarget, ReminderChanges, ReminderKind, SearchPage, SendOptions,
+    SharedKind, Status, TextBlock, TextRun, MAX_LATER, MAX_LATER_MS, MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
 };
-use messenger_protocol::{api::PostMessage, v1::Profile as ProfileMessage};
+use messenger_protocol::{
+    api::PostMessage,
+    v1::{Profile as ProfileMessage, Saved},
+};
 use prost::Message as _;
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
@@ -1015,6 +1018,903 @@ fn a_chat_shows_its_photos_files_and_links_by_themselves() {
     bob.delete_message(&group, &photos[4]).unwrap();
     settle(&everyone);
     assert_eq!(shared(SharedKind::Media, None, 50).0, latest_first[1..]);
+}
+
+// ---- drafts, sending later, without a sound ----
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+
+/// To go out then.
+fn at(at_ms: i64) -> SendOptions<'static> {
+    SendOptions { at_ms: Some(at_ms), ..Default::default() }
+}
+
+/// What was said in a chat.
+fn said(client: &Client, chat: &str) -> Vec<String> {
+    client.messages(chat, 200).unwrap().into_iter().filter(|m| !m.system).map(|m| m.text).collect()
+}
+
+/// What waits in a chat, and what's in the way of each.
+fn waiting(client: &Client, chat: &str) -> Vec<(String, Option<LaterProblem>)> {
+    client.later_messages(Some(chat)).unwrap().into_iter().map(|m| (m.text, m.problem)).collect()
+}
+
+#[test]
+fn a_draft_stays_until_it_is_sent() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let root = bob.send_text(&group, "Who brings *what*?", None).unwrap();
+    settle(&[&alice, &bob]);
+    let draft = |client: &Client, thread: Option<&str>| client.draft(&group, thread).unwrap().map(|d| d.text);
+
+    // One for the chat, which the list shows, and one for each thread.
+    alice.set_draft(&group, None, "I could bring ", Some(&root)).unwrap();
+    alice.set_draft(&group, Some(&root), "Salad", None).unwrap();
+    assert_eq!(alice.conversation(&group).unwrap().draft.as_deref(), Some("I could bring "));
+    // They're still there once the app has been closed.
+    drop(alice);
+    let alice = net.open("alice");
+    let kept = alice.draft(&group, None).unwrap().unwrap();
+    let answers = kept.reply_to.unwrap();
+    assert_eq!((kept.text.as_str(), answers.id == root), ("I could bring ", true));
+    assert_eq!((answers.sender.as_str(), answers.text.as_str()), ("bob", "Who brings what?"));
+    let reply = bob.reply_in_thread(&group, &root, "Bread").unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(draft(&alice, Some(&reply)).as_deref(), Some("Salad"));
+    assert!(draft(&bob, None).is_none() && draft(&bob, Some(&root)).is_none());
+
+    // Another message (from a notification, say) leaves them. Sending what
+    // one says clears that one.
+    alice.send_text(&group, "On my way", None).unwrap();
+    assert_eq!(draft(&alice, None).as_deref(), Some("I could bring "));
+    alice.send_text(&group, "I could bring", Some(&root)).unwrap();
+    assert_eq!(draft(&alice, None), None);
+    assert_eq!(alice.conversation(&group).unwrap().draft, None);
+    assert_eq!(draft(&alice, Some(&root)).as_deref(), Some("Salad"));
+    alice.reply_in_thread(&group, &reply, "Salad").unwrap();
+    assert_eq!(draft(&alice, Some(&root)), None);
+    // So does a caption, and putting it aside for later.
+    alice.set_draft(&group, None, "The beach", None).unwrap();
+    let photo = a_file(&net, "beach.jpg", AttachmentKind::Photo);
+    assert!(refused(alice.send_media(&group, "The beach", vec![photo.clone()], &at(now_ms() + HOUR))).contains("file"));
+    assert_eq!(draft(&alice, None).as_deref(), Some("The beach"));
+    alice.send_media(&group, "The beach", vec![photo], &SendOptions::default()).unwrap();
+    assert_eq!(draft(&alice, None), None);
+    alice.set_draft(&group, None, "Tomorrow, then", None).unwrap();
+    alice.send(&group, "Tomorrow, then", &at(now_ms() + HOUR)).unwrap();
+    assert_eq!(draft(&alice, None), None);
+
+    // Nothing but spaces is none, and it goes with the chat's messages.
+    alice.set_draft(&group, None, "Never mind", None).unwrap();
+    alice.set_draft(&group, None, "  \n", None).unwrap();
+    assert_eq!(draft(&alice, None), None);
+    alice.set_draft(&group, None, "Never mind", None).unwrap();
+    alice.clear_conversation(&group).unwrap();
+    assert_eq!(draft(&alice, None), None);
+
+    // Vanish mode leaves nothing behind.
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    alice.set_draft(&chat, None, "Between us", None).unwrap();
+    alice.set_vanish_mode(&chat, true).unwrap();
+    assert!(alice.draft(&chat, None).unwrap().is_none());
+    assert_eq!(alice.conversation(&chat).unwrap().draft, None);
+    alice.set_draft(&chat, None, "Between us two", None).unwrap();
+    alice.set_vanish_mode(&chat, false).unwrap();
+    assert!(alice.draft(&chat, None).unwrap().is_none());
+}
+
+#[test]
+fn a_message_goes_at_its_time() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let text = "Happy *birthday*, @bob!";
+    let id = alice.send(&group, text, &at(now_ms() + HOUR)).unwrap();
+    settle(&everyone);
+    // Until then only its writer knows, and it isn't in the chat.
+    assert!(said(&alice, &group).is_empty() && said(&bob, &group).is_empty());
+    let chat = alice.conversation(&group).unwrap();
+    assert_eq!((chat.later, chat.later_stuck), (1, false));
+    let later = alice.later_messages(None).unwrap().remove(0);
+    assert_eq!((&later.id, later.text.as_str(), later.problem, later.can_send), (&id, text, None, true));
+    let runs: Vec<TextRun> = later.blocks.into_iter().flat_map(|b| b.runs).collect();
+    assert!(runs.iter().any(|r| r.bold && r.text == "birthday"));
+    assert!(runs.iter().any(|r| r.mention.as_deref() == Some("bob")));
+    alice.skip_time(HOUR - MINUTE);
+    settle(&everyone);
+    assert!(said(&bob, &group).is_empty());
+    assert!(net.woken().is_empty());
+
+    alice.skip_time(MINUTE);
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(message(client, &group, &id).text, text);
+        assert_eq!(mentioned(client, &group, &id), ["bob"]);
+    }
+    assert_eq!(counts(&bob, &group), (1, 1, 1));
+    assert_eq!(notified(&bob), ["Happy birthday, @bob!"]);
+    assert_eq!(net.woken(), [["bob"]]);
+    assert!(alice.later_messages(None).unwrap().is_empty());
+    assert_eq!(alice.conversation(&group).unwrap().later, 0);
+
+    // A fetch that's waiting for news is back in time for the next one.
+    let started = std::time::Instant::now();
+    let id = alice.send(&group, "And many more", &at(now_ms() + HOUR + 1500)).unwrap();
+    let report = alice.sync(20_000).unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(1500) && started.elapsed() < Duration::from_secs(10));
+    assert_eq!(report.updated_conversations, std::slice::from_ref(&group));
+    bob.sync(0).unwrap();
+    assert_eq!(message(&bob, &group, &id).text, "And many more");
+    // One whose time came while the app was closed goes as soon as it's open.
+    alice.send(&group, "Cake!", &at(now_ms() + HOUR + 100)).unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    let started = std::time::Instant::now();
+    alice.sync(20_000).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(10));
+    bob.sync(0).unwrap();
+    assert_eq!(said(&bob, &group).last().unwrap(), "Cake!");
+}
+
+/// Where a device has a message: the order everyone sees goes by that.
+fn places(net: &Net, names: &[&str], id: &str) -> Vec<(i64, i64)> {
+    let mut places = Vec::new();
+    for name in names {
+        let conn = net.db(name);
+        let mut stmt = conn.prepare("SELECT epoch, seq FROM messages WHERE lower(hex(content_id)) = ?1").unwrap();
+        let found = stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap());
+        let found: Vec<_> = found.collect();
+        assert_eq!(found.len(), 1, "{name} has it once");
+        places.extend(found);
+        let queued = conn.query_row("SELECT COUNT(*) FROM outbox", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(queued, 0, "{name} has nothing left to send");
+    }
+    places
+}
+
+#[test]
+fn one_of_our_devices_sends_what_waits() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    net.register("carol");
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    let pass = |ms| [&alice, &mac].iter().for_each(|client| client.skip_time(ms));
+
+    // The one it was written on goes first, whoever looks first.
+    alice.send(&group, "One", &at(now_ms() + HOUR)).unwrap();
+    settle(&everyone);
+    assert_eq!(waiting(&mac, &group), [("One".into(), None)]);
+    pass(HOUR);
+    settle(&[&mac, &bob]);
+    assert!(said(&bob, &group).is_empty());
+    settle(&everyone);
+    // It's switched off this time, so another goes a little later.
+    alice.send(&group, "Two", &at(now_ms() + 2 * HOUR)).unwrap();
+    settle(&everyone);
+    pass(HOUR);
+    settle(&[&mac, &bob]);
+    assert_eq!(said(&bob, &group), ["One"]);
+    pass(MINUTE);
+    settle(&[&mac, &bob]);
+    // Back on hours later, it sees that it has gone, and never says it hasn't.
+    drop(alice);
+    let alice = net.open("alice");
+    alice.skip_time(6 * HOUR);
+    assert_eq!(waiting(&alice, &group), [("Two".into(), None)]);
+    assert!(!alice.conversation(&group).unwrap().later_stuck);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(said(client, &group), ["One", "Two"]);
+        assert!(client.later_messages(None).unwrap().is_empty());
+    }
+
+    // Both send it, the Mac without a connection at first. It's one message
+    // all the same, in the same place for everyone, also when the group has
+    // changed in between.
+    for (text, someone_joins) in [("Three", false), ("Four", true)] {
+        let id = alice.send(&group, text, &at(now_ms() + 7 * HOUR)).unwrap();
+        settle(&everyone);
+        net.relay.down.store(true, Ordering::Relaxed);
+        mac.send_later_now(&id).unwrap();
+        assert_eq!(message(&mac, &group, &id).status, MessageStatus::Sending);
+        net.relay.down.store(false, Ordering::Relaxed);
+        alice.send_later_now(&id).unwrap();
+        if someone_joins {
+            bob.sync(0).unwrap();
+            bob.add_members(&group, &["carol".into()]).unwrap();
+            settle(&[&bob]);
+        }
+        settle(&everyone);
+        let places = places(&net, &["alice", "alice-mac", "bob"], &id);
+        assert!(places.iter().all(|place| *place == places[0]), "{places:?}");
+        for client in [&alice, &mac] {
+            assert_eq!(message(client, &group, &id).status, MessageStatus::Sent);
+            assert!(client.later_messages(None).unwrap().is_empty());
+        }
+    }
+    for client in everyone {
+        assert_eq!(said(client, &group), ["One", "Two", "Three", "Four"]);
+    }
+}
+
+#[test]
+fn a_message_that_waits_can_be_changed_on_any_device() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    let id = alice.send(&group, "Dinner at 7", &at(now_ms() + HOUR)).unwrap();
+    let gone = alice.send(&group, "Bring wine", &at(now_ms() + 2 * HOUR)).unwrap();
+    settle(&everyone);
+    mac.change_later(&id, Some("Dinner at 8 "), Some(now_ms() + 3 * HOUR)).unwrap();
+    mac.cancel_later(&gone).unwrap();
+    settle(&everyone);
+    for client in [&alice, &mac] {
+        assert_eq!(waiting(client, &group), [("Dinner at 8".into(), None)]);
+        assert_eq!(client.conversation(&group).unwrap().later, 1);
+    }
+    assert!(refused(alice.cancel_later(&gone)).contains("isn't waiting"));
+    alice.skip_time(2 * HOUR);
+    mac.skip_time(2 * HOUR);
+    settle(&everyone);
+    assert!(said(&bob, &group).is_empty());
+
+    // A device linked later knows of it too, whether or not it got what was
+    // said before.
+    for (name, with_history) in [("alice-pad", true), ("alice-pc", false)] {
+        let device = net.link(&alice, name, with_history);
+        settle(&[&alice, &mac, &bob, &device]);
+        assert_eq!(waiting(&device, &group), [("Dinner at 8".into(), None)], "{name}");
+    }
+    alice.send_later_now(&id).unwrap();
+    settle(&everyone);
+    assert_eq!(said(&bob, &group), ["Dinner at 8"]);
+    assert!(waiting(&mac, &group).is_empty());
+
+    // What can't be.
+    let now = now_ms() + 2 * HOUR;
+    assert!(refused(alice.send(&group, "Yesterday", &at(now - MINUTE))).contains("still to come"));
+    assert!(refused(alice.send(&group, "Some day", &at(now + MAX_LATER_MS + MINUTE))).contains("a year"));
+    let id = alice.send(&group, "Tomorrow", &at(now + HOUR)).unwrap();
+    assert!(refused(alice.change_later(&id, Some(" "), None)).contains("empty"));
+    assert!(refused(alice.change_later(&id, None, Some(now - MINUTE))).contains("still to come"));
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    alice.set_vanish_mode(&chat, true).unwrap();
+    assert!(refused(alice.send(&chat, "Psst", &at(now + HOUR))).contains("vanish mode"));
+    for _ in 1..MAX_LATER {
+        alice.send(&group, "Again", &at(now + HOUR)).unwrap();
+    }
+    assert!(refused(alice.send(&group, "Again", &at(now + HOUR))).contains("too many"));
+    assert_eq!(waiting(&alice, &group).len(), MAX_LATER);
+    // Deleting the chat drops them all, everywhere.
+    settle(&everyone);
+    assert_eq!(waiting(&mac, &group).len(), MAX_LATER);
+    alice.delete_conversation(&group).unwrap();
+    settle(&everyone);
+    assert!(mac.later_messages(None).unwrap().is_empty());
+}
+
+#[test]
+fn anything_said_can_wait_but_files() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let root = bob.send_text(&group, "Who brings *what*?", None).unwrap();
+    settle(&everyone);
+    read(&everyone, &group);
+    let time = now_ms() + HOUR;
+    let quietly = SendOptions { silent: true, ..at(time) };
+    let how = SendOptions { reply_to: Some(&root), in_thread: true, also_in_chat: true, ..quietly };
+    let reply = alice.send(&group, "Salad", &how).unwrap();
+    let how = SendOptions { reply_to: Some(&root), ..at(time) };
+    let answer = alice.send(&group, "Good question", &how).unwrap();
+    let ask = alice.send_poll(&group, "Red or white?", &answers(&["Red", "White"]), false, &at(time)).unwrap();
+    let later = |id: &str| alice.later_messages(Some(&group)).unwrap().into_iter().find(|m| m.id == id).unwrap();
+    let salad = later(&reply);
+    assert_eq!((salad.thread_root, salad.also_in_chat, salad.silent), (Some(root.clone()), true, true));
+    assert!(salad.reply_to.is_none());
+    let quoted = later(&answer).reply_to.unwrap();
+    assert_eq!((quoted.sender.as_str(), quoted.text.as_str()), ("bob", "Who brings what?"));
+    let wine = later(&ask).poll.unwrap();
+    let choices: Vec<&str> = wine.options.iter().map(|o| o.text.as_str()).collect();
+    assert_eq!((wine.question.as_str(), choices, wine.voters), ("Red or white?", vec!["Red", "White"], 0));
+    assert!(refused(alice.change_later(&ask, Some("Red?"), None)).contains("poll"));
+    alice.change_later(&ask, None, Some(time - MINUTE)).unwrap();
+
+    // What it answers can go before it does.
+    bob.delete_message(&group, &root).unwrap();
+    settle(&everyone);
+    assert_eq!(later(&answer).reply_to.unwrap().text, "Message deleted");
+    alice.skip_time(HOUR);
+    settle(&everyone);
+    bob.vote(&group, &ask, &[1]).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        let salad = message(client, &group, &reply);
+        assert_eq!((salad.thread_root, salad.also_in_chat, salad.silent), (Some(root.clone()), true, true));
+        assert_eq!(message(client, &group, &answer).reply_to.unwrap().id, root);
+        assert!(poll(client, &group, &ask).contains("White") && poll(client, &group, &ask).ends_with("bob (1)"));
+    }
+}
+
+#[test]
+fn what_is_in_the_way_of_a_message_is_said() {
+    let net = Net::new();
+    let alice = net.register("alice");
+    let bob = net.open("bob");
+    let recovery = bob.register("bob").unwrap().recovery_key;
+    let everyone = [&alice, &bob];
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+
+    // Nobody was there at its time, nor for an hour after.
+    let lunch = "Are we still on for lunch?";
+    let id = alice.send(&chat, lunch, &at(now_ms() + HOUR)).unwrap();
+    alice.skip_time(3 * HOUR);
+    settle(&everyone);
+    assert_eq!(waiting(&alice, &chat), [(lunch.into(), Some(LaterProblem::Late))]);
+    let summary = alice.conversation(&chat).unwrap();
+    assert_eq!((summary.later, summary.later_stuck), (1, true));
+    assert!(alice.later_messages(None).unwrap()[0].can_send);
+    assert!(said(&bob, &chat).is_empty());
+    // Changing only the words doesn't make it go; a new time does.
+    assert!(refused(alice.change_later(&id, Some("Lunch?"), None)).contains("still to come"));
+    alice.change_later(&id, Some("Lunch?"), Some(now_ms() + 4 * HOUR)).unwrap();
+    assert_eq!(waiting(&alice, &chat), [("Lunch?".into(), None)]);
+    alice.skip_time(3 * HOUR);
+    settle(&everyone);
+    alice.send_later_now(&id).unwrap();
+    settle(&everyone);
+    assert_eq!(said(&bob, &chat), ["Lunch?"]);
+
+    // Someone we block gets nothing, until we let them through again.
+    let time = now_ms() + 7 * HOUR;
+    let id = alice.send(&chat, "Sorry I missed you", &at(time)).unwrap();
+    alice.set_blocked("bob", true).unwrap();
+    alice.skip_time(HOUR);
+    settle(&everyone);
+    assert_eq!(waiting(&alice, &chat), [("Sorry I missed you".into(), Some(LaterProblem::Blocked))]);
+    assert!(!alice.later_messages(None).unwrap()[0].can_send);
+    refused(alice.send_later_now(&id));
+    alice.set_blocked("bob", false).unwrap();
+    settle(&everyone);
+    assert_eq!(said(&bob, &chat), ["Lunch?", "Sorry I missed you"]);
+
+    // It was written for the bob of then: with a new safety number, we say.
+    let time = now_ms() + 8 * HOUR;
+    let id = alice.send(&chat, "The door code is 4711", &at(time)).unwrap();
+    bob.reset_identity(&recovery).unwrap();
+    settle(&everyone);
+    assert_eq!(waiting(&alice, &chat), [("The door code is 4711".into(), Some(LaterProblem::Ended))]);
+    let again = bob.start_direct_chat("alice").unwrap();
+    settle(&everyone);
+    alice.skip_time(HOUR);
+    settle(&everyone);
+    assert_eq!(waiting(&alice, &again), [("The door code is 4711".into(), Some(LaterProblem::NewSafetyNumber))]);
+    assert!(said(&bob, &again).iter().all(|text| !text.contains("4711")));
+    alice.send_later_now(&id).unwrap();
+    settle(&everyone);
+    assert_eq!(said(&bob, &again).last().unwrap(), "The door code is 4711");
+
+    // A group we've left.
+    let group = alice.create_group("Trip", &["bob".into()], "").unwrap();
+    settle(&everyone);
+    let id = alice.send(&group, "Tickets are booked", &at(now_ms() + 10 * HOUR)).unwrap();
+    alice.leave_conversation(&group).unwrap();
+    settle(&everyone);
+    assert_eq!(waiting(&alice, &group), [("Tickets are booked".into(), Some(LaterProblem::Ended))]);
+    alice.cancel_later(&id).unwrap();
+    assert!(!alice.conversation(&group).unwrap().later_stuck);
+}
+
+/// A 1:1 chat that ends and starts again carries on, with what was still to
+/// be said in it.
+#[test]
+fn what_waits_goes_along_when_a_chat_starts_again() {
+    let net = Net::new();
+    let [alice, bob] = ["alice", "bob"].map(|name| net.register(name));
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    let mut chat = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    alice.send(&chat, "See you there", &at(now_ms() + HOUR)).unwrap();
+    alice.set_draft(&chat, None, "By the way", None).unwrap();
+    settle(&everyone);
+    for _ in 0..2 {
+        bob.leave_conversation(&chat).unwrap();
+        settle(&everyone);
+        let next = bob.start_direct_chat("alice").unwrap();
+        settle(&everyone);
+        assert_ne!(next, chat);
+        chat = next;
+    }
+    for client in [&alice, &mac] {
+        assert_eq!(waiting(client, &chat), [("See you there".into(), None)]);
+    }
+    assert_eq!(alice.conversation(&chat).unwrap().draft.as_deref(), Some("By the way"));
+    alice.skip_time(HOUR);
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(said(client, &chat), ["See you there"]);
+        assert!(client.later_messages(None).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn a_locked_chat_keeps_what_waits_to_itself() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    alice.send(&group, "Surprise!", &at(now_ms() + HOUR)).unwrap();
+    alice.set_locked(&group, true).unwrap();
+    assert!(alice.later_messages(None).unwrap().is_empty());
+    assert_eq!(waiting(&alice, &group), [("Surprise!".into(), None)]);
+    // It still goes.
+    alice.skip_time(HOUR);
+    settle(&[&alice, &bob]);
+    assert_eq!(said(&bob, &group), ["Surprise!"]);
+}
+
+#[test]
+fn a_message_can_come_without_a_sound() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    let quiet = SendOptions { silent: true, ..Default::default() };
+    let text = "Notes from today, @bob";
+    let id = alice.send(&group, text, &quiet).unwrap();
+    let photo = alice.send_media(&group, "", vec![a_file(&net, "notes.jpg", AttachmentKind::Photo)], &quiet).unwrap();
+    alice.send_pending().unwrap();
+    settle(&everyone);
+    // Nobody is woken or notified. It's unread all the same, and says whom
+    // it's for.
+    assert!(net.woken().is_empty());
+    assert!(notified(&bob).is_empty() && notified(&carol).is_empty());
+    assert_eq!((counts(&bob, &group), counts(&carol, &group)), ((2, 1, 2), (2, 0, 2)));
+    for client in everyone {
+        assert!(message(client, &group, &id).silent && message(client, &group, &photo).silent);
+    }
+    // One with a sound tells only of itself.
+    let loud = alice.send_text(&group, "Read them by Friday", None).unwrap();
+    settle(&everyone);
+    assert!(!message(&bob, &group, &loud).silent);
+    assert_eq!(notified(&bob), ["Read them by Friday"]);
+    assert_eq!(net.woken(), [["bob", "carol"]]);
+    // A device linked later knows which was which.
+    let mac = net.link(&bob, "bob-mac", true);
+    settle(&[&alice, &bob, &carol, &mac]);
+    assert!(message(&mac, &group, &id).silent && !message(&mac, &group, &loud).silent);
+}
+
+// ---- saved messages and reminders ----
+
+/// What we saved, in the order it's listed.
+fn saved(client: &Client) -> Vec<String> {
+    client.saved_messages(None).unwrap().into_iter().map(|s| s.message.text).collect()
+}
+
+/// What an app that has `has` is told, on a device that can't wake up.
+fn look(client: &Client, has: &[String]) -> ReminderChanges {
+    client.reminders_to_show(has, false, 10).unwrap()
+}
+
+/// The same on one that can.
+fn rings(client: &Client) -> ReminderChanges {
+    client.reminders_to_show(&[], true, 10).unwrap()
+}
+
+fn ids(changes: &ReminderChanges) -> Vec<String> {
+    changes.show.iter().map(|r| r.id.clone()).collect()
+}
+
+/// Leaves everything as it is.
+fn quiet(changes: ReminderChanges) -> bool {
+    changes.show.is_empty() && changes.withdraw.is_empty()
+}
+
+#[test]
+fn what_we_save_is_on_all_our_devices_and_nobody_elses() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    let invoice = bob.send_text(&group, "The invoice is due on Friday", None).unwrap();
+    let ours = alice.send_text(&group, "I'll see to it", None).unwrap();
+    let reply = bob.reply_in_thread(&group, &invoice, "Thanks!").unwrap();
+    settle(&everyone);
+    for id in [&invoice, &ours, &reply] {
+        alice.save_message(&group, id, None).unwrap();
+        alice.skip_time(10);
+    }
+    settle(&everyone);
+    for client in [&alice, &mac] {
+        assert_eq!(saved(client), ["Thanks!", "I'll see to it", "The invoice is due on Friday"]);
+        assert!(message(client, &group, &reply).saved);
+        let last = client.saved_messages(Some(&group)).unwrap().remove(0);
+        assert_eq!((&last.conversation_id, last.message.thread_root.as_ref()), (&group, Some(&invoice)));
+    }
+    assert!(saved(&bob).is_empty() && !message(&bob, &group, &invoice).saved);
+
+    // It's the message itself: it reads as it does now. Saving it again
+    // leaves it where it is.
+    bob.edit_message(&group, &invoice, "The invoice is due on Monday").unwrap();
+    settle(&everyone);
+    alice.save_message(&group, &invoice, None).unwrap();
+    mac.unsave_message(&reply).unwrap();
+    settle(&everyone);
+    for client in [&alice, &mac] {
+        assert_eq!(saved(client), ["I'll see to it", "The invoice is due on Monday"]);
+        assert!(!message(client, &group, &reply).saved);
+    }
+    // Devices linked later have it too, as far as they have the messages.
+    let [pad, pc] = [("alice-pad", true), ("alice-pc", false)].map(|(name, history)| net.link(&alice, name, history));
+    settle(&[&alice, &mac, &bob, &pad, &pc]);
+    assert_eq!(saved(&pad), ["I'll see to it", "The invoice is due on Monday"]);
+    assert!(saved(&pc).is_empty());
+
+    // What's saved in a locked chat shows only in there.
+    alice.set_locked(&group, true).unwrap();
+    assert!(saved(&alice).is_empty());
+    assert_eq!(alice.saved_messages(Some(&group)).unwrap().len(), 2);
+}
+
+#[test]
+fn only_what_someone_said_can_be_saved() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let id = alice.send_text(&group, "Buy milk", None).unwrap();
+    let gone = alice.send_text(&group, "Buy mlik", None).unwrap();
+    alice.delete_message(&group, &gone).unwrap();
+    let notice = alice.messages(&group, 10).unwrap().into_iter().find(|m| m.system).unwrap().id;
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    alice.set_vanish_mode(&chat, true).unwrap();
+    let secret = alice.send_text(&chat, "The code is 4711", None).unwrap();
+    for (chat, id, why) in [
+        (&group, &notice, "someone said"),
+        (&group, &gone, "deleted"),
+        (&chat, &secret, "vanish mode"),
+        (&chat, &id, "no such message"),
+    ] {
+        assert!(refused(alice.save_message(chat, id, None)).contains(why), "{why}");
+    }
+    let now = now_ms();
+    assert!(refused(alice.save_message(&group, &id, Some(now - MINUTE))).contains("still to come"));
+    assert!(refused(alice.save_message(&group, &id, Some(now + MAX_REMINDER_MS + MINUTE))).contains("a year"));
+    assert!(alice.saved_messages(None).unwrap().is_empty());
+
+    // There's an end to it.
+    alice.save_message(&group, &id, None).unwrap();
+    let conn = net.db("alice");
+    let conversation_id = hex::decode(&group).unwrap();
+    for n in 1..MAX_SAVED as u128 {
+        let (id, now) = (n.to_be_bytes(), now_ms());
+        conn.execute(
+            "INSERT INTO messages (conversation_id, content_id, sender_account, sender_username, outgoing, system, \
+             sent_at, received_at, text, status) VALUES (?1, ?2, x'01', 'alice', 1, 0, ?3, ?3, 'Buy more', 1)",
+            params![conversation_id, id, now],
+        )
+        .unwrap();
+        let saved = Saved { conversation_id: conversation_id.clone(), saved_at_ms: now, remind_at_ms: 0 };
+        conn.execute("INSERT INTO settings VALUES (9, ?1, ?2, ?3)", params![id, saved.encode_to_vec(), now]).unwrap();
+    }
+    assert_eq!(saved(&alice).len(), MAX_SAVED);
+    let one_more = alice.send_text(&group, "And eggs", None).unwrap();
+    assert!(refused(alice.save_message(&group, &one_more, None)).contains("too many"));
+    // What's saved already can still get a reminder.
+    alice.save_message(&group, &id, Some(now + HOUR)).unwrap();
+    alice.unsave_message(&id).unwrap();
+    alice.save_message(&group, &one_more, None).unwrap();
+}
+
+#[test]
+fn a_saved_message_that_goes_leaves_the_list() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    let theirs = bob.send_text(&group, "Meet at the *old* place", None).unwrap();
+    let ours = alice.send_text(&group, "On my way", None).unwrap();
+    let kept = bob.send_text(&group, "Bring a coat", None).unwrap();
+    settle(&everyone);
+    let time = now_ms() + HOUR;
+    for id in [&theirs, &ours, &kept] {
+        alice.save_message(&group, id, Some(time)).unwrap();
+    }
+    settle(&everyone);
+    let has = ids(&look(&alice, &[]));
+    assert_eq!(has.len(), 3);
+
+    bob.delete_message(&group, &theirs).unwrap();
+    alice.delete_message(&group, &ours).unwrap();
+    settle(&everyone);
+    for client in [&alice, &mac] {
+        assert_eq!(saved(client), ["Bring a coat"]);
+        assert_eq!(look(client, &has).withdraw.len(), 2);
+    }
+    // Nothing's left of them, on either.
+    for name in ["alice", "alice-mac"] {
+        let left = "SELECT COUNT(*) FROM settings WHERE kind = 9 AND value != x''";
+        assert_eq!(net.db(name).query_row(left, [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    // A chat that's cleared on one device keeps its messages on the others,
+    // and what was saved of them.
+    alice.clear_conversation(&group).unwrap();
+    settle(&everyone);
+    assert!(saved(&alice).is_empty());
+    assert_eq!(look(&alice, &has).withdraw.len(), 3);
+    assert_eq!(saved(&mac), ["Bring a coat"]);
+    // So does one that's deleted there.
+    alice.delete_conversation(&group).unwrap();
+    settle(&everyone);
+    assert_eq!(saved(&mac), ["Bring a coat"]);
+    mac.delete_conversation(&group).unwrap();
+    assert!(saved(&mac).is_empty());
+}
+
+#[test]
+fn a_reminder_rings_once_on_each_device() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    settle(&everyone);
+    let id = bob.send_text(&group, "The invoice is due on *Friday*", None).unwrap();
+    settle(&everyone);
+    let ours = alice.reply_in_thread(&group, &id, "I'll pay it").unwrap();
+    settle(&everyone);
+    let time = now_ms() + HOUR;
+    alice.save_message(&group, &ours, Some(time + MINUTE)).unwrap();
+    alice.save_message(&group, &id, Some(time)).unwrap();
+    settle(&everyone);
+    // Until then, each knows when to look again.
+    for client in [&alice, &mac] {
+        assert_eq!(message(client, &group, &id).remind_at_ms, Some(time));
+        let changes = rings(client);
+        assert_eq!(changes.next_at_ms, Some(time));
+        assert!(quiet(changes));
+    }
+    assert!(rings(&bob).next_at_ms.is_none());
+    for client in [&alice, &mac] {
+        client.skip_time(HOUR + 1000);
+        let changes = rings(client);
+        assert_eq!(changes.next_at_ms, Some(time + MINUTE));
+        let [reminder] = <[_; 1]>::try_from(changes.show).unwrap();
+        assert_eq!((reminder.kind, reminder.at_ms, &reminder.message_id), (ReminderKind::Saved, time, &id));
+        assert_eq!((reminder.title.as_str(), reminder.is_group, reminder.locked), ("Design", true, false));
+        assert_eq!((reminder.sender_name.as_str(), reminder.text.as_str()), ("bob", "The invoice is due on Friday"));
+        // It may have been swiped away since. It's still to be done, so it's
+        // on top of the list, although the other was saved later.
+        assert!(quiet(rings(client)));
+        assert_eq!(client.saved_messages(None).unwrap()[0].message.id, id);
+    }
+    // One that's up stays, until it's done with on any device.
+    mac.skip_time(MINUTE);
+    let last = rings(&mac).show.remove(0);
+    assert_eq!((last.sender_name.as_str(), last.thread_root.as_ref()), ("You", Some(&id)));
+    let up = [last.id];
+    assert!(quiet(mac.reminders_to_show(&up, true, 10).unwrap()));
+    alice.unsave_message(&ours).unwrap();
+    settle(&everyone);
+    assert_eq!(mac.reminders_to_show(&up, true, 10).unwrap().withdraw, up);
+    // The phone was a minute behind: that one never rings there.
+    alice.skip_time(HOUR);
+    assert!(quiet(rings(&alice)));
+
+    // Put off, it rings again. Without a time it's only saved.
+    alice.save_message(&group, &id, Some(time + 3 * HOUR)).unwrap();
+    settle(&everyone);
+    for client in [&alice, &mac] {
+        client.skip_time(3 * HOUR);
+        assert_eq!(rings(client).show.len(), 1);
+    }
+    mac.save_message(&group, &id, None).unwrap();
+    settle(&everyone);
+    assert_eq!(saved(&alice).len(), 1);
+    assert_eq!(message(&alice, &group, &id).remind_at_ms, None);
+    assert_eq!(rings(&alice).next_at_ms, None);
+}
+
+/// An iPhone can't wake up at a time, so its app gives the system what's to be
+/// shown ahead of time, and keeps that up to date.
+#[test]
+fn reminders_can_be_given_to_the_system_ahead_of_time() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let id = bob.send_text(&group, "The meeting is at 5", None).unwrap();
+    settle(&everyone);
+    let time = now_ms() + HOUR;
+    alice.save_message(&group, &id, Some(time)).unwrap();
+    let first = look(&alice, &[]);
+    let has = ids(&first);
+    assert_eq!((first.show[0].at_ms, first.show[0].text.as_str()), (time, "The meeting is at 5"));
+    assert!(quiet(look(&alice, &has)));
+    // The system lost it: once more.
+    assert_eq!(ids(&look(&alice, &[])), has);
+
+    // Its words change with the message, and go when the chat is locked.
+    bob.edit_message(&group, &id, "The meeting is at 6").unwrap();
+    settle(&everyone);
+    let changed = look(&alice, &has);
+    assert_eq!((ids(&changed), changed.withdraw.len()), (has.clone(), 0));
+    assert_eq!(changed.show[0].text, "The meeting is at 6");
+    assert!(quiet(look(&alice, &has)));
+    alice.set_locked(&group, true).unwrap();
+    let locked = look(&alice, &has).show.remove(0);
+    assert_eq!((&locked.id, locked.locked), (&has[0], true));
+    assert_eq!([locked.title, locked.sender_name, locked.text], ["", "", ""]);
+    alice.set_locked(&group, false).unwrap();
+    assert_eq!(look(&alice, &has).show[0].title, "Design");
+
+    // At another time it's another one.
+    alice.save_message(&group, &id, Some(time + MINUTE)).unwrap();
+    let moved = look(&alice, &has);
+    assert_eq!((moved.withdraw.clone(), moved.show[0].at_ms), (has.clone(), time + MINUTE));
+    let has = ids(&moved);
+    // It has rung. What's on the screen stays, whatever becomes of the
+    // message; what's swiped away doesn't come back.
+    alice.skip_time(2 * HOUR);
+    bob.edit_message(&group, &id, "The meeting is off").unwrap();
+    settle(&everyone);
+    assert!(quiet(look(&alice, &has)));
+    assert!(quiet(look(&alice, &[])));
+    // But not what's in a chat that's locked now.
+    alice.set_locked(&group, true).unwrap();
+    assert_eq!(look(&alice, &has).withdraw, has);
+    assert!(quiet(look(&alice, &[])));
+    alice.set_locked(&group, false).unwrap();
+
+    // The system takes only so many: the first ones first.
+    let now = now_ms() + 2 * HOUR;
+    let texts = ["three", "one", "two"];
+    for (text, minutes) in texts.into_iter().zip([3, 1, 2]) {
+        let id = bob.send_text(&group, text, None).unwrap();
+        settle(&everyone);
+        alice.save_message(&group, &id, Some(now + minutes * MINUTE)).unwrap();
+    }
+    let some = alice.reminders_to_show(&[], false, 2).unwrap();
+    let said: Vec<&str> = some.show.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(said, ["one", "two"]);
+    let rest = look(&alice, &ids(&some));
+    assert_eq!((rest.show.len(), rest.show[0].text.as_str()), (1, "three"));
+}
+
+#[test]
+fn a_device_that_was_off_rings_when_it_is_back() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let mac = net.link(&alice, "alice-mac", true);
+    settle(&[&alice, &mac, &bob]);
+    let id = bob.send_text(&group, "Water the plants", None).unwrap();
+    settle(&[&alice, &mac, &bob]);
+    assert!(quiet(rings(&mac)));
+    // The Mac is off while the phone is told, and at the time.
+    drop(mac);
+    alice.save_message(&group, &id, Some(now_ms() + HOUR)).unwrap();
+    settle(&[&alice, &bob]);
+    let mac = net.open("alice-mac");
+    mac.skip_time(5 * HOUR);
+    assert!(quiet(rings(&mac)));
+    settle(&[&mac]);
+    assert_eq!(rings(&mac).show[0].text, "Water the plants");
+    assert!(quiet(rings(&mac)));
+
+    // One linked only then has it on its list, but doesn't ring for what's
+    // from before its time.
+    let pad = net.link(&alice, "alice-pad", true);
+    pad.skip_time(5 * HOUR);
+    settle(&[&alice, &pad]);
+    assert_eq!(saved(&pad), ["Water the plants"]);
+    assert!(quiet(rings(&pad)));
+    let next = now_ms() + 6 * HOUR;
+    alice.skip_time(5 * HOUR);
+    alice.save_message(&group, &id, Some(next)).unwrap();
+    settle(&[&alice, &pad]);
+    pad.skip_time(HOUR);
+    assert_eq!(rings(&pad).show.len(), 1);
+}
+
+#[test]
+fn a_message_that_waits_for_us_rings_too() {
+    let net = Net::new();
+    let [alice, bob] = ["alice", "bob"].map(|name| net.register(name));
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    let time = now_ms() + HOUR;
+    alice.send(&chat, "Happy *birthday*!", &at(time)).unwrap();
+    settle(&everyone);
+    // A device that wakes up sends it at its turn, so it has nothing to say.
+    for (client, turn) in [(&alice, 0), (&mac, 20_000)] {
+        let changes = rings(client);
+        assert_eq!(changes.next_at_ms, Some(time + turn));
+        assert!(quiet(changes));
+    }
+    // One that can't says it's ready, once both have had their turn.
+    let ready = look(&alice, &[]);
+    assert_eq!((ready.show[0].kind, ready.show[0].at_ms), (ReminderKind::ReadyToSend, time + 40_000));
+    assert_eq!((ready.show[0].title.as_str(), ready.show[0].text.as_str()), ("bob", "Happy birthday!"));
+    let has = ids(&ready);
+    // The Mac was there.
+    mac.skip_time(HOUR + MINUTE);
+    settle(&everyone);
+    assert_eq!(said(&bob, &chat), ["Happy birthday!".replace("birthday", "*birthday*")]);
+    let sent = look(&alice, &has);
+    assert_eq!((sent.withdraw, sent.show.len()), (has, 0));
+
+    // Nobody was, for more than an hour: each device says so, once.
+    let id = alice.send(&chat, "See you at 8", &at(time + 2 * HOUR)).unwrap();
+    settle(&everyone);
+    alice.skip_time(5 * HOUR);
+    mac.skip_time(5 * HOUR);
+    settle(&everyone);
+    for client in [&alice, &mac] {
+        let changes = rings(client);
+        assert_eq!((changes.show[0].kind, changes.show[0].text.as_str()), (ReminderKind::NotSent, "See you at 8"));
+        assert!(quiet(rings(client)));
+        assert!(quiet(look(client, &ids(&changes))));
+    }
+    let up = {
+        alice.set_locked(&chat, true).unwrap();
+        alice.set_blocked("bob", true).unwrap();
+        look(&alice, &[])
+    };
+    // It's the same that's in the way, or worse, at the time it was to go.
+    assert_eq!(up.show.len(), 1);
+    assert!(up.show[0].locked && up.show[0].text.is_empty());
+    mac.cancel_later(&id).unwrap();
+    settle(&everyone);
+    assert_eq!(look(&alice, &ids(&up)).withdraw, ids(&up));
+}
+
+/// What was saved in a 1:1 chat that ends and starts again is found in the
+/// new one, and its reminder with it.
+#[test]
+fn saved_messages_go_along_when_a_chat_starts_again() {
+    let net = Net::new();
+    let [alice, bob] = ["alice", "bob"].map(|name| net.register(name));
+    let mac = net.link(&alice, "alice-mac", true);
+    let everyone = [&alice, &mac, &bob];
+    let mut chat = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    let id = bob.send_text(&chat, "My new number is 555", None).unwrap();
+    settle(&everyone);
+    let time = now_ms() + HOUR;
+    alice.save_message(&chat, &id, Some(time)).unwrap();
+    settle(&everyone);
+    let has = ids(&look(&alice, &[]));
+    for _ in 0..2 {
+        bob.leave_conversation(&chat).unwrap();
+        settle(&everyone);
+        let next = bob.start_direct_chat("alice").unwrap();
+        settle(&everyone);
+        assert_ne!(next, chat);
+        chat = next;
+    }
+    for client in [&alice, &mac] {
+        let found = client.saved_messages(None).unwrap().remove(0);
+        assert_eq!((&found.conversation_id, &found.message.id), (&chat, &id));
+        assert_eq!(found.message.remind_at_ms, Some(time));
+    }
+    assert!(quiet(look(&alice, &has)));
+    // Deleted there, it's gone from the list too.
+    bob.delete_message(&chat, &id).unwrap();
+    settle(&everyone);
+    for client in [&alice, &mac] {
+        assert!(client.saved_messages(None).unwrap().is_empty());
+    }
+    assert_eq!(look(&alice, &has).withdraw, has);
 }
 
 #[test]

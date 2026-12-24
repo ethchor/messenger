@@ -185,8 +185,7 @@ impl Net {
     /// The server lets go of everything it has, as it does with what's older
     /// than its limit (30 days by default).
     fn forget_everything(&self) {
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
-        messenger_server::forget_messages_before(&self.server_db, now.as_millis() as i64 + 1000).unwrap();
+        messenger_server::forget_messages_before(&self.server_db, now_ms() + 1000).unwrap();
     }
 }
 
@@ -201,6 +200,10 @@ fn settle(clients: &[&Client]) {
             }
         }
     }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
 
 fn names(names: &[&str]) -> Vec<String> {
@@ -357,6 +360,8 @@ fn what_claude_writes_says_so() {
     refused("invite", claude.create_invite().map(|_| ()));
     refused("recovery key", claude.new_recovery_key().map(|_| ()));
     refused("delete the account", claude.delete_account());
+    let in_an_hour = SendOptions { at_ms: Some(now_ms() + 3_600_000), ..Default::default() };
+    refused("write later", claude.send(&design, "Later", &in_an_hour).map(|_| ()));
     refused("devices", claude.devices().map(|_| ()));
     let _ = claude.rename_group(&design, "Claude's");
     let _ = claude.remove_member(&design, "bob");
