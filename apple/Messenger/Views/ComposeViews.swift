@@ -16,6 +16,7 @@ struct ConversationInfoView: View {
     @State private var error: String?
     @State private var confirmLeave = false
     @State private var confirm: ChatConfirm?
+    @State private var reporting: ReportTarget?
     @State private var showingMap = false
     @State private var addingPeople = false
     @State private var removing: MemberView?
@@ -155,6 +156,11 @@ struct ConversationInfoView: View {
                                     confirm = .block(conversation)
                                 }
                             }
+                            if model.canReport {
+                                Button("Report \(model.name(of: conversation))", role: .destructive) {
+                                    reporting = ReportTarget(username: conversation.title)
+                                }
+                            }
                         }
                         Button("Clear chat", role: .destructive) { confirm = .clear(conversation) }
                         Button("Delete chat", role: .destructive) { confirm = .delete(conversation) }
@@ -169,6 +175,7 @@ struct ConversationInfoView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .sheet(isPresented: $showingMap) { PeopleMapView() }
+            .sheet(item: $reporting) { ReportSheet(target: $0) }
             .sheet(isPresented: $addingPeople) {
                 AddPeopleView(conversationId: conversationId, already: members.map(\.username)) {
                     Task {

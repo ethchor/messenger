@@ -9,6 +9,8 @@ enum SettingsPlace: Hashable {
          recoveryKey, invite
     // These ask first, over the page that's there.
     case resetIdentity, remove, delete
+    // These are on the server, and open in the browser.
+    case privacyPolicy, terms
 }
 
 struct SettingsEntry: Identifiable {
@@ -71,7 +73,7 @@ struct SettingsEntry: Identifiable {
     }
 
     /// Everything there is, in the order of the pages.
-    static func all(lock: String) -> [SettingsEntry] {
+    static func all(lock: String, terms: Bool) -> [SettingsEntry] {
         #if os(macOS)
         let hiding = SettingsEntry("Block screenshots and screen sharing", .security, .security, "capture record hide")
         #else
@@ -108,6 +110,10 @@ struct SettingsEntry: Identifiable {
             SettingsEntry("Server", .account, .account, "address host"),
             SettingsEntry("Reset identity", .account, .resetIdentity, "stolen lost device"),
             SettingsEntry("Invite someone", .you, .invite, "friend code sign up add people"),
+        ] + (terms ? [
+            SettingsEntry("Privacy policy", .you, .privacyPolicy, "data legal"),
+            SettingsEntry("Terms", .you, .terms, "rules conditions legal"),
+        ] : []) + [
             SettingsEntry("Remove from this device", .you, .remove, "log out sign out logout leave"),
             SettingsEntry("Delete account", .you, .delete, "close erase"),
         ]
@@ -115,8 +121,8 @@ struct SettingsEntry: Identifiable {
 
     /// What fits every word of `query`: names that start with it first, then
     /// names with it, then the rest.
-    static func matching(_ query: String, lock: String) -> [SettingsEntry] {
-        let all = all(lock: lock)
+    static func matching(_ query: String, lock: String, terms: Bool) -> [SettingsEntry] {
+        let all = all(lock: lock, terms: terms)
         let asked = parts(query)
         guard !asked.isEmpty else { return all }
         func rank(_ entry: SettingsEntry) -> Int? {
@@ -143,12 +149,13 @@ struct SettingsEntry: Identifiable {
 struct SettingsResults<Page: View>: View {
     let query: String
     let lock: String
-    /// For the ones that ask first.
+    let terms: Bool
+    /// For the ones that ask first, and those in the browser.
     let ask: (SettingsPlace) -> Void
     @ViewBuilder let page: (SettingsPlace) -> Page
 
     var body: some View {
-        let found = SettingsEntry.matching(query, lock: lock)
+        let found = SettingsEntry.matching(query, lock: lock, terms: terms)
         ScrollView {
             Group {
                 if found.isEmpty {
@@ -178,7 +185,7 @@ struct SettingsResults<Page: View>: View {
     @ViewBuilder
     private func row(_ entry: SettingsEntry, last: Bool) -> some View {
         switch entry.place {
-        case .resetIdentity, .remove, .delete:
+        case .resetIdentity, .remove, .delete, .privacyPolicy, .terms:
             Button { ask(entry.place) } label: { label(entry, last: last) }.buttonStyle(.plain)
         default:
             NavigationLink { page(entry.place) } label: { label(entry, last: last) }.buttonStyle(.plain)

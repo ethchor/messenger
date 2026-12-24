@@ -11,6 +11,21 @@ extension MessageView {
     }
 }
 
+/// The pages a server has about itself.
+enum ServerPage: String {
+    case terms, privacy
+
+    func url(on server: String) -> URL? {
+        var base = server.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        return URL(string: base + "/" + rawValue)
+    }
+
+    @MainActor func open(on server: String) {
+        if let url = url(on: server) { openOutside(url) }
+    }
+}
+
 /// A message's text in its bubble, with links that open.
 struct MessageWords: View {
     @Environment(AppModel.self) private var model
