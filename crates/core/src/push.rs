@@ -12,7 +12,7 @@
 //! A new member gets everyone's token because members share theirs again
 //! whenever someone joins.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use messenger_protocol::{
     api::{PostMessage, PushInfo, PushRegistration, PushTarget, OLD_MAX_WAKE_TOKENS},
@@ -25,6 +25,7 @@ use crate::{
     api::{PostResult, RequestSigner},
     client::{leaving, meta_key, queue_content, Client, Ctx},
     keys,
+    mentions::{self, NotificationLevel},
     names::Names,
     polls,
     store::{self, conversation_kind, latest_only, ConversationRow},
@@ -145,7 +146,22 @@ impl Client {
     /// Incoming messages to show notifications for, oldest first: each one
     /// is handed out once. Messages already read in the app are skipped.
     pub fn take_notifications(&self, limit: u32) -> Result<Vec<MessageNotification>> {
-        let mut rows = self.with_tx(|ctx| store::take_notifications(ctx.conn, limit))?;
+        let mut rows = self.with_tx(|ctx| {
+            // What each chat notifies for, if anything.
+            let mut levels: HashMap<Vec<u8>, Option<NotificationLevel>> = HashMap::new();
+            store::take_notifications(ctx.conn, limit, |chat, for_us| {
+                let level = match levels.get(chat) {
+                    Some(level) => *level,
+                    None => {
+                        let silent = store::silent_now(ctx.conn, chat, store::now_ms())?;
+                        let level = if silent { None } else { Some(mentions::level(ctx.conn, chat)?) };
+                        levels.insert(chat.to_vec(), level);
+                        level
+                    }
+                };
+                Ok(level.is_some_and(|level| for_us || level == NotificationLevel::All))
+            })
+        })?;
         let names;
         {
             let state = self.lock()?;

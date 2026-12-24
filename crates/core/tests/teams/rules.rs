@@ -6,6 +6,20 @@ const ADD: &str = "only admins can add people to this chat";
 const REMOVE: &str = "only admins can take people out of this chat";
 const EDIT: &str = "only admins can change this chat’s name, picture, pins and description";
 const RULES: &str = "only admins can change this chat’s rules";
+const POST: &str = "only admins can send messages in this chat";
+
+/// What the rules say in a group that leaves nothing to admins.
+fn open() -> RulesView {
+    RulesView {
+        may_lead: true,
+        may_add: true,
+        may_edit: true,
+        may_post: true,
+        may_mention_everyone: true,
+        may_start_calls: true,
+        ..Default::default()
+    }
+}
 
 /// What a change of ours was refused with.
 fn not_allowed<T: std::fmt::Debug>(result: messenger_core::Result<T>) -> String {
@@ -40,6 +54,37 @@ fn led_group<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], Strin
     (people, group)
 }
 
+/// A group in which only its admin, the first of them, writes.
+fn channel<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], String) {
+    let (people, group) = net.group(names);
+    people[0].set_permission(&group, Permission::Post, true).unwrap();
+    settle(&people.each_ref());
+    (people, group)
+}
+
+/// Where someone is.
+fn here() -> LocationFix {
+    LocationFix {
+        latitude: 12.9,
+        longitude: 77.6,
+        accuracy_m: 10.0,
+        measured_at_ms: now_ms(),
+        speed_mps: None,
+        course_deg: None,
+        battery_percent: None,
+    }
+}
+
+/// What a thread shows, its first message included.
+fn thread(client: &Client, group: &str, root: &str) -> Vec<String> {
+    client.thread_messages(group, root, 100).unwrap().into_iter().map(|m| m.text).collect()
+}
+
+/// A reply in the thread under `root`.
+fn under(root: &str) -> SendOptions<'_> {
+    SendOptions::in_thread(root)
+}
+
 #[test]
 fn a_group_is_led_by_its_admins() {
     let net = Net::with_rules();
@@ -48,9 +93,8 @@ fn a_group_is_led_by_its_admins() {
     let everyone = [&alice, &laptop, &bob, &carol];
     settle(&everyone);
     // Until something is left to admins, everyone may do everything.
-    let open = RulesView { may_lead: true, may_add: true, may_edit: true, ..Default::default() };
     for client in everyone {
-        assert_eq!(client.chat_rules(&group).unwrap(), open);
+        assert_eq!(client.chat_rules(&group).unwrap(), open());
     }
 
     // Whoever does that first leads the group from then on, on each of their
@@ -58,9 +102,9 @@ fn a_group_is_led_by_its_admins() {
     alice.set_permission(&group, Permission::Add, true).unwrap();
     settle(&everyone);
     let admins = vec!["alice".to_string()];
-    let led = RulesView { admins: admins.clone(), only_admins_add: true, may_edit: true, ..Default::default() };
+    let led = RulesView { admins, only_admins_add: true, may_lead: false, may_add: false, ..open() };
     for client in [&alice, &laptop] {
-        let leads = RulesView { may_lead: true, may_add: true, ..led.clone() };
+        let leads = RulesView { may_lead: true, may_add: true, may_delete: true, ..led.clone() };
         assert_eq!(client.chat_rules(&group).unwrap(), leads);
     }
     for client in [&bob, &carol] {
@@ -120,10 +164,12 @@ fn only_groups_have_admins() {
     let [alice, bob] = ["alice", "bob"].map(|name| net.register(name));
     let chat = alice.start_direct_chat("bob").unwrap();
     settle(&[&alice, &bob]);
-    let open = RulesView { may_lead: true, may_add: true, may_edit: true, ..Default::default() };
-    assert_eq!(alice.chat_rules(&chat).unwrap(), open);
-    assert_eq!(refused(alice.set_admin(&chat, "bob", true)), "only groups have admins");
-    assert_eq!(refused(alice.set_permission(&chat, Permission::Add, true)), "only groups have admins");
+    assert_eq!(alice.chat_rules(&chat).unwrap(), open());
+    let only_groups = "that’s only for groups";
+    assert_eq!(refused(alice.set_admin(&chat, "bob", true)), only_groups);
+    assert_eq!(refused(alice.set_permission(&chat, Permission::Post, true)), only_groups);
+    assert_eq!(refused(alice.set_quiet(&chat, true)), only_groups);
+    assert_eq!(refused(alice.set_quiet_calls(&chat, true)), only_groups);
 
     let group = alice.create_group("Design", &["bob".into()], "").unwrap();
     settle(&[&alice, &bob]);
@@ -228,13 +274,12 @@ fn a_group_goes_on_when_its_last_admin_goes() {
     bob.leave_conversation(&group).unwrap();
     settle(&[&bob, &carol]);
     assert_eq!(last_notices(&carol, &group, 2), ["bob left", no_admins]);
-    let open = RulesView { may_lead: true, may_add: true, may_edit: true, ..Default::default() };
-    assert_eq!(carol.chat_rules(&group).unwrap(), open);
+    assert_eq!(carol.chat_rules(&group).unwrap(), open());
 
     // Whoever comes back is one of everyone, and can lead it as anyone can.
     carol.add_members(&group, &["alice".into(), "bob".into()]).unwrap();
     settle(&[&alice, &bob, &carol]);
-    assert_eq!(alice.chat_rules(&group).unwrap(), open);
+    assert_eq!(alice.chat_rules(&group).unwrap(), open());
     alice.set_permission(&group, Permission::Add, true).unwrap();
     settle(&[&alice, &bob, &carol]);
     assert_eq!(bob.chat_rules(&group).unwrap().admins, ["alice"]);
@@ -243,7 +288,7 @@ fn a_group_goes_on_when_its_last_admin_goes() {
     alice.set_admin(&group, "alice", false).unwrap();
     settle(&[&alice, &bob, &carol]);
     assert_eq!(last_notices(&bob, &group, 2), ["alice stopped being an admin", no_admins]);
-    assert_eq!(bob.chat_rules(&group).unwrap(), open);
+    assert_eq!(bob.chat_rules(&group).unwrap(), open());
 }
 
 /// Deleting the account takes an admin out of their groups as leaving does.
@@ -474,4 +519,543 @@ fn the_first_rules_let_someone_go_first() {
     settle(&[&alice, &bob, &carol]);
     let new = ["bob left", "alice became an admin", "alice let only admins add people"];
     assert_eq!(last_notices(&carol, &group, 3), new);
+}
+
+/// Where only admins write, the others read, react, vote and answer in
+/// threads.
+#[test]
+fn only_admins_write_in_an_announcement_channel() {
+    let net = Net::with_rules();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let laptop = net.link(&alice, "alice-laptop", true);
+    let everyone = [&alice, &laptop, &bob, &carol];
+    settle(&everyone);
+    let earlier = bob.send_text(&group, "from before", None).unwrap();
+    settle(&everyone);
+    alice.set_permission(&group, Permission::Post, true).unwrap();
+    settle(&everyone);
+    let news = ["alice became an admin", "alice let only admins send messages and start calls"];
+    assert_eq!(last_notices(&bob, &group, 2), news);
+    let rules = bob.chat_rules(&group).unwrap();
+    let left = (rules.only_admins_post, rules.only_admins_start_calls, rules.only_admins_add);
+    assert_eq!(left, (true, true, false));
+    assert_eq!((rules.may_post, rules.may_start_calls, rules.may_delete, rules.may_edit), (false, false, false, true));
+    assert!(!rules.hears_nobody);
+
+    // Nothing of a member's gets as far as the chat, whatever it is.
+    let photo = |name: &str| a_file(&net, name, AttachmentKind::Photo);
+    let days: Vec<String> = ["Fri", "Sat"].map(str::to_string).into();
+    let refused_all = |member: &Client| {
+        assert_eq!(not_allowed(member.send_text(&group, "hello", None)), POST);
+        assert_eq!(not_allowed(member.send_text(&group, "hello", Some(&earlier))), POST);
+        assert_eq!(not_allowed(member.send_poll(&group, "When?", &days, false, &Default::default())), POST);
+        assert_eq!(not_allowed(member.send_media(&group, "look", vec![photo("a.jpg")], &Default::default())), POST);
+        assert_eq!(not_allowed(member.send(&group, "later", &at(now_ms() + HOUR))), POST);
+        assert_eq!(not_allowed(member.start_sharing_location(&group, None)), POST);
+        let also = SendOptions { also_in_chat: true, ..under(&earlier) };
+        assert_eq!(not_allowed(member.send(&group, "both", &also)), POST);
+    };
+    refused_all(&bob);
+    refused_all(&carol);
+    assert!(!bob.conversation(&group).unwrap().may_post);
+    assert!(alice.conversation(&group).unwrap().may_post);
+
+    // An admin writes from any of their devices.
+    let news = alice.send_text(&group, "Party on Friday", None).unwrap();
+    let poll = laptop.send_poll(&group, "Bring cake?", &days, false, &Default::default()).unwrap();
+    settle(&everyone);
+    let cake = "📊 Bring cake?\n1. Fri\n2. Sat";
+    for client in everyone {
+        assert_eq!(said(client, &group), ["from before", "Party on Friday", cake]);
+    }
+    // And the others answer.
+    bob.react(&group, &news, Some("🎉")).unwrap();
+    carol.vote(&group, &poll, &[0]).unwrap();
+    bob.send(&group, "Can't wait", &under(&news)).unwrap();
+    carol.send_media(&group, "my outfit", vec![photo("b.jpg")], &under(&news)).unwrap();
+    carol.send_pending().unwrap();
+    // What they wrote before is still theirs to change.
+    bob.edit_message(&group, &earlier, "from way before").unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(said(client, &group), ["from way before", "Party on Friday", cake]);
+        assert_eq!(thread(client, &group, &news), ["Party on Friday", "Can't wait", "my outfit"]);
+        assert_eq!(message(client, &group, &news).reactions[0].emoji, "🎉");
+        assert_eq!(message(client, &group, &poll).poll.unwrap().voters, 1);
+    }
+    bob.delete_message(&group, &earlier).unwrap();
+    settle(&everyone);
+    assert!(message(&carol, &group, &earlier).deleted);
+
+    // Someone new reads along, on each device.
+    let dave = net.register("dave");
+    bob.add_members(&group, &["dave".into()]).unwrap();
+    let everyone = [&alice, &laptop, &bob, &carol, &dave];
+    settle(&everyone);
+    assert_eq!(not_allowed(dave.send_text(&group, "hello", None)), POST);
+    let new = laptop.send_text(&group, "Welcome Dave", None).unwrap();
+    settle(&everyone);
+    dave.send(&group, "Thanks", &under(&new)).unwrap();
+    // A thread that began before Dave came is one he has nothing to hang
+    // replies on, so he doesn't see them.
+    bob.send(&group, "what shall we bring?", &under(&news)).unwrap();
+    settle(&everyone);
+    assert_eq!(said(&dave, &group), ["Welcome Dave"]);
+    assert_eq!(thread(&bob, &group, &new), ["Welcome Dave", "Thanks"]);
+    assert_eq!(thread(&bob, &group, &news).last().unwrap(), "what shall we bring?");
+
+    // Open to everyone again: calls too.
+    alice.set_permission(&group, Permission::Post, false).unwrap();
+    settle(&everyone);
+    assert_eq!(last_notices(&dave, &group, 1), ["alice let everyone send messages and start calls"]);
+    dave.send_text(&group, "hello", None).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(said(client, &group).last().unwrap(), "hello");
+        assert!(client.conversation(&group).unwrap().may_post);
+    }
+}
+
+/// An admin can say apart who starts calls, before and after.
+#[test]
+fn calls_can_be_left_to_admins_by_themselves() {
+    let net = Net::with_rules();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let calls = |client: &Client| {
+        let rules = client.chat_rules(&group).unwrap();
+        (rules.only_admins_start_calls, rules.may_start_calls, rules.quiet_calls)
+    };
+    alice.set_permission(&group, Permission::StartCalls, true).unwrap();
+    settle(&everyone);
+    assert_eq!(last_notices(&bob, &group, 1), ["alice let only admins start calls"]);
+    assert_eq!((calls(&alice), calls(&bob)), ((true, true, false), (true, false, false)));
+    bob.send_text(&group, "hi", None).unwrap();
+
+    alice.set_permission(&group, Permission::Post, true).unwrap();
+    alice.set_permission(&group, Permission::StartCalls, false).unwrap();
+    settle(&everyone);
+    assert_eq!(calls(&bob), (false, true, false));
+    // The same again changes nothing, for calls neither.
+    let before = system_lines(&bob, &group);
+    alice.set_permission(&group, Permission::Post, true).unwrap();
+    settle(&everyone);
+    assert_eq!(calls(&bob), (false, true, false));
+    assert_eq!(system_lines(&bob, &group), before);
+
+    alice.set_quiet_calls(&group, true).unwrap();
+    settle(&everyone);
+    assert_eq!(calls(&bob), (false, true, true));
+    assert_eq!(last_notices(&bob, &group, 1), ["alice turned off ringing for calls"]);
+    alice.set_quiet_calls(&group, false).unwrap();
+    settle(&everyone);
+    assert_eq!(calls(&bob), (false, true, false));
+    assert_eq!(last_notices(&bob, &group, 1), ["alice turned ringing for calls back on"]);
+}
+
+/// A changed app can send what it likes to an announcement channel: nobody
+/// sees it there.
+#[test]
+fn a_changed_app_gets_nothing_into_an_announcement_channel() {
+    let net = Net::with_rules();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let others = [&alice, &carol];
+    let everyone = [&alice, &bob, &carol];
+    let carols = carol.send_text(&group, "mine", None).unwrap();
+    alice.set_permission(&group, Permission::Post, true).unwrap();
+    alice.set_permission(&group, Permission::MentionEveryone, true).unwrap();
+    let news = alice.send_text(&group, "Party on Friday", None).unwrap();
+    settle(&everyone);
+    carol.react(&group, &news, Some("🎉")).unwrap();
+    settle(&everyone);
+    read(&everyone, &group);
+
+    bob.inject_fault(Some("break-the-rules"));
+    bob.send_text(&group, "it's off", None).unwrap();
+    bob.send_text(&group, "it's off, I said", Some(&news)).unwrap();
+    bob.send_poll(&group, "Who's sad?", &["Me".into(), "You".into()], false, &Default::default()).unwrap();
+    bob.send_media(&group, "sad", vec![a_file(&net, "sad.jpg", AttachmentKind::Photo)], &Default::default()).unwrap();
+    bob.send_pending().unwrap();
+    bob.start_sharing_location(&group, None).unwrap();
+    bob.update_location(here()).unwrap();
+    // What it deletes of others stays, with all that belongs to it.
+    bob.delete_message(&group, &news).unwrap();
+    bob.delete_message(&group, &carols).unwrap();
+    settle(&everyone);
+    for client in others {
+        assert_eq!(said(client, &group), ["mine", "Party on Friday"]);
+        assert_eq!(message(client, &group, &news).reactions.len(), 1);
+        assert!(client.shared_locations().unwrap().is_empty());
+        assert_eq!(notified(client), [""; 0]);
+        assert_eq!(counts(client, &group), (0, 0, 0));
+    }
+
+    // In a thread it's one of many; there, it can't call on everyone, or get
+    // into the chat with it.
+    let also = SendOptions { also_in_chat: true, ..under(&news) };
+    let reply = bob.send(&group, "@everyone it's off", &also).unwrap();
+    settle(&everyone);
+    for client in others {
+        assert_eq!(said(client, &group), ["mine", "Party on Friday"]);
+        assert_eq!(thread(client, &group, &news), ["Party on Friday", "@everyone it's off"]);
+        assert_eq!(mentioned(client, &group, &reply), [""; 0]);
+        assert!(!message(client, &group, &reply).also_in_chat);
+    }
+    // Nor by changing what it says.
+    bob.edit_message(&group, &reply, "@everyone it's still off").unwrap();
+    settle(&everyone);
+    for client in others {
+        assert_eq!(thread(client, &group, &news)[1], "@everyone it's still off");
+        assert_eq!(mentioned(client, &group, &reply), [""; 0]);
+    }
+}
+
+/// What was written while the rule was on its way goes no further than the
+/// device it was written on, which says so.
+#[test]
+fn a_message_held_up_by_a_new_rule_says_so() {
+    let net = Net::with_rules();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    let first = alice.send_text(&group, "Party on Friday", None).unwrap();
+    settle(&everyone);
+    bob.start_sharing_location(&group, None).unwrap();
+    bob.update_location(here()).unwrap();
+    carol.start_sharing_location(&group, None).unwrap();
+    settle(&everyone);
+    assert_eq!(alice.shared_locations().unwrap().len(), 1);
+
+    let also = SendOptions { also_in_chat: true, ..under(&first) };
+    let mut sent = Vec::new();
+    at_once(&net, || {
+        for text in ["one", "two"] {
+            sent.push(bob.send_text(&group, text, None).unwrap());
+        }
+        sent.push(bob.send(&group, "in the thread", &under(&first)).unwrap());
+        sent.push(bob.send(&group, "in both", &also).unwrap());
+        bob.react(&group, &first, Some("🎉")).unwrap();
+        bob.set_typing(&group, true).unwrap();
+        assert_eq!(carol.update_location(here()).unwrap(), 1);
+    });
+    alice.set_permission(&group, Permission::Post, true).unwrap();
+    settle(&everyone);
+
+    let states: Vec<_> = sent.iter().map(|id| message(&bob, &group, id).status).collect();
+    use MessageStatus::{Failed, Sent};
+    assert_eq!(states, [Failed, Failed, Sent, Sent]);
+    let told: Vec<String> = system_lines(&bob, &group);
+    let not_sent = "Not sent: only admins can send messages now";
+    assert_eq!(told.iter().filter(|line| *line == not_sent).count(), 1, "{told:?}");
+    for client in [&alice, &carol] {
+        assert_eq!(said(client, &group), ["Party on Friday"]);
+        assert_eq!(message(client, &group, &first).reactions.len(), 1);
+    }
+    for client in everyone {
+        assert_eq!(thread(client, &group, &first), ["Party on Friday", "in the thread", "in both"]);
+        assert!(!message(client, &group, &sent[3]).also_in_chat);
+        // Only admins share where they are from now on: nobody here.
+        assert!(client.shared_locations().unwrap().is_empty());
+        assert!(client.location_shares().unwrap().is_empty());
+    }
+    assert_eq!(said(&bob, &group), ["Party on Friday", "one", "two"]);
+}
+
+/// Copies of a message reach all the chats they're for, or none.
+#[test]
+fn a_message_is_forwarded_to_all_chats_or_none() {
+    let net = Net::with_rules();
+    let ([alice, bob, carol], group) = channel(&net, ["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    let chat = bob.start_direct_chat("carol").unwrap();
+    settle(&everyone);
+    let id =
+        bob.send_media(&chat, "look", vec![a_file(&net, "a.jpg", AttachmentKind::Photo)], &Default::default()).unwrap();
+    bob.send_pending().unwrap();
+    settle(&everyone);
+    assert_eq!(not_allowed(bob.forward_message(&chat, &id, &[chat.clone(), group.clone()])), POST);
+    settle(&everyone);
+    assert_eq!(said(&bob, &chat), ["look"]);
+    // An admin's goes to both, and a member's out of the group.
+    let news = alice.send_text(&group, "Party on Friday", None).unwrap();
+    let direct = alice.start_direct_chat("carol").unwrap();
+    settle(&everyone);
+    alice.forward_message(&group, &news, &[direct.clone(), group.clone()]).unwrap();
+    bob.forward_message(&group, &news, std::slice::from_ref(&chat)).unwrap();
+    settle(&everyone);
+    assert_eq!(said(&carol, &direct), ["Party on Friday"]);
+    assert_eq!(said(&carol, &group), ["Party on Friday", "Party on Friday"]);
+    assert_eq!(said(&carol, &chat), ["look", "Party on Friday"]);
+}
+
+/// A message put aside for later, in a group that has become an announcement
+/// channel by then.
+#[test]
+fn a_message_that_waits_goes_by_the_rules_of_its_time() {
+    let net = Net::with_rules();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let first = alice.send_text(&group, "Party on Friday", None).unwrap();
+    settle(&everyone);
+    let soon = now_ms() + HOUR;
+    let waits = bob.send(&group, "hooray", &at(soon)).unwrap();
+    let reply = SendOptions { at_ms: Some(soon + 1), ..under(&first) };
+    bob.send(&group, "in the thread", &reply).unwrap();
+    settle(&everyone);
+    alice.set_permission(&group, Permission::Post, true).unwrap();
+    settle(&everyone);
+    let held = ("hooray".to_string(), Some(LaterProblem::OnlyAdmins));
+    assert_eq!(waiting(&bob, &group), [held.clone(), ("in the thread".to_string(), None)]);
+    let later = bob.later_messages(Some(&group)).unwrap();
+    assert_eq!([later[0].can_send, later[1].can_send], [false, true]);
+    assert!(bob.conversation(&group).unwrap().later_stuck);
+    assert_eq!(not_allowed(bob.send_later_now(&waits)), POST);
+
+    // At its time the reply goes, and the other doesn't.
+    bob.skip_time(HOUR + MINUTE);
+    settle(&everyone);
+    assert_eq!(waiting(&bob, &group), [held]);
+    assert_eq!(said(&alice, &group), ["Party on Friday"]);
+    assert_eq!(thread(&alice, &group, &first), ["Party on Friday", "in the thread"]);
+    let told = rings(&bob).show;
+    assert_eq!(told.iter().map(|r| r.kind).collect::<Vec<_>>(), [ReminderKind::NotSent]);
+
+    // Open again within the hour, it goes by itself.
+    alice.set_permission(&group, Permission::Post, false).unwrap();
+    settle(&everyone);
+    assert_eq!(waiting(&bob, &group), []);
+    assert_eq!(said(&alice, &group), ["Party on Friday", "hooray"]);
+}
+
+/// A quiet group wakes, and notifies, only those a message is for.
+#[test]
+fn a_quiet_group_wakes_only_those_a_message_is_for() {
+    let net = Net::with_rules();
+    let ([alice, bob, carol, dave], group) = net.group(["alice", "bob", "carol", "dave"]);
+    let everyone = [&alice, &bob, &carol, &dave];
+    // Anyone may say so where nobody leads.
+    bob.set_quiet(&group, true).unwrap();
+    settle(&everyone);
+    let quiet = "bob made this group quiet: a message notifies only the people it’s for";
+    assert_eq!(last_notices(&dave, &group, 1), [quiet]);
+    let rules = alice.chat_rules(&group).unwrap();
+    assert_eq!(rules, RulesView { quiet: true, ..open() });
+    read(&everyone, &group);
+    net.woken();
+
+    let woken = |send: &dyn Fn() -> String| {
+        let id = send();
+        settle(&everyone);
+        let woken = net.woken();
+        let told: Vec<&str> = everyone
+            .into_iter()
+            .zip(["alice", "bob", "carol", "dave"])
+            .filter_map(|(client, name)| (!notified(client).is_empty()).then_some(name))
+            .collect();
+        (id, woken.concat(), told)
+    };
+    let nobody: ([&str; 0], [&str; 0]) = ([], []);
+    let (first, tokens, told) = woken(&|| alice.send_text(&group, "Lunch at one", None).unwrap());
+    assert_eq!((tokens.as_slice(), told.as_slice()), (&[][..], &nobody.1[..]));
+    // It's there for everyone all the same, without a number on the icon.
+    assert_eq!(counts(&bob, &group), (1, 0, 0));
+    // The people it names.
+    let (_, tokens, told) = woken(&|| alice.send_text(&group, "@bob are you in?", None).unwrap());
+    assert_eq!((tokens, told), (vec!["bob".to_string()], vec!["bob"]));
+    assert_eq!(counts(&bob, &group), (2, 1, 1));
+    // Whoever it answers.
+    let (_, tokens, told) = woken(&|| bob.send_text(&group, "I am", Some(&first)).unwrap());
+    assert_eq!((tokens, told), (vec!["alice".to_string()], vec!["alice"]));
+    // Those in its thread, in the chat too or not.
+    let (_, tokens, told) = woken(&|| carol.send(&group, "me too", &under(&first)).unwrap());
+    assert_eq!((tokens, told), (vec!["alice".to_string()], vec!["alice"]));
+    let also = SendOptions { also_in_chat: true, ..under(&first) };
+    let (_, tokens, told) = woken(&|| bob.send(&group, "good", &also).unwrap());
+    assert_eq!((tokens, told), (vec!["alice".to_string(), "carol".to_string()], vec!["alice", "carol"]));
+    // And everyone.
+    let (_, tokens, told) = woken(&|| dave.send_text(&group, "@everyone it's at two", None).unwrap());
+    assert_eq!(tokens, ["alice", "bob", "carol"]);
+    assert_eq!(told, ["alice", "bob", "carol"]);
+
+    // Somebody who wants all of it says so. It wakes nobody, so that comes
+    // when their phone next looks.
+    assert_eq!(carol.conversation(&group).unwrap().level, FOR_US);
+    carol.set_notification_level(&group, EVERYTHING).unwrap();
+    let (_, tokens, told) = woken(&|| alice.send_text(&group, "See you", None).unwrap());
+    assert_eq!((tokens.is_empty(), told), (true, vec!["carol"]));
+    carol.set_notification_level(&group, FOR_US).unwrap();
+    let (.., told) = woken(&|| alice.send_text(&group, "Bye", None).unwrap());
+    assert_eq!(told, nobody.1);
+
+    // No longer quiet: as it was before, for those who picked nothing.
+    alice.set_quiet(&group, false).unwrap();
+    settle(&everyone);
+    assert_eq!(last_notices(&dave, &group, 1), ["alice let messages notify everyone again"]);
+    let (_, tokens, told) = woken(&|| dave.send_text(&group, "Dinner?", None).unwrap());
+    assert_eq!(tokens, ["alice", "bob", "carol"]);
+    assert_eq!(told, ["alice", "bob"], "Carol asked for less herself");
+}
+
+/// Our other devices aren't named with what we send to a quiet group: the
+/// server would learn from that whose it is.
+#[test]
+fn a_quiet_group_wakes_none_of_our_own_devices() {
+    let net = Net::with_rules();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let laptop = net.link(&alice, "alice-laptop", true);
+    laptop.set_push_target(phone()).unwrap();
+    let everyone = [&alice, &laptop, &bob];
+    settle(&everyone);
+    net.woken();
+    alice.send_text(&group, "hello", None).unwrap();
+    assert_eq!(net.woken().concat(), ["alice", "bob"]);
+    alice.set_quiet(&group, true).unwrap();
+    settle(&everyone);
+    net.woken();
+    alice.send_text(&group, "@bob hello", None).unwrap();
+    assert_eq!(net.woken().concat(), ["bob"]);
+}
+
+#[test]
+fn everyone_can_be_left_to_admins() {
+    let net = Net::with_rules();
+    let names = ["alice", "bob", "carol", "dave", "erin", "frank", "grace"];
+    let (people, group) = net.group(names);
+    let [alice, bob, carol, ..] = &people;
+    let everyone = people.each_ref();
+    assert_eq!(bob.everyone_to_ask_about(&group, "@everyone hi").unwrap(), Some(6));
+    alice.set_permission(&group, Permission::MentionEveryone, true).unwrap();
+    settle(&everyone);
+    assert_eq!(last_notices(bob, &group, 1), ["alice let only admins mention everyone"]);
+    let may = |client: &Client| client.chat_rules(&group).unwrap().may_mention_everyone;
+    assert_eq!([may(alice), may(bob)], [true, false]);
+    // From the others it's a word like any other, so there's nothing to ask.
+    assert_eq!(bob.everyone_to_ask_about(&group, "@everyone hi").unwrap(), None);
+    assert_eq!(alice.everyone_to_ask_about(&group, "@everyone hi").unwrap(), Some(6));
+    let word = bob.send_text(&group, "@everyone and @carol, hi", None).unwrap();
+    let call = alice.send_text(&group, "@everyone hi", None).unwrap();
+    settle(&everyone);
+    assert_eq!(mentioned(carol, &group, &word), ["carol"]);
+    assert_eq!(mentioned(bob, &group, &word), ["carol"]);
+    assert_eq!(mentioned(bob, &group, &call), ["everyone"]);
+    assert_eq!(counts(&people[3], &group), (2, 1, 2));
+}
+
+/// An admin can take down what anyone wrote, for everyone.
+#[test]
+fn an_admin_can_delete_what_others_wrote() {
+    let net = Net::with_rules();
+    let ([alice, bob, carol, dave], group) = net.group(["alice", "bob", "carol", "dave"]);
+    let laptop = net.link(&bob, "bob-laptop", true);
+    let everyone = [&alice, &bob, &carol, &dave, &laptop];
+    settle(&everyone);
+    let only_yours = "you can only delete your own messages";
+    let id = bob.send_text(&group, "rude words", None).unwrap();
+    settle(&everyone);
+    // Nobody can while nobody leads.
+    assert_eq!(refused(alice.delete_message(&group, &id)), only_yours);
+    alice.set_admin(&group, "carol", true).unwrap();
+    settle(&everyone);
+
+    // With its picture, what we saved of it, and what answers it.
+    let photo = bob
+        .send_media(&group, "rude", vec![a_file(&net, "rude.jpg", AttachmentKind::Photo)], &Default::default())
+        .unwrap();
+    bob.send_pending().unwrap();
+    settle(&everyone);
+    dave.save_message(&group, &id, None).unwrap();
+    dave.react(&group, &id, Some("😡")).unwrap();
+    let answer = dave.send_text(&group, "Hey!", Some(&id)).unwrap();
+    dave.set_blocked("carol", true).unwrap();
+    settle(&everyone);
+    assert_eq!(found(&dave, "rude").len(), 2);
+    assert_eq!(refused(dave.delete_message(&group, &id)), only_yours);
+    carol.delete_message(&group, &id).unwrap();
+    carol.delete_message(&group, &photo).unwrap();
+    settle(&everyone);
+    // For Dave as well, who has blocked Carol: it's about the group.
+    for client in everyone {
+        for id in [&id, &photo] {
+            let gone = message(client, &group, id);
+            assert!(gone.deleted && gone.deleted_by_admin, "{gone:?}");
+            assert!(gone.text.is_empty() && gone.reactions.is_empty() && gone.attachments.is_empty(), "{gone:?}");
+        }
+        assert_eq!(message(client, &group, &answer).reply_to.unwrap().text, "Message deleted");
+        assert_eq!(found(client, "rude"), [""; 0]);
+    }
+    assert_eq!(saved(&dave), [""; 0]);
+    // Deleted once is enough, whoever asks again.
+    carol.delete_message(&group, &id).unwrap();
+    bob.delete_message(&group, &id).unwrap();
+    settle(&everyone);
+    assert!(message(&alice, &group, &id).deleted_by_admin);
+
+    // One's own is one's own, for an admin too.
+    let own = alice.send_text(&group, "typo", None).unwrap();
+    alice.delete_message(&group, &own).unwrap();
+    settle(&everyone);
+    let gone = message(&bob, &group, &own);
+    assert!(gone.deleted && !gone.deleted_by_admin);
+}
+
+/// Someone stops being an admin before what they deleted got through.
+#[test]
+fn an_admins_delete_can_come_too_late() {
+    let net = Net::with_rules();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    alice.set_admin(&group, "bob", true).unwrap();
+    let id = carol.send_text(&group, "hello", None).unwrap();
+    settle(&everyone);
+    let own = bob.send_text(&group, "typo", None).unwrap();
+    settle(&everyone);
+    at_once(&net, || {
+        bob.delete_message(&group, &id).unwrap();
+        bob.delete_message(&group, &own).unwrap();
+    });
+    alice.set_admin(&group, "bob", false).unwrap();
+    settle(&everyone);
+    for client in [&alice, &carol] {
+        assert_eq!(message(client, &group, &id).text, "hello");
+        assert!(message(client, &group, &own).deleted);
+    }
+    let told = "A message you deleted is still there for the others: only admins can delete those";
+    assert_eq!(last_notices(&bob, &group, 1), [told]);
+}
+
+/// With every admin of an announcement channel blocked there's nothing to
+/// read in it, and that's said.
+#[test]
+fn a_channel_whose_admins_are_all_blocked_says_so() {
+    let net = Net::with_rules();
+    let ([alice, bob, carol], group) = channel(&net, ["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    alice.set_admin(&group, "bob", true).unwrap();
+    settle(&everyone);
+    let hears_nobody = |client: &Client| client.chat_rules(&group).unwrap().hears_nobody;
+    carol.set_blocked("alice", true).unwrap();
+    assert!(!hears_nobody(&carol));
+    carol.set_blocked("bob", true).unwrap();
+    bob.set_blocked("alice", true).unwrap();
+    assert!(hears_nobody(&carol));
+    assert!(!hears_nobody(&bob), "Bob hears himself");
+    alice.send_text(&group, "hello", None).unwrap();
+    settle(&everyone);
+    assert_eq!(said(&carol, &group), [""; 0]);
+}
+
+/// A draft in a group we may no longer write in waits out of sight.
+#[test]
+fn a_draft_waits_until_we_may_write_again() {
+    let net = Net::with_rules();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    bob.set_draft(&group, None, "I think", None).unwrap();
+    let draft = || bob.conversation(&group).unwrap().draft;
+    assert_eq!(draft().as_deref(), Some("I think"));
+    alice.set_permission(&group, Permission::Post, true).unwrap();
+    settle(&everyone);
+    assert_eq!(draft(), None);
+    alice.set_permission(&group, Permission::Post, false).unwrap();
+    settle(&everyone);
+    assert_eq!(draft().as_deref(), Some("I think"));
 }

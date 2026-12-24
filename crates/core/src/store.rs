@@ -1736,30 +1736,56 @@ pub fn edit_message(
     )? > 0)
 }
 
-/// Deletes for everyone if `sender` wrote the target message.
-pub fn delete_message(conn: &Connection, conversation_id: &[u8], target: &[u8], sender: &[u8]) -> Result<bool> {
+/// Who deleted a message, in `messages.deleted`. 0: nobody.
+pub mod deleted_by {
+    pub const AUTHOR: i64 = 1;
+    pub const ADMIN: i64 = 2;
+}
+
+/// Who deleted a message (see [`deleted_by`]). 0 for one we don't have, too.
+pub fn deleted_by(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<i64> {
+    let by = conn
+        .query_row(
+            "SELECT deleted FROM messages WHERE conversation_id = ?1 AND content_id = ?2",
+            params![conversation_id, content_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(by.unwrap_or_default())
+}
+
+/// Deletes a message for `sender`, if they wrote it or may delete `anyones`.
+/// Returns whether that changed something.
+pub fn delete_message(
+    conn: &Connection,
+    conversation_id: &[u8],
+    target: &[u8],
+    sender: &[u8],
+    anyones: bool,
+) -> Result<bool> {
     let changed = conn.execute(
-        "UPDATE messages SET text = '', deleted = 1, unread = 0 WHERE conversation_id = ?1 AND content_id = ?2 \
-         AND sender_account = ?3 AND system = 0",
-        params![conversation_id, target, sender],
+        "UPDATE messages SET text = '', deleted = CASE WHEN sender_account = ?3 THEN ?5 ELSE ?6 END, unread = 0 \
+         WHERE conversation_id = ?1 AND content_id = ?2 AND (sender_account = ?3 OR ?4) AND deleted = 0 AND system = 0",
+        params![conversation_id, target, sender, anyones, deleted_by::AUTHOR, deleted_by::ADMIN],
     )?;
-    conn.execute("DELETE FROM reactions WHERE conversation_id = ?1 AND target = ?2", params![conversation_id, target])?;
-    if changed > 0 {
-        for (table, message) in [
-            ("mentions", "content_id"),
-            ("for_us", "content_id"),
-            ("link_previews", "content_id"),
-            ("polls", "content_id"),
-            ("votes", "target"),
-        ] {
-            conn.execute(
-                &format!("DELETE FROM {table} WHERE conversation_id = ?1 AND {message} = ?2"),
-                params![conversation_id, target],
-            )?;
-        }
-        count_unread(conn, conversation_id)?;
+    if changed == 0 {
+        return Ok(false);
     }
-    Ok(changed > 0)
+    for (table, message) in [
+        ("reactions", "target"),
+        ("mentions", "content_id"),
+        ("for_us", "content_id"),
+        ("link_previews", "content_id"),
+        ("polls", "content_id"),
+        ("votes", "target"),
+    ] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE conversation_id = ?1 AND {message} = ?2"),
+            params![conversation_id, target],
+        )?;
+    }
+    count_unread(conn, conversation_id)?;
+    Ok(true)
 }
 
 pub fn set_reaction(
@@ -2042,6 +2068,15 @@ pub const ONLY_IN_THREAD: &str = "m.thread_root IS NOT NULL AND EXISTS (SELECT 1
 pub fn show_in_chat(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<()> {
     conn.execute(
         "INSERT OR IGNORE INTO in_chat (conversation_id, content_id) VALUES (?1, ?2)",
+        params![conversation_id, content_id],
+    )?;
+    Ok(())
+}
+
+/// It shows in its thread only, after all.
+pub fn show_only_in_thread(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM in_chat WHERE conversation_id = ?1 AND content_id = ?2",
         params![conversation_id, content_id],
     )?;
     Ok(())
@@ -2484,38 +2519,59 @@ pub fn ring_tokens(conn: &Connection, conversation_id: &[u8], our_account: &[u8]
 
 /// The wake tokens to name when posting one of our messages: everyone's,
 /// except that a reply in a group thread wakes only the people following it.
-/// Each person has one, for all their devices.
+/// In a `quiet` group every message wakes only the people it's for: those it
+/// mentions, who it answers, and who follows its thread. Each person has one,
+/// for all their devices.
 ///
 /// The server takes only so many, so they come in the order to keep them in:
 /// the people the message mentions, who it answers, the others, and last our
 /// own other devices. That order isn't for the server (see post_and_wake).
+/// In a quiet group our own aren't woken: they'd be named with every message
+/// of ours, which would tell the server whose it is.
 pub fn wake_tokens_for_message(
     conn: &Connection,
     conversation_id: &[u8],
     content_id: &[u8],
     me: &[u8],
+    quiet: bool,
 ) -> Result<Vec<Vec<u8>>> {
-    let thread: Option<Vec<u8>> = conn
+    const MENTIONED: &str = "SELECT account_id FROM mentions WHERE conversation_id = ?1 AND content_id = ?3";
+    const ANSWERED: &str = "SELECT r.sender_account FROM messages m JOIN messages r \
+         ON r.conversation_id = m.conversation_id AND r.content_id = m.reply_to \
+         WHERE m.conversation_id = ?1 AND m.content_id = ?3";
+    // The thread it's in, and whether it's for everyone in the chat.
+    let (thread, for_everyone): (Option<Vec<u8>>, bool) = conn
         .query_row(
             &format!(
-                "SELECT m.thread_root FROM messages m JOIN conversations c ON c.id = m.conversation_id \
-                 WHERE m.conversation_id = ?1 AND m.content_id = ?2 AND c.kind = {} AND {ONLY_IN_THREAD}",
-                conversation_kind::GROUP
+                "SELECT m.thread_root, c.kind != {group} OR (NOT ({ONLY_IN_THREAD}) AND (NOT ?3 \
+                     OR EXISTS (SELECT 1 FROM mentions x WHERE x.conversation_id = m.conversation_id \
+                         AND x.content_id = m.content_id AND x.kind = {everyone}))) \
+                 FROM messages m JOIN conversations c ON c.id = m.conversation_id \
+                 WHERE m.conversation_id = ?1 AND m.content_id = ?2",
+                group = conversation_kind::GROUP,
+                everyone = crate::mentions::kind::EVERYONE,
             ),
-            params![conversation_id, content_id],
-            |r| r.get(0),
+            params![conversation_id, content_id, quiet],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
-        .optional()?;
+        .optional()?
+        .unwrap_or((None, true));
     let mut stmt = conn.prepare_cached(&format!(
-        "SELECT token FROM wake_tokens WHERE conversation_id = ?1 AND (?2 IS NULL OR account_id IN ({THREAD_FOLLOWERS})) \
-         GROUP BY token ORDER BY account_id = ?4, account_id NOT IN (SELECT account_id FROM mentions \
-             WHERE conversation_id = ?1 AND content_id = ?3), \
-         account_id IS NOT (SELECT r.sender_account FROM messages m JOIN messages r \
-             ON r.conversation_id = m.conversation_id AND r.content_id = m.reply_to \
-             WHERE m.conversation_id = ?1 AND m.content_id = ?3), account_id"
+        "SELECT token FROM wake_tokens WHERE conversation_id = ?1 AND NOT (?6 AND account_id = ?4) \
+         AND (?5 OR account_id IN ({THREAD_FOLLOWERS}) OR account_id IN ({MENTIONED}) OR account_id IS ({ANSWERED})) \
+         GROUP BY token ORDER BY account_id = ?4, account_id NOT IN ({MENTIONED}), account_id IS NOT ({ANSWERED}), \
+         account_id"
     ))?;
-    let rows = stmt.query_map(params![conversation_id, thread, content_id, me], |r| r.get(0))?;
+    let params = params![conversation_id, thread, content_id, me, for_everyone, quiet];
+    let rows = stmt.query_map(params, |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whether a chat makes no sound now, whatever comes in: it's muted, or it
+/// was deleted and is only still leaving.
+pub fn silent_now(conn: &Connection, conversation_id: &[u8], now: i64) -> Result<bool> {
+    let prefs = conversation_prefs(conn, conversation_id)?;
+    Ok(prefs.hidden || prefs.muted_until.is_some_and(|until| until > now))
 }
 
 /// An incoming message to notify about.
@@ -2536,27 +2592,29 @@ pub struct NotificationRow {
 }
 
 /// Incoming messages not handed out for a notification yet, oldest first,
-/// at most `limit`. Everything looked at is marked done, including messages
-/// that need none (ours, system notes, deleted, already read, or not for us
-/// in a group that notifies only for those).
-pub fn take_notifications(conn: &Connection, limit: u32) -> Result<Vec<NotificationRow>> {
+/// at most `limit`. `wanted` says whether a chat notifies for a message, by
+/// whether it's for us. Everything looked at is marked done, including
+/// messages that need none (ours, system notes, deleted, already read, or not
+/// wanted).
+pub fn take_notifications(
+    conn: &Connection,
+    limit: u32,
+    mut wanted: impl FnMut(&[u8], bool) -> Result<bool>,
+) -> Result<Vec<NotificationRow>> {
     let mut out = Vec::new();
     let mut select = conn.prepare_cached(&format!(
         "SELECT m.local_id, m.content_id, m.conversation_id, c.kind, c.title, c.peer_username, m.sender_username, \
-         m.text, m.sent_at, (m.unread = 1 AND m.system = 0 AND c.active = 1 \
-           AND COALESCE(p.muted_until, 0) <= ?1 AND COALESCE(p.hidden, 0) = 0 \
-           AND (NOT EXISTS (SELECT 1 FROM settings s WHERE s.kind = {level} AND s.item = c.id AND s.value = x'01') \
-             OR EXISTS (SELECT 1 FROM for_us f WHERE f.conversation_id = c.id AND f.content_id = m.content_id))), \
-         CASE WHEN {ONLY_IN_THREAD} THEN m.thread_root END, COALESCE(p.locked, 0) \
+         m.text, m.sent_at, (m.unread = 1 AND m.system = 0 AND c.active = 1), \
+         CASE WHEN {ONLY_IN_THREAD} THEN m.thread_root END, COALESCE(p.locked, 0), \
+         EXISTS (SELECT 1 FROM for_us f WHERE f.conversation_id = c.id AND f.content_id = m.content_id) \
          FROM messages m JOIN conversations c ON c.id = m.conversation_id \
          LEFT JOIN conversation_prefs p ON p.conversation_id = c.id \
-         WHERE m.notified = 0 ORDER BY m.local_id LIMIT 200",
-        level = Kind::Level as i32
+         WHERE m.notified = 0 ORDER BY m.local_id LIMIT 200"
     ))?;
     let mut done = conn.prepare_cached("UPDATE messages SET notified = 1 WHERE local_id = ?1")?;
     while (out.len() as u32) < limit {
         let rows = select
-            .query_map(params![now_ms()], |r| {
+            .query_map([], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     NotificationRow {
@@ -2571,19 +2629,19 @@ pub fn take_notifications(conn: &Connection, limit: u32) -> Result<Vec<Notificat
                         thread_root: r.get(10)?,
                         locked: r.get(11)?,
                     },
-                    r.get::<_, bool>(9)?,
+                    (r.get::<_, bool>(9)?, r.get::<_, bool>(12)?),
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if rows.is_empty() {
             break;
         }
-        for (local_id, row, wanted) in rows {
+        for (local_id, row, (is_new, for_us)) in rows {
             if (out.len() as u32) >= limit {
                 break;
             }
             done.execute(params![local_id])?;
-            if wanted {
+            if is_new && wanted(&row.conversation_id, for_us)? {
                 out.push(row);
             }
         }
@@ -2651,6 +2709,13 @@ pub fn delete_location(conn: &Connection, conversation_id: &[u8], sender_account
         "DELETE FROM locations WHERE conversation_id = ?1 AND sender_account = ?2",
         params![conversation_id, sender_account],
     )? > 0)
+}
+
+/// The accounts whose location we have in a conversation.
+pub fn who_shares_locations(conn: &Connection, conversation_id: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let mut stmt = conn.prepare_cached("SELECT sender_account FROM locations WHERE conversation_id = ?1")?;
+    let rows = stmt.query_map(params![conversation_id], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Forgets the location of someone who left a conversation.

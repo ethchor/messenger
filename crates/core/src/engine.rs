@@ -10,6 +10,8 @@
 //!   everything ordered before it. A commit that loses the race is discarded
 //!   and its operation retried in the next epoch.
 
+use std::collections::BTreeSet;
+
 use messenger_protocol::{
     api::{Cursor, FetchRequest, MailboxBatch, MessageKind, PostMessage},
     padding,
@@ -42,7 +44,8 @@ use crate::{
     polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
-    rules, saved,
+    rules::{self, LastWord},
+    saved,
     store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::SyncReport,
     Error, Result,
@@ -274,7 +277,8 @@ impl Client {
                     wake = match &row.content_id {
                         _ if row.ring => store::ring_tokens(&state.conn, &row.conversation_id, me)?,
                         Some(content_id) => {
-                            store::wake_tokens_for_message(&state.conn, &row.conversation_id, content_id, me)?
+                            let quiet = rules::of(&state.conn, &row.conversation_id)?.known.quiet;
+                            store::wake_tokens_for_message(&state.conn, &row.conversation_id, content_id, me, quiet)?
                         }
                         None => store::wake_tokens(&state.conn, &row.conversation_id)?,
                     };
@@ -308,6 +312,8 @@ impl Client {
     /// Encrypts queued application messages for groups with no commit in flight.
     fn encrypt_queued(&self) -> Result<()> {
         self.with_tx(|ctx| {
+            // What to say in which chat about those that don't go, once each.
+            let mut notices: BTreeSet<(Vec<u8>, &str)> = BTreeSet::new();
             for row in store::outbox_in_state(ctx.conn, outbox_state::QUEUED)? {
                 let Some(conv) = store::conversation(ctx.conn, &row.conversation_id)? else {
                     store::delete_outbox(ctx.conn, row.id)?;
@@ -331,7 +337,18 @@ impl Client {
                 }
                 let plaintext =
                     row.plaintext.as_deref().ok_or_else(|| Error::Internal("queued row without content".into()))?;
-                let message = group.create_message(ctx.provider, ctx.signer, plaintext).map_err(mls)?;
+                let plaintext = match rules::last_word(ctx, &conv.id, plaintext)? {
+                    LastWord::Goes(plaintext) => plaintext,
+                    LastWord::Stays(notice) => {
+                        store::delete_outbox(ctx.conn, row.id)?;
+                        if let Some(content_id) = &row.content_id {
+                            store::set_message_status(ctx.conn, &conv.id, content_id, message_status::FAILED)?;
+                        }
+                        notices.extend(notice.map(|notice| (conv.id, notice)));
+                        continue;
+                    }
+                };
+                let message = group.create_message(ctx.provider, ctx.signer, &plaintext).map_err(mls)?;
                 let bytes = message.tls_serialize_detached().map_err(mls)?;
                 store::set_outbox_ready(ctx.conn, row.id, &conv.mailbox, conv.epoch, conv.prev_commit_seq, &bytes)?;
                 // Everyone else in this epoch gets it: those people (not
@@ -340,6 +357,9 @@ impl Client {
                     let others = group_ops::people(&group).len().saturating_sub(1) as u32;
                     store::set_message_recipients(ctx.conn, &conv.id, content_id, others)?;
                 }
+            }
+            for (chat, notice) in notices {
+                system_message(ctx, &chat, None, notice, None)?;
             }
             Ok(())
         })
@@ -1360,6 +1380,7 @@ fn enter_new_epoch(
     for what in rules::news(ctx, &old_rules.known, group, (&who, actor)) {
         system_message(ctx, &conv.id, actor, &what, position)?;
     }
+    rules::follow(ctx, &conv.id)?;
     if ended {
         store::touch_conversation(ctx.conn, &conv.id, 0)?;
         store::delete_conversation_locations(ctx.conn, &conv.id)?;
@@ -1508,9 +1529,15 @@ fn apply_content(
     if conv.kind == conversation_kind::CALL {
         return Ok(Effects::default());
     }
+    // Messages are held against the chat's rules by whoever gets them, as
+    // changes to it are (see rules.rs).
+    let rules = rules::of(ctx.conn, &conv.id)?;
+    let by = sender.account_id.as_slice();
     // Someone we blocked: nothing of theirs is kept (no messages, reactions,
-    // edits, typing or locations).
-    if store::is_blocked(ctx.conn, &sender.username)? || connector::is_blocked(ctx, &sender.username)? {
+    // edits, typing or locations). What they delete as an admin is gone for
+    // everyone, though.
+    let blocked = store::is_blocked(ctx.conn, &sender.username)? || connector::is_blocked(ctx, &sender.username)?;
+    if blocked && !(rules.may_delete(by) && matches!(content.body, Some(Body::Delete(_)))) {
         return Ok(Effects::default());
     }
     // From another of our own devices, or a connector of ours. One that only
@@ -1523,9 +1550,12 @@ fn apply_content(
     }
     let valid_target = |target: &[u8]| target.len() == CONTENT_ID_LEN;
     match content.body {
-        Some(Body::Text(text)) => {
+        Some(Body::Text(mut text)) => {
             if text.text.len() > MAX_TEXT_BYTES {
                 return Err(Error::Mls("text too long".into()));
+            }
+            if !rules.may_mention_everyone(by) {
+                text.mentions.retain(|m| !m.everyone);
             }
             let reply_to =
                 (!text.reply_to.is_empty() && valid_target(&text.reply_to)).then_some(text.reply_to.as_slice());
@@ -1538,6 +1568,15 @@ fn apply_content(
                 },
                 None => (None, false),
             };
+            // Where only admins write, the others do in threads, and in none
+            // that we don't have: we'd have nowhere to show it but the chat.
+            if !rules.may_post(by) {
+                if !root_known {
+                    log::warn!("passing over a message only admins may send there");
+                    return Ok(Effects::default());
+                }
+                text.also_in_chat = false;
+            }
             let inserted = store::insert_message(
                 ctx.conn,
                 &NewMessage {
@@ -1634,7 +1673,10 @@ fn apply_content(
         }
         // People voted on what a poll said: it stays as it is.
         Some(Body::Edit(edit)) if polls::is_poll(ctx.conn, &conv.id, &edit.target)? => Ok(Effects::default()),
-        Some(Body::Edit(edit)) if valid_target(&edit.target) && edit.text.len() <= MAX_TEXT_BYTES => {
+        Some(Body::Edit(mut edit)) if valid_target(&edit.target) && edit.text.len() <= MAX_TEXT_BYTES => {
+            if !rules.may_mention_everyone(by) {
+                edit.mentions.retain(|m| !m.everyone);
+            }
             if store::edit_message(ctx.conn, &conv.id, &edit.target, &sender.account_id, &edit.text)? {
                 mentions::edited(ctx, conv, &edit.target, (&edit.text, &edit.mentions), ours)?;
                 previews::edited(ctx.conn, &conv.id, &edit.target, &edit.text)?;
@@ -1642,7 +1684,7 @@ fn apply_content(
             Ok(Effects::changed())
         }
         Some(Body::Delete(delete)) if valid_target(&delete.target) => {
-            if store::delete_message(ctx.conn, &conv.id, &delete.target, &sender.account_id)? {
+            if store::delete_message(ctx.conn, &conv.id, &delete.target, by, rules.may_delete(by))? {
                 saved::deleted(ctx, &conv.id, &delete.target)?;
                 // Their files go from this device too.
                 media::remove_files(&store::take_attachments(ctx.conn, &conv.id, &delete.target)?);
@@ -1663,7 +1705,7 @@ fn apply_content(
         Some(Body::Typing(typing)) => {
             let fresh =
                 store::now_ms().saturating_sub(content.sent_at_ms.min(i64::MAX as u64) as i64) < TYPING_MAX_AGE_MS;
-            if !fresh || !privacy_settings(ctx.conn)?.typing_indicators {
+            if !fresh || !rules.may_post(by) || !privacy_settings(ctx.conn)?.typing_indicators {
                 return Ok(Effects::default());
             }
             Ok(Effects {
@@ -1671,7 +1713,7 @@ fn apply_content(
                 ..Effects::default()
             })
         }
-        Some(Body::Location(location)) => {
+        Some(Body::Location(location)) if !location.sharing || rules.may_post(by) => {
             let changed = apply_location(ctx.conn, conv, &sender.account_id, &sender.username, &location)?;
             Ok(Effects { location: changed, ..Effects::default() })
         }
@@ -1712,7 +1754,7 @@ fn apply_content(
             store::touch_conversation(ctx.conn, &conv.id, 0)?;
             Ok(Effects { new_messages: 1, ..Effects::default() })
         }
-        Some(Body::Screenshot(_)) => {
+        Some(Body::Screenshot(_)) if rules.may_post(by) => {
             system_message(
                 ctx,
                 &conv.id,

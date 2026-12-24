@@ -14,6 +14,7 @@ use crate::{
     client::{active_conversation, leaving, queue_content, Client, Ctx},
     keys,
     names::Names,
+    rules::{self, Act},
     store::{self, conversation_kind, ConversationRow, LocationRow},
     views::ConversationKind,
     Error, Result,
@@ -84,6 +85,7 @@ impl Client {
         }
         self.with_tx(|ctx| {
             let conv = active_conversation(ctx.conn, &id)?;
+            rules::check(ctx, &conv.id, Act::Post)?;
             store::set_location_share(ctx.conn, &conv.id, until_ms)
         })
     }
