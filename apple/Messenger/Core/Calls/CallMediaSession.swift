@@ -21,6 +21,8 @@ struct CallScene: Equatable {
     var others: [String: CallPicture] = [:]
     /// Whose voice is heard, by the same names; ours too.
     var speaking: Set<String> = []
+    /// Which of the others talks, or did last.
+    var talker: String?
 }
 
 /// A call's sound and picture: the only code that talks to LiveKit. The core
@@ -353,8 +355,15 @@ final class CallMediaSession {
         showPictures()
     }
 
-    fileprivate func speaking(_ identities: Set<String>) {
-        if !closed { scene.speaking = identities }
+    /// The loudest comes first.
+    fileprivate func speaking(_ identities: [String]) {
+        guard !closed else { return }
+        var next = scene
+        next.speaking = Set(identities)
+        if next.talker.map(identities.contains) != true {
+            next.talker = identities.first(where: known.contains) ?? next.talker
+        }
+        scene = next
     }
 
     fileprivate func encryption(of publication: TrackPublication, is state: E2EEState) {
@@ -622,7 +631,7 @@ private final class RoomObserver: NSObject, RoomDelegate, @unchecked Sendable {
     }
 
     func room(_: Room, didUpdateSpeakingParticipants participants: [Participant]) {
-        let identities = Set(participants.compactMap { $0.identity?.stringValue })
+        let identities = participants.compactMap { $0.identity?.stringValue }
         tell { $0.speaking(identities) }
     }
 

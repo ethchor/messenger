@@ -11,7 +11,7 @@ final class FloatingCall: NSObject, AVPictureInPictureControllerDelegate {
     private let calls: Calls
     private let content = AVPictureInPictureVideoCallViewController()
     private let controller: AVPictureInPictureController
-    private var comingBack: NSObjectProtocol?
+    private var watching: [NSObjectProtocol] = []
 
     /// Over `page`, which shows the call in the app; nil where the system has
     /// no such windows.
@@ -25,7 +25,6 @@ final class FloatingCall: NSObject, AVPictureInPictureControllerDelegate {
             .environment(appearance)
             .environment(\.colorScheme, .dark))
         content.overrideUserInterfaceStyle = .dark
-        content.preferredContentSize = FloatingCallView.withoutPicture
         content.addChild(view)
         view.view.frame = content.view.bounds
         view.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -33,17 +32,30 @@ final class FloatingCall: NSObject, AVPictureInPictureControllerDelegate {
         view.didMove(toParent: content)
         controller.delegate = self
         controller.canStartPictureInPictureAutomaticallyFromInline = true
+        shape()
+        // It comes up in the shape it has by then.
+        watch(UIApplication.willResignActiveNotification) { $0.shape() }
         // The system leaves it up when someone comes back by the app's icon.
-        comingBack = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                if let self, self.controller.isPictureInPictureActive { self.controller.stopPictureInPicture() }
-            }
+        watch(UIApplication.didBecomeActiveNotification) {
+            if $0.controller.isPictureInPictureActive { $0.controller.stopPictureInPicture() }
         }
+    }
+
+    private func watch(_ name: Notification.Name, _ act: @escaping @MainActor (FloatingCall) -> Void) {
+        watching.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { act(self) } }
+        })
+    }
+
+    private func shape() {
+        guard let ongoing = calls.ongoing else { return }
+        let picture = Shown(ongoing, calls.scene).picture
+        content.preferredContentSize = Shown.shape(picture != nil, picture?.track.dimensions)
     }
 
     /// The call is over.
     func close() {
-        if let comingBack { NotificationCenter.default.removeObserver(comingBack) }
+        watching.forEach(NotificationCenter.default.removeObserver)
         controller.canStartPictureInPictureAutomaticallyFromInline = false
         controller.stopPictureInPicture()
         controller.contentSource = nil
@@ -77,47 +89,67 @@ final class FloatingCall: NSObject, AVPictureInPictureControllerDelegate {
     }
 }
 
-/// What the window shows: their picture, or else ours, or who it's with. In a
-/// group, whoever talks, or did last.
+/// What the window shows of a call: their picture, or else ours, or who it's
+/// with. In a group, whoever talks.
+private struct Shown {
+    /// In a group; between two, there's no doubt about who.
+    let person: CallPerson?
+    let picture: CallPicture?
+    let isOurs: Bool
+
+    init(_ ongoing: OngoingCall, _ scene: CallScene) {
+        func theirs(_ person: CallPerson) -> CallPicture? {
+            scene.others[person.identity].flatMap { $0.isReadable ? $0 : nil }
+        }
+        let people = ongoing.people
+        if ongoing.call.isGroup, let person = people.first(where: { $0.identity == scene.talker }) ?? people.first(where: { theirs($0) != nil }) ?? people.first {
+            self.person = person
+            picture = theirs(person)
+            isOurs = false
+        } else {
+            person = nil
+            let other = people.lazy.compactMap(theirs).first
+            picture = other ?? scene.own
+            isOurs = other == nil
+        }
+    }
+
+    /// The window's: that of the picture, once it's known.
+    static func shape(_ hasPicture: Bool, _ size: Dimensions?) -> CGSize {
+        guard hasPicture else { return CGSize(width: 10, height: 10) }
+        guard let size, size.width > 0, size.height > 0 else { return CGSize(width: 9, height: 16) }
+        // Past these, it would be a sliver.
+        let wide = min(max(CGFloat(size.width) / CGFloat(size.height), 9 / 16), 16 / 9)
+        return CGSize(width: 16 * wide, height: 16)
+    }
+}
+
 private struct FloatingCallView: View {
     @Environment(AppModel.self) private var model
     /// Told what shape the window should have.
     let shaped: (CGSize) -> Void
-    @State private var talker: String?
-
-    static let withoutPicture = CGSize(width: 10, height: 10)
-    private static let upright = CGSize(width: 9, height: 16)
 
     var body: some View {
         let calls = model.calls
         ZStack {
             HomeGround()
             if let ongoing = calls.ongoing {
-                let isGroup = ongoing.call.isGroup
                 // Nothing is drawn, or fetched, for a window that isn't there.
                 let scene = calls.isFloating ? calls.scene : CallScene()
-                let person = shown(ongoing.people, scene)
-                let theirs = person.flatMap { scene.others[$0.identity] }.flatMap { $0.isReadable ? $0 : nil }
-                let picture = theirs ?? (isGroup && person != nil ? nil : scene.own)
-                if let picture {
-                    CallVideo(picture: picture, isMirrored: theirs == nil && scene.isMirrored, isFloating: true)
+                let shown = Shown(ongoing, scene)
+                let name = shown.person?.username
+                if let picture = shown.picture {
+                    CallVideo(picture: picture, isMirrored: shown.isOurs && scene.isMirrored, isFloating: true)
                         .background { PictureShape(track: picture.track, changed: shaped).id(ObjectIdentifier(picture.track)) }
                         .overlay(alignment: .bottom) {
-                            if theirs == nil { label(ongoing.status) } else if isGroup, let person { label(Text(person.username)) }
+                            if shown.isOurs { label(ongoing.status) } else if let name { label(Text(name)) }
                         }
                 } else {
-                    Someone(name: isGroup ? person?.username ?? ongoing.name : ongoing.name, isGroup: isGroup && person == nil, status: ongoing.status)
-                        .onAppear { shaped(Self.withoutPicture) }
+                    Someone(name: name ?? ongoing.name, isGroup: ongoing.call.isGroup && name == nil, status: ongoing.status)
+                        .onAppear { if calls.isFloating { shaped(Shown.shape(false, nil)) } }
                 }
             }
         }
-        .onChange(of: calls.scene.speaking) { _, speaking in
-            if let now = calls.ongoing?.people.first(where: { speaking.contains($0.identity) && !$0.muted }) { talker = now.identity }
-        }
-    }
-
-    private func shown(_ people: [CallPerson], _ scene: CallScene) -> CallPerson? {
-        people.first { $0.identity == talker } ?? people.first { scene.others[$0.identity]?.isReadable == true } ?? people.first
     }
 
     private func label(_ text: Text) -> some View {
@@ -142,14 +174,12 @@ private struct FloatingCallView: View {
         }
 
         var body: some View {
-            Color.clear.onChange(of: shape, initial: true) { _, shape in changed(shape) }
-        }
-
-        private var shape: CGSize {
-            guard let size = info.dimensions, size.width > 0, size.height > 0 else { return FloatingCallView.upright }
-            // Past these, it would be a sliver.
-            let wide = min(max(CGFloat(size.width) / CGFloat(size.height), 9 / 16), 16 / 9)
-            return CGSize(width: 16 * wide, height: 16)
+            let shape = Shown.shape(true, info.dimensions)
+            // A new picture says a size or two before its own.
+            Color.clear.task(id: shape) {
+                try? await Task.sleep(for: .milliseconds(200))
+                if !Task.isCancelled { changed(shape) }
+            }
         }
     }
 
