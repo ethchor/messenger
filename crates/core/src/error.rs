@@ -1,3 +1,5 @@
+use openmls::prelude::{MergeCommitError, MergePendingCommitError, ProcessMessageError, WelcomeError};
+
 /// Errors the apps can show or act on.
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum Error {
@@ -61,4 +63,32 @@ impl From<serde_json::Error> for Error {
 /// Wraps any OpenMLS error (they are generic over the storage error type).
 pub(crate) fn mls<E: std::fmt::Debug>(e: E) -> Error {
     Error::Mls(format!("{e:?}"))
+}
+
+/// For what OpenMLS does with a message someone sent: trouble with this
+/// device's own storage, a full disk say, stays that, so the message is tried
+/// again. Taken for a fault in the message, it would have this device skip
+/// what everyone else goes along with, and fall out of the chat.
+macro_rules! keeping_storage_trouble_apart {
+    ($($error:ident),+) => {
+        $(impl From<$error<rusqlite::Error>> for Error {
+            fn from(e: $error<rusqlite::Error>) -> Self {
+                match e {
+                    $error::StorageError(e) => e.into(),
+                    e => mls(e),
+                }
+            }
+        })+
+    };
+}
+
+keeping_storage_trouble_apart!(ProcessMessageError, MergeCommitError, WelcomeError);
+
+impl From<MergePendingCommitError<rusqlite::Error>> for Error {
+    fn from(e: MergePendingCommitError<rusqlite::Error>) -> Self {
+        match e {
+            MergePendingCommitError::MergeCommitError(e) => e.into(),
+            e => mls(e),
+        }
+    }
 }

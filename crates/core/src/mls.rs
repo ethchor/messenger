@@ -78,8 +78,7 @@ pub fn create_group(
 }
 
 pub fn load_group(provider: &Provider<'_>, id: &[u8]) -> Result<MlsGroup> {
-    MlsGroup::load(provider.storage(), &GroupId::from_slice(id))
-        .map_err(mls)?
+    MlsGroup::load(provider.storage(), &GroupId::from_slice(id))?
         .ok_or_else(|| Error::Internal("group state missing".into()))
 }
 
@@ -165,12 +164,10 @@ pub fn open_invitation(provider: &Provider<'_>, payload: &[u8]) -> Result<Staged
     let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
         return Err(Error::Mls("not a Welcome".into()));
     };
-    StagedWelcome::build_from_welcome(provider, &join_config(), welcome)
-        .map_err(mls)?
+    Ok(StagedWelcome::build_from_welcome(provider, &join_config(), welcome)?
         .skip_lifetime_validation()
         .replace_old_group()
-        .build()
-        .map_err(mls)
+        .build()?)
 }
 
 /// Whether a key package has nothing wrong with it but its age: its device

@@ -385,7 +385,7 @@ impl Client {
                 }
                 let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
                 if group.pending_commit().is_some() {
-                    group.clear_pending_commit(ctx.provider.storage()).map_err(mls)?;
+                    group.clear_pending_commit(ctx.provider.storage())?;
                 }
                 let members = group_ops::members(&group);
                 if let Op::Leave = parsed {
@@ -562,10 +562,15 @@ impl Client {
                 if envelope.kind != MessageKind::Welcome {
                     return Ok(None);
                 }
-                savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, &envelope.payload))
-                    .map_err(|e| log::warn!("ignoring invitation: {e}"))
-                    .map(Some)
-                    .or(Ok(None))
+                match savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, &envelope.payload)) {
+                    Ok(id) => Ok(Some(id)),
+                    // Not the invitation's fault: it's tried again.
+                    Err(e @ Error::Storage(_)) => Err(e),
+                    Err(e) => {
+                        log::warn!("ignoring invitation: {e}");
+                        Ok(None)
+                    }
+                }
             })?;
             if let Some(id) = joined {
                 report.joined_conversations.push(hex::encode(id));
@@ -849,7 +854,7 @@ fn same_account(members: &[group_ops::MemberInfo], a: LeafNodeIndex, b: LeafNode
 /// its operation once we've caught up.
 fn lose_commit(ctx: &Ctx<'_>, row: &OutboxRow) -> Result<()> {
     let mut group = group_ops::load_group(ctx.provider, &row.conversation_id)?;
-    group.clear_pending_commit(ctx.provider.storage()).map_err(mls)?;
+    group.clear_pending_commit(ctx.provider.storage())?;
     store::discard_commit(ctx.conn, row.id)?;
     if let Some(op_id) = row.op_id {
         store::set_op_state(ctx.conn, op_id, op_state::PENDING)?;
@@ -964,11 +969,11 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     };
     if rejoining {
         if let Ok(mut old) = group_ops::load_group(ctx.provider, &id) {
-            old.delete(openmls_traits::OpenMlsProvider::storage(ctx.provider)).map_err(mls)?;
+            old.delete(ctx.provider.storage())?;
         }
         store::clear_group_state(conn, &id)?;
     }
-    let group = staged.into_group(ctx.provider).map_err(mls)?;
+    let group = staged.into_group(ctx.provider)?;
     if group.ciphersuite() != keys::CIPHERSUITE {
         return Err(Error::Mls("group uses another ciphersuite".into()));
     }
@@ -1082,7 +1087,7 @@ fn process_envelope(
             let before = group_ops::member_names(&group);
             let before_leaves = Leaves::of(&group_ops::members(&group));
             let left = group.pending_commit().map(|staged| leavers(&group, staged)).unwrap_or_default();
-            group.merge_pending_commit(ctx.provider).map_err(mls)?;
+            group.merge_pending_commit(ctx.provider)?;
             checkpoint(ctx.fault, "commit-merge")?;
             store::delete_outbox(ctx.conn, own.id)?;
             if let Some(op_id) = own.op_id {
@@ -1112,7 +1117,7 @@ fn process_envelope(
         let message = MlsMessageIn::tls_deserialize_exact_bytes(&envelope.payload).map_err(mls)?;
         let protocol = message.try_into_protocol_message().map_err(mls)?;
         let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
-        let processed = group.process_message(ctx.provider, protocol).map_err(mls)?;
+        let processed = group.process_message(ctx.provider, protocol)?;
         let sender = keys::identity_of(processed.credential());
         let sender_key = match processed.sender() {
             Sender::Member(index) => group.member_at(*index).map(|m| m.signature_key).unwrap_or_default(),
@@ -1127,7 +1132,7 @@ fn process_envelope(
             ProcessedMessageContent::StagedCommitMessage(staged) => {
                 // A commit from someone else won this epoch; ours (if any) lost.
                 if let Some(row) = store::pending_commit_row(ctx.conn, &conv.id)? {
-                    group.clear_pending_commit(ctx.provider.storage()).map_err(mls)?;
+                    group.clear_pending_commit(ctx.provider.storage())?;
                     store::discard_commit(ctx.conn, row.id)?;
                     if let Some(op_id) = row.op_id {
                         store::set_op_state(ctx.conn, op_id, op_state::PENDING)?;
@@ -1148,7 +1153,7 @@ fn process_envelope(
                         _ => false,
                     })
                 };
-                group.merge_staged_commit(ctx.provider, *staged).map_err(mls)?;
+                group.merge_staged_commit(ctx.provider, *staged)?;
                 if removed && conv.kind == conversation_kind::CALL {
                     calls::taken_out(ctx, &conv.id)?;
                     return Ok((Step::Moved, Effects::default()));
@@ -1198,7 +1203,7 @@ fn process_envelope(
                     _ => false,
                 };
                 if self_removal {
-                    group.store_pending_proposal(ctx.provider.storage(), *queued).map_err(mls)?;
+                    group.store_pending_proposal(ctx.provider.storage(), *queued)?;
                     if !store::has_open_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)? {
                         let op = store::insert_op(ctx.conn, &conv.id, COMMIT_PROPOSALS_OP)?;
                         if conv.kind == conversation_kind::CALL {
@@ -1873,12 +1878,15 @@ mod tests {
 
         /// Reads one message of a chat, as if fetched from the server.
         fn read(&self, chat: &[u8], seq: u64, kind: MessageKind, payload: Vec<u8>) {
+            self.try_to_read(chat, seq, kind, payload).unwrap()
+        }
+
+        fn try_to_read(&self, chat: &[u8], seq: u64, kind: MessageKind, payload: Vec<u8>) -> Result<()> {
             self.with(|ctx| {
                 let mut conv = store::conversation(ctx.conn, chat)?.expect("a chat we're in");
                 let envelope = Envelope { seq, client_msg_id: vec![seq as u8; 16], kind, payload };
                 process_envelope(ctx, &mut conv, &envelope).map(|_| ())
             })
-            .unwrap()
         }
 
         fn number(&self, sql: &str) -> i64 {
@@ -1936,6 +1944,44 @@ mod tests {
         bob.read(&chat, 1, MessageKind::Commit, set(&|meta| meta.picture = Some(named("owl"))));
         bob.read(&chat, 1, MessageKind::Commit, set(&|meta| meta.picture = Some(GroupPicture::default())));
         assert_eq!(seen(), None);
+    }
+
+    /// A device that can't save what it reads tries again later. Skipping the
+    /// message would lose it, or lose the whole chat if it's a change to it.
+    #[test]
+    fn a_full_disk_isnt_a_bad_message() {
+        let (alice, bob, carol) = (Device::first(1, "alice"), Device::first(2, "bob"), Device::first(3, "carol"));
+        let (mut group, welcome) = alice.invite(Kind::Group, &bob);
+        let full = |device: &Device, yes: bool| {
+            for table in ["openmls_group_data", "openmls_proposals", "openmls_epoch_keys_pairs"] {
+                let sql = if yes {
+                    format!(
+                        "CREATE TRIGGER full_{table} BEFORE INSERT ON {table}
+                         BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END"
+                    )
+                } else {
+                    format!("DROP TRIGGER full_{table}")
+                };
+                device.conn.execute_batch(&sql).unwrap();
+            }
+        };
+        let blamed = |e: Error| assert!(matches!(e, Error::Storage(_)), "{e}");
+
+        full(&bob, true);
+        blamed(bob.join(&welcome).unwrap_err());
+        full(&bob, false);
+        let chat = bob.join(&welcome).unwrap();
+
+        let hi = alice.say(&chat, 1, Body::Text(Text { text: "hi".into(), ..Text::default() }));
+        let (commit, _) = alice.add(&mut group, &carol);
+        for (seq, kind, message) in [(1, MessageKind::Application, hi), (2, MessageKind::Commit, commit)] {
+            full(&bob, true);
+            blamed(bob.try_to_read(&chat, seq, kind, message.clone()).unwrap_err());
+            full(&bob, false);
+            bob.read(&chat, seq, kind, message);
+        }
+        assert_eq!(bob.number("SELECT COUNT(*) FROM messages WHERE text = 'hi'"), 1);
+        assert_eq!(bob.number("SELECT member_count FROM conversations"), 3);
     }
 
     /// The devices' group says what to lock, mute and block, so nobody else
