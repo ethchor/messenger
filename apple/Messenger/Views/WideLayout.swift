@@ -35,7 +35,7 @@ struct CompactPinnedCards: View {
             ForEach(Array(chats.prefix(2).enumerated()), id: \.element.id) { i, chat in
                 let selected = model.selectedConversationId == chat.id
                 VStack(alignment: .leading, spacing: 0) {
-                    Avatar(title: chat.title, isGroup: chat.kind == .group, size: 38, stamp: true)
+                    Avatar(chat: chat, size: 38, stamp: true)
                         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Palette.ink, lineWidth: 1.5))
                     Spacer(minLength: 6)
                     Text(model.name(of: chat))

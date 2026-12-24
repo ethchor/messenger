@@ -632,7 +632,7 @@ struct ConversationRow: View {
 
     var body: some View {
         HStack(alignment: largest ? .top : .center, spacing: 14) {
-            Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: compact ? min(avatarSize * 44 / 54, 64) : min(avatarSize, 72), stamp: true)
+            Avatar(chat: conversation, size: compact ? min(avatarSize * 44 / 54, 64) : min(avatarSize, 72), stamp: true)
             VStack(alignment: .leading, spacing: 3) {
                 if largest {
                     titleLine
@@ -726,64 +726,46 @@ private struct CallMark: LabelStyle {
     }
 }
 
-/// Someone's avatar: the drawing they picked, or the first letter of their
-/// name, on the pastel of their ink. Groups get a pair of figures.
+/// Someone's avatar: their photo, the drawing they picked, or the first
+/// letter of their name, on the pastel of their ink. Or a group's.
 struct Avatar: View {
     @Environment(AppModel.self) private var model
-    let title: String
-    var isGroup = false
-    var size: CGFloat = 40
+    private let title: String
+    private let group: ConversationSummary?
+    private let size: CGFloat
     /// A rounded square with an outline, as in the chat list and headers.
-    var stamp = false
+    private let stamp: Bool
+
+    init(title: String, size: CGFloat = 40, stamp: Bool = false) {
+        (self.title, group, self.size, self.stamp) = (title, nil, size, stamp)
+    }
+
+    /// The group's, or that of the person a 1:1 chat is with.
+    init(chat: ConversationSummary, size: CGFloat = 40, stamp: Bool = false) {
+        (title, group, self.size, self.stamp) = (chat.title, chat.kind == .group ? chat : nil, size, stamp)
+    }
 
     var body: some View {
-        let ink = model.ink(for: title)
-        if isGroup {
-            // Groups: their initials, in the colour they were made in.
-            let colour = model.conversations.first { $0.kind == .group && $0.title == title }?.groupColour
-            GroupStamp(title: title, colour: colour, fallback: ink, size: size, stamp: stamp)
+        if let group {
+            GroupStamp(title: title, look: model.look(of: group), size: size, stamp: stamp)
         } else {
-        AvatarFace(
-            drawing: isGroup ? nil : AvatarDrawing(named: model.profiles[title]?.avatar),
-            ink: ink,
-            letter: String(model.name(title).prefix(1)).uppercased(),
-            isGroup: isGroup,
-            size: size,
-            stamp: stamp,
-            photo: isGroup ? nil : model.profilePhotos[title]
-        )
+            AvatarFace(
+                drawing: AvatarDrawing(named: model.profiles[title]?.avatar),
+                ink: model.ink(for: title),
+                letter: String(model.name(title).prefix(1)).uppercased(),
+                size: size,
+                stamp: stamp,
+                photo: model.profilePhotos[title]
+            )
         }
     }
 }
 
-/// A group's stamp: its initials on its colour's tint.
-struct GroupStamp: View {
-    let title: String
-    let colour: GroupColour?
-    let fallback: Ink
-    let size: CGFloat
-    var stamp = true
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: stamp ? size / 3 : size / 2, style: .continuous)
-        Text(groupInitials(title))
-            .font(.display(size * 0.36, weight: 700))
-            .foregroundStyle(colour?.deep ?? fallback.color)
-            .minimumScaleFactor(0.5)
-            .frame(width: size, height: size)
-            .background(colour?.tint ?? fallback.pastel, in: shape)
-            .overlay(shape.strokeBorder(Palette.stampLine, lineWidth: stamp ? 1.5 : 0))
-            .accessibilityHidden(true)
-    }
-}
-
-/// A drawing, or a letter or a pair of figures, on an ink's pastel; round, or
-/// a stamp.
+/// A drawing, or a letter, on an ink's pastel; round, or a stamp.
 struct AvatarFace: View {
     let drawing: AvatarDrawing?
     let ink: Ink
     let letter: String
-    var isGroup = false
     let size: CGFloat
     var stamp = false
     /// A profile photo on this device, shown instead of the drawing.
@@ -806,13 +788,8 @@ struct AvatarFace: View {
                     } else {
                         Circle().fill(ink.pastel)
                     }
-                    if isGroup {
-                        Image(systemName: "person.2.fill")
-                            .font(.system(size: size * 0.34, weight: .medium))
-                    } else {
-                        Text(letter)
-                            .font(.system(size: size * (stamp ? 0.36 : 0.44), weight: stamp ? .semibold : .medium))
-                    }
+                    Text(letter)
+                        .font(.system(size: size * (stamp ? 0.36 : 0.44), weight: stamp ? .semibold : .medium))
                 }
                 .foregroundStyle(ink.deep)
             }
@@ -1247,7 +1224,7 @@ struct PinnedCard: View {
         let bg = Color(rgb: cardColour)
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topTrailing) {
-                Avatar(title: chat.title, isGroup: chat.kind == .group, size: 52, stamp: true)
+                Avatar(chat: chat, size: 52, stamp: true)
                     .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Palette.ink, lineWidth: 1.5))
                 if unread {
                     Text(chat.unreadForUs > 0 ? "@ \(chat.unread)" : "\(chat.unread)")

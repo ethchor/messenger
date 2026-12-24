@@ -234,6 +234,21 @@ private struct VoiceCall: View {
     }
 }
 
+/// Who a call is with: the group, or the person.
+struct CallAvatar: View {
+    @Environment(AppModel.self) private var model
+    let ongoing: OngoingCall
+    let size: CGFloat
+
+    var body: some View {
+        if ongoing.call.isGroup, let group = model.conversations.first(where: { $0.id == ongoing.call.conversationId }) {
+            Avatar(chat: group, size: size, stamp: true)
+        } else {
+            Avatar(title: ongoing.name, size: size, stamp: true)
+        }
+    }
+}
+
 /// Their face, their name, and what's happening.
 private struct Who<More: View>: View {
     let ongoing: OngoingCall
@@ -243,7 +258,7 @@ private struct Who<More: View>: View {
         GeometryReader { space in
             ScrollView {
                 VStack(spacing: 8) {
-                    Avatar(title: ongoing.name, isGroup: ongoing.call.isGroup, size: 132, stamp: true)
+                    CallAvatar(ongoing: ongoing, size: 132)
                         .padding(.bottom, 14)
                         .accessibilityHidden(true)
                     Text(ongoing.name)

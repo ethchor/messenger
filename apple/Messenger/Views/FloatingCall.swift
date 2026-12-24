@@ -145,7 +145,7 @@ private struct FloatingCallView: View {
                             if shown.isOurs { label(ongoing.status) } else if let name { label(Text(name)) }
                         }
                 } else {
-                    Someone(name: name ?? ongoing.name, isGroup: ongoing.call.isGroup && name == nil, status: ongoing.status)
+                    Someone(ongoing: ongoing, person: name)
                         .onAppear { if calls.isFloating { shaped(Shown.shape(false, nil)) } }
                 }
             }
@@ -185,20 +185,22 @@ private struct FloatingCallView: View {
 
     /// No picture: their face and name, and how long it's been.
     private struct Someone: View {
-        let name: String
-        let isGroup: Bool
-        let status: Text
+        let ongoing: OngoingCall
+        /// In a group, one of them.
+        let person: String?
 
         var body: some View {
             GeometryReader { space in
                 let side = min(space.size.width, space.size.height)
                 VStack(spacing: side * 0.03) {
-                    Avatar(title: name, isGroup: isGroup, size: side * 0.46, stamp: true)
-                        .padding(.bottom, side * 0.03)
-                    Text(name)
+                    Group {
+                        if let person { Avatar(title: person, size: side * 0.46, stamp: true) } else { CallAvatar(ongoing: ongoing, size: side * 0.46) }
+                    }
+                    .padding(.bottom, side * 0.03)
+                    Text(person ?? ongoing.name)
                         .font(.system(size: side * 0.1, weight: .semibold))
                         .foregroundStyle(Palette.text)
-                    status
+                    ongoing.status
                         .font(.system(size: side * 0.085))
                         .foregroundStyle(Palette.secondary)
                 }

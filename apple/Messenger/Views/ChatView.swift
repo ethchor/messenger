@@ -1598,7 +1598,7 @@ struct ChatHeader: View {
 
     @ViewBuilder private func picture(_ size: CGFloat) -> some View {
         if let conversation {
-            Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: size, stamp: !pill)
+            Avatar(chat: conversation, size: size, stamp: !pill)
         }
     }
 
