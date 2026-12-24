@@ -60,6 +60,8 @@ The script installs Docker, opens only SSH (and HTTP and HTTPS for Caddy), turns
 
   `MESSENGER_SIGN_UP=open` in `infra/.env` lets anyone who finds the server sign up instead.
 - **Settings:** in `infra/.env`: retention, file size and daily upload limits, the bucket for files (`MESSENGER_S3_*`), backups (`BACKUP_*`), and the APNs key (copy the `.p8` into `infra/secrets/` and uncomment the four `MESSENGER_APNS_*` lines), and the media server for calls (`MESSENGER_LIVEKIT_*`; without it the apps show no call buttons). After a change: `docker compose -f infra/docker-compose.yml up -d`.
+- **For people you don't know** (an app store asks for all of this): set `MESSENGER_OPERATOR`, `MESSENGER_CONTACT` and `MESSENGER_HOSTING` in `infra/.env`, and the server has three pages of its own: `/privacy`, `/terms`, and `/delete-account`, where someone without the app closes their account with their recovery key. The apps then link to the first two, at sign-up and under You. Read the texts first (`crates/server/src/pages/`): they speak in your name, and what you say about where the data is has to be true. `MESSENGER_REPORTS_TO` is the username that gets people's reports, as ordinary encrypted chats, and turns on **Report** in the apps; whoever has that account has to look at them, as the terms promise.
+- **Closing an account** that breaks the terms, or for someone who lost their recovery key: `docker compose -f infra/docker-compose.yml exec server messenger-server --db /data/server.db remove <username>` says what would go, and does it with `--yes`. It can't be undone.
 - **Updates:** CI publishes `ghcr.io/ethchor/messenger-server:latest` from `main`, and a tagged image for each `v*` tag. To update: `cd /opt/messenger && git pull && docker compose -f infra/docker-compose.yml pull && docker compose -f infra/docker-compose.yml up -d`. To pin a version, set `SERVER_IMAGE=ghcr.io/ethchor/messenger-server:v0.1.1` in `infra/.env`.
 - **Backups:** `infra/backup.sh` runs nightly: a consistent copy of the database (SQLite's online backup, so the server keeps running), plus the files if they're kept on the VPS, encrypted to your age key and uploaded to the backup bucket when those are set in `infra/.env`. The last 14 stay in `infra/backups/`. [HOSTING.md](HOSTING.md#backups) has what to keep safe and how to restore.
 - **Logs:** `docker compose -f infra/docker-compose.yml logs -f server`. Caddy keeps no access logs, so no IP addresses or paths are written down.
@@ -120,12 +122,13 @@ The app is **Qchat** there, with the package name `com.qwantarc.messenger`.
 - **The signing key:** Google signs what it hands out. Give it our own key (above) before the first release, under the release's **Change signing key**. With a key Google makes, nobody who got the app from us by hand could update from Play: they'd have to uninstall, which erases their messages.
 - **Internal testing** is open to a new account at once: up to 100 people, listed by the Google account on their phone, who join through a link. Google doesn't review it first.
 - **Closed testing** comes next, and a personal account needs it: 12 people for 14 days in a row before the app can be public or have an open beta. Google reviews it, and asks for these first:
-  - a privacy policy, and a page to ask for an account's deletion, both on the web
-  - an account and an invitation its reviewers can sign in with
-  - terms people accept before they write, and a way to report someone in the app (blocking is there)
-  - why we read photos (`READ_MEDIA_*`, for the newest ones under the text box) instead of using Android's picker; without a reason it accepts, that permission has to go
+  - a privacy policy, and a page to delete an account on, both on the web: the server's own `/privacy` and `/delete-account`
+  - an account its reviewers can sign in with: a username and its recovery key work again and again, so make two that have a chat with each other
+  - terms people accept before they write, and ways to report and to block someone in the app: they're there once the server has its settings (above)
   - a short video each of a call and of sharing a location, for the two services that go on in the background
   - its forms on data safety, age rating and audience, an icon, a banner and at least two screenshots
+- **Photos** come from Android's own picker. Google allows an app to read them all (`READ_MEDIA_*`) only if it can't do without, which isn't so here.
+- **After the 14 days** Google asks what the testers did and what they said, so they have to really use it.
 
 ### Notifications
 
