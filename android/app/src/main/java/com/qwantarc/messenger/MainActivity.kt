@@ -1,6 +1,7 @@
 package com.qwantarc.messenger
 
 import android.Manifest
+import android.app.ActivityManager
 import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -213,9 +214,6 @@ class MainActivity : FragmentActivity() {
     /** What shape that window should have; null while there's no call to take along. */
     private var floatingShape: Rational? = null
 
-    /** One of our own pages or questions is coming up, which isn't leaving. */
-    private var asking = false
-
     private fun float(shape: Rational?) {
         if (shape == floatingShape || !packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         floatingShape = shape
@@ -232,17 +230,14 @@ class MainActivity : FragmentActivity() {
     /** Before Android 12, which does it by itself. */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || floatingShape == null || asking) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || floatingShape == null || isCovered()) return
         // Not where the person doesn't allow it.
         runCatching { enterPictureInPictureMode(floatingParams()) }
     }
 
-    @Deprecated("What the newer ways to start one still go through")
-    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
-        asking = true
-        @Suppress("DEPRECATION")
-        super.startActivityForResult(intent, requestCode, options)
-    }
+    /** A picker or a question is coming up over it, which isn't leaving. */
+    private fun isCovered() =
+        getSystemService(ActivityManager::class.java).appTasks.map { it.taskInfo }.any { it.taskId == taskId && it.numActivities > 1 }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
@@ -265,7 +260,6 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         covered.value = false
-        asking = false
         if (lock.shouldPromptNow()) authenticate(AppLock.Purpose.UNLOCK)
         model.syncNow()
     }
