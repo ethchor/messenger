@@ -107,8 +107,16 @@ Read receipts and typing indicators are application messages, encrypted like any
 
 - A reply in a thread is a text message that names the thread's first message, with a flag saying it belongs in the thread. A client that doesn't know threads shows it as an ordinary reply. Replying to a reply goes under the same first message, so threads never nest.
 - Threads keep their replies out of the chat. The message they hang off shows how many replies there are, how many are new, and who wrote the latest ones; opening the thread reads them and sends their read receipts. Opening the chat alone doesn't.
+- A reply can show in the chat too, which is asked for each time. It's one message in two places: the chat says it's from a thread and a tap opens that. It counts, notifies and wakes like any message in the chat, and reading it in either place reads it in both. Apps from before that keep it in the thread only.
 - In a group, a reply in a thread is for the people following it: whoever wrote the first message, has replied, or was mentioned in it. Only they count it as unread, get a notification and are woken by it. In a 1:1 chat both people follow every thread.
 - A reaction is one emoji of any kind, flags, skin tones and joined sequences included, at most 64 bytes. Clients drop reactions that are words. The apps' picker offers Unicode's emoji up to version 15.0, which iOS 17 and Android 14 can draw, and remembers the ones used lately and a skin tone, on the device only.
+
+## Polls
+
+- A poll is a text message that carries a question and 2 to 10 answers. Its text is the poll written out, which is what older apps show; a device shows a poll only when the two say the same (`polls.rs`).
+- A vote is a message of its own, with the places of the answers someone chose. Each person's latest counts, from whichever of their devices, and one without answers takes their vote back. Whoever made the poll can close it, and what comes after doesn't count. "Latest" and "after" go by the server's order, which is the same for everyone: each device keeps the votes with their place in it, and counts them when it shows the poll. Your own shows at once, and counts nowhere if it never gets out.
+- Votes say who cast them, since every message in the chat proves its sender. They wake nobody and don't move the chat up in the list. Someone you blocked doesn't count for you, so your result can differ from others'. Claude can read a poll and can't vote.
+- A poll can't be edited, as the votes would then be for something else. Deleting it takes the votes along.
 
 ## Mentions, and what's unread
 

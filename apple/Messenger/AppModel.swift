@@ -957,7 +957,8 @@ final class AppModel {
     // MARK: - Messages
 
     func send(_ text: String, to conversationId: String, replyTo: String?, preview: NewPreview? = nil) async {
-        await perform { _ = try $0.sendText(conversationId: conversationId, text: text, replyTo: replyTo, preview: preview) }
+        let how = SendOptions(replyTo: replyTo)
+        await perform { _ = try $0.sendText(conversationId: conversationId, text: text, options: how, preview: preview) }
         await loadMessages(conversationId)
         await refreshConversations()
     }
@@ -981,9 +982,8 @@ final class AppModel {
 
     /// Replies in a thread; the reply shows there, not in the chat.
     func replyInThread(_ text: String, to ref: ThreadRef, preview: NewPreview? = nil) async {
-        await perform {
-            _ = try $0.replyInThread(conversationId: ref.conversationId, messageId: ref.rootId, text: text, preview: preview)
-        }
+        let how = SendOptions(replyTo: ref.rootId, inThread: true)
+        await perform { _ = try $0.sendText(conversationId: ref.conversationId, text: text, options: how, preview: preview) }
         await loadThread(ref)
         await loadMessages(ref.conversationId)
         await refreshConversations()
@@ -1034,8 +1034,7 @@ final class AppModel {
                 conversationId: conversationId,
                 caption: caption,
                 attachments: attachments,
-                replyTo: replyTo,
-                inThread: inThread
+                options: SendOptions(replyTo: replyTo, inThread: inThread)
             )
         }
         AppFiles.remove(attachments)

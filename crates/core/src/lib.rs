@@ -35,6 +35,7 @@ mod mls;
 mod names;
 mod opening;
 mod pages;
+mod polls;
 mod previews;
 mod profile;
 mod provider;
@@ -49,7 +50,7 @@ mod views;
 
 pub use calls::{CallMedia, CallPerson, CallState, CallView, EndReason};
 pub use chats::{MAX_PINNED, MUTED_FOREVER};
-pub use client::Client;
+pub use client::{Client, SendOptions};
 pub use connector::{is_connector_code, ConnectRequest, Connection, Connector, MAX_CONNECTORS, MAX_CONNECTOR_CHATS};
 pub use connector_tools::Freshness;
 pub use devices::LinkedDevice;
@@ -63,6 +64,7 @@ pub use mentions::{mention_being_typed, NotificationLevel, TextRun, MAX_KEYWORDS
 pub use messenger_protocol::api::{PushInfo, PushTarget, ServerInfo};
 pub use messenger_protocol::invite::normalize_invite;
 pub use opening::LinkCheck;
+pub use polls::{PollOption, PollView, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MIN_POLL_OPTIONS};
 pub use previews::{link_from_address, link_to_preview, LinkDraft, LinkPreview, NewPreview, MAX_PREVIEW_PICTURE};
 pub use profile::{PersonProfile, Profile, Status};
 pub use reports::ReportReason;

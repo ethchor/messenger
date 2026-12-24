@@ -191,12 +191,24 @@ fn message_json(conn: &Db, m: &MessageView, most: usize) -> Value {
         put("deleted", json!(true));
         return Value::Object(out);
     }
-    let (text, cut) = shortened(&visible(&m.text), most);
-    if !text.is_empty() {
-        put("text", json!(text));
-    }
-    if cut {
-        put("shortened", json!(true));
+    if let Some(poll) = &m.poll {
+        let answer = |o: &crate::polls::PollOption| json!({ "answer": visible(&o.text), "chosen_by": o.voters });
+        let answers: Vec<Value> = poll.options.iter().map(answer).collect();
+        let mut asked = json!({ "question": visible(&poll.question), "answers": answers });
+        for (is, what) in [(poll.multiple, "several_can_be_chosen"), (poll.closed, "closed")] {
+            if is {
+                asked[what] = json!(true);
+            }
+        }
+        put("poll", asked);
+    } else {
+        let (text, cut) = shortened(&visible(&m.text), most);
+        if !text.is_empty() {
+            put("text", json!(text));
+        }
+        if cut {
+            put("shortened", json!(true));
+        }
     }
     if let Some(reply) = &m.reply_to {
         let text = shortened(&visible(&reply.text), GLIMPSE).0;
@@ -215,6 +227,9 @@ fn message_json(conn: &Db, m: &MessageView, most: usize) -> Value {
     if !m.reactions.is_empty() {
         let who: Map<String, Value> = m.reactions.iter().map(|r| (visible(&r.emoji), json!(r.usernames))).collect();
         put("reactions", Value::Object(who));
+    }
+    if m.also_in_chat {
+        put("in_thread_and_chat", json!(true));
     }
     if let Some(thread) = &m.thread {
         put("thread", json!({ "replies": thread.reply_count, "last": written(conn, thread.last_reply_at_ms) }));

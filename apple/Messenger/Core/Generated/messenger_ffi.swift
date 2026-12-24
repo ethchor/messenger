@@ -756,6 +756,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func closeConversation(conversationId: String) throws 
     
+    /**
+     * Closes a poll of ours: votes after this don't count.
+     */
+    func closePoll(conversationId: String, messageId: String) throws 
+    
     func confirmRecoveryKeySaved() throws 
     
     /**
@@ -1024,11 +1029,6 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func renameGroup(conversationId: String, title: String) throws 
     
     /**
-     * Replies in the thread under `message_id` (or the thread it's in).
-     */
-    func replyInThread(conversationId: String, messageId: String, text: String, preview: NewPreview?) throws  -> String
-    
-    /**
      * Reports someone to whoever looks after the server, as an encrypted
      * message to the account in `ServerInfo::reports_to`: whom, why, and
      * `note`. With `message_id`, a message of theirs in `conversation_id`,
@@ -1052,11 +1052,10 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func safetyNumber(conversationId: String) throws  -> SafetyNumber
     
     /**
-     * Sends files with `caption` as their text, maybe as a reply to
-     * `reply_to` or, with `in_thread`, in the thread under it. Returns at
-     * once with the message's id; call `send_pending` to upload and send.
+     * Sends files with `caption` as their text. Returns at once with the
+     * message's id; call `send_pending` to upload and send.
      */
-    func sendMedia(conversationId: String, caption: String, attachments: [NewAttachment], replyTo: String?, inThread: Bool) throws  -> String
+    func sendMedia(conversationId: String, caption: String, attachments: [NewAttachment], options: SendOptions) throws  -> String
     
     /**
      * Uploads files waiting to go and sends their messages. Slow with big
@@ -1066,10 +1065,14 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func sendPending() throws 
     
     /**
-     * Sends a message, maybe as a reply to `reply_to`, maybe with a preview
-     * of a link in it.
+     * Sends a poll with 2 to 10 answers. Returns its message's id.
      */
-    func sendText(conversationId: String, text: String, replyTo: String?, preview: NewPreview?) throws  -> String
+    func sendPoll(conversationId: String, question: String, answers: [String], multiple: Bool, options: SendOptions) throws  -> String
+    
+    /**
+     * Sends a message, maybe with a preview of a link in it. Returns its id.
+     */
+    func sendText(conversationId: String, text: String, options: SendOptions, preview: NewPreview?) throws  -> String
     
     /**
      * What the server asks of people signing up. Works before signing up.
@@ -1268,6 +1271,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * many it went to (updates closer than 2 s apart are skipped).
      */
     func updateLocation(fix: LocationFix) throws  -> UInt32
+    
+    /**
+     * Votes in a poll, in place of any vote of ours before. `choices` are
+     * places in its list of answers, from 0; none takes our vote back.
+     */
+    func vote(conversationId: String, messageId: String, choices: [UInt32]) throws 
     
     /**
      * Panic wipe: erases everything on this device at once, with no network
@@ -1597,6 +1606,19 @@ open func closeConversation(conversationId: String)throws   {try rustCallWithErr
     uniffi_messenger_ffi_fn_method_messengerclient_close_conversation(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Closes a poll of ours: votes after this don't count.
+     */
+open func closePoll(conversationId: String, messageId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_close_poll(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),uniffiCallStatus
     )
 }
 }
@@ -2296,22 +2318,6 @@ open func renameGroup(conversationId: String, title: String)throws   {try rustCa
 }
     
     /**
-     * Replies in the thread under `message_id` (or the thread it's in).
-     */
-open func replyInThread(conversationId: String, messageId: String, text: String, preview: NewPreview? = nil)throws  -> String  {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
-        uniffiCallStatus in
-    uniffi_messenger_ffi_fn_method_messengerclient_reply_in_thread(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(conversationId),
-        FfiConverterString.lower(messageId),
-        FfiConverterString.lower(text),
-        FfiConverterOptionTypeNewPreview.lower(preview),uniffiCallStatus
-    )
-})
-}
-    
-    /**
      * Reports someone to whoever looks after the server, as an encrypted
      * message to the account in `ServerInfo::reports_to`: whom, why, and
      * `note`. With `message_id`, a message of theirs in `conversation_id`,
@@ -2370,11 +2376,10 @@ open func safetyNumber(conversationId: String)throws  -> SafetyNumber  {
 }
     
     /**
-     * Sends files with `caption` as their text, maybe as a reply to
-     * `reply_to` or, with `in_thread`, in the thread under it. Returns at
-     * once with the message's id; call `send_pending` to upload and send.
+     * Sends files with `caption` as their text. Returns at once with the
+     * message's id; call `send_pending` to upload and send.
      */
-open func sendMedia(conversationId: String, caption: String, attachments: [NewAttachment], replyTo: String?, inThread: Bool)throws  -> String  {
+open func sendMedia(conversationId: String, caption: String, attachments: [NewAttachment], options: SendOptions)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_send_media(
@@ -2382,8 +2387,7 @@ open func sendMedia(conversationId: String, caption: String, attachments: [NewAt
         FfiConverterString.lower(conversationId),
         FfiConverterString.lower(caption),
         FfiConverterSequenceTypeNewAttachment.lower(attachments),
-        FfiConverterOptionString.lower(replyTo),
-        FfiConverterBool.lower(inThread),uniffiCallStatus
+        FfiConverterTypeSendOptions_lower(options),uniffiCallStatus
     )
 })
 }
@@ -2402,17 +2406,33 @@ open func sendPending()throws   {try rustCallWithError(FfiConverterTypeMessenger
 }
     
     /**
-     * Sends a message, maybe as a reply to `reply_to`, maybe with a preview
-     * of a link in it.
+     * Sends a poll with 2 to 10 answers. Returns its message's id.
      */
-open func sendText(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = nil)throws  -> String  {
+open func sendPoll(conversationId: String, question: String, answers: [String], multiple: Bool, options: SendOptions)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_send_poll(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(question),
+        FfiConverterSequenceString.lower(answers),
+        FfiConverterBool.lower(multiple),
+        FfiConverterTypeSendOptions_lower(options),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Sends a message, maybe with a preview of a link in it. Returns its id.
+     */
+open func sendText(conversationId: String, text: String, options: SendOptions, preview: NewPreview? = nil)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_send_text(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),
         FfiConverterString.lower(text),
-        FfiConverterOptionString.lower(replyTo),
+        FfiConverterTypeSendOptions_lower(options),
         FfiConverterOptionTypeNewPreview.lower(preview),uniffiCallStatus
     )
 })
@@ -2907,6 +2927,21 @@ open func updateLocation(fix: LocationFix)throws  -> UInt32  {
         FfiConverterTypeLocationFix_lower(fix),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Votes in a poll, in place of any vote of ours before. `choices` are
+     * places in its list of answers, from 0; none takes our vote back.
+     */
+open func vote(conversationId: String, messageId: String, choices: [UInt32])throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_vote(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),
+        FfiConverterSequenceUInt32.lower(choices),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -4816,6 +4851,18 @@ public struct MessageView: Equatable, Hashable {
      */
     public var via: String?
     /**
+     * A poll: draw this instead of the text.
+     */
+    public var poll: PollView?
+    /**
+     * A reply in a thread: the thread's first message.
+     */
+    public var threadRoot: String?
+    /**
+     * Such a reply that shows in the chat too.
+     */
+    public var alsoInChat: Bool
+    /**
      * What a link in the text leads to: a card, or a chip when nobody read
      * the page. Only with link previews on.
      */
@@ -4851,6 +4898,15 @@ public struct MessageView: Equatable, Hashable {
          * Claude" next to the time.
          */via: String?, 
         /**
+         * A poll: draw this instead of the text.
+         */poll: PollView?, 
+        /**
+         * A reply in a thread: the thread's first message.
+         */threadRoot: String?, 
+        /**
+         * Such a reply that shows in the chat too.
+         */alsoInChat: Bool, 
+        /**
          * What a link in the text leads to: a card, or a chip when nobody read
          * the page. Only with link previews on.
          */preview: LinkPreview?) {
@@ -4872,6 +4928,9 @@ public struct MessageView: Equatable, Hashable {
         self.vanish = vanish
         self.forwarded = forwarded
         self.via = via
+        self.poll = poll
+        self.threadRoot = threadRoot
+        self.alsoInChat = alsoInChat
         self.preview = preview
     }
 
@@ -4909,6 +4968,9 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 vanish: FfiConverterBool.read(from: &buf), 
                 forwarded: FfiConverterBool.read(from: &buf), 
                 via: FfiConverterOptionString.read(from: &buf), 
+                poll: FfiConverterOptionTypePollView.read(from: &buf), 
+                threadRoot: FfiConverterOptionString.read(from: &buf), 
+                alsoInChat: FfiConverterBool.read(from: &buf), 
                 preview: FfiConverterOptionTypeLinkPreview.read(from: &buf)
         )
     }
@@ -4932,6 +4994,9 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.vanish, into: &buf)
         FfiConverterBool.write(value.forwarded, into: &buf)
         FfiConverterOptionString.write(value.via, into: &buf)
+        FfiConverterOptionTypePollView.write(value.poll, into: &buf)
+        FfiConverterOptionString.write(value.threadRoot, into: &buf)
+        FfiConverterBool.write(value.alsoInChat, into: &buf)
         FfiConverterOptionTypeLinkPreview.write(value.preview, into: &buf)
     }
 }
@@ -5304,6 +5369,244 @@ public func FfiConverterTypePersonStatus_lift(_ buf: RustBuffer) throws -> Perso
 #endif
 public func FfiConverterTypePersonStatus_lower(_ value: PersonStatus) -> RustBuffer {
     return FfiConverterTypePersonStatus.lower(value)
+}
+
+
+/**
+ * What a poll can be.
+ */
+public struct PollLimits: Equatable, Hashable {
+    public var minOptions: UInt32
+    public var maxOptions: UInt32
+    /**
+     * The longest question and answer, in characters.
+     */
+    public var maxQuestion: UInt32
+    public var maxOption: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(minOptions: UInt32, maxOptions: UInt32, 
+        /**
+         * The longest question and answer, in characters.
+         */maxQuestion: UInt32, maxOption: UInt32) {
+        self.minOptions = minOptions
+        self.maxOptions = maxOptions
+        self.maxQuestion = maxQuestion
+        self.maxOption = maxOption
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PollLimits: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePollLimits: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PollLimits {
+        return
+            try PollLimits(
+                minOptions: FfiConverterUInt32.read(from: &buf), 
+                maxOptions: FfiConverterUInt32.read(from: &buf), 
+                maxQuestion: FfiConverterUInt32.read(from: &buf), 
+                maxOption: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PollLimits, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.minOptions, into: &buf)
+        FfiConverterUInt32.write(value.maxOptions, into: &buf)
+        FfiConverterUInt32.write(value.maxQuestion, into: &buf)
+        FfiConverterUInt32.write(value.maxOption, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollLimits_lift(_ buf: RustBuffer) throws -> PollLimits {
+    return try FfiConverterTypePollLimits.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollLimits_lower(_ value: PollLimits) -> RustBuffer {
+    return FfiConverterTypePollLimits.lower(value)
+}
+
+
+public struct PollOption: Equatable, Hashable {
+    public var text: String
+    /**
+     * Who chose it, by username.
+     */
+    public var voters: [String]
+    /**
+     * We did.
+     */
+    public var mine: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, 
+        /**
+         * Who chose it, by username.
+         */voters: [String], 
+        /**
+         * We did.
+         */mine: Bool) {
+        self.text = text
+        self.voters = voters
+        self.mine = mine
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PollOption: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePollOption: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PollOption {
+        return
+            try PollOption(
+                text: FfiConverterString.read(from: &buf), 
+                voters: FfiConverterSequenceString.read(from: &buf), 
+                mine: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PollOption, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceString.write(value.voters, into: &buf)
+        FfiConverterBool.write(value.mine, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollOption_lift(_ buf: RustBuffer) throws -> PollOption {
+    return try FfiConverterTypePollOption.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollOption_lower(_ value: PollOption) -> RustBuffer {
+    return FfiConverterTypePollOption.lower(value)
+}
+
+
+/**
+ * A poll and how it stands.
+ */
+public struct PollView: Equatable, Hashable {
+    public var question: String
+    /**
+     * How to draw the question, as a message's `blocks`.
+     */
+    public var questionBlocks: [TextBlock]
+    public var options: [PollOption]
+    /**
+     * Everyone can choose more than one.
+     */
+    public var multiple: Bool
+    /**
+     * Whoever made it closed it: nobody can vote any more.
+     */
+    public var closed: Bool
+    /**
+     * How many people voted.
+     */
+    public var voters: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(question: String, 
+        /**
+         * How to draw the question, as a message's `blocks`.
+         */questionBlocks: [TextBlock], options: [PollOption], 
+        /**
+         * Everyone can choose more than one.
+         */multiple: Bool, 
+        /**
+         * Whoever made it closed it: nobody can vote any more.
+         */closed: Bool, 
+        /**
+         * How many people voted.
+         */voters: UInt32) {
+        self.question = question
+        self.questionBlocks = questionBlocks
+        self.options = options
+        self.multiple = multiple
+        self.closed = closed
+        self.voters = voters
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PollView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePollView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PollView {
+        return
+            try PollView(
+                question: FfiConverterString.read(from: &buf), 
+                questionBlocks: FfiConverterSequenceTypeTextBlock.read(from: &buf), 
+                options: FfiConverterSequenceTypePollOption.read(from: &buf), 
+                multiple: FfiConverterBool.read(from: &buf), 
+                closed: FfiConverterBool.read(from: &buf), 
+                voters: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PollView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.question, into: &buf)
+        FfiConverterSequenceTypeTextBlock.write(value.questionBlocks, into: &buf)
+        FfiConverterSequenceTypePollOption.write(value.options, into: &buf)
+        FfiConverterBool.write(value.multiple, into: &buf)
+        FfiConverterBool.write(value.closed, into: &buf)
+        FfiConverterUInt32.write(value.voters, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollView_lift(_ buf: RustBuffer) throws -> PollView {
+    return try FfiConverterTypePollView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePollView_lower(_ value: PollView) -> RustBuffer {
+    return FfiConverterTypePollView.lower(value)
 }
 
 
@@ -5814,6 +6117,87 @@ public func FfiConverterTypeSafetyNumber_lift(_ buf: RustBuffer) throws -> Safet
 #endif
 public func FfiConverterTypeSafetyNumber_lower(_ value: SafetyNumber) -> RustBuffer {
     return FfiConverterTypeSafetyNumber.lower(value)
+}
+
+
+/**
+ * How a message is sent, besides what it says.
+ */
+public struct SendOptions: Equatable, Hashable {
+    /**
+     * The message it answers.
+     */
+    public var replyTo: String?
+    /**
+     * In the thread under that message (or the one it's in) rather than in
+     * the chat.
+     */
+    public var inThread: Bool
+    /**
+     * From there it shows in the chat too.
+     */
+    public var alsoInChat: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The message it answers.
+         */replyTo: String? = nil, 
+        /**
+         * In the thread under that message (or the one it's in) rather than in
+         * the chat.
+         */inThread: Bool = false, 
+        /**
+         * From there it shows in the chat too.
+         */alsoInChat: Bool = false) {
+        self.replyTo = replyTo
+        self.inThread = inThread
+        self.alsoInChat = alsoInChat
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SendOptions: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSendOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SendOptions {
+        return
+            try SendOptions(
+                replyTo: FfiConverterOptionString.read(from: &buf), 
+                inThread: FfiConverterBool.read(from: &buf), 
+                alsoInChat: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SendOptions, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.replyTo, into: &buf)
+        FfiConverterBool.write(value.inThread, into: &buf)
+        FfiConverterBool.write(value.alsoInChat, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSendOptions_lift(_ buf: RustBuffer) throws -> SendOptions {
+    return try FfiConverterTypeSendOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSendOptions_lower(_ value: SendOptions) -> RustBuffer {
+    return FfiConverterTypeSendOptions.lower(value)
 }
 
 
@@ -8542,6 +8926,30 @@ fileprivate struct FfiConverterOptionTypePersonStatus: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypePollView: FfiConverterRustBuffer {
+    typealias SwiftType = PollView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePollView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePollView.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeProfile: FfiConverterRustBuffer {
     typealias SwiftType = Profile?
 
@@ -8704,6 +9112,31 @@ fileprivate struct FfiConverterOptionTypePushTarget: FfiConverterRustBuffer {
         case 1: return try FfiConverterTypePushTarget.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt32]
+
+    public static func write(_ value: [UInt32], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt32.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt32] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt32]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt32.read(from: &buf))
+        }
+        return seq
     }
 }
 
@@ -9035,6 +9468,31 @@ fileprivate struct FfiConverterSequenceTypePersonProfile: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePollOption: FfiConverterRustBuffer {
+    typealias SwiftType = [PollOption]
+
+    public static func write(_ value: [PollOption], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePollOption.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PollOption] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PollOption]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePollOption.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeReactionSummary: FfiConverterRustBuffer {
     typealias SwiftType = [ReactionSummary]
 
@@ -9292,6 +9750,13 @@ public func normalizeInvite(text: String) -> String?  {
     )
 })
 }
+public func pollLimits() -> PollLimits  {
+    return try!  FfiConverterTypePollLimits_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_poll_limits(uniffiCallStatus
+    )
+})
+}
 /**
  * What someone can be reported for, in the order to show.
  */
@@ -9357,6 +9822,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_func_normalize_invite() != 9532) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_func_poll_limits() != 36348) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_func_report_choices() != 65099) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9418,6 +9886,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_close_conversation() != 61389) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_close_poll() != 32566) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_confirm_recovery_key_saved() != 23642) {
@@ -9588,9 +10059,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_rename_group() != 25204) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread() != 38611) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_report() != 65025) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -9603,13 +10071,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_safety_number() != 33779) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_media() != 31642) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_media() != 17196) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_pending() != 37850) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_text() != 34254) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_poll() != 43847) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_text() != 42781) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_server_info() != 38423) {
@@ -9721,6 +10192,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_update_location() != 12751) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_vote() != 10775) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device() != 21496) {

@@ -701,6 +701,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_normalize_invite(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_poll_limits(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_func_report_choices(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_account(
@@ -742,6 +744,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_clear_push_target(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_close_conversation(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_close_poll(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_confirm_recovery_key_saved(
     ): Int
@@ -855,8 +859,6 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_rename_group(
     ): Int
-    external fun uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread(
-    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_report(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_report_screenshot(
@@ -868,6 +870,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_media(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_pending(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_poll(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_text(
     ): Int
@@ -945,6 +949,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_update_location(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_vote(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device(
     ): Int
     external fun uniffi_messenger_ffi_checksum_constructor_messengerclient_new(
@@ -1014,6 +1020,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_clear_push_target(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_close_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_close_poll(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_confirm_recovery_key_saved(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1127,8 +1135,6 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_rename_group(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_messenger_ffi_fn_method_messengerclient_reply_in_thread(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`preview`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_report(`ptr`: Long,`username`: RustBuffer.ByValue,`reason`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_report_screenshot(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1137,11 +1143,13 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_safety_number(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_messenger_ffi_fn_method_messengerclient_send_media(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`attachments`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,`inThread`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_send_media(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`attachments`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_pending(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_messenger_ffi_fn_method_messengerclient_send_text(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,`preview`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_send_poll(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`question`: RustBuffer.ByValue,`answers`: RustBuffer.ByValue,`multiple`: Byte,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_send_text(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,`preview`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_server_info(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1217,6 +1225,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_update_location(`ptr`: Long,`fix`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_vote(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`choices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_wipe_this_device(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus, 
@@ -1244,6 +1254,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_func_muted_forever(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_messenger_ffi_fn_func_normalize_invite(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_poll_limits(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_report_choices(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1405,6 +1417,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_func_normalize_invite() and 0xFFFF) != 9532) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_func_poll_limits() and 0xFFFF) != 36348) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_func_report_choices() and 0xFFFF) != 65099) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1466,6 +1481,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_close_conversation() and 0xFFFF) != 61389) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_close_poll() and 0xFFFF) != 32566) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_confirm_recovery_key_saved() and 0xFFFF) != 23642) {
@@ -1636,9 +1654,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_rename_group() and 0xFFFF) != 25204) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread() and 0xFFFF) != 38611) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_report() and 0xFFFF) != 65025) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1651,13 +1666,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_safety_number() and 0xFFFF) != 33779) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_media() and 0xFFFF) != 31642) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_media() and 0xFFFF) != 17196) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_pending() and 0xFFFF) != 37850) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_text() and 0xFFFF) != 34254) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_poll() and 0xFFFF) != 43847) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_text() and 0xFFFF) != 42781) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_server_info() and 0xFFFF) != 38423) {
@@ -1769,6 +1787,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_update_location() and 0xFFFF) != 12751) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_vote() and 0xFFFF) != 10775) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device() and 0xFFFF) != 21496) {
@@ -2378,6 +2399,11 @@ public interface MessengerClientInterface {
      */
     fun `closeConversation`(`conversationId`: kotlin.String)
     
+    /**
+     * Closes a poll of ours: votes after this don't count.
+     */
+    fun `closePoll`(`conversationId`: kotlin.String, `messageId`: kotlin.String)
+    
     fun `confirmRecoveryKeySaved`()
     
     /**
@@ -2646,11 +2672,6 @@ public interface MessengerClientInterface {
     fun `renameGroup`(`conversationId`: kotlin.String, `title`: kotlin.String)
     
     /**
-     * Replies in the thread under `message_id` (or the thread it's in).
-     */
-    fun `replyInThread`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String, `preview`: NewPreview? = null): kotlin.String
-    
-    /**
      * Reports someone to whoever looks after the server, as an encrypted
      * message to the account in `ServerInfo::reports_to`: whom, why, and
      * `note`. With `message_id`, a message of theirs in `conversation_id`,
@@ -2674,11 +2695,10 @@ public interface MessengerClientInterface {
     fun `safetyNumber`(`conversationId`: kotlin.String): SafetyNumber
     
     /**
-     * Sends files with `caption` as their text, maybe as a reply to
-     * `reply_to` or, with `in_thread`, in the thread under it. Returns at
-     * once with the message's id; call `send_pending` to upload and send.
+     * Sends files with `caption` as their text. Returns at once with the
+     * message's id; call `send_pending` to upload and send.
      */
-    fun `sendMedia`(`conversationId`: kotlin.String, `caption`: kotlin.String, `attachments`: List<NewAttachment>, `replyTo`: kotlin.String?, `inThread`: kotlin.Boolean): kotlin.String
+    fun `sendMedia`(`conversationId`: kotlin.String, `caption`: kotlin.String, `attachments`: List<NewAttachment>, `options`: SendOptions): kotlin.String
     
     /**
      * Uploads files waiting to go and sends their messages. Slow with big
@@ -2688,10 +2708,14 @@ public interface MessengerClientInterface {
     fun `sendPending`()
     
     /**
-     * Sends a message, maybe as a reply to `reply_to`, maybe with a preview
-     * of a link in it.
+     * Sends a poll with 2 to 10 answers. Returns its message's id.
      */
-    fun `sendText`(`conversationId`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String?, `preview`: NewPreview? = null): kotlin.String
+    fun `sendPoll`(`conversationId`: kotlin.String, `question`: kotlin.String, `answers`: List<kotlin.String>, `multiple`: kotlin.Boolean, `options`: SendOptions): kotlin.String
+    
+    /**
+     * Sends a message, maybe with a preview of a link in it. Returns its id.
+     */
+    fun `sendText`(`conversationId`: kotlin.String, `text`: kotlin.String, `options`: SendOptions, `preview`: NewPreview? = null): kotlin.String
     
     /**
      * What the server asks of people signing up. Works before signing up.
@@ -2890,6 +2914,12 @@ public interface MessengerClientInterface {
      * many it went to (updates closer than 2 s apart are skipped).
      */
     fun `updateLocation`(`fix`: LocationFix): kotlin.UInt
+    
+    /**
+     * Votes in a poll, in place of any vote of ours before. `choices` are
+     * places in its list of answers, from 0; none takes our vote back.
+     */
+    fun `vote`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `choices`: List<kotlin.UInt>)
     
     /**
      * Panic wipe: erases everything on this device at once, with no network
@@ -3368,6 +3398,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Closes a poll of ours: votes after this don't count.
+     */
+    @Throws(MessengerException::class)override fun `closePoll`(`conversationId`: kotlin.String, `messageId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_close_poll(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),_status)
 }
     }
     
@@ -4349,27 +4397,6 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Replies in the thread under `message_id` (or the thread it's in).
-     */
-    @Throws(MessengerException::class)override fun `replyInThread`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String, `preview`: NewPreview?): kotlin.String {
-            return FfiConverterString.lift(
-    callWithHandle {
-    uniffiRustCallWithError(MessengerException) { _status ->
-    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_reply_in_thread(
-        it,
-        
-        FfiConverterString.lower(`conversationId`),
-        FfiConverterString.lower(`messageId`),
-        FfiConverterString.lower(`text`),
-        FfiConverterOptionalTypeNewPreview.lower(`preview`),_status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
      * Reports someone to whoever looks after the server, as an encrypted
      * message to the account in `ServerInfo::reports_to`: whom, why, and
      * `note`. With `message_id`, a message of theirs in `conversation_id`,
@@ -4448,11 +4475,10 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Sends files with `caption` as their text, maybe as a reply to
-     * `reply_to` or, with `in_thread`, in the thread under it. Returns at
-     * once with the message's id; call `send_pending` to upload and send.
+     * Sends files with `caption` as their text. Returns at once with the
+     * message's id; call `send_pending` to upload and send.
      */
-    @Throws(MessengerException::class)override fun `sendMedia`(`conversationId`: kotlin.String, `caption`: kotlin.String, `attachments`: List<NewAttachment>, `replyTo`: kotlin.String?, `inThread`: kotlin.Boolean): kotlin.String {
+    @Throws(MessengerException::class)override fun `sendMedia`(`conversationId`: kotlin.String, `caption`: kotlin.String, `attachments`: List<NewAttachment>, `options`: SendOptions): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCallWithError(MessengerException) { _status ->
@@ -4462,8 +4488,7 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterString.lower(`conversationId`),
         FfiConverterString.lower(`caption`),
         FfiConverterSequenceTypeNewAttachment.lower(`attachments`),
-        FfiConverterOptionalString.lower(`replyTo`),
-        FfiConverterBoolean.lower(`inThread`),_status)
+        FfiConverterTypeSendOptions.lower(`options`),_status)
 }
     }
     )
@@ -4490,10 +4515,31 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Sends a message, maybe as a reply to `reply_to`, maybe with a preview
-     * of a link in it.
+     * Sends a poll with 2 to 10 answers. Returns its message's id.
      */
-    @Throws(MessengerException::class)override fun `sendText`(`conversationId`: kotlin.String, `text`: kotlin.String, `replyTo`: kotlin.String?, `preview`: NewPreview?): kotlin.String {
+    @Throws(MessengerException::class)override fun `sendPoll`(`conversationId`: kotlin.String, `question`: kotlin.String, `answers`: List<kotlin.String>, `multiple`: kotlin.Boolean, `options`: SendOptions): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_send_poll(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`question`),
+        FfiConverterSequenceString.lower(`answers`),
+        FfiConverterBoolean.lower(`multiple`),
+        FfiConverterTypeSendOptions.lower(`options`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Sends a message, maybe with a preview of a link in it. Returns its id.
+     */
+    @Throws(MessengerException::class)override fun `sendText`(`conversationId`: kotlin.String, `text`: kotlin.String, `options`: SendOptions, `preview`: NewPreview?): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCallWithError(MessengerException) { _status ->
@@ -4502,7 +4548,7 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         
         FfiConverterString.lower(`conversationId`),
         FfiConverterString.lower(`text`),
-        FfiConverterOptionalString.lower(`replyTo`),
+        FfiConverterTypeSendOptions.lower(`options`),
         FfiConverterOptionalTypeNewPreview.lower(`preview`),_status)
 }
     }
@@ -5184,6 +5230,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Votes in a poll, in place of any vote of ours before. `choices` are
+     * places in its list of answers, from 0; none takes our vote back.
+     */
+    @Throws(MessengerException::class)override fun `vote`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `choices`: List<kotlin.UInt>)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_vote(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),
+        FfiConverterSequenceUInt.lower(`choices`),_status)
+}
+    }
+    
     
 
     
@@ -6702,6 +6768,21 @@ data class MessageView (
     var `via`: kotlin.String?
     , 
     /**
+     * A poll: draw this instead of the text.
+     */
+    var `poll`: PollView?
+    , 
+    /**
+     * A reply in a thread: the thread's first message.
+     */
+    var `threadRoot`: kotlin.String?
+    , 
+    /**
+     * Such a reply that shows in the chat too.
+     */
+    var `alsoInChat`: kotlin.Boolean
+    , 
+    /**
      * What a link in the text leads to: a card, or a chip when nobody read
      * the page. Only with link previews on.
      */
@@ -6740,6 +6821,9 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalTypePollView.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeLinkPreview.read(buf),
         )
     }
@@ -6763,6 +6847,9 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.allocationSize(value.`vanish`) +
             FfiConverterBoolean.allocationSize(value.`forwarded`) +
             FfiConverterOptionalString.allocationSize(value.`via`) +
+            FfiConverterOptionalTypePollView.allocationSize(value.`poll`) +
+            FfiConverterOptionalString.allocationSize(value.`threadRoot`) +
+            FfiConverterBoolean.allocationSize(value.`alsoInChat`) +
             FfiConverterOptionalTypeLinkPreview.allocationSize(value.`preview`)
     )
 
@@ -6785,6 +6872,9 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.write(value.`vanish`, buf)
             FfiConverterBoolean.write(value.`forwarded`, buf)
             FfiConverterOptionalString.write(value.`via`, buf)
+            FfiConverterOptionalTypePollView.write(value.`poll`, buf)
+            FfiConverterOptionalString.write(value.`threadRoot`, buf)
+            FfiConverterBoolean.write(value.`alsoInChat`, buf)
             FfiConverterOptionalTypeLinkPreview.write(value.`preview`, buf)
     }
 }
@@ -7068,6 +7158,182 @@ public object FfiConverterTypePersonStatus: FfiConverterRustBuffer<PersonStatus>
             FfiConverterString.write(value.`emoji`, buf)
             FfiConverterString.write(value.`text`, buf)
             FfiConverterOptionalLong.write(value.`untilMs`, buf)
+    }
+}
+
+
+
+/**
+ * What a poll can be.
+ */
+data class PollLimits (
+    var `minOptions`: kotlin.UInt
+    , 
+    var `maxOptions`: kotlin.UInt
+    , 
+    /**
+     * The longest question and answer, in characters.
+     */
+    var `maxQuestion`: kotlin.UInt
+    , 
+    var `maxOption`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePollLimits: FfiConverterRustBuffer<PollLimits> {
+    override fun read(buf: ByteBuffer): PollLimits {
+        return PollLimits(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PollLimits) = (
+            FfiConverterUInt.allocationSize(value.`minOptions`) +
+            FfiConverterUInt.allocationSize(value.`maxOptions`) +
+            FfiConverterUInt.allocationSize(value.`maxQuestion`) +
+            FfiConverterUInt.allocationSize(value.`maxOption`)
+    )
+
+    override fun write(value: PollLimits, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`minOptions`, buf)
+            FfiConverterUInt.write(value.`maxOptions`, buf)
+            FfiConverterUInt.write(value.`maxQuestion`, buf)
+            FfiConverterUInt.write(value.`maxOption`, buf)
+    }
+}
+
+
+
+data class PollOption (
+    var `text`: kotlin.String
+    , 
+    /**
+     * Who chose it, by username.
+     */
+    var `voters`: List<kotlin.String>
+    , 
+    /**
+     * We did.
+     */
+    var `mine`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePollOption: FfiConverterRustBuffer<PollOption> {
+    override fun read(buf: ByteBuffer): PollOption {
+        return PollOption(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PollOption) = (
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterSequenceString.allocationSize(value.`voters`) +
+            FfiConverterBoolean.allocationSize(value.`mine`)
+    )
+
+    override fun write(value: PollOption, buf: ByteBuffer) {
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterSequenceString.write(value.`voters`, buf)
+            FfiConverterBoolean.write(value.`mine`, buf)
+    }
+}
+
+
+
+/**
+ * A poll and how it stands.
+ */
+data class PollView (
+    var `question`: kotlin.String
+    , 
+    /**
+     * How to draw the question, as a message's `blocks`.
+     */
+    var `questionBlocks`: List<TextBlock>
+    , 
+    var `options`: List<PollOption>
+    , 
+    /**
+     * Everyone can choose more than one.
+     */
+    var `multiple`: kotlin.Boolean
+    , 
+    /**
+     * Whoever made it closed it: nobody can vote any more.
+     */
+    var `closed`: kotlin.Boolean
+    , 
+    /**
+     * How many people voted.
+     */
+    var `voters`: kotlin.UInt
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePollView: FfiConverterRustBuffer<PollView> {
+    override fun read(buf: ByteBuffer): PollView {
+        return PollView(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeTextBlock.read(buf),
+            FfiConverterSequenceTypePollOption.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PollView) = (
+            FfiConverterString.allocationSize(value.`question`) +
+            FfiConverterSequenceTypeTextBlock.allocationSize(value.`questionBlocks`) +
+            FfiConverterSequenceTypePollOption.allocationSize(value.`options`) +
+            FfiConverterBoolean.allocationSize(value.`multiple`) +
+            FfiConverterBoolean.allocationSize(value.`closed`) +
+            FfiConverterUInt.allocationSize(value.`voters`)
+    )
+
+    override fun write(value: PollView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`question`, buf)
+            FfiConverterSequenceTypeTextBlock.write(value.`questionBlocks`, buf)
+            FfiConverterSequenceTypePollOption.write(value.`options`, buf)
+            FfiConverterBoolean.write(value.`multiple`, buf)
+            FfiConverterBoolean.write(value.`closed`, buf)
+            FfiConverterUInt.write(value.`voters`, buf)
     }
 }
 
@@ -7440,6 +7706,62 @@ public object FfiConverterTypeSafetyNumber: FfiConverterRustBuffer<SafetyNumber>
     override fun write(value: SafetyNumber, buf: ByteBuffer) {
             FfiConverterString.write(value.`digits`, buf)
             FfiConverterString.write(value.`qrPayload`, buf)
+    }
+}
+
+
+
+/**
+ * How a message is sent, besides what it says.
+ */
+data class SendOptions (
+    /**
+     * The message it answers.
+     */
+    var `replyTo`: kotlin.String? = null 
+    , 
+    /**
+     * In the thread under that message (or the one it's in) rather than in
+     * the chat.
+     */
+    var `inThread`: kotlin.Boolean = false 
+    , 
+    /**
+     * From there it shows in the chat too.
+     */
+    var `alsoInChat`: kotlin.Boolean = false 
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSendOptions: FfiConverterRustBuffer<SendOptions> {
+    override fun read(buf: ByteBuffer): SendOptions {
+        return SendOptions(
+            FfiConverterOptionalString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SendOptions) = (
+            FfiConverterOptionalString.allocationSize(value.`replyTo`) +
+            FfiConverterBoolean.allocationSize(value.`inThread`) +
+            FfiConverterBoolean.allocationSize(value.`alsoInChat`)
+    )
+
+    override fun write(value: SendOptions, buf: ByteBuffer) {
+            FfiConverterOptionalString.write(value.`replyTo`, buf)
+            FfiConverterBoolean.write(value.`inThread`, buf)
+            FfiConverterBoolean.write(value.`alsoInChat`, buf)
     }
 }
 
@@ -9421,6 +9743,38 @@ public object FfiConverterOptionalTypePersonStatus: FfiConverterRustBuffer<Perso
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypePollView: FfiConverterRustBuffer<PollView?> {
+    override fun read(buf: ByteBuffer): PollView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypePollView.read(buf)
+    }
+
+    override fun allocationSize(value: PollView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypePollView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: PollView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypePollView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeProfile: FfiConverterRustBuffer<Profile?> {
     override fun read(buf: ByteBuffer): Profile? {
         if (buf.get().toInt() == 0) {
@@ -9635,6 +9989,34 @@ public object FfiConverterOptionalTypePushTarget: FfiConverterRustBuffer<PushTar
         } else {
             buf.put(1)
             FfiConverterTypePushTarget.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
+    override fun read(buf: ByteBuffer): List<kotlin.UInt> {
+        val len = buf.getInt()
+        return List<kotlin.UInt>(len) {
+            FfiConverterUInt.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<kotlin.UInt>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterUInt.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<kotlin.UInt>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterUInt.write(it, buf)
         }
     }
 }
@@ -10009,6 +10391,34 @@ public object FfiConverterSequenceTypePersonProfile: FfiConverterRustBuffer<List
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePollOption: FfiConverterRustBuffer<List<PollOption>> {
+    override fun read(buf: ByteBuffer): List<PollOption> {
+        val len = buf.getInt()
+        return List<PollOption>(len) {
+            FfiConverterTypePollOption.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PollOption>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePollOption.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PollOption>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePollOption.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeReactionSummary: FfiConverterRustBuffer<List<ReactionSummary>> {
     override fun read(buf: ByteBuffer): List<ReactionSummary> {
         val len = buf.getInt()
@@ -10312,6 +10722,16 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
     
         
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+ fun `pollLimits`(): PollLimits {
+            return FfiConverterTypePollLimits.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_poll_limits(
+    
+        _status)
 }
     )
     }

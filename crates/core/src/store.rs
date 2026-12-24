@@ -502,7 +502,75 @@ const MIGRATIONS: &[&str] = &[
         since           INTEGER NOT NULL       -- when we got it
     );
     "#,
+    // 23: polls (see polls.rs), and replies in threads that show in the chat too.
+    r#"
+    CREATE TABLE polls (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,         -- the message it's in
+        poll            BLOB NOT NULL,         -- the protocol's Poll, checked
+        PRIMARY KEY (conversation_id, content_id)
+    ) WITHOUT ROWID;
+    -- Every vote, and the word that a poll is closed. Which ones count goes
+    -- by their places in the chat.
+    CREATE TABLE votes (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,         -- the vote's own
+        target          BLOB NOT NULL,         -- the poll's message
+        account_id      BLOB NOT NULL,
+        username        TEXT NOT NULL,
+        choices         BLOB NOT NULL,         -- a byte for each answer: its place in the list
+        closes          INTEGER NOT NULL,      -- 1: no vote, the poll is closed
+        epoch           INTEGER,               -- NULL until the server has ours
+        seq             INTEGER,
+        PRIMARY KEY (conversation_id, content_id)
+    );
+    CREATE INDEX votes_by_poll ON votes(conversation_id, target);
+    CREATE TABLE in_chat (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        PRIMARY KEY (conversation_id, content_id)
+    ) WITHOUT ROWID;
+    "#,
 ];
+
+/// What's kept about messages in tables of their own, and the column that
+/// says which message. It goes where the message goes, and with it.
+///
+/// Something new about messages gets a table here rather than a column (see
+/// `archived_tables` in sync.rs, where it may need a line too).
+const ABOUT_MESSAGES: [(&str, &str); 10] = [
+    ("reactions", "target"),
+    ("read_receipts", "target"),
+    ("attachments", "content_id"),
+    ("mentions", "content_id"),
+    ("for_us", "content_id"),
+    ("via", "content_id"),
+    ("link_previews", "content_id"),
+    ("in_chat", "content_id"),
+    ("polls", "content_id"),
+    ("votes", "target"),
+];
+
+/// Messages moved from chat `from` to chat `into`, `epochs` further on: what's
+/// kept about them follows.
+fn follow_messages(conn: &Connection, from: &[u8], into: &[u8], epochs: i64) -> Result<()> {
+    // Votes have a place in the chat themselves.
+    conn.execute(
+        "UPDATE votes SET epoch = epoch + ?3 WHERE conversation_id = ?1 \
+         AND target IN (SELECT content_id FROM messages WHERE conversation_id = ?2)",
+        params![from, into, epochs],
+    )?;
+    for (table, message) in ABOUT_MESSAGES {
+        conn.execute(
+            &format!(
+                "UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1 \
+                 AND {message} IN (SELECT content_id FROM messages WHERE conversation_id = ?2)"
+            ),
+            params![from, into],
+        )?;
+    }
+    Ok(())
+}
 
 /// Where a note made on this device goes: after everything that has come in,
 /// so things sent later still come after it.
@@ -858,23 +926,12 @@ pub fn delete_vanished(conn: &Connection, conversation_id: &[u8], seen_only: boo
         )?;
         let found = stmt.query_map(params![conversation_id, content_id], |r| r.get::<_, String>(0))?;
         paths.extend(found.collect::<rusqlite::Result<Vec<_>>>()?);
-        conn.execute(
-            "DELETE FROM attachments WHERE conversation_id = ?1 AND content_id = ?2",
-            params![conversation_id, content_id],
-        )?;
-        conn.execute(
-            "DELETE FROM reactions WHERE conversation_id = ?1 AND target = ?2",
-            params![conversation_id, content_id],
-        )?;
-        conn.execute(
-            "DELETE FROM read_receipts WHERE conversation_id = ?1 AND target = ?2",
-            params![conversation_id, content_id],
-        )?;
-        crate::previews::forget(conn, conversation_id, content_id)?;
-        conn.execute(
-            "DELETE FROM messages WHERE conversation_id = ?1 AND content_id = ?2",
-            params![conversation_id, content_id],
-        )?;
+        for (table, message) in ABOUT_MESSAGES.into_iter().chain([("messages", "content_id")]) {
+            conn.execute(
+                &format!("DELETE FROM {table} WHERE conversation_id = ?1 AND {message} = ?2"),
+                params![conversation_id, content_id],
+            )?;
+        }
     }
     count_unread(conn, conversation_id)?;
     Ok(paths)
@@ -961,8 +1018,7 @@ pub fn clear_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         let rows = stmt.query_map(params![id], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<_>>()?
     };
-    for table in ["messages", "reactions", "read_receipts", "attachments", "mentions", "for_us", "via", "link_previews"]
-    {
+    for table in ABOUT_MESSAGES.into_iter().map(|(table, _)| table).chain(["messages"]) {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
     conn.execute("UPDATE conversations SET unread = 0 WHERE id = ?1", params![id])?;
@@ -1040,18 +1096,12 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             "UPDATE messages SET conversation_id = ?2, epoch = epoch - ?3 WHERE conversation_id = ?1",
             params![id, into, shift],
         )?;
-        for table in ["reactions", "read_receipts", "attachments", "via", "link_previews", "conversation_prefs"] {
-            conn.execute(
-                &format!("UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1"),
-                params![id, into],
-            )?;
-        }
-        for table in [
-            "reactions",
-            "read_receipts",
-            "attachments",
-            "via",
-            "link_previews",
+        follow_messages(conn, id, into, -shift)?;
+        conn.execute(
+            "UPDATE OR IGNORE conversation_prefs SET conversation_id = ?2 WHERE conversation_id = ?1",
+            params![id, into],
+        )?;
+        for table in ABOUT_MESSAGES.into_iter().map(|(table, _)| table).chain([
             "connector_leaves",
             "outbox",
             "ops",
@@ -1060,7 +1110,7 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             "wake_tokens",
             "conversation_prefs",
             "vanish_mode",
-        ] {
+        ]) {
             conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
         }
         conn.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
@@ -1243,21 +1293,7 @@ pub fn fold_merged(conn: &Connection) -> Result<(Vec<Vec<u8>>, Vec<String>)> {
             ),
             params![from, into, offset],
         )?;
-        for (table, column) in [
-            ("reactions", "target"),
-            ("read_receipts", "target"),
-            ("attachments", "content_id"),
-            ("via", "content_id"),
-            ("link_previews", "content_id"),
-        ] {
-            conn.execute(
-                &format!(
-                    "UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1 \
-                     AND {column} IN (SELECT content_id FROM messages WHERE conversation_id = ?2)"
-                ),
-                params![from, into],
-            )?;
-        }
+        follow_messages(conn, &from, &into, offset)?;
         if moved > 0 {
             conn.execute(
                 "UPDATE conversations SET \
@@ -1333,8 +1369,14 @@ const UP_TO: &str = "(?2 IS NULL OR (epoch, seq) <= (?2, ?3))";
 /// Marks what's in a chat read, up to a place in it if one is given.
 pub fn mark_read(conn: &Connection, id: &[u8], up_to: Option<Place>) -> Result<()> {
     let (epoch, seq) = (up_to.map(|p| p.0 as i64), up_to.map(|p| p.1 as i64));
-    // Read messages need no notification any more.
-    for change in ["unread = 0 WHERE unread = 1", "notified = 1 WHERE notified = 0"] {
+    // Read messages need no notification any more. A reply that shows here too
+    // was read in its thread as well.
+    for change in [
+        "unread = 0 WHERE unread = 1",
+        "notified = 1 WHERE notified = 0",
+        "thread_unread = 0 WHERE thread_unread = 1 AND EXISTS (SELECT 1 FROM in_chat i \
+         WHERE i.conversation_id = messages.conversation_id AND i.content_id = messages.content_id)",
+    ] {
         conn.execute(
             &format!("UPDATE messages SET {change} AND conversation_id = ?1 AND {UP_TO}"),
             params![id, epoch, seq],
@@ -1407,7 +1449,9 @@ pub fn find_unread(conn: &Connection) -> Result<()> {
                  FROM messages m JOIN conversations c ON c.id = m.conversation_id AND c.unread > ( \
                      SELECT COUNT(*) FROM messages u WHERE u.conversation_id = c.id AND u.unread = 1) \
                  WHERE m.outgoing = 0 AND (c.kind != ?1 OR m.thread_root IS NULL OR EXISTS ( \
-                     SELECT 1 FROM for_us f WHERE f.conversation_id = m.conversation_id AND f.content_id = m.content_id)) \
+                     SELECT 1 FROM for_us f WHERE f.conversation_id = m.conversation_id AND f.content_id = m.content_id) \
+                     OR EXISTS (SELECT 1 FROM in_chat i \
+                         WHERE i.conversation_id = m.conversation_id AND i.content_id = m.content_id)) \
              ) n WHERE n.nth <= n.unread)",
         params![conversation_kind::GROUP],
     )?;
@@ -1432,7 +1476,7 @@ pub fn set_conversation_active(conn: &Connection, id: &[u8], active: bool) -> Re
 pub fn unreceipted_incoming(conn: &Connection, conversation_id: &[u8], limit: u32) -> Result<Vec<Vec<u8>>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT m.content_id FROM messages m WHERE m.conversation_id = ?1 AND m.outgoing = 0 AND m.system = 0 \
-             AND m.deleted = 0 AND m.receipt_sent = 0 AND NOT ({IN_KNOWN_THREAD}) ORDER BY m.local_id LIMIT ?2"
+             AND m.deleted = 0 AND m.receipt_sent = 0 AND NOT ({ONLY_IN_THREAD}) ORDER BY m.local_id LIMIT ?2"
     ))?;
     let rows = stmt.query_map(params![conversation_id, limit], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
@@ -1546,7 +1590,7 @@ pub fn insert_message(conn: &Connection, m: &NewMessage<'_>) -> Result<bool> {
     Ok(changed > 0)
 }
 
-/// Records where the server put one of our messages.
+/// Records where the server put one of our messages, or votes.
 pub fn set_message_position(
     conn: &Connection,
     conversation_id: &[u8],
@@ -1554,10 +1598,12 @@ pub fn set_message_position(
     epoch: u64,
     seq: u64,
 ) -> Result<()> {
-    conn.execute(
-        "UPDATE messages SET epoch = ?3, seq = ?4 WHERE conversation_id = ?1 AND content_id = ?2",
-        params![conversation_id, content_id, epoch as i64, seq as i64],
-    )?;
+    for table in ["messages", "votes"] {
+        conn.execute(
+            &format!("UPDATE {table} SET epoch = ?3, seq = ?4 WHERE conversation_id = ?1 AND content_id = ?2"),
+            params![conversation_id, content_id, epoch as i64, seq as i64],
+        )?;
+    }
     Ok(())
 }
 
@@ -1593,9 +1639,15 @@ pub fn delete_message(conn: &Connection, conversation_id: &[u8], target: &[u8], 
     )?;
     conn.execute("DELETE FROM reactions WHERE conversation_id = ?1 AND target = ?2", params![conversation_id, target])?;
     if changed > 0 {
-        for table in ["mentions", "for_us", "link_previews"] {
+        for (table, message) in [
+            ("mentions", "content_id"),
+            ("for_us", "content_id"),
+            ("link_previews", "content_id"),
+            ("polls", "content_id"),
+            ("votes", "target"),
+        ] {
             conn.execute(
-                &format!("DELETE FROM {table} WHERE conversation_id = ?1 AND content_id = ?2"),
+                &format!("DELETE FROM {table} WHERE conversation_id = ?1 AND {message} = ?2"),
                 params![conversation_id, target],
             )?;
         }
@@ -1828,6 +1880,7 @@ pub struct OutgoingMessage {
     pub text: String,
     pub reply_to: Option<Vec<u8>>,
     pub thread_root: Option<Vec<u8>>,
+    pub also_in_chat: bool,
     pub sent_at: i64,
 }
 
@@ -1838,11 +1891,18 @@ pub fn outgoing_message(
 ) -> Result<Option<OutgoingMessage>> {
     Ok(conn
         .query_row(
-            "SELECT text, reply_to, thread_root, sent_at FROM messages \
+            "SELECT text, reply_to, thread_root, EXISTS (SELECT 1 FROM in_chat i \
+                 WHERE i.conversation_id = m.conversation_id AND i.content_id = m.content_id), sent_at FROM messages m \
              WHERE conversation_id = ?1 AND content_id = ?2 AND outgoing = 1",
             params![conversation_id, content_id],
             |r| {
-                Ok(OutgoingMessage { text: r.get(0)?, reply_to: r.get(1)?, thread_root: r.get(2)?, sent_at: r.get(3)? })
+                Ok(OutgoingMessage {
+                    text: r.get(0)?,
+                    reply_to: r.get(1)?,
+                    thread_root: r.get(2)?,
+                    also_in_chat: r.get(3)?,
+                    sent_at: r.get(4)?,
+                })
             },
         )
         .optional()?)
@@ -1865,6 +1925,21 @@ pub fn take_attachments(conn: &Connection, conversation_id: &[u8], content_id: &
 /// (sent before we joined) show in the chat like any reply.
 pub const IN_KNOWN_THREAD: &str = "m.thread_root IS NOT NULL AND EXISTS (SELECT 1 FROM messages t \
      WHERE t.conversation_id = m.conversation_id AND t.content_id = m.thread_root)";
+
+/// The same, without the replies that show in the chat too.
+pub const ONLY_IN_THREAD: &str = "m.thread_root IS NOT NULL AND EXISTS (SELECT 1 FROM messages t \
+     WHERE t.conversation_id = m.conversation_id AND t.content_id = m.thread_root) \
+     AND NOT EXISTS (SELECT 1 FROM in_chat i \
+     WHERE i.conversation_id = m.conversation_id AND i.content_id = m.content_id)";
+
+/// A reply in a thread shows in the chat too.
+pub fn show_in_chat(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO in_chat (conversation_id, content_id) VALUES (?1, ?2)",
+        params![conversation_id, content_id],
+    )?;
+    Ok(())
+}
 
 /// The thread a reply to `target` goes in: the thread `target` is in, or the
 /// one it starts. `None` if we don't have `target`.
@@ -2301,7 +2376,7 @@ pub fn wake_tokens_for_message(
         .query_row(
             &format!(
                 "SELECT m.thread_root FROM messages m JOIN conversations c ON c.id = m.conversation_id \
-                 WHERE m.conversation_id = ?1 AND m.content_id = ?2 AND c.kind = {} AND {IN_KNOWN_THREAD}",
+                 WHERE m.conversation_id = ?1 AND m.content_id = ?2 AND c.kind = {} AND {ONLY_IN_THREAD}",
                 conversation_kind::GROUP
             ),
             params![conversation_id, content_id],
@@ -2331,7 +2406,7 @@ pub struct NotificationRow {
     pub sender_username: String,
     pub text: String,
     pub sent_at: i64,
-    /// Replies in a thread we have: the thread's first message.
+    /// Replies that show only in a thread we have: the thread's first message.
     pub thread_root: Option<Vec<u8>>,
     /// The chat is locked: the notification shouldn't say what's in it.
     pub locked: bool,
@@ -2349,7 +2424,7 @@ pub fn take_notifications(conn: &Connection, limit: u32) -> Result<Vec<Notificat
            AND COALESCE(p.muted_until, 0) <= ?1 AND COALESCE(p.hidden, 0) = 0 \
            AND (NOT EXISTS (SELECT 1 FROM settings s WHERE s.kind = {level} AND s.item = c.id AND s.value = x'01') \
              OR EXISTS (SELECT 1 FROM for_us f WHERE f.conversation_id = c.id AND f.content_id = m.content_id))), \
-         CASE WHEN {IN_KNOWN_THREAD} THEN m.thread_root END, COALESCE(p.locked, 0) \
+         CASE WHEN {ONLY_IN_THREAD} THEN m.thread_root END, COALESCE(p.locked, 0) \
          FROM messages m JOIN conversations c ON c.id = m.conversation_id \
          LEFT JOIN conversation_prefs p ON p.conversation_id = c.id \
          WHERE m.notified = 0 ORDER BY m.local_id LIMIT 200",

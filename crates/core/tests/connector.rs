@@ -15,8 +15,8 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, NewAttachment, PushTarget, Status,
-    MAX_CONNECTORS,
+    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, NewAttachment, PushTarget, SendOptions,
+    Status, MAX_CONNECTORS,
 };
 use messenger_protocol::{
     api::{header, PostMessage},
@@ -846,7 +846,7 @@ fn claude_reads_with_its_tools() {
     maya.send_text(&design, "Green, @alice", Some(&question)).unwrap();
     maya.reply_in_thread(&design, &question, "The dark one").unwrap();
     maya.react(&design, &question, Some("👍")).unwrap();
-    bob.send_media(&design, "", vec![file_to_send(&net, "plan.txt", b"the plan")], None, false).unwrap();
+    bob.send_media(&design, "", vec![file_to_send(&net, "plan.txt", b"the plan")], &SendOptions::default()).unwrap();
     bob.send_pending().unwrap();
     maya.send_text(&lunch, "Lunch?", None).unwrap();
     settle(&everyone);
@@ -857,7 +857,8 @@ fn claude_reads_with_its_tools() {
     let gone = bob.send_text(&design, "Oops", None).unwrap();
     bob.delete_message(&design, &gone).unwrap();
     bob.edit_message(&design, &question, "Blue or dark green?").unwrap();
-    bob.send_media(&design, "Here", vec![file_to_send(&net, "budget.txt", b"the budget")], None, false).unwrap();
+    bob.send_media(&design, "Here", vec![file_to_send(&net, "budget.txt", b"the budget")], &SendOptions::default())
+        .unwrap();
     bob.send_pending().unwrap();
     settle(&[&bob, &alice, &maya, &claude]);
 
@@ -929,6 +930,60 @@ fn claude_reads_with_its_tools() {
     // And when it's from an old copy, that's said too.
     let old = claude.run_tool("list_chats", json!({}).as_object().unwrap(), Freshness::Offline).unwrap();
     assert!(serde_json::from_str::<Value>(&old).unwrap()["freshness"].as_str().unwrap().contains("this is how it was"));
+}
+
+#[test]
+fn claude_sees_how_a_poll_stands_and_what_shows_in_two_places() {
+    let net = Net::new();
+    let [alice, bob, maya] = net.people(["alice", "bob", "maya"]);
+    let design = alice.create_group("Design", &names(&["bob", "maya"]), "").unwrap();
+    let secret = alice.create_group("Secret", &names(&["bob"]), "").unwrap();
+    let everyone = [&alice, &bob, &maya];
+    settle(&everyone);
+    let options = names(&["Blue", "Green"]);
+    let how = SendOptions::default();
+    let asked = bob.send_poll(&design, "Which colour?", &options, true, &how).unwrap();
+    let hidden = bob.send_poll(&secret, "Which present?", &options, false, &how).unwrap();
+    settle(&everyone);
+    maya.vote(&design, &asked, &[0, 1]).unwrap();
+    alice.vote(&secret, &hidden, &[0]).unwrap();
+    let both = SendOptions { also_in_chat: true, ..SendOptions::in_thread(&asked) };
+    let said = maya.send(&design, "Both are good", &both).unwrap();
+    settle(&everyone);
+    let (claude, _) = net.connect(&alice, "claude", &[&design], true, true);
+    let everyone = [&alice, &bob, &maya, &claude];
+    settle(&everyone);
+    // From before it was connected, and after.
+    bob.vote(&design, &asked, &[1]).unwrap();
+    settle(&everyone);
+    let read = tool(&claude, "read_chat", json!({ "chat": design })).unwrap();
+    let messages = read["messages"].as_array().unwrap();
+    let find = |id: &str| messages.iter().find(|m| m["id"] == json!(id)).unwrap();
+    let answers =
+        json!([{ "answer": "Blue", "chosen_by": ["maya"] }, { "answer": "Green", "chosen_by": ["maya", "bob"] }]);
+    let poll = json!({ "question": "Which colour?", "answers": answers, "several_can_be_chosen": true });
+    assert_eq!(find(&asked)["poll"], poll);
+    assert!(find(&asked).get("text").is_none());
+    assert_eq!((&find(&said)["text"], &find(&said)["in_thread_and_chat"]), (&json!("Both are good"), &json!(true)));
+    let thread = tool(&claude, "read_thread", json!({ "chat": design, "message": said })).unwrap();
+    assert_eq!((&thread["first"]["poll"], &thread["replies"][0]["id"]), (&poll, &json!(said)));
+    // Nothing of the chat it wasn't given.
+    let count = |table: &str| -> i64 {
+        net.db("claude").query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!((count("polls"), count("votes")), (1, 2));
+
+    // Claude has no vote.
+    claude.vote(&design, &asked, &[0]).unwrap_err();
+    settle(&everyone);
+    assert_eq!(
+        maya.messages(&design, 100).unwrap().iter().find(|m| m.id == asked).unwrap().poll.as_ref().unwrap().voters,
+        2
+    );
+    bob.close_poll(&design, &asked).unwrap();
+    settle(&everyone);
+    let read = tool(&claude, "read_chat", json!({ "chat": design, "message": asked })).unwrap();
+    assert_eq!(read["messages"][0]["poll"]["closed"], true);
 }
 
 #[test]

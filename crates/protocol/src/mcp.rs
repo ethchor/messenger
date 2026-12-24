@@ -315,10 +315,10 @@ pub fn tools(sending: bool) -> Vec<Value> {
         json!({
             "name": "read_chat",
             "title": "Read a chat",
-            "description": "Reads the newest messages of a chat, oldest first, with replies, reactions and the names of \
-                            files. Replies inside threads aren't among them: a message with a thread says how many it \
-                            has, `threads` lists other threads with new replies, and read_thread reads one. `people` \
-                            has what those named by username go by.",
+            "description": "Reads the newest messages of a chat, oldest first, with replies, reactions, polls and the \
+                            names of files. Replies inside threads aren't among them, but for those sent to the chat \
+                            too: a message with a thread says how many it has, `threads` lists other threads with new \
+                            replies, and read_thread reads one. `people` has what those named by username go by.",
             "inputSchema": schema(
                 json!({
                     "chat": chat, "limit": limit, "before": before, "since": since, "until": until,
