@@ -613,7 +613,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 ## Building it, in order
 
-Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)) and formatting.
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens: the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now.
 
 | Step | What |
 |---|---|

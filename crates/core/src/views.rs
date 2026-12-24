@@ -17,6 +17,7 @@ use crate::{
     mentions::{self, NotificationLevel},
     mls::{self as group_ops},
     names::Names,
+    polls::{self, PollView, Polls},
     previews::{self, LinkPreview},
     provider::Provider,
     store::{self, conversation_kind, message_status},
@@ -46,7 +47,8 @@ pub struct MessageNotification {
     pub sender_name: String,
     pub text: String,
     pub sent_at_ms: i64,
-    /// A reply in a thread: the thread's first message, to open it at.
+    /// A reply that shows only in a thread: the thread's first message, to
+    /// open it at.
     pub thread_root: Option<String>,
 }
 
@@ -295,6 +297,12 @@ pub struct MessageView {
     /// What its sender wrote it with, such as "Claude" (see connector.rs).
     /// The apps show "with Claude" next to the time.
     pub via: Option<String>,
+    /// A poll: draw this instead of the text, which is the poll written out.
+    pub poll: Option<PollView>,
+    /// A reply in a thread: the thread's first message.
+    pub thread_root: Option<String>,
+    /// Such a reply that shows in the chat too.
+    pub also_in_chat: bool,
     /// What a link in the text leads to. Only with previews on, and never
     /// with files (see previews.rs).
     pub preview: Option<LinkPreview>,
@@ -352,7 +360,7 @@ impl Client {
         let mut last = conn.prepare_cached(&format!(
             "SELECT m.text, m.sender_username, m.deleted, m.system, ({}), m.content_id FROM messages m \
              WHERE m.conversation_id = ?1 ORDER BY {} LIMIT 1",
-            store::IN_KNOWN_THREAD,
+            store::ONLY_IN_THREAD,
             store::MESSAGE_ORDER_DESC
         ))?;
         let mut out = Vec::new();
@@ -383,9 +391,12 @@ impl Client {
                 })
                 .optional()?
             {
-                // A message that is only files is named by them: "Photo".
+                // A message that is only files is named by them: "Photo". Of a
+                // poll, what it asks.
                 let text = if text.is_empty() && !deleted {
                     media::summary(&store::attachments(conn, &c.id, &content_id)?).unwrap_or(text)
+                } else if polls::is_poll(conn, &c.id, &content_id)? {
+                    polls::asks(&text).to_string()
                 } else {
                     text
                 };
@@ -477,16 +488,16 @@ impl Client {
         self.conversations()?.into_iter().find(|c| c.id == id).ok_or(Error::ConversationNotFound)
     }
 
-    /// The latest `limit` messages in the chat, oldest first. Replies in
-    /// threads are left out: they're counted in the `thread` of the message
-    /// they hang off (see `thread_messages`).
+    /// The latest `limit` messages in the chat, oldest first. Replies that
+    /// show only in threads are left out: they're counted in the `thread` of
+    /// the message they hang off (see `thread_messages`).
     pub fn messages(&self, conversation_id: &str, limit: u32) -> Result<Vec<MessageView>> {
         let id = self.chat_id(conversation_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
         let mut views = MessageViews::new(&state.conn, &me, &id)?;
         views.threads = thread_summaries(&state.conn, &id)?;
-        let filter = format!("NOT ({})", store::IN_KNOWN_THREAD);
+        let filter = format!("NOT ({})", store::ONLY_IN_THREAD);
         let mut out = views.query(&filter, &[], limit)?;
         out.reverse();
         Ok(out)
@@ -509,7 +520,7 @@ impl Client {
             }
             None => {
                 views.threads = thread_summaries(&state.conn, &id)?;
-                format!("NOT ({})", store::IN_KNOWN_THREAD)
+                format!("NOT ({})", store::ONLY_IN_THREAD)
             }
         };
         if let Some(before) = page.before {
@@ -656,7 +667,7 @@ impl Client {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Page<'a> {
     /// The thread this message is in, or starts. Otherwise the chat itself,
-    /// without what's in threads.
+    /// without what's only in threads.
     pub thread: Option<&'a str>,
     /// Only what comes before this message.
     pub before: Option<&'a str>,
@@ -683,6 +694,7 @@ struct MessageViews<'a> {
     forwarded: std::collections::HashSet<Vec<u8>>,
     /// What messages were written with, for those that say.
     via: HashMap<Vec<u8>, i32>,
+    polls: Polls<'a>,
     /// Previews that came with messages. `None` while they're off.
     previews: Option<HashMap<Vec<u8>, previews::Kept>>,
     /// For notices.
@@ -731,6 +743,7 @@ impl<'a> MessageViews<'a> {
             vanish,
             forwarded,
             via,
+            polls: Polls::of(conn, conversation_id)?,
             previews: previews::in_chat(conn, conversation_id)?,
             names: Names::of(conn)?,
             me: me.to_vec(),
@@ -742,9 +755,12 @@ impl<'a> MessageViews<'a> {
     fn query(&mut self, filter: &str, args: &[&dyn rusqlite::ToSql], limit: u32) -> Result<Vec<MessageView>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT m.content_id, m.sender_username, m.outgoing, m.system, m.text, m.sent_at, m.status, m.reply_to, \
-                    m.edited_at, m.deleted, r.sender_username, r.text, r.deleted, m.recipients \
+                    m.edited_at, m.deleted, r.sender_username, r.text, r.deleted, m.recipients, m.sender_account, \
+                    CASE WHEN {} THEN m.thread_root END, EXISTS (SELECT 1 FROM in_chat i \
+                        WHERE i.conversation_id = m.conversation_id AND i.content_id = m.content_id) \
              FROM messages m LEFT JOIN messages r ON r.conversation_id = m.conversation_id AND r.content_id = m.reply_to \
              WHERE m.conversation_id = ?1 AND ({filter}) ORDER BY {} LIMIT ?2",
+            store::IN_KNOWN_THREAD,
             store::MESSAGE_ORDER_DESC
         ))?;
         let limit = limit.clamp(1, 10_000);
@@ -773,6 +789,9 @@ impl<'a> MessageViews<'a> {
                 edited: r.get::<_, Option<i64>>(8)?.is_some(),
                 deleted: r.get::<_, i64>(9)? != 0,
                 recipients: r.get(13)?,
+                sender_account: r.get(14)?,
+                thread_root: r.get(15)?,
+                in_chat: r.get(16)?,
             })
         };
         let mut all: Vec<&dyn rusqlite::ToSql> = vec![&self.conversation_id, &limit];
@@ -807,29 +826,37 @@ impl<'a> MessageViews<'a> {
         // What it answers, in short. Of only files, it names them: "Photo".
         let mut reply_to = row.reply_to;
         if let Some(reply) = &mut reply_to {
-            let files = hex::decode(&reply.id)
-                .ok()
-                .filter(|_| reply.text.is_empty())
-                .and_then(|id| store::attachments(self.conn, self.conversation_id, &id).ok())
-                .and_then(|rows| media::summary(&rows));
-            reply.text = files.unwrap_or_else(|| formatting::plain(&reply.text));
+            let id = hex::decode(&reply.id).unwrap_or_default();
+            reply.text = if reply.text.is_empty() {
+                let files = store::attachments(self.conn, self.conversation_id, &id).ok();
+                files.and_then(|rows| media::summary(&rows)).unwrap_or_default()
+            } else if self.polls.has(&id) {
+                formatting::plain(polls::asks(&reply.text))
+            } else {
+                formatting::plain(&reply.text)
+            };
         }
-        let blocks = if row.system {
-            Vec::new()
-        } else {
+        let parts = |text: &str| {
             let found = mentions::of_message(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
-            let special = mentions::special(&row.text, &found, &links::find(&row.text), &self.me, row.outgoing);
-            formatting::blocks(&row.text, &special)
+            let special = mentions::special(text, &found, &links::find(text), &self.me, row.outgoing);
+            formatting::blocks(text, &special)
         };
+        let blocks = if row.system { Vec::new() } else { parts(&row.text) };
+        let asked = || parts(polls::asks(&row.text));
+        let poll = self.polls.view(&row.content_id, &row.sender_account, &self.me, asked).unwrap_or_default();
         let preview = match &self.previews {
-            Some(kept) if attachments.is_empty() && !row.system => {
+            Some(kept) if attachments.is_empty() && !row.system && poll.is_none() => {
                 previews::shown(&previews::links_in(&row.text), kept.get(&row.content_id))
             }
             _ => None,
         };
         let text = if row.system { self.names.fill(&row.text) } else { row.text };
+        let thread_root = row.thread_root.map(hex::encode);
         MessageView {
             blocks,
+            poll,
+            also_in_chat: row.in_chat && thread_root.is_some(),
+            thread_root,
             preview,
             vanish: self.vanish.contains(&row.content_id),
             forwarded: self.forwarded.contains(&row.content_id),
@@ -869,6 +896,9 @@ struct Row {
     edited: bool,
     deleted: bool,
     recipients: Option<i64>,
+    sender_account: Vec<u8>,
+    thread_root: Option<Vec<u8>>,
+    in_chat: bool,
 }
 
 /// The threads in a conversation, by the content id of their first message.

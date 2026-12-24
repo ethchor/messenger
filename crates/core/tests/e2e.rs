@@ -7,7 +7,7 @@ use std::{
 
 use messenger_core::{
     AttachmentKind, AttachmentState, Client, ConversationKind, Error, LinkPreview, LocationFix, MessageStatus,
-    NewAttachment, NewPreview, PushTarget, ReportReason, Site,
+    NewAttachment, NewPreview, PushTarget, ReportReason, SendOptions, Site,
 };
 use messenger_server::push::{Delivery, PushConfig};
 use tempfile::TempDir;
@@ -333,7 +333,7 @@ fn a_chat_from_someones_new_phone_takes_the_place_of_the_old_one() {
         let chat = bob.start_direct_chat(&name).unwrap();
         settle(&[&old, &bob, &laptop]);
         old.send_text(&chat, "see you", None).unwrap();
-        bob.send_with_preview(&chat, "at youtu.be/abc", None, false, preview_of(VIDEO, "A film")).unwrap();
+        bob.send_with_preview(&chat, "at youtu.be/abc", &SendOptions::default(), preview_of(VIDEO, "A film")).unwrap();
         settle(&[&old, &bob, &laptop]);
         drop(old);
 
@@ -1354,8 +1354,7 @@ fn files_arrive_encrypted_and_whole() {
             &chat,
             "the plan",
             vec![file(plan_path.clone(), AttachmentKind::File, "application/pdf", "plan.pdf"), picture],
-            None,
-            false,
+            &SendOptions::default(),
         )
         .unwrap();
 
@@ -1405,7 +1404,12 @@ fn files_arrive_encrypted_and_whole() {
     bob.take_notifications(10).unwrap();
     let (snap, _) = made_up_file(scratch.path(), "snap.jpg", 5_000, 3);
     let snapped = alice
-        .send_media(&chat, "", vec![file(snap, AttachmentKind::Photo, "image/jpeg", "snap.jpg")], None, false)
+        .send_media(
+            &chat,
+            "",
+            vec![file(snap, AttachmentKind::Photo, "image/jpeg", "snap.jpg")],
+            &SendOptions::default(),
+        )
         .unwrap();
     alice.send_pending().unwrap();
     settle(&[&alice, &bob]);
@@ -1422,7 +1426,7 @@ fn files_arrive_encrypted_and_whole() {
     let mut note = file(voice, AttachmentKind::Voice, "audio/mp4", "");
     note.duration_ms = 4_200;
     note.waveform = vec![10, 200, 90];
-    alice.send_media(&chat, "", vec![note], Some(&sent), true).unwrap();
+    alice.send_media(&chat, "", vec![note], &SendOptions::in_thread(&sent)).unwrap();
     alice.send_pending().unwrap();
     settle(&[&alice, &bob]);
     let thread = bob.thread_messages(&chat_b, &sent, 10).unwrap();
@@ -1444,7 +1448,12 @@ fn damaged_and_missing_files_are_refused() {
     let scratch = tempfile::tempdir().unwrap();
     let (path, _) = made_up_file(scratch.path(), "a.bin", 100_000, 5);
     let sent = alice
-        .send_media(&chat, "", vec![file(path, AttachmentKind::File, "application/octet-stream", "a.bin")], None, false)
+        .send_media(
+            &chat,
+            "",
+            vec![file(path, AttachmentKind::File, "application/octet-stream", "a.bin")],
+            &SendOptions::default(),
+        )
         .unwrap();
     alice.send_pending().unwrap();
     settle(&[&alice, &bob]);
@@ -1469,7 +1478,12 @@ fn damaged_and_missing_files_are_refused() {
     // And a file that's gone from the server.
     let (path, _) = made_up_file(scratch.path(), "b.bin", 2_000, 6);
     let second = alice
-        .send_media(&chat, "", vec![file(path, AttachmentKind::File, "application/octet-stream", "b.bin")], None, false)
+        .send_media(
+            &chat,
+            "",
+            vec![file(path, AttachmentKind::File, "application/octet-stream", "b.bin")],
+            &SendOptions::default(),
+        )
         .unwrap();
     alice.send_pending().unwrap();
     settle(&[&alice, &bob]);
@@ -1495,7 +1509,7 @@ fn files_stay_when_the_apps_folder_moves() {
     let send = |from: &Client, name: &str, seed: u8| {
         let (path, bytes) = made_up_file(scratch.path(), name, 20_000, seed);
         let photo = file(path, AttachmentKind::Photo, "image/jpeg", name);
-        (from.send_media(&chat, "", vec![photo], None, false).unwrap(), bytes)
+        (from.send_media(&chat, "", vec![photo], &SendOptions::default()).unwrap(), bytes)
     };
     let the_file = |client: &Client, id: &str| {
         let message = client.messages(&chat, 20).unwrap().into_iter().find(|m| m.id == id).unwrap();
@@ -1575,7 +1589,7 @@ fn files_go_with_their_message() {
     let scratch = tempfile::tempdir().unwrap();
     let (path, _) = made_up_file(scratch.path(), "c.jpg", 20_000, 7);
     let sent = alice
-        .send_media(&chat, "", vec![file(path, AttachmentKind::Photo, "image/jpeg", "c.jpg")], None, false)
+        .send_media(&chat, "", vec![file(path, AttachmentKind::Photo, "image/jpeg", "c.jpg")], &SendOptions::default())
         .unwrap();
     alice.send_pending().unwrap();
     settle(&[&alice, &bob]);
@@ -1608,8 +1622,7 @@ fn files_the_server_refuses_fail_their_message() {
             &chat,
             "",
             vec![file(path, AttachmentKind::File, "application/octet-stream", "big.bin")],
-            None,
-            false,
+            &SendOptions::default(),
         )
         .unwrap();
     alice.send_pending().unwrap();
@@ -1618,10 +1631,10 @@ fn files_the_server_refuses_fail_their_message() {
         MessageStatus::Failed
     );
     // Nothing to send, nothing sent.
-    assert!(matches!(alice.send_media(&chat, "", vec![], None, false), Err(Error::InvalidInput(_))));
+    assert!(matches!(alice.send_media(&chat, "", vec![], &SendOptions::default()), Err(Error::InvalidInput(_))));
     let (empty, _) = made_up_file(scratch.path(), "empty.bin", 0, 9);
     assert!(matches!(
-        alice.send_media(&chat, "", vec![file(empty, AttachmentKind::File, "", "")], None, false),
+        alice.send_media(&chat, "", vec![file(empty, AttachmentKind::File, "", "")], &SendOptions::default()),
         Err(Error::InvalidInput(_))
     ));
 }
@@ -1658,8 +1671,7 @@ fn files_go_through_a_bucket() {
             &chat,
             "the plan",
             vec![file(plan_path, AttachmentKind::File, "application/pdf", "plan.pdf")],
-            None,
-            false,
+            &SendOptions::default(),
         )
         .unwrap();
     alice.send_pending().unwrap();
@@ -1737,6 +1749,58 @@ fn a_merged_chat_shows_what_someone_said_before_going_quiet() {
     let kept = a.min(b);
     assert_eq!(only_conversation(&alice), kept);
     assert_eq!(texts(&alice, &kept), vec!["are you there?"]);
+}
+
+/// Who chose each answer of a poll, as this device shows it.
+fn stands(client: &Client, chat: &str, poll: &str) -> Vec<String> {
+    let message = client.messages(chat, 500).unwrap().into_iter().find(|m| m.id == poll).unwrap();
+    message.poll.unwrap().options.iter().map(|o| o.voters.join(" ")).collect()
+}
+
+#[test]
+fn a_poll_carries_on_with_its_chat() {
+    let net = Devices::new();
+    let (alice, bob, a, b) = crossed_chats(&net);
+    let (answers, how) = (["Pizza".to_string(), "Sushi".to_string()], SendOptions::default());
+    let hers = alice.send_poll(&a, "Tonight?", &answers, false, &how).unwrap();
+    let his = bob.send_poll(&b, "Tomorrow?", &answers, false, &how).unwrap();
+    alice.vote(&a, &hers, &[0]).unwrap();
+    bob.vote(&b, &his, &[1]).unwrap();
+    settle(&[&alice, &bob]);
+    settle(&[&alice, &bob]);
+    // Two chats became one, which has both polls and what was chosen.
+    let chat = only_conversation(&alice);
+    let check = |chat: &str, want_hers: [&str; 2], want_his: [&str; 2]| {
+        for client in [&alice, &bob] {
+            assert_eq!(only_conversation(client), chat);
+            assert_eq!(
+                (stands(client, chat, &hers), stands(client, chat, &his)),
+                (want_hers.map(String::from).to_vec(), want_his.map(String::from).to_vec())
+            );
+        }
+    };
+    check(&chat, ["alice", ""], ["", "bob"]);
+    // A vote from after that takes the place of one from before.
+    alice.vote(&chat, &hers, &[1]).unwrap();
+    bob.vote(&chat, &his, &[0]).unwrap();
+    bob.vote(&chat, &hers, &[0]).unwrap();
+    settle(&[&alice, &bob]);
+    check(&chat, ["bob", "alice"], ["bob", ""]);
+
+    // So it does where the chat ended and was started again.
+    bob.leave_conversation(&chat).unwrap();
+    settle(&[&alice, &bob]);
+    let again = alice.start_direct_chat("bob").unwrap();
+    assert_ne!(again, chat);
+    settle(&[&alice, &bob]);
+    check(&again, ["bob", "alice"], ["bob", ""]);
+    alice.vote(&again, &hers, &[0]).unwrap();
+    bob.vote(&again, &his, &[]).unwrap();
+    settle(&[&alice, &bob]);
+    check(&again, ["bob alice", ""], ["", ""]);
+    alice.close_poll(&again, &hers).unwrap();
+    settle(&[&alice, &bob]);
+    bob.vote(&again, &hers, &[1]).unwrap_err();
 }
 
 #[test]
@@ -1978,7 +2042,9 @@ fn vanish_mode_messages_go_once_seen() {
     assert!(notices(&bob, &chat).contains(&"alice turned on vanish mode".to_string()));
 
     alice.set_link_previews(true).unwrap();
-    alice.send_with_preview(&chat, "gone soon youtu.be/abc", None, false, preview_of(VIDEO, "A film")).unwrap();
+    alice
+        .send_with_preview(&chat, "gone soon youtu.be/abc", &SendOptions::default(), preview_of(VIDEO, "A film"))
+        .unwrap();
     settle(&[&alice, &bob]);
     let seen = bob.messages(&chat, 50).unwrap().into_iter().find(|m| m.text == "gone soon youtu.be/abc").unwrap();
     assert!(seen.vanish);
@@ -2665,7 +2731,7 @@ fn a_links_preview_comes_from_its_sender() {
 
     // Off: nothing is read, and nothing goes along or shows.
     assert!(alice.read_link(VIDEO).is_err());
-    alice.send_with_preview(&chat, "one youtu.be/abc", None, false, preview_of(VIDEO, "Off")).unwrap();
+    alice.send_with_preview(&chat, "one youtu.be/abc", &SendOptions::default(), preview_of(VIDEO, "Off")).unwrap();
     settle(&[&alice, &bob]);
     assert_eq!(preview_with(&alice, &chat, "one youtu.be/abc"), None);
     bob.set_link_previews(true).unwrap();
@@ -2675,7 +2741,7 @@ fn a_links_preview_comes_from_its_sender() {
 
     // On: what alice's device read goes along, picture and all.
     alice.set_link_previews(true).unwrap();
-    alice.send_with_preview(&chat, "two youtu.be/abc", None, false, preview_of(VIDEO, "A film")).unwrap();
+    alice.send_with_preview(&chat, "two youtu.be/abc", &SendOptions::default(), preview_of(VIDEO, "A film")).unwrap();
     settle(&[&alice, &bob]);
     for client in [&alice, &bob] {
         let card = preview_with(client, &chat, "two youtu.be/abc").unwrap();
@@ -2691,8 +2757,8 @@ fn a_links_preview_comes_from_its_sender() {
 
     // A preview for something that isn't in the text stays behind.
     let elsewhere = preview_of("https://evil.com/", "Your bank");
-    alice.send_with_preview(&chat, "three youtu.be/abc", None, false, elsewhere).unwrap();
-    alice.send_with_preview(&chat, "no link at all", None, false, preview_of(VIDEO, "A film")).unwrap();
+    alice.send_with_preview(&chat, "three youtu.be/abc", &SendOptions::default(), elsewhere).unwrap();
+    alice.send_with_preview(&chat, "no link at all", &SendOptions::default(), preview_of(VIDEO, "A film")).unwrap();
     settle(&[&alice, &bob]);
     assert!(!preview_with(&bob, &chat, "three youtu.be/abc").unwrap().from_page);
     assert_eq!(preview_with(&bob, &chat, "no link at all"), None);
@@ -2759,11 +2825,18 @@ fn a_links_preview_goes_where_its_message_goes() {
     let chat = alice.start_direct_chat("bob").unwrap();
     let group = bob.create_group("All", &["alice".into(), "carol".into()], "").unwrap();
     settle(&[&alice, &bob, &carol]);
-    let send = |text: &str| alice.send_with_preview(&chat, text, None, false, preview_of(VIDEO, "A film")).unwrap();
+    let send = |text: &str| {
+        alice.send_with_preview(&chat, text, &SendOptions::default(), preview_of(VIDEO, "A film")).unwrap()
+    };
     let sent = send("look youtu.be/abc");
     let edited = send("wait youtu.be/abc");
     let deleted = send("oops youtu.be/abc");
-    let thread = alice.send_with_preview(&chat, "same youtu.be/abc", Some(&sent), true, preview_of(VIDEO, "A film"));
+    let thread = alice.send_with_preview(
+        &chat,
+        "same youtu.be/abc",
+        &SendOptions::in_thread(&sent),
+        preview_of(VIDEO, "A film"),
+    );
     settle(&[&alice, &bob, &carol]);
 
     // In a thread, forwarded, and on a device linked later.

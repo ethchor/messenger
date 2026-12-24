@@ -19,7 +19,7 @@ use axum::{
 };
 use messenger_core::{
     AttachmentKind, BlockKind, Client, Error, GroupPicture, MessageView, NewAttachment, NewGroupPicture,
-    NotificationLevel, Profile, PushTarget, Status, TextBlock, TextRun, MUTED_FOREVER,
+    NotificationLevel, Profile, PushTarget, SendOptions, Status, TextBlock, TextRun, MUTED_FOREVER,
 };
 use messenger_protocol::{api::PostMessage, v1::Profile as ProfileMessage};
 use prost::Message as _;
@@ -36,6 +36,8 @@ struct Relay {
     /// The server is one from before mentions: it takes 100 wake tokens,
     /// and doesn't say so.
     old: Arc<AtomicBool>,
+    /// Nobody gets through.
+    down: Arc<AtomicBool>,
     /// The wake tokens of each post that wakes someone.
     wakes: Arc<Mutex<Vec<Vec<Vec<u8>>>>>,
 }
@@ -46,6 +48,9 @@ impl Relay {
             let json = "application/json";
             Response::builder().status(status).header("content-type", json).body(Body::from(body)).unwrap()
         };
+        if relay.down.load(Ordering::Relaxed) {
+            return answer(StatusCode::BAD_GATEWAY, Vec::new());
+        }
         let old = relay.old.load(Ordering::Relaxed);
         let (parts, body) = request.into_parts();
         let body = to_bytes(body, usize::MAX).await.unwrap().to_vec();
@@ -109,6 +114,7 @@ impl Net {
             server: format!("http://{}", listener.local_addr().unwrap()),
             http: ureq::Agent::config_builder().http_status_as_error(false).build().into(),
             old: Default::default(),
+            down: Default::default(),
             wakes: Default::default(),
         };
         runtime.spawn(messenger_server::serve(listener, config, std::future::pending()));
@@ -348,6 +354,427 @@ fn text_can_have_bold_words_lists_and_code() {
         let looks: Vec<(String, bool)> = pieces(message).into_iter().map(|r| (r.text, r.strike)).collect();
         assert_eq!(looks, [("Today".to_string(), true), (" tomorrow".to_string(), false)]);
     }
+}
+
+/// A poll as `client` sees it: who chose each answer, with a star if they
+/// did themselves, and how many people voted.
+fn poll(client: &Client, group: &str, id: &str) -> String {
+    let poll = message(client, group, id).poll.expect("a poll");
+    let answers = poll.options.iter().map(|o| {
+        let mine = if o.mine { "*" } else { "" };
+        format!("{}{mine}: {}", o.text, o.voters.join(" "))
+    });
+    let closed = if poll.closed { ", closed" } else { "" };
+    format!("{} ({}{closed})", answers.collect::<Vec<_>>().join(", "), poll.voters)
+}
+
+fn refused<T: std::fmt::Debug>(result: messenger_core::Result<T>) -> String {
+    match result {
+        Err(Error::InvalidInput(why)) => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn answers(all: &[&str]) -> Vec<String> {
+    all.iter().map(|a| a.to_string()).collect()
+}
+
+#[test]
+fn a_poll_goes_by_everyones_latest_vote() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let mac = net.link(&bob, "bob-mac", true);
+    let everyone = [&alice, &bob, &mac, &carol];
+    settle(&everyone);
+    read(&everyone, &group);
+    let send = |answers: &[String], multiple: bool| {
+        alice.send_poll(&group, "Where do we *eat*, @bob?", answers, multiple, &SendOptions::default())
+    };
+    let places = answers(&["Pizza", "Sushi", "Soup"]);
+    let id = send(&places, false).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        let message = message(client, &group, &id);
+        let poll = message.poll.unwrap();
+        assert_eq!((poll.question.as_str(), poll.multiple, poll.closed), ("Where do we *eat*, @bob?", false, false));
+        // What an app without polls shows, as a list.
+        assert_eq!(message.text, "📊 Where do we *eat*, @bob?\n1. Pizza\n2. Sushi\n3. Soup");
+        assert_eq!(message.blocks.iter().map(|b| b.marker.as_str()).collect::<Vec<_>>(), ["", "1.", "2.", "3."]);
+        // What it asks looks as it would in any message.
+        assert_eq!(poll.question_blocks.len(), 1);
+        let drawn: Vec<_> =
+            poll.question_blocks[0].runs.iter().map(|r| (r.text.as_str(), r.bold, r.mention.is_some())).collect();
+        assert_eq!(
+            drawn,
+            [
+                ("Where do we ", false, false),
+                ("eat", true, false),
+                (", ", false, false),
+                ("@bob", false, true),
+                ("?", false, false)
+            ]
+        );
+        let last = client.conversation(&group).unwrap().last_message;
+        assert_eq!(last.as_deref(), Some("📊 Where do we eat, @bob?"));
+    }
+    assert_eq!(notified(&carol), ["📊 Where do we eat, @bob?"]);
+    assert_eq!((counts(&bob, &group), counts(&carol, &group)), ((1, 1, 1), (1, 0, 1)));
+    let answer = carol.send_text(&group, "Good question", Some(&id)).unwrap();
+    settle(&everyone);
+    assert_eq!(message(&bob, &group, &answer).reply_to.unwrap().text, "📊 Where do we eat, @bob?");
+    read(&everyone, &group);
+
+    // Two people vote. That wakes nobody and is no news in the list.
+    let other = alice.create_group("Lunch", &["bob".into(), "carol".into()], "").unwrap();
+    settle(&everyone);
+    read(&everyone, &other);
+    net.woken();
+    bob.vote(&group, &id, &[0]).unwrap();
+    assert_eq!(poll(&bob, &group, &id), "Pizza*: bob, Sushi: , Soup:  (1)");
+    settle(&everyone);
+    carol.vote(&group, &id, &[1]).unwrap();
+    settle(&everyone);
+    assert_eq!(net.woken(), [[""; 0]; 0]);
+    assert_eq!(poll(&alice, &group, &id), "Pizza: bob, Sushi: carol, Soup:  (2)");
+    assert_eq!(poll(&mac, &group, &id), "Pizza*: bob, Sushi: carol, Soup:  (2)");
+    assert_eq!(poll(&carol, &group, &id), "Pizza: bob, Sushi*: carol, Soup:  (2)");
+    for client in everyone {
+        assert_eq!(counts(client, &group), (0, 0, 0));
+        assert!(notified(client).is_empty());
+        assert_eq!(client.conversations().unwrap()[0].id, other);
+    }
+
+    // Bob changes his mind on his Mac, and carol takes hers back.
+    mac.vote(&group, &id, &[1]).unwrap();
+    settle(&everyone);
+    assert_eq!(poll(&alice, &group, &id), "Pizza: , Sushi: carol bob, Soup:  (2)");
+    assert_eq!(poll(&bob, &group, &id), "Pizza: , Sushi*: carol bob, Soup:  (2)");
+    carol.vote(&group, &id, &[]).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        assert!(poll(client, &group, &id).ends_with(": bob, Soup:  (1)"));
+    }
+
+    // What can't be.
+    assert!(refused(bob.vote(&group, &id, &[0, 1])).contains("aren't answers"));
+    assert!(refused(bob.vote(&group, &id, &[3])).contains("aren't answers"));
+    assert!(refused(bob.vote(&group, &answer, &[0])).contains("isn't a poll"));
+    assert!(refused(bob.close_poll(&group, &id)).contains("whoever made"));
+    assert!(refused(alice.edit_message(&group, &id, "Sushi it is")).contains("can't be edited"));
+    assert!(refused(send(&answers(&["Pizza"]), false)).contains("2 to 10"));
+
+    // Bob votes again and carol for the first time, not knowing that alice
+    // has closed it: that doesn't count, on their own phones either.
+    alice.close_poll(&group, &id).unwrap();
+    bob.vote(&group, &id, &[2]).unwrap();
+    carol.vote(&group, &id, &[2]).unwrap();
+    assert_eq!(poll(&bob, &group, &id), "Pizza: , Sushi: , Soup*: bob (1)");
+    settle(&everyone);
+    assert_eq!(poll(&bob, &group, &id), "Pizza: , Sushi*: bob, Soup:  (1, closed)");
+    assert_eq!(poll(&mac, &group, &id), "Pizza: , Sushi*: bob, Soup:  (1, closed)");
+    assert_eq!(poll(&alice, &group, &id), "Pizza: , Sushi: bob, Soup:  (1, closed)");
+    assert_eq!(poll(&carol, &group, &id), "Pizza: , Sushi: bob, Soup:  (1, closed)");
+    assert!(refused(bob.vote(&group, &id, &[0])).contains("closed"));
+
+    // In another chat it's only text: nobody there was asked.
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.forward_message(&group, &id, std::slice::from_ref(&chat)).unwrap();
+    settle(&everyone);
+    let copy = bob.messages(&chat, 5).unwrap().pop().unwrap();
+    assert!(copy.poll.is_none() && copy.forwarded && copy.text.starts_with("📊 Where do we"), "{copy:?}");
+
+    // Deleted, it goes with every vote.
+    alice.delete_message(&group, &id).unwrap();
+    bob.vote(&group, &answer, &[]).unwrap_err();
+    settle(&everyone);
+    for (client, name) in [(&alice, "alice"), (&bob, "bob"), (&carol, "carol")] {
+        let message = message(client, &group, &id);
+        assert!(message.deleted && message.poll.is_none());
+        for table in ["polls", "votes"] {
+            let left = net.db(name).query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get::<_, i64>(0));
+            assert_eq!(left.unwrap(), 0, "{name}'s {table}");
+        }
+    }
+}
+
+#[test]
+fn a_vote_that_never_went_out_counts_nowhere() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    net.register("dave");
+    let options = answers(&["Sea", "Hills", "City"]);
+    let id = alice.send_poll(&group, "Where?", &options, false, &SendOptions::default()).unwrap();
+    settle(&everyone);
+    bob.vote(&group, &id, &[0]).unwrap();
+    settle(&everyone);
+    // Bob changes his mind without a connection, which shows at once.
+    net.relay.down.store(true, Ordering::Relaxed);
+    bob.vote(&group, &id, &[1]).unwrap();
+    assert_eq!(poll(&bob, &group, &id), "Sea: , Hills*: bob, City:  (1)");
+    net.relay.down.store(false, Ordering::Relaxed);
+    // By the time he has one, the group has moved on without him.
+    alice.add_members(&group, &["dave".into()]).unwrap();
+    settle(&[&alice, &carol]);
+    messenger_server::forget_messages_before(&net.server_db, now_ms() + 1000).unwrap();
+    settle(&everyone);
+    assert!(bob.conversation(&group).unwrap().fell_behind);
+    assert_eq!(poll(&bob, &group, &id), "Sea*: bob, Hills: , City:  (1)");
+    assert_eq!(poll(&alice, &group, &id), "Sea: bob, Hills: , City:  (1)");
+
+    // Back in it, his next vote is his latest, for him too.
+    carol.remove_member(&group, "bob").unwrap();
+    settle(&[&alice, &carol]);
+    carol.add_members(&group, &["bob".into()]).unwrap();
+    settle(&everyone);
+    bob.vote(&group, &id, &[2]).unwrap();
+    settle(&everyone);
+    assert_eq!(poll(&bob, &group, &id), "Sea: , Hills: , City*: bob (1)");
+    assert_eq!(poll(&alice, &group, &id), "Sea: , Hills: , City: bob (1)");
+}
+
+#[test]
+fn a_poll_can_take_more_than_one_answer_and_works_anywhere() {
+    let net = Net::new();
+    let ([alice, bob, carol], group) = net.group(["alice", "bob", "carol"]);
+    let everyone = [&alice, &bob, &carol];
+    // In a thread.
+    let root = alice.send_text(&group, "The party", None).unwrap();
+    settle(&everyone);
+    let days = answers(&["Friday", "Saturday", "Sunday"]);
+    let id = bob.send_poll(&group, "Which day?", &days, true, &SendOptions::in_thread(&root)).unwrap();
+    settle(&everyone);
+    alice.vote(&group, &id, &[2, 0, 2]).unwrap();
+    carol.vote(&group, &id, &[2]).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        let poll = message(client, &group, &id).poll.unwrap();
+        let chosen: Vec<usize> = poll.options.iter().map(|o| o.voters.len()).collect();
+        assert_eq!((chosen, poll.voters, poll.multiple), (vec![1, 0, 2], 2, true));
+        assert!(!client.messages(&group, 100).unwrap().iter().any(|m| m.id == id));
+    }
+    // A link in the question opens, and has no card beside the poll's.
+    bob.set_link_previews(true).unwrap();
+    let film = "Shall we watch youtu.be/abc?";
+    let film = alice.send_poll(&group, film, &answers(&["Yes", "No"]), false, &SendOptions::default()).unwrap();
+    settle(&everyone);
+    let film = message(&bob, &group, &film);
+    assert!(film.preview.is_none());
+    assert!(film.poll.unwrap().question_blocks[0].runs.iter().any(|run| run.link.is_some()));
+    // Votes of someone who has left still count; someone blocked can't vote.
+    carol.leave_conversation(&group).unwrap();
+    settle(&everyone);
+    bob.set_blocked("alice", true).unwrap();
+    alice.vote(&group, &id, &[1]).unwrap();
+    settle(&everyone);
+    assert_eq!(poll(&alice, &group, &id), "Friday: , Saturday*: alice, Sunday: carol (2)");
+    assert_eq!(poll(&bob, &group, &id), "Friday: alice, Saturday: , Sunday: alice carol (2)");
+
+    // In a 1:1 chat, and in vanish mode, where it goes with its votes.
+    let chat = alice.start_direct_chat("carol").unwrap();
+    settle(&everyone);
+    let kept = alice.send_poll(&chat, "Tea?", &answers(&["Yes", "No"]), false, &SendOptions::default()).unwrap();
+    settle(&everyone);
+    carol.vote(&chat, &kept, &[0]).unwrap();
+    alice.set_vanish_mode(&chat, true).unwrap();
+    settle(&everyone);
+    let gone = carol.send_poll(&chat, "Or cake?", &answers(&["Yes", "No"]), false, &SendOptions::default()).unwrap();
+    settle(&everyone);
+    alice.vote(&chat, &gone, &[0]).unwrap();
+    alice.mark_read(&chat).unwrap();
+    settle(&everyone);
+    assert_eq!(poll(&carol, &chat, &gone), "Yes: alice, No:  (1)");
+    for client in [&alice, &carol] {
+        client.close_conversation(&chat).unwrap();
+    }
+    settle(&everyone);
+    for (client, name) in [(&alice, "alice"), (&carol, "carol")] {
+        assert!(!client.messages(&chat, 100).unwrap().iter().any(|m| m.id == gone));
+        assert_eq!(message(client, &chat, &kept).poll.unwrap().voters, 1);
+        let votes = "SELECT COUNT(*) FROM votes WHERE target = ?1";
+        let left: i64 = net.db(name).query_row(votes, [hex::decode(&gone).unwrap()], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0, "{name}");
+    }
+}
+
+#[test]
+fn a_reply_in_a_thread_can_show_in_the_chat_too() {
+    let net = Net::new();
+    let ([alice, bob, carol, dave], group) = net.group(["alice", "bob", "carol", "dave"]);
+    let everyone = [&alice, &bob, &carol, &dave];
+    let root = alice.send_text(&group, "The lights flicker", None).unwrap();
+    settle(&everyone);
+    bob.reply_in_thread(&group, &root, "Since when?").unwrap();
+    settle(&everyone);
+    read(&everyone, &group);
+    for client in &everyone {
+        client.mark_thread_read(&group, &root).unwrap();
+    }
+    net.woken();
+
+    // Everyone gets it, not only those in the thread.
+    let both = SendOptions { also_in_chat: true, ..SendOptions::in_thread(&root) };
+    let id = bob.send(&group, "Fixed it. A loose bulb", &both).unwrap();
+    assert_eq!(net.woken(), [["alice", "carol", "dave"]]);
+    settle(&everyone);
+    for client in everyone {
+        let chat = client.messages(&group, 100).unwrap();
+        let thread = client.thread_messages(&group, &root, 100).unwrap();
+        for (place, messages) in [("chat", &chat), ("thread", &thread)] {
+            let last = messages.last().unwrap();
+            assert_eq!((&last.id, last.also_in_chat), (&id, true), "{place}");
+            assert_eq!(last.thread_root.as_deref(), Some(root.as_str()));
+        }
+        // It quotes what it answers where that isn't above it already.
+        assert_eq!(chat.last().unwrap().reply_to.as_ref().unwrap().text, "The lights flicker");
+        assert!(thread.last().unwrap().reply_to.is_none());
+        // The other reply stays in the thread, which has both.
+        assert_eq!(chat.iter().filter(|m| !m.system).count(), 2);
+        assert_eq!(message(client, &group, &root).thread.unwrap().reply_count, 2);
+        assert_eq!(client.conversation(&group).unwrap().last_message.as_deref(), Some("Fixed it. A loose bulb"));
+    }
+    assert_eq!(counts(&carol, &group), (1, 0, 1));
+    assert_eq!(counts(&alice, &group), (1, 1, 1), "it answers her");
+    let unread_in_thread = |client: &Client| message(client, &group, &root).thread.unwrap().unread_count;
+    // Read in either place is read in both, and seen.
+    assert_eq!((unread_in_thread(&carol), unread_in_thread(&dave)), (1, 1));
+    // The notification opens the chat, not the thread.
+    let shown = carol.take_notifications(10).unwrap();
+    assert_eq!(
+        shown.iter().map(|n| (n.text.as_str(), &n.thread_root)).collect::<Vec<_>>(),
+        [("Fixed it. A loose bulb", &None)]
+    );
+    carol.mark_read(&group).unwrap();
+    dave.mark_thread_read(&group, &root).unwrap();
+    settle(&everyone);
+    for client in [&carol, &dave] {
+        assert_eq!((counts(client, &group).0, unread_in_thread(client)), (0, 0));
+        assert!(notified(client).is_empty());
+    }
+    let mut seen = message(&bob, &group, &id).read_by;
+    seen.sort();
+    assert_eq!(seen, ["carol", "dave"]);
+    read(&everyone, &group);
+
+    // @everyone in it is everyone in the chat.
+    dave.set_notification_level(&group, FOR_US).unwrap();
+    bob.send(&group, "@everyone: thread", &SendOptions::in_thread(&root)).unwrap();
+    bob.send(&group, "@everyone: chat", &both).unwrap();
+    settle(&everyone);
+    assert_eq!(notified(&dave), ["@everyone: chat"]);
+    read(&everyone, &group);
+
+    // Changed, reacted to and deleted, it's so in both.
+    bob.edit_message(&group, &id, "Fixed").unwrap();
+    alice.react(&group, &id, Some("🎉")).unwrap();
+    settle(&everyone);
+    let in_both = |client: &Client| {
+        let find = |all: Vec<MessageView>| all.into_iter().find(|m| m.id == id).unwrap();
+        [find(client.messages(&group, 100).unwrap()), find(client.thread_messages(&group, &root, 100).unwrap())]
+    };
+    for message in in_both(&carol) {
+        assert_eq!((message.text.as_str(), message.reactions.len()), ("Fixed", 1));
+    }
+    bob.delete_message(&group, &id).unwrap();
+    settle(&everyone);
+    assert!(in_both(&carol).iter().all(|m| m.deleted));
+
+    // Files too. Without a thread there's nothing to show it in too.
+    let photo = NewAttachment {
+        path: a_photo(&net, "bulb.jpg", 5).0,
+        kind: AttachmentKind::Photo,
+        content_type: "image/jpeg".into(),
+        file_name: String::new(),
+        width: 4,
+        height: 4,
+        duration_ms: 0,
+        thumbnail: None,
+        waveform: Vec::new(),
+    };
+    let photo = bob.send_media(&group, "This one", vec![photo], &both).unwrap();
+    bob.send_pending().unwrap();
+    let plain = bob.send(&group, "Bye", &SendOptions { also_in_chat: true, ..Default::default() }).unwrap();
+    settle(&everyone);
+    for client in everyone {
+        let chat = client.messages(&group, 100).unwrap();
+        let [photo_there, plain_there] = [&photo, &plain].map(|id| chat.iter().find(|m| m.id == *id).unwrap());
+        assert!(photo_there.also_in_chat && photo_there.attachments.len() == 1);
+        assert!(!plain_there.also_in_chat && plain_there.thread_root.is_none());
+    }
+
+    // Writing one means having seen the chat, on our other devices too.
+    let mac = net.link(&bob, "bob-mac", true);
+    settle(&[&alice, &bob, &carol, &dave, &mac]);
+    alice.send_text(&group, "Thanks", None).unwrap();
+    settle(&[&alice, &bob, &mac]);
+    assert_eq!(counts(&bob, &group).0, 1);
+    mac.send(&group, "No trouble", &both).unwrap();
+    settle(&[&mac, &bob]);
+    assert_eq!(counts(&bob, &group).0, 0);
+    // A device linked with the earlier messages has both where they were.
+    for id in [&photo, &id] {
+        let found = mac.messages(&group, 100).unwrap().into_iter().find(|m| m.id == *id).unwrap();
+        assert!(found.also_in_chat && found.thread_root.as_deref() == Some(root.as_str()));
+    }
+}
+
+#[test]
+fn a_device_linked_later_knows_the_votes() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let id = alice.send_poll(&group, "Tea?", &answers(&["Yes", "No"]), false, &SendOptions::default()).unwrap();
+    settle(&everyone);
+    bob.vote(&group, &id, &[0]).unwrap();
+    settle(&everyone);
+    alice.vote(&group, &id, &[0]).unwrap();
+    settle(&everyone);
+    bob.vote(&group, &id, &[1]).unwrap();
+    settle(&everyone);
+    let mac = net.link(&bob, "bob-mac", true);
+    let everyone = [&alice, &bob, &mac];
+    settle(&everyone);
+    assert_eq!(poll(&mac, &group, &id), "Yes: alice, No*: bob (2)");
+    // Votes from before and after go together, whichever device they're from.
+    alice.vote(&group, &id, &[1]).unwrap();
+    settle(&everyone);
+    mac.vote(&group, &id, &[0]).unwrap();
+    settle(&everyone);
+    for (client, stands) in [(&alice, "Yes: bob, No*: alice (2)"), (&bob, "Yes*: bob, No: alice (2)")] {
+        assert_eq!(poll(client, &group, &id), stands);
+    }
+    assert_eq!(poll(&mac, &group, &id), "Yes*: bob, No: alice (2)");
+}
+
+/// A 1:1 chat that ends and starts again, or that both people started at
+/// once, carries on as one: so do the polls in it.
+#[test]
+fn votes_keep_their_order_when_a_chat_carries_on_in_another() {
+    let net = Net::new();
+    let [alice, bob] = ["alice", "bob"].map(|name| net.register(name));
+    let everyone = [&alice, &bob];
+    let first = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    let id = alice.send_poll(&first, "Tea?", &answers(&["Yes", "No"]), false, &SendOptions::default()).unwrap();
+    settle(&everyone);
+    bob.vote(&first, &id, &[0]).unwrap();
+    settle(&everyone);
+    bob.vote(&first, &id, &[1]).unwrap();
+    settle(&everyone);
+    bob.leave_conversation(&first).unwrap();
+    settle(&everyone);
+    let second = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    assert_ne!(first, second);
+    assert_eq!(poll(&alice, &second, &id), "Yes: , No: bob (1)");
+    // The new chat counts from nothing again, but it comes after.
+    bob.vote(&second, &id, &[0]).unwrap();
+    settle(&everyone);
+    assert_eq!(poll(&alice, &second, &id), "Yes: bob, No:  (1)");
+    assert_eq!(poll(&bob, &second, &id), "Yes*: bob, No:  (1)");
+    alice.close_poll(&second, &id).unwrap();
+    settle(&everyone);
+    assert_eq!(poll(&bob, &second, &id), "Yes*: bob, No:  (1, closed)");
 }
 
 #[test]
@@ -675,7 +1102,7 @@ fn captions_mention_and_forwarded_copies_dont() {
         thumbnail: None,
         waveform: Vec::new(),
     };
-    let id = alice.send_media(&group, "@bob, the plan", vec![file], None, false).unwrap();
+    let id = alice.send_media(&group, "@bob, the plan", vec![file], &SendOptions::default()).unwrap();
     alice.send_pending().unwrap();
     settle(&everyone);
     for client in everyone {

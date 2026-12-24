@@ -358,6 +358,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_clear_push_target(uint64_t p
 void uniffi_messenger_ffi_fn_method_messengerclient_close_conversation(uint64_t ptr, RustBuffer conversation_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_CLOSE_POLL
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_CLOSE_POLL
+void uniffi_messenger_ffi_fn_method_messengerclient_close_poll(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_CONFIRM_RECOVERY_KEY_SAVED
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_CONFIRM_RECOVERY_KEY_SAVED
 void uniffi_messenger_ffi_fn_method_messengerclient_confirm_recovery_key_saved(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -638,11 +643,6 @@ void uniffi_messenger_ffi_fn_method_messengerclient_remove_member(uint64_t ptr, 
 void uniffi_messenger_ffi_fn_method_messengerclient_rename_group(uint64_t ptr, RustBuffer conversation_id, RustBuffer title, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REPLY_IN_THREAD
-#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REPLY_IN_THREAD
-RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_reply_in_thread(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustBuffer text, RustBuffer preview, RustCallStatus *_Nonnull out_status
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REPORT
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REPORT
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_report(uint64_t ptr, RustBuffer username, RustBuffer reason, RustBuffer note, RustBuffer conversation_id, RustBuffer message_id, RustCallStatus *_Nonnull out_status
@@ -665,7 +665,7 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_safety_number(uint64_t
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEND_MEDIA
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEND_MEDIA
-RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_send_media(uint64_t ptr, RustBuffer conversation_id, RustBuffer caption, RustBuffer attachments, RustBuffer reply_to, int8_t in_thread, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_send_media(uint64_t ptr, RustBuffer conversation_id, RustBuffer caption, RustBuffer attachments, RustBuffer options, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEND_PENDING
@@ -673,9 +673,14 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_send_media(uint64_t pt
 void uniffi_messenger_ffi_fn_method_messengerclient_send_pending(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEND_POLL
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEND_POLL
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_send_poll(uint64_t ptr, RustBuffer conversation_id, RustBuffer question, RustBuffer answers, int8_t multiple, RustBuffer options, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEND_TEXT
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEND_TEXT
-RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_send_text(uint64_t ptr, RustBuffer conversation_id, RustBuffer text, RustBuffer reply_to, RustBuffer preview, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_send_text(uint64_t ptr, RustBuffer conversation_id, RustBuffer text, RustBuffer options, RustBuffer preview, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SERVER_INFO
@@ -863,6 +868,11 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_typing_users(uint64_t 
 uint32_t uniffi_messenger_ffi_fn_method_messengerclient_update_location(uint64_t ptr, RustBuffer fix, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_VOTE
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_VOTE
+void uniffi_messenger_ffi_fn_method_messengerclient_vote(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustBuffer choices, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_WIPE_THIS_DEVICE
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_WIPE_THIS_DEVICE
 void uniffi_messenger_ffi_fn_method_messengerclient_wipe_this_device(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -938,6 +948,12 @@ int64_t uniffi_messenger_ffi_fn_func_muted_forever(RustCallStatus *_Nonnull out_
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_NORMALIZE_INVITE
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_NORMALIZE_INVITE
 RustBuffer uniffi_messenger_ffi_fn_func_normalize_invite(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_POLL_LIMITS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_POLL_LIMITS
+RustBuffer uniffi_messenger_ffi_fn_func_poll_limits(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_REPORT_CHOICES
@@ -1284,6 +1300,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_normalize_invite(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_POLL_LIMITS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_POLL_LIMITS
+uint16_t uniffi_messenger_ffi_checksum_func_poll_limits(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_REPORT_CHOICES
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_REPORT_CHOICES
 uint16_t uniffi_messenger_ffi_checksum_func_report_choices(void
@@ -1407,6 +1429,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_clear_push_target(
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_CLOSE_CONVERSATION
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_CLOSE_CONVERSATION
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_close_conversation(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_CLOSE_POLL
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_CLOSE_POLL
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_close_poll(void
     
 );
 #endif
@@ -1746,12 +1774,6 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_rename_group(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REPLY_IN_THREAD
-#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REPLY_IN_THREAD
-uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread(void
-    
-);
-#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REPORT
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REPORT
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_report(void
@@ -1785,6 +1807,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_send_media(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SEND_PENDING
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SEND_PENDING
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_send_pending(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SEND_POLL
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SEND_POLL
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_send_poll(void
     
 );
 #endif
@@ -2013,6 +2041,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_typing_users(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_UPDATE_LOCATION
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_UPDATE_LOCATION
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_update_location(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_VOTE
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_VOTE
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_vote(void
     
 );
 #endif

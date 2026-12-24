@@ -42,6 +42,8 @@ message Content {
     // In the call's own group:
     CallDevice call_device = 28;
     Abilities abilities = 29;
+    // 30 to 39 are kept for calls. Teams (docs/TEAMS.md):
+    Vote vote = 40;
   }
 }
 
@@ -65,6 +67,10 @@ message Text {
   // Who the text mentions, in a group. The text itself says "@maya", which
   // is what clients without mentions show. At most 100.
   repeated Mention mentions = 7;
+  // A poll. The text is the poll written out, which is what clients without
+  // polls show. One that isn't well made, or that the text doesn't say, is
+  // ignored.
+  Poll poll = 8;
   // What a link in the text leads to, read by the sender's device if they
   // have previews on. Nobody else's contacts the site for it.
   LinkPreview preview = 9;
@@ -74,6 +80,28 @@ message Text {
     CLAUDE = 1;
   }
   Via via = 10;
+  // A reply in a thread that shows in the chat too. Clients that don't know
+  // this show it in its thread only.
+  bool also_in_chat = 11;
+}
+
+// A question with 2 to 10 answers to choose from.
+message Poll {
+  string question = 1;
+  repeated string options = 2;
+  // Everyone can choose more than one.
+  bool multiple = 3;
+}
+
+// A vote in a poll, in place of any its sender cast before. Votes count in
+// the order the server put them in.
+message Vote {
+  // The poll's message.
+  bytes target = 1;
+  // Places in its list of answers, from 0. None takes the vote back.
+  repeated uint32 choices = 2;
+  // The poll is closed: no vote after this counts. Only from whoever made it.
+  bool close = 3;
 }
 
 // What's behind a link: a title, a few words and a picture. Shown with the

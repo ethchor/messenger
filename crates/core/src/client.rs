@@ -21,7 +21,7 @@ use messenger_protocol::{
     invite::normalize_invite,
     normalize_username, padding,
     v1::{
-        content::Body, group_meta::Kind, receipt, text::Via, Content, Delete, Edit, GroupMeta, MemberIdentity,
+        content::Body, group_meta::Kind, receipt, text::Via, Content, Delete, Edit, GroupMeta, MemberIdentity, Poll,
         Reaction, Receipt, Text, Typing,
     },
     CONTENT_ID_LEN, MAX_TEXT_BYTES, RESERVED_USERNAMES,
@@ -40,6 +40,7 @@ use crate::{
     keys::{self, RecoveryKey, CIPHERSUITE},
     mentions,
     mls::{self as group_ops},
+    polls,
     previews::{self, NewPreview},
     provider::Provider,
     store::{self, conversation_kind, message_status, outbox_state, ConversationRow, NewMessage, OutboxRow},
@@ -1202,32 +1203,32 @@ impl Client {
 
     // ---- sending ----
 
-    /// Queues a text message and tries to send it. Returns the message id.
-    /// Offline sends stay queued and go out on the next successful sync.
-    /// Sends a message to the chat, maybe as a reply to `reply_to`. Returns
-    /// its id.
-    pub fn send_text(&self, conversation_id: &str, text: &str, reply_to: Option<&str>) -> Result<String> {
-        self.send_message(conversation_id, text, reply_to, false, false, None)
+    /// Queues a text message and tries to send it. Returns its id. Offline
+    /// it stays queued, and goes out on the next successful sync.
+    pub fn send(&self, conversation_id: &str, text: &str, how: &SendOptions<'_>) -> Result<String> {
+        self.send_with_preview(conversation_id, text, how, None)
     }
 
-    /// Sends a message as `send_text` does, or as `reply_in_thread` does if
-    /// it's `in_thread`, with a preview of a link in it. It goes without
-    /// one if the preview isn't right, or previews are off.
+    /// The same, with a preview of a link in it. It goes without one if the
+    /// preview isn't right, or previews are off.
     pub fn send_with_preview(
         &self,
         conversation_id: &str,
         text: &str,
-        reply_to: Option<&str>,
-        in_thread: bool,
+        how: &SendOptions<'_>,
         preview: Option<NewPreview>,
     ) -> Result<String> {
-        self.send_message(conversation_id, text, reply_to, in_thread, false, preview)
+        self.send_message(conversation_id, NewText { text, preview, ..NewText::default() }, how)
+    }
+
+    /// Sends a message to the chat, maybe as a reply to `reply_to`.
+    pub fn send_text(&self, conversation_id: &str, text: &str, reply_to: Option<&str>) -> Result<String> {
+        self.send(conversation_id, text, &SendOptions { reply_to, ..SendOptions::default() })
     }
 
     /// Replies in the thread under `message_id` (or the thread it's in).
-    /// Returns the reply's id.
     pub fn reply_in_thread(&self, conversation_id: &str, message_id: &str, text: &str) -> Result<String> {
-        self.send_message(conversation_id, text, Some(message_id), true, false, None)
+        self.send(conversation_id, text, &SendOptions::in_thread(message_id))
     }
 
     /// A forwarded copy of a text message, with the preview it had.
@@ -1237,17 +1238,15 @@ impl Client {
         text: &str,
         preview: Option<NewPreview>,
     ) -> Result<String> {
-        self.send_message(conversation_id, text, None, false, true, preview)
+        let copy = NewText { text, preview, forwarded: true, ..NewText::default() };
+        self.send_message(conversation_id, copy, &SendOptions::default())
     }
 
-    fn send_message(
+    pub(crate) fn send_message(
         &self,
         conversation_id: &str,
-        text: &str,
-        reply_to: Option<&str>,
-        in_thread: bool,
-        forwarded: bool,
-        preview: Option<NewPreview>,
+        NewText { text, poll, preview, forwarded }: NewText<'_>,
+        how: &SendOptions<'_>,
     ) -> Result<String> {
         let text = text.trim_end();
         if text.trim().is_empty() {
@@ -1256,14 +1255,15 @@ impl Client {
         if text.len() > MAX_TEXT_BYTES {
             return Err(Error::InvalidInput("message is too long".into()));
         }
-        let reply_to = reply_to.map(parse_id).transpose()?;
+        let reply_to = how.reply_to.map(parse_id).transpose()?;
         let id = self.chat_id(conversation_id)?;
         let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec();
         let sent_at_ms = store::now_ms() as u64;
         self.with_tx(|ctx| {
             let conv = active_conversation(ctx.conn, &id)?;
             crate::chats::check_can_send(ctx.conn, &conv)?;
-            let (reply_to, thread_root) = reply_target(ctx.conn, &conv.id, reply_to.clone(), in_thread)?;
+            let (reply_to, thread_root) = reply_target(ctx.conn, &conv.id, reply_to.clone(), how.in_thread)?;
+            let also_in_chat = thread_root.is_some() && how.also_in_chat;
             let vanish = store::is_vanish(ctx.conn, &conv.id)?;
             // A forwarded copy mentions nobody: it wasn't written for them.
             let found = if forwarded { Vec::new() } else { mentions::in_our_text(ctx, &conv, text)? };
@@ -1276,13 +1276,15 @@ impl Client {
                 body: Some(Body::Text(Text {
                     text: text.to_string(),
                     reply_to: reply_to.clone().unwrap_or_default(),
-                    in_thread,
+                    in_thread: thread_root.is_some(),
                     attachments: Vec::new(),
                     vanish,
                     forwarded,
                     mentions: mentions::to_proto(&found),
+                    poll: poll.clone(),
                     preview: preview.clone(),
                     via: via.into(),
+                    also_in_chat,
                 })),
             };
             if let Ok(mut typing) = self.typing.lock() {
@@ -1306,6 +1308,12 @@ impl Client {
                 },
             )?;
             mentions::keep(ctx.conn, &conv.id, &content_id, &found)?;
+            if let Some(poll) = &poll {
+                polls::keep(ctx.conn, &conv.id, &content_id, poll)?;
+            }
+            if also_in_chat {
+                store::show_in_chat(ctx.conn, &conv.id, &content_id)?;
+            }
             previews::keep(ctx.conn, &conv.id, &content_id, text, preview.as_ref())?;
             if via != Via::Nothing {
                 store::set_via(ctx.conn, &conv.id, &content_id, via.into())?;
@@ -1351,7 +1359,10 @@ impl Client {
         }
         let target = parse_id(message_id)?;
         let body = Body::Edit(Edit { target: target.clone(), text: text.to_string(), mentions: Vec::new() });
-        self.send_changed(conversation_id, body, |ctx, conv, body| {
+        self.send_changed(conversation_id, body, |ctx, conv, content| {
+            if polls::is_poll(ctx.conn, &conv.id, &target)? {
+                return Err(Error::InvalidInput("a poll can't be edited: people voted on what it says".into()));
+            }
             if !store::edit_message(ctx.conn, &conv.id, &target, &ctx.account.account_id, text)? {
                 return Err(Error::InvalidInput("you can only edit your own messages".into()));
             }
@@ -1362,7 +1373,7 @@ impl Client {
             };
             mentions::keep(ctx.conn, &conv.id, &target, &found)?;
             previews::edited(ctx.conn, &conv.id, &target, text)?;
-            if let Body::Edit(edit) = body {
+            if let Some(Body::Edit(edit)) = &mut content.body {
                 edit.mentions = mentions::to_proto(&found);
             }
             Ok(())
@@ -1395,20 +1406,20 @@ impl Client {
         self.send_changed(conversation_id, body, |ctx, conv, _| apply_locally(ctx, conv))
     }
 
-    /// [`Self::send_control`], for a body that's finished with what's in the
-    /// chat as it's sent.
-    fn send_changed(
+    /// [`Self::send_control`], for a content that's finished with what's in
+    /// the chat as it's sent.
+    pub(crate) fn send_changed(
         &self,
         conversation_id: &str,
-        mut body: Body,
-        apply_locally: impl FnOnce(&Ctx<'_>, &ConversationRow, &mut Body) -> Result<()>,
+        body: Body,
+        apply_locally: impl FnOnce(&Ctx<'_>, &ConversationRow, &mut Content) -> Result<()>,
     ) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
         let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec();
         self.with_tx(|ctx| {
             let conv = active_conversation(ctx.conn, &id)?;
-            apply_locally(ctx, &conv, &mut body)?;
-            let content = Content { id: content_id, sent_at_ms: store::now_ms() as u64, body: Some(body) };
+            let mut content = Content { id: content_id, sent_at_ms: store::now_ms() as u64, body: Some(body) };
+            apply_locally(ctx, &conv, &mut content)?;
             queue_content(ctx, &conv, &content, false)
         })?;
         self.flush_quietly();
@@ -1595,6 +1606,37 @@ fn wipe_database(conn: Connection, dir: &Path, db_key: Option<&[u8]>) -> Result<
         }
     }
     store::open_with_key(&dir.join(DB_FILE), db_key)
+}
+
+/// How a message is sent, besides what it says.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SendOptions<'a> {
+    /// The message it answers.
+    pub reply_to: Option<&'a str>,
+    /// In the thread under that message (or the one it's in) rather than in
+    /// the chat.
+    pub in_thread: bool,
+    /// From there it shows in the chat too.
+    pub also_in_chat: bool,
+}
+
+impl<'a> SendOptions<'a> {
+    /// A reply in the thread under a message.
+    pub fn in_thread(message_id: &'a str) -> Self {
+        Self { reply_to: Some(message_id), in_thread: true, also_in_chat: false }
+    }
+}
+
+/// What a new message says.
+#[derive(Default)]
+pub(crate) struct NewText<'a> {
+    pub text: &'a str,
+    /// The poll that `text` writes out.
+    pub poll: Option<Poll>,
+    /// Of a link in the text.
+    pub preview: Option<NewPreview>,
+    /// A copy of a message from another chat.
+    pub forwarded: bool,
 }
 
 /// A message's `(reply_to, thread_root)`.

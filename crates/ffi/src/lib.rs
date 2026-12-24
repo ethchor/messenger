@@ -812,6 +812,12 @@ pub struct MessageView {
     /// What its sender wrote it with, such as "Claude": shown as "with
     /// Claude" next to the time.
     pub via: Option<String>,
+    /// A poll: draw this instead of the text.
+    pub poll: Option<PollView>,
+    /// A reply in a thread: the thread's first message.
+    pub thread_root: Option<String>,
+    /// Such a reply that shows in the chat too.
+    pub also_in_chat: bool,
     /// What a link in the text leads to: a card, or a chip when nobody read
     /// the page. Only with link previews on.
     pub preview: Option<LinkPreview>,
@@ -927,6 +933,89 @@ pub struct NewPreview {
     /// A JPEG of at most `max_preview_picture()` bytes; a larger one is
     /// left out.
     pub picture: Option<Vec<u8>>,
+}
+
+/// A poll and how it stands.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PollView {
+    pub question: String,
+    /// How to draw the question, as a message's `blocks`.
+    pub question_blocks: Vec<TextBlock>,
+    pub options: Vec<PollOption>,
+    /// Everyone can choose more than one.
+    pub multiple: bool,
+    /// Whoever made it closed it: nobody can vote any more.
+    pub closed: bool,
+    /// How many people voted.
+    pub voters: u32,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PollOption {
+    pub text: String,
+    /// Who chose it, by username.
+    pub voters: Vec<String>,
+    /// We did.
+    pub mine: bool,
+}
+
+impl From<core::PollView> for PollView {
+    fn from(p: core::PollView) -> Self {
+        let option = |o: core::PollOption| PollOption { text: o.text, voters: o.voters, mine: o.mine };
+        Self {
+            question: p.question,
+            question_blocks: p.question_blocks.into_iter().map(Into::into).collect(),
+            options: p.options.into_iter().map(option).collect(),
+            multiple: p.multiple,
+            closed: p.closed,
+            voters: p.voters,
+        }
+    }
+}
+
+/// What a poll can be.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PollLimits {
+    pub min_options: u32,
+    pub max_options: u32,
+    /// The longest question and answer, in characters.
+    pub max_question: u32,
+    pub max_option: u32,
+}
+
+#[uniffi::export]
+pub fn poll_limits() -> PollLimits {
+    PollLimits {
+        min_options: core::MIN_POLL_OPTIONS as u32,
+        max_options: core::MAX_POLL_OPTIONS as u32,
+        max_question: core::MAX_POLL_QUESTION as u32,
+        max_option: core::MAX_POLL_OPTION as u32,
+    }
+}
+
+/// How a message is sent, besides what it says.
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct SendOptions {
+    /// The message it answers.
+    #[uniffi(default = None)]
+    pub reply_to: Option<String>,
+    /// In the thread under that message (or the one it's in) rather than in
+    /// the chat.
+    #[uniffi(default = false)]
+    pub in_thread: bool,
+    /// From there it shows in the chat too.
+    #[uniffi(default = false)]
+    pub also_in_chat: bool,
+}
+
+impl SendOptions {
+    fn as_core(&self) -> core::SendOptions<'_> {
+        core::SendOptions {
+            reply_to: self.reply_to.as_deref(),
+            in_thread: self.in_thread,
+            also_in_chat: self.also_in_chat,
+        }
+    }
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -1147,6 +1236,9 @@ impl From<core::MessageView> for MessageView {
             vanish: m.vanish,
             forwarded: m.forwarded,
             via: m.via,
+            poll: m.poll.map(Into::into),
+            thread_root: m.thread_root,
+            also_in_chat: m.also_in_chat,
             preview: m.preview.map(Into::into),
             thread: m.thread.map(|t| ThreadSummary {
                 reply_count: t.reply_count,
@@ -1714,43 +1806,50 @@ impl MessengerClient {
         Ok(self.inner.remove_member(&conversation_id, &username)?)
     }
 
-    /// Sends a message, maybe as a reply to `reply_to`, maybe with a preview
-    /// of a link in it.
+    /// Sends a message, maybe with a preview of a link in it. Returns its id.
     #[uniffi::method(default(preview = None))]
     pub fn send_text(
         &self,
         conversation_id: String,
         text: String,
-        reply_to: Option<String>,
+        options: SendOptions,
         preview: Option<NewPreview>,
     ) -> Result<String> {
         let preview = preview.map(Into::into);
-        Ok(self.inner.send_with_preview(&conversation_id, &text, reply_to.as_deref(), false, preview)?)
+        Ok(self.inner.send_with_preview(&conversation_id, &text, &options.as_core(), preview)?)
     }
 
-    /// Replies in the thread under `message_id` (or the thread it's in).
-    #[uniffi::method(default(preview = None))]
-    pub fn reply_in_thread(
+    /// Sends a poll with 2 to 10 answers. Returns its message's id.
+    pub fn send_poll(
         &self,
         conversation_id: String,
-        message_id: String,
-        text: String,
-        preview: Option<NewPreview>,
+        question: String,
+        answers: Vec<String>,
+        multiple: bool,
+        options: SendOptions,
     ) -> Result<String> {
-        let preview = preview.map(Into::into);
-        Ok(self.inner.send_with_preview(&conversation_id, &text, Some(&message_id), true, preview)?)
+        Ok(self.inner.send_poll(&conversation_id, &question, &answers, multiple, &options.as_core())?)
     }
 
-    /// Sends files with `caption` as their text, maybe as a reply to
-    /// `reply_to` or, with `in_thread`, in the thread under it. Returns at
-    /// once with the message's id; call `send_pending` to upload and send.
+    /// Votes in a poll, in place of any vote of ours before. `choices` are
+    /// places in its list of answers, from 0; none takes our vote back.
+    pub fn vote(&self, conversation_id: String, message_id: String, choices: Vec<u32>) -> Result<()> {
+        Ok(self.inner.vote(&conversation_id, &message_id, &choices)?)
+    }
+
+    /// Closes a poll of ours: votes after this don't count.
+    pub fn close_poll(&self, conversation_id: String, message_id: String) -> Result<()> {
+        Ok(self.inner.close_poll(&conversation_id, &message_id)?)
+    }
+
+    /// Sends files with `caption` as their text. Returns at once with the
+    /// message's id; call `send_pending` to upload and send.
     pub fn send_media(
         &self,
         conversation_id: String,
         caption: String,
         attachments: Vec<NewAttachment>,
-        reply_to: Option<String>,
-        in_thread: bool,
+        options: SendOptions,
     ) -> Result<String> {
         let attachments = attachments
             .into_iter()
@@ -1766,7 +1865,7 @@ impl MessengerClient {
                 waveform: a.waveform,
             })
             .collect();
-        Ok(self.inner.send_media(&conversation_id, &caption, attachments, reply_to.as_deref(), in_thread)?)
+        Ok(self.inner.send_media(&conversation_id, &caption, attachments, &options.as_core())?)
     }
 
     /// Uploads files waiting to go and sends their messages. Slow with big

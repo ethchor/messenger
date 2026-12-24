@@ -374,7 +374,8 @@ Every command explains itself with `--help`.
 | Devices | `link-code`, `link-wait` (on the new device), `approve`, `devices`, `remove-device`, `reset-identity` |
 | Chats | `chat`, `group`, `group-look`, `add`, `remove`, `leave`, `members`, `safety`, `check`, `list`, `show`, `thread`, `start-over` |
 | Chat actions | `pin`, `archive`, `mute`, `lock`, `unread`, `block`, `blocked`, `clear`, `delete-chat`, `vanish` |
-| Messages | `send` (with `--reply-to` or `--thread`), `send-file`, `download`, `react`, `edit`, `delete`, `forward`, `typing` |
+| Messages | `send` (with `--reply-to`, or `--thread` and maybe `--also-in-chat`), `send-file`, `download`, `react`, `edit`, `delete`, `forward`, `typing` |
+| Polls | `poll`, `vote`, `close-poll` |
 | Location | `share-location`, `stop-location`, `locate`, `locations` |
 | Notifications | `notify` (what a group notifies for), `keyword`, `keywords`, `push-info`, `push`, `push-off`, `notifications` |
 | Syncing | `sync`, `watch` |
