@@ -20,7 +20,8 @@ use clap::{Parser, Subcommand};
 use messenger_core::{
     is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
     ConversationSummary, GroupPicture, LaterMessage, LaterProblem, LinkDraft, LocationFix, MessageStatus, MessageView,
-    NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, PrivacySettings, PushTarget, SendOptions,
+    NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, PrivacySettings, PushTarget, Reminder, ReminderKind,
+    SavedMessage, SendOptions,
 };
 
 #[derive(Debug, Parser)]
@@ -233,6 +234,24 @@ enum Command {
     SendNow { message: String },
     /// Drop a waiting message.
     CancelLater { message: String },
+    /// Save a message for yourself, on all your devices.
+    Save {
+        conversation: String,
+        /// Id (or prefix) of the message.
+        message: String,
+        /// Be reminded of it after this long: 30m, 4h, 3d. `messenger watch`
+        /// says when it's time.
+        #[arg(long)]
+        remind_in: Option<String>,
+    },
+    /// List the messages you saved.
+    Saved {
+        /// Only in this chat, locked or not.
+        #[arg(long)]
+        chat: Option<String>,
+    },
+    /// Take a message off what you saved: its id (or a prefix).
+    Unsave { message: String },
     /// Show what you were writing in a chat, or keep `text` there for the next
     /// time (an empty one clears it).
     Draft {
@@ -741,6 +760,24 @@ fn main() -> Result<()> {
             client.sync(0).ok();
         }
         Command::CancelLater { message } => client.cancel_later(&resolve_later(&client, &message)?)?,
+        Command::Save { conversation, message, remind_in } => {
+            let id = resolve(&client, &conversation)?;
+            let message = resolve_message(&client, &id, &message)?;
+            let at_ms = remind_in.map(|span| from_now(&span)).transpose()?;
+            client.save_message(&id, &message, at_ms)?;
+        }
+        Command::Saved { chat } => {
+            client.sync(0).ok();
+            let chat = chat.map(|c| resolve(&client, &c)).transpose()?;
+            let saved = client.saved_messages(chat.as_deref())?;
+            if saved.is_empty() {
+                println!("Nothing is saved.");
+            }
+            for s in saved {
+                print_saved(&client, &s)?;
+            }
+        }
+        Command::Unsave { message } => client.unsave_message(&resolve_saved(&client, &message)?)?,
         Command::Draft { conversation, text, thread } => {
             let id = resolve(&client, &conversation)?;
             let thread = thread.map(|t| resolve_message(&client, &id, &t)).transpose()?;
@@ -1217,16 +1254,53 @@ fn print_later(client: &Client, m: &LaterMessage) -> Result<()> {
 
 /// Finds a waiting message by a prefix of its id, in locked chats too.
 fn resolve_later(client: &Client, query: &str) -> Result<String> {
-    let query = query.trim().to_lowercase();
-    let mut found = Vec::new();
+    let mut ids = Vec::new();
     for c in client.conversations()?.iter().filter(|c| c.later > 0) {
-        found.extend(client.later_messages(Some(&c.id))?.into_iter().map(|m| m.id).filter(|id| id.starts_with(&query)));
+        ids.extend(client.later_messages(Some(&c.id))?.into_iter().map(|m| m.id));
     }
-    match found.as_slice() {
-        [one] => Ok(one.clone()),
-        [] => bail!("no waiting message's id starts with {query:?} (try: messenger later)"),
-        _ => bail!("{query:?} matches several waiting messages; use more characters"),
+    the_one(ids, query, "waiting message", "later")
+}
+
+/// The same for a saved message.
+fn resolve_saved(client: &Client, query: &str) -> Result<String> {
+    let mut ids = Vec::new();
+    for c in client.conversations()? {
+        ids.extend(client.saved_messages(Some(&c.id))?.into_iter().map(|s| s.message.id));
     }
+    the_one(ids, query, "saved message", "saved")
+}
+
+fn the_one(ids: Vec<String>, query: &str, what: &str, command: &str) -> Result<String> {
+    let query = query.trim().to_lowercase();
+    let mut found = ids.into_iter().filter(|id| id.starts_with(&query));
+    match (found.next(), found.next()) {
+        (Some(one), None) => Ok(one),
+        (None, _) => bail!("no {what}'s id starts with {query:?} (try: messenger {command})"),
+        _ => bail!("{query:?} matches more than one {what}; use more characters"),
+    }
+}
+
+fn print_saved(client: &Client, s: &SavedMessage) -> Result<()> {
+    let chat = client.conversation(&s.conversation_id)?.title;
+    let when = match s.message.remind_at_ms {
+        None => format!("saved {}", ago(s.saved_at_ms)),
+        Some(at) if at <= now_ms() => format!("to remind you of, {}", ago(at)),
+        Some(at) => format!("to remind you of in {}", how_long(at - now_ms())),
+    };
+    println!("{chat}, {when}");
+    print_message(&s.message);
+    Ok(())
+}
+
+/// What `watch` says when it's time for something.
+fn print_reminder(r: &Reminder) {
+    let what = match (r.kind, r.locked) {
+        (ReminderKind::Saved, true) => "a message in a locked chat".into(),
+        (ReminderKind::Saved, false) => format!("[{}] {}: {}", r.title, r.sender_name, r.text),
+        (_, true) => "a message of yours didn't go out (messenger later)".into(),
+        (_, false) => format!("[{}] your message didn't go out (messenger later): {}", r.title, r.text),
+    };
+    println!("{}  ⏰ {what}", &r.message_id[..8]);
 }
 
 fn print_message(m: &MessageView) {
@@ -1357,8 +1431,9 @@ fn watch(client: &Client) -> Result<()> {
         }
     }
     eprintln!("Watching for messages (Ctrl-C to stop)…");
+    let mut wait_ms = 0;
     loop {
-        match client.sync(25_000) {
+        match client.sync(wait_ms) {
             Ok(report) => {
                 if report.unsent_media > 0 {
                     if let Err(e) = client.send_pending() {
@@ -1401,6 +1476,12 @@ fn watch(client: &Client) -> Result<()> {
                 std::thread::sleep(std::time::Duration::from_secs(5));
             }
         }
+        // These ring without a connection too.
+        let reminders = client.reminders_to_show(&[], true, 20)?;
+        reminders.show.iter().for_each(print_reminder);
+        // Back in time for the next one.
+        let next = reminders.next_at_ms.map_or(i64::MAX, |at| at - now_ms());
+        wait_ms = next.clamp(1, 25_000) as u32;
     }
 }
 

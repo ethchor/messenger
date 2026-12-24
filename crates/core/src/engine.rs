@@ -42,6 +42,7 @@ use crate::{
     polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
+    saved,
     store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::SyncReport,
     Error, Result,
@@ -1598,6 +1599,7 @@ fn apply_content(
         }
         Some(Body::Delete(delete)) if valid_target(&delete.target) => {
             if store::delete_message(ctx.conn, &conv.id, &delete.target, &sender.account_id)? {
+                saved::deleted(ctx, &conv.id, &delete.target)?;
                 // Their files go from this device too.
                 media::remove_files(&store::take_attachments(ctx.conn, &conv.id, &delete.target)?);
             }

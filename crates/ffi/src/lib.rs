@@ -830,6 +830,9 @@ pub struct MessageView {
     /// What a link in the text leads to: a card, or a chip when nobody read
     /// the page. Only with link previews on.
     pub preview: Option<LinkPreview>,
+    /// The person saved it, and when to remind them of it. Nobody else knows.
+    pub saved: bool,
+    pub remind_at_ms: Option<i64>,
 }
 
 /// Where a link goes, for its look and its icon.
@@ -1143,10 +1146,6 @@ pub struct LaterMessage {
     pub problem: Option<LaterProblem>,
     /// Whether it goes if the person says so now (`send_later_now`).
     pub can_send: bool,
-    /// When to notify that it's ready to go, on a device that can't wake up by
-    /// itself to send it: our others have had their turn by then. Take the
-    /// notification back once the message is off this list.
-    pub say_ready_at_ms: i64,
 }
 
 /// What keeps a message from going out at its time.
@@ -1185,7 +1184,88 @@ impl From<core::LaterMessage> for LaterMessage {
                 core::LaterProblem::Ended => LaterProblem::Ended,
             }),
             can_send: m.can_send,
-            say_ready_at_ms: m.say_ready_at_ms,
+        }
+    }
+}
+
+/// A message the person saved for themselves, on all their devices.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SavedMessage {
+    pub conversation_id: String,
+    /// Also says when to remind them of it, if at all.
+    pub message: MessageView,
+    pub saved_at_ms: i64,
+}
+
+/// What an app is to do about its reminders (`reminders_to_show`).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct ReminderChanges {
+    /// To show at their time, in place of the one with the same id if there
+    /// is one.
+    pub show: Vec<Reminder>,
+    /// To take back, shown or not: their ids.
+    pub withdraw: Vec<String>,
+    /// For a device that wakes up by itself: when to sync and ask again. Nil:
+    /// not until something changes.
+    pub next_at_ms: Option<i64>,
+}
+
+/// A notification to show at a time.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Reminder {
+    /// Starts with "reminder-", and stays the same for as long as it's about
+    /// this message at this time.
+    pub id: String,
+    pub kind: ReminderKind,
+    /// When to show it: at once if that has passed.
+    pub at_ms: i64,
+    pub conversation_id: String,
+    pub message_id: String,
+    /// Its chat is locked: only say that there's something. What follows is
+    /// empty then.
+    pub locked: bool,
+    /// The message is in the thread under this one: open it there.
+    pub thread_root: Option<String>,
+    /// The other person in a 1:1 chat, by the name they go by, or the group's
+    /// name.
+    pub title: String,
+    pub is_group: bool,
+    /// Who wrote the message, by the name they go by ("You" for us), unless
+    /// it's one of ours that waits.
+    pub sender_name: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ReminderKind {
+    /// Of a message the person saved.
+    Saved,
+    /// A message of theirs goes out once the app is opened: this device can't
+    /// wake up to send it, and none of their others has.
+    ReadyToSend,
+    /// A message of theirs didn't go out, and waits for them to see to it
+    /// (`later_messages` says why).
+    NotSent,
+}
+
+impl From<core::Reminder> for Reminder {
+    fn from(r: core::Reminder) -> Self {
+        Self {
+            id: r.id,
+            kind: match r.kind {
+                core::ReminderKind::Saved => ReminderKind::Saved,
+                core::ReminderKind::ReadyToSend => ReminderKind::ReadyToSend,
+                core::ReminderKind::NotSent => ReminderKind::NotSent,
+            },
+            at_ms: r.at_ms,
+            conversation_id: r.conversation_id,
+            message_id: r.message_id,
+            locked: r.locked,
+            thread_root: r.thread_root,
+            title: r.title,
+            is_group: r.is_group,
+            sender_name: r.sender_name,
+            text: r.text,
         }
     }
 }
@@ -1422,6 +1502,8 @@ impl From<core::MessageView> for MessageView {
             thread_root: m.thread_root,
             also_in_chat: m.also_in_chat,
             preview: m.preview.map(Into::into),
+            saved: m.saved,
+            remind_at_ms: m.remind_at_ms,
             thread: m.thread.map(|t| ThreadSummary {
                 reply_count: t.reply_count,
                 unread_count: t.unread_count,
@@ -2022,6 +2104,49 @@ impl MessengerClient {
     /// Drops a waiting message, on all our devices.
     pub fn cancel_later(&self, message_id: String) -> Result<()> {
         Ok(self.inner.cancel_later(&message_id)?)
+    }
+
+    /// Saves a message for the person alone, on all their devices, and reminds
+    /// them of it at `remind_at_ms`. For one that's saved already it changes
+    /// the reminder, or drops it with nil.
+    pub fn save_message(&self, conversation_id: String, message_id: String, remind_at_ms: Option<i64>) -> Result<()> {
+        Ok(self.inner.save_message(&conversation_id, &message_id, remind_at_ms)?)
+    }
+
+    /// Takes a message off what they saved: done with, and so is its reminder.
+    pub fn unsave_message(&self, message_id: String) -> Result<()> {
+        Ok(self.inner.unsave_message(&message_id)?)
+    }
+
+    /// What they saved, in one chat, or in all of them but the locked ones:
+    /// first those whose reminder has come, the latest on top, then the rest,
+    /// the last one saved on top.
+    pub fn saved_messages(&self, conversation_id: Option<String>) -> Result<Vec<SavedMessage>> {
+        let saved = self.inner.saved_messages(conversation_id.as_deref())?.into_iter();
+        Ok(saved
+            .map(|s| SavedMessage {
+                conversation_id: s.conversation_id,
+                message: s.message.into(),
+                saved_at_ms: s.saved_at_ms,
+            })
+            .collect())
+    }
+
+    /// Goes through this device's reminders, after each sync and after saving
+    /// a message or putting one off: `has` are the ids of those it's showing
+    /// or has given the system to show later. At most `limit` new ones come
+    /// back.
+    ///
+    /// `wakes_up` says that this device can wake up at a time by itself, as
+    /// Android can: it gets the ones to show now, and when to sync and ask
+    /// again. iPhones and Macs get those to come too, to give to the system.
+    pub fn reminders_to_show(&self, has: Vec<String>, wakes_up: bool, limit: u32) -> Result<ReminderChanges> {
+        let changes = self.inner.reminders_to_show(&has, wakes_up, limit)?;
+        Ok(ReminderChanges {
+            show: changes.show.into_iter().map(Into::into).collect(),
+            withdraw: changes.withdraw,
+            next_at_ms: changes.next_at_ms,
+        })
     }
 
     /// What was being written in a chat, or in the thread under `thread`, for

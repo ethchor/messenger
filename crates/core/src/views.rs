@@ -21,7 +21,7 @@ use crate::{
     polls::{self, PollView, Polls},
     previews::{self, LinkPreview},
     provider::Provider,
-    search,
+    saved, search,
     store::{self, conversation_kind, message_status},
     Error, Result,
 };
@@ -316,6 +316,10 @@ pub struct MessageView {
     /// What a link in the text leads to. Only with previews on, and never
     /// with files (see previews.rs).
     pub preview: Option<LinkPreview>,
+    /// We saved it, and when to remind us of it (see saved.rs). Nobody else
+    /// knows.
+    pub saved: bool,
+    pub remind_at_ms: Option<i64>,
 }
 
 impl MessageView {
@@ -1022,7 +1026,10 @@ impl<'a> MessageViews<'a> {
         };
         let text = if row.system { self.names.fill(&row.text) } else { row.text };
         let thread_root = row.thread_root.map(hex::encode);
+        let saved = saved::of(self.conn, self.conversation_id, &row.content_id).unwrap_or_default();
         MessageView {
+            saved: saved.is_some(),
+            remind_at_ms: saved.and_then(|note| note.remind_at),
             blocks,
             poll,
             also_in_chat: row.in_chat && thread_root.is_some(),

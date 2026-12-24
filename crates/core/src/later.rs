@@ -29,7 +29,9 @@ use crate::{
     links, mentions,
     mls::{self as group_ops},
     polls::{self, PollView},
-    previews, settings,
+    previews,
+    reminders::{self, Due, ReminderKind},
+    settings,
     store::{self, ConversationRow},
     sync,
     views::{quoted, ReplyPreview},
@@ -69,9 +71,6 @@ pub struct LaterMessage {
     pub problem: Option<LaterProblem>,
     /// Whether it goes if we say so now (`send_later_now`).
     pub can_send: bool,
-    /// When to say that it's ready to go, on a device that can't wake up by
-    /// itself to send it: once our others have had their turn.
-    pub say_ready_at_ms: i64,
 }
 
 /// What keeps a message from going out at its time.
@@ -180,6 +179,7 @@ fn put(ctx: &Ctx<'_>, chat: &[u8], id: &[u8], text: Text, at_ms: i64) -> Result<
         // Whoever changes one knows the safety number of now.
         peer_key: store::peer_key(ctx.conn, chat)?.unwrap_or_default(),
     };
+    reminders::since(ctx)?;
     settings::set(ctx, Kind::Later, id, &later.encode_to_vec())
 }
 
@@ -229,6 +229,33 @@ pub(crate) fn by_chat(conn: &Connection, now: i64) -> Result<HashMap<Vec<u8>, (u
     Ok(chats)
 }
 
+/// What to tell us about those that wait: when one couldn't go, or, on a
+/// device that can't wake up to send it, that it's ready once our others have
+/// had their turn.
+pub(crate) fn to_tell(ctx: &Ctx<'_>, caught_up_at: i64, wakes_up: bool) -> Result<Vec<Due>> {
+    if !any(ctx.conn)? {
+        return Ok(Vec::new());
+    }
+    let turns = our_devices(ctx)?.len().max(1) as i64 * TURN_MS;
+    let mut out = Vec::new();
+    for waiting in all(ctx.conn)? {
+        let (kind, at) = match waiting.problem(ctx.conn, caught_up_at)? {
+            // For an hour it could still have gone.
+            Some(LaterProblem::Late) => (ReminderKind::NotSent, waiting.at.saturating_add(TOO_LATE_MS)),
+            Some(_) => (ReminderKind::NotSent, waiting.at),
+            None if wakes_up => continue,
+            None => (ReminderKind::ReadyToSend, waiting.at.saturating_add(turns)),
+        };
+        out.push(Due { kind, at, chat: waiting.chat, message: waiting.id, waiting: Some(waiting.text) });
+    }
+    Ok(out)
+}
+
+/// When this device's turn to send one comes next.
+pub(crate) fn next_turn(ctx: &Ctx<'_>) -> Result<Option<i64>> {
+    Ok(if any(ctx.conn)? { due(ctx, i64::MAX)?.1 } else { None })
+}
+
 /// Our devices' ids, in an order that's the same on each of them. Empty when
 /// this is the only one.
 fn our_devices(ctx: &Ctx<'_>) -> Result<Vec<Vec<u8>>> {
@@ -259,7 +286,6 @@ impl Client {
         }
         let caught_up_at = self.caught_up_at();
         self.with_tx(|ctx| {
-            let others = our_devices(ctx)?.len().saturating_sub(1) as i64;
             let mut out = Vec::new();
             for waiting in all(ctx.conn)? {
                 let Some(conv) = store::conversation(ctx.conn, &waiting.chat)? else { continue };
@@ -293,7 +319,6 @@ impl Client {
                     text: text.text,
                     problem,
                     can_send: problem.is_none_or(LaterProblem::ours_to_say),
-                    say_ready_at_ms: at + others * TURN_MS,
                 });
             }
             Ok(out)
@@ -385,7 +410,7 @@ fn due(ctx: &Ctx<'_>, ahead: i64) -> Result<(Vec<Vec<u8>>, Option<i64>)> {
         if waiting.problem(ctx.conn, ctx.now)?.is_some() {
             continue;
         }
-        let at = waiting.at + our_turn(&devices, &waiting.device, ctx.account.device_id());
+        let at = waiting.at.saturating_add(our_turn(&devices, &waiting.device, ctx.account.device_id()));
         if at <= ctx.now {
             now.push(waiting.id);
         } else {

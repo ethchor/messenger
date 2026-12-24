@@ -45,6 +45,7 @@ use crate::{
     polls,
     previews::{self, NewPreview},
     provider::Provider,
+    saved,
     store::{self, conversation_kind, message_status, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::{AccountInfo, Invite, PrivacySettings, Registration},
     Error, Result,
@@ -108,6 +109,8 @@ pub(crate) mod meta_key {
     /// How many wake tokens the server takes with a post, and when we asked.
     pub const MAX_WAKE: &str = "max_wake";
     pub const MAX_WAKE_AT: &str = "max_wake_at";
+    /// Since when this device rings for reminders (reminders.rs).
+    pub const RINGS_SINCE: &str = "rings_since";
     /// We asked our other devices for the settings they share (settings.rs).
     pub const SETTINGS_ASKED: &str = "settings_asked";
     /// A connector's own: what it asked for and waits on, and its connection
@@ -1349,6 +1352,7 @@ impl Client {
             if !store::delete_message(ctx.conn, &conv.id, &target, &ctx.account.account_id)? {
                 return Err(Error::InvalidInput("you can only delete your own messages".into()));
             }
+            saved::deleted(ctx, &conv.id, &target)?;
             files = store::take_attachments(ctx.conn, &conv.id, &target)?;
             Ok(())
         })?;

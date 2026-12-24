@@ -200,6 +200,9 @@ message Setting {
     // A message of ours that waits for its time (see core's later.rs):
     // `item` is the id it'll have; `value` is a Later. Unset once it's gone.
     LATER = 8;
+    // A message we saved (see core's saved.rs): `item` is its id; `value` is a
+    // Saved.
+    SAVED = 9;
   }
   Kind kind = 1;
   bytes item = 2;
@@ -221,6 +224,15 @@ message Later {
   // In a 1:1 chat, the other person's account key at that moment. If they
   // have another one by then, it doesn't go by itself.
   bytes peer_key = 5;
+}
+
+// A message we saved for ourselves. What it says isn't here: each of our
+// devices looks at the message itself.
+message Saved {
+  bytes conversation_id = 1;
+  int64 saved_at_ms = 2;
+  // When to remind us of it; 0 for not at all.
+  int64 remind_at_ms = 3;
 }
 
 message ChatPrefs {

@@ -190,7 +190,14 @@ message Status {
   - Text, replies and polls can wait, up to a year, and 100 of them at a time. Files can't yet: the server keeps a file 30 days, so it would have to go up at the last moment. In a chat in vanish mode nothing waits. What waits in a locked chat shows only inside it.
 - **Send without a sound** (`Text.silent = 12`): no device is woken, and the ones that are awake don't notify. It still counts as unread, with the @ if it's for you. An app from before this notifies if it happens to be running.
 - Both are in the send button's menu.
-- **Saved messages** and **reminders** ("in 20 minutes", "tomorrow at 9", or a time) are a list of your own, synced over `DeviceSync`. Each device shows a reminder as a local notification, and marking it done on one marks it done on all. A saved message that's deleted or disappears leaves the list.
+- **Saved messages** are a list of your own, the same on all your devices. What passes between them is which message, in which chat and when to remind you, never what it says. So each device lists the ones it has, as they read now ([ARCHITECTURE.md](ARCHITECTURE.md#saved-messages-and-reminders)).
+  - One that's deleted or disappears leaves the list. Clearing a chat takes its messages off the list on that device only.
+  - Notices can't be saved, nor what's said in vanish mode. What's saved in a locked chat shows only inside it.
+  - 1,000 at most. Nobody else knows what you saved, Claude included.
+- **Reminders** ("in 20 minutes", "tomorrow at 9", or a time, up to a year ahead) are for saved messages. Each of your devices shows one once, as a notification of its own, with "Done" and "Later". Done on one is done on all: the message leaves the list, and the notification goes. Later gives it a new time.
+  - It shows in a muted chat too, and while notifications are paused: you picked the time. For a locked chat it says only that there's something.
+  - An iPhone's app can't wake up at a time, so the system is told ahead. One that sleeps may still show a reminder that was done on your Mac meanwhile, or the words from before an edit.
+  - In the same way a device says that a message you meant to send later is ready, or didn't go.
 
 ### Chat rules: admins, announcement channels, calls, timers
 
@@ -470,7 +477,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 | When | What happens |
 |---|---|
-| You have several devices | Each notifies, and reading on one clears the others. Levels, keywords, saved messages, reminders and messages to send later are the same on all of them; drafts aren't. If you're an admin, you are on all of them. A reminder rings on each until one marks it done. |
+| You have several devices | Each notifies, and reading on one clears the others. Levels, keywords, saved messages, reminders and messages to send later are the same on all of them; drafts aren't. If you're an admin, you are on all of them. A reminder rings once on each, until one marks it done. |
 | One of your devices has an older app | It carries on as before: "@maya" is plain text there, it notifies for everything, and it can't reset what the others set. The chats it's in can't have rules yet, and the rules screen names it. |
 | Someone else in the chat has an older app | Mentions, polls and formatting show there as text. They wake everyone they can, as today. The chat can have rules once they've updated. |
 | A device was away longer than the server keeps messages (30 days) | It has fallen behind in chats that changed meanwhile, as today. New: anyone in the group can bring it back in one step, whatever the rules, since it's the same person; an admin is still an admin. The rules, pins and description come with it. The messages in between are gone, unless someone hands over recent ones. |
@@ -512,6 +519,9 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 |---|---|
 | Two of you start a chat at the same moment, and the two are merged | Saved messages, reminders, drafts and messages to send later move along, as they do when a 1:1 chat starts again. The chat that stays takes the shorter of the two timers. |
 | Two of your devices send a waiting message at once, one of them without a connection | It's one message, with one id. Everyone keeps the copy that reached the server first, in the same place. |
+| A device was off when a reminder came | It shows it once it's back and has synced, unless it's done by then. |
+| You link a new device | It lists what you saved, as far as it has the messages, and rings only for what's still to come. |
+| You save one message on two devices at once, with different times | The later choice counts, as with every setting your devices share. |
 | You change a waiting message on one device while another sends it | It went as it was. |
 | A 1:1 chat is started again after a device fell behind | The new one starts with the old one's timer. |
 
@@ -587,6 +597,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | Polls | 2 to 10 options; votes show who cast them; the author closes them; no editing |
 | Sending later | from your own devices; an iPhone alone needs the app opened; text and polls, a year ahead at most; more than an hour late, it asks first |
 | Drafts | on the device they were written on |
+| Saved messages and reminders | 1,000 at most, a year ahead at most; once on each device; done takes it off the list; none for a to-do without a message |
 | Disappearing timer | off, 1 day, 1 week, 4 weeks or 90 days, from when a message arrives |
 | Invite links | approval on; a week unless set otherwise; no wake-ups |
 | Recent messages for someone new | none, or the last 25, 50 or 100, as the person adding them picks; open channels in a space give 50 |
@@ -620,7 +631,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 ## Building it, in order
 
-Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Of step 4 there's search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts, and sending later or without a sound, also without their screens: the command line can do all of it, and Claude can search.
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Step 4 is there too, without its screens: search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts and sending later or without a sound ([#70](https://github.com/ethchor/messenger/pull/70)), saved messages and reminders. The command line can do all of it, and Claude can search.
 
 | Step | What |
 |---|---|

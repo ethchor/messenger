@@ -53,7 +53,7 @@ Ten ideas were better than what we had, and moved in:
 | Seen by | [Teams](https://support.microsoft.com/en-us/teams/chat/use-read-receipts-for-messages-in-microsoft-teams): in groups of up to 20, and you can turn it off | **Have it**, any size, and you can turn it off | |
 | One list of what's for you | [Teams](https://support.microsoft.com/en-US/teams/platform/what-s-new-in-microsoft-teams): Activity and Catch up | **Now** (8) | |
 | Summaries of what you missed | [Slack](https://slack.com/intl/en-in/features/ai), on its paid plans | **Now**, through the Claude connector (step 1b) | It has to be your choice, chat by chat, since it sends messages to Anthropic. Nothing in the app does it by itself |
-| Saved messages, reminders | [Slack](https://slack.com/help/articles/55757634348435-Later-is-now-To-dos): to-dos since October 2026. [Zulip](https://zulip.com/help/schedule-a-reminder) | **Now** (4) | |
+| Saved messages, reminders | [Slack](https://slack.com/help/articles/55757634348435-Later-is-now-To-dos): to-dos since October 2026. [Zulip](https://zulip.com/help/schedule-a-reminder) | **Now** (4) | Ours are always about a message: a to-do without one isn't there |
 | Urgent messages, "please confirm" | [Mattermost](https://docs.mattermost.com/end-user-guide/collaborate/message-priority.html) | **No** | A poll with one choice, "Got it", shows who has seen it |
 
 ## Running a group

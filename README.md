@@ -376,6 +376,7 @@ Every command explains itself with `--help`.
 | Chat actions | `pin`, `archive`, `mute`, `lock`, `unread`, `block`, `blocked`, `clear`, `delete-chat`, `vanish` |
 | Messages | `send` (with `--reply-to`, or `--thread` and maybe `--also-in-chat`, `--silent`, `--in 2h`), `send-file`, `download`, `react`, `edit`, `delete`, `forward`, `typing`, `draft` |
 | Waiting messages | `later`, `change-later`, `send-now`, `cancel-later` |
+| Saved messages | `save` (with `--remind-in 3h`), `saved`, `unsave` |
 | Polls | `poll`, `vote`, `close-poll` |
 | Location | `share-location`, `stop-location`, `locate`, `locations` |
 | Notifications | `notify` (what a group notifies for), `keyword`, `keywords`, `push-info`, `push`, `push-off`, `notifications` |

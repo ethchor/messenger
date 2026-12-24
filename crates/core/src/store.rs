@@ -574,6 +574,14 @@ const MIGRATIONS: &[&str] = &[
         into_id         BLOB NOT NULL
     ) WITHOUT ROWID;
     "#,
+    // 26: reminders that rang on this device, or that its system was given
+    // (see reminders.rs).
+    r#"
+    CREATE TABLE reminded (
+        id              TEXT PRIMARY KEY,
+        words           BLOB NOT NULL          -- a hash of what it said
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -1294,7 +1302,8 @@ pub fn fell_behind_ids(conn: &Connection) -> Result<std::collections::HashSet<Ve
 /// person does in a chat: [`resolve_merged`] is.
 pub fn gone_on_as(conn: &Connection, id: &[u8]) -> Result<Vec<u8>> {
     let next: Option<Vec<u8>> = conn
-        .query_row("SELECT into_id FROM carried_on WHERE conversation_id = ?1", params![id], |r| r.get(0))
+        .prepare_cached("SELECT into_id FROM carried_on WHERE conversation_id = ?1")?
+        .query_row(params![id], |r| r.get(0))
         .optional()?;
     resolve_merged(conn, next.as_deref().unwrap_or(id))
 }
@@ -1305,7 +1314,8 @@ pub fn resolve_merged(conn: &Connection, id: &[u8]) -> Result<Vec<u8>> {
     let mut id = id.to_vec();
     for _ in 0..8 {
         let next: Option<Vec<u8>> = conn
-            .query_row("SELECT merged_into FROM conversations WHERE id = ?1", params![id], |r| r.get(0))
+            .prepare_cached("SELECT merged_into FROM conversations WHERE id = ?1")?
+            .query_row(params![id], |r| r.get(0))
             .optional()?
             .flatten();
         match next {

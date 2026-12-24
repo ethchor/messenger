@@ -175,6 +175,13 @@ Photos, videos, voice notes and other files travel outside MLS, as encrypted blo
 - **Drafts** (`drafts.rs`) stay on their device. The step that sends a message also clears the draft that said it, so an app that's stopped right then can't offer it again.
 - **Without a sound** is a mark in the message. Its post names nobody to wake, and a device that gets it doesn't notify.
 
+## Saved messages and reminders
+
+- **Saved** (`saved.rs`) is a setting our own devices share: which message, in which chat, and when to remind us. What it says isn't in there, so each device lists the ones whose message it has, as it reads now. One that's deleted leaves the list everywhere. Clearing a chat takes its messages off that device's list only, since the others still have them.
+- **Reminders** (`reminders.rs`) are worked out by each device for itself: of saved messages, and of messages of ours that wait and couldn't go. The apps have one call for all of it, `reminders_to_show`, made after each sync and each change. An app says which ones it has, on the screen or with the system, and hears which to add or replace, which to take back, and when to ask again.
+- **Not every device wakes up.** An Android phone does, at the time, and shows the notification then. An iPhone's app can't, so it gives the system what's to be shown ahead of time. The system shows that whatever happened since, unless the app has run and taken it back.
+- **Once on each device.** What rang there, or was given to the system, is noted with a hash of its words. So one that was swiped away doesn't come back, and one that's still to come is replaced when its message is edited. A device that was just linked doesn't ring for what was before its time.
+
 ## Search
 
 Messages are found on the device, through an index in the encrypted database: the words of each message and of its files' names, and what it has in it (a photo, video, voice note, file, link or poll). The server has no part in it.

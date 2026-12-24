@@ -273,7 +273,9 @@ fn queue_location(ctx: &Ctx<'_>, conv: &ConversationRow, location: Location) -> 
     store::set_outbox_latest_only(ctx.conn, row, store::latest_only::LOCATION)
 }
 
-fn display_title(conv: &ConversationRow, names: &Names) -> String {
+/// What a chat is called: the other person by the name they go by, or the
+/// group.
+pub(crate) fn display_title(conv: &ConversationRow, names: &Names) -> String {
     if conv.kind == conversation_kind::DIRECT {
         names.show(conv.peer_username.as_ref().unwrap_or(&conv.title)).to_string()
     } else {

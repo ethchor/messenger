@@ -857,6 +857,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_register(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_reminders_to_show(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_remove_connector(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_remove_device(
@@ -876,6 +878,10 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_reset_identity(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_safety_number(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_save_message(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_saved_messages(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_search(
     ): Int
@@ -964,6 +970,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_typing_users(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_unsave_message(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_update_location(
     ): Int
@@ -1151,6 +1159,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_register(`ptr`: Long,`username`: RustBuffer.ByValue,`invite`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_reminders_to_show(`ptr`: Long,`has`: RustBuffer.ByValue,`wakesUp`: Byte,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_connector(`ptr`: Long,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_remove_device(`ptr`: Long,`deviceId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1170,6 +1180,10 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_reset_identity(`ptr`: Long,`recoveryKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_safety_number(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_save_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`remindAtMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_saved_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_search(`ptr`: Long,`typed`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1259,6 +1273,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_typing_users(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_unsave_message(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_update_location(`ptr`: Long,`fix`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_messenger_ffi_fn_method_messengerclient_vote(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`choices`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1687,6 +1703,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_register() and 0xFFFF) != 49125) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_reminders_to_show() and 0xFFFF) != 3014) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_connector() and 0xFFFF) != 23724) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1715,6 +1734,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_safety_number() and 0xFFFF) != 33779) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_save_message() and 0xFFFF) != 27066) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_saved_messages() and 0xFFFF) != 13600) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_search() and 0xFFFF) != 60463) {
@@ -1847,6 +1872,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() and 0xFFFF) != 37456) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_unsave_message() and 0xFFFF) != 2597) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_update_location() and 0xFFFF) != 12751) {
@@ -2739,6 +2767,18 @@ public interface MessengerClientInterface {
     fun `register`(`username`: kotlin.String, `invite`: kotlin.String? = null): Registration
     
     /**
+     * Goes through this device's reminders, after each sync and after saving
+     * a message or putting one off: `has` are the ids of those it's showing
+     * or has given the system to show later. At most `limit` new ones come
+     * back.
+     *
+     * `wakes_up` says that this device can wake up at a time by itself, as
+     * Android can: it gets the ones to show now, and when to sync and ask
+     * again. iPhones and Macs get those to come too, to give to the system.
+     */
+    fun `remindersToShow`(`has`: List<kotlin.String>, `wakesUp`: kotlin.Boolean, `limit`: kotlin.UInt): ReminderChanges
+    
+    /**
      * Ends a connection. What it had is erased there once that computer is
      * online.
      */
@@ -2787,6 +2827,20 @@ public interface MessengerClientInterface {
     fun `resetIdentity`(`recoveryKey`: kotlin.String): AccountInfo
     
     fun `safetyNumber`(`conversationId`: kotlin.String): SafetyNumber
+    
+    /**
+     * Saves a message for the person alone, on all their devices, and reminds
+     * them of it at `remind_at_ms`. For one that's saved already it changes
+     * the reminder, or drops it with nil.
+     */
+    fun `saveMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `remindAtMs`: kotlin.Long?)
+    
+    /**
+     * What they saved, in one chat, or in all of them but the locked ones:
+     * first those whose reminder has come, the latest on top, then the rest,
+     * the last one saved on top.
+     */
+    fun `savedMessages`(`conversationId`: kotlin.String?): List<SavedMessage>
     
     /**
      * The messages that fit what's typed, the latest first: every word has
@@ -3034,6 +3088,11 @@ public interface MessengerClientInterface {
      * Who is typing in a conversation right now.
      */
     fun `typingUsers`(`conversationId`: kotlin.String): List<kotlin.String>
+    
+    /**
+     * Takes a message off what they saved: done with, and so is its reminder.
+     */
+    fun `unsaveMessage`(`messageId`: kotlin.String)
     
     /**
      * Sends a new position to every conversation we share in. Returns how
@@ -4523,6 +4582,33 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Goes through this device's reminders, after each sync and after saving
+     * a message or putting one off: `has` are the ids of those it's showing
+     * or has given the system to show later. At most `limit` new ones come
+     * back.
+     *
+     * `wakes_up` says that this device can wake up at a time by itself, as
+     * Android can: it gets the ones to show now, and when to sync and ask
+     * again. iPhones and Macs get those to come too, to give to the system.
+     */
+    @Throws(MessengerException::class)override fun `remindersToShow`(`has`: List<kotlin.String>, `wakesUp`: kotlin.Boolean, `limit`: kotlin.UInt): ReminderChanges {
+            return FfiConverterTypeReminderChanges.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_reminders_to_show(
+        it,
+        
+        FfiConverterSequenceString.lower(`has`),
+        FfiConverterBoolean.lower(`wakesUp`),
+        FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Ends a connection. What it had is erased there once that computer is
      * online.
      */
@@ -4693,6 +4779,47 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Saves a message for the person alone, on all their devices, and reminds
+     * them of it at `remind_at_ms`. For one that's saved already it changes
+     * the reminder, or drops it with nil.
+     */
+    @Throws(MessengerException::class)override fun `saveMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `remindAtMs`: kotlin.Long?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_save_message(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),
+        FfiConverterOptionalLong.lower(`remindAtMs`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * What they saved, in one chat, or in all of them but the locked ones:
+     * first those whose reminder has come, the latest on top, then the rest,
+     * the last one saved on top.
+     */
+    @Throws(MessengerException::class)override fun `savedMessages`(`conversationId`: kotlin.String?): List<SavedMessage> {
+            return FfiConverterSequenceTypeSavedMessage.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_saved_messages(
+        it,
+        
+        FfiConverterOptionalString.lower(`conversationId`),_status)
 }
     }
     )
@@ -5528,6 +5655,23 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Takes a message off what they saved: done with, and so is its reminder.
+     */
+    @Throws(MessengerException::class)override fun `unsaveMessage`(`messageId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_unsave_message(
+        it,
+        
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    
     
 
     
@@ -6577,13 +6721,6 @@ data class LaterMessage (
      * Whether it goes if the person says so now (`send_later_now`).
      */
     var `canSend`: kotlin.Boolean
-    , 
-    /**
-     * When to notify that it's ready to go, on a device that can't wake up by
-     * itself to send it: our others have had their turn by then. Take the
-     * notification back once the message is off this list.
-     */
-    var `sayReadyAtMs`: kotlin.Long
     
 ){
     
@@ -6612,7 +6749,6 @@ public object FfiConverterTypeLaterMessage: FfiConverterRustBuffer<LaterMessage>
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeLaterProblem.read(buf),
             FfiConverterBoolean.read(buf),
-            FfiConverterLong.read(buf),
         )
     }
 
@@ -6628,8 +6764,7 @@ public object FfiConverterTypeLaterMessage: FfiConverterRustBuffer<LaterMessage>
             FfiConverterBoolean.allocationSize(value.`alsoInChat`) +
             FfiConverterBoolean.allocationSize(value.`silent`) +
             FfiConverterOptionalTypeLaterProblem.allocationSize(value.`problem`) +
-            FfiConverterBoolean.allocationSize(value.`canSend`) +
-            FfiConverterLong.allocationSize(value.`sayReadyAtMs`)
+            FfiConverterBoolean.allocationSize(value.`canSend`)
     )
 
     override fun write(value: LaterMessage, buf: ByteBuffer) {
@@ -6645,7 +6780,6 @@ public object FfiConverterTypeLaterMessage: FfiConverterRustBuffer<LaterMessage>
             FfiConverterBoolean.write(value.`silent`, buf)
             FfiConverterOptionalTypeLaterProblem.write(value.`problem`, buf)
             FfiConverterBoolean.write(value.`canSend`, buf)
-            FfiConverterLong.write(value.`sayReadyAtMs`, buf)
     }
 }
 
@@ -7295,6 +7429,13 @@ data class MessageView (
      * the page. Only with link previews on.
      */
     var `preview`: LinkPreview?
+    , 
+    /**
+     * The person saved it, and when to remind them of it. Nobody else knows.
+     */
+    var `saved`: kotlin.Boolean
+    , 
+    var `remindAtMs`: kotlin.Long?
     
 ){
     
@@ -7334,6 +7475,8 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeLinkPreview.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
         )
     }
 
@@ -7360,7 +7503,9 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalTypePollView.allocationSize(value.`poll`) +
             FfiConverterOptionalString.allocationSize(value.`threadRoot`) +
             FfiConverterBoolean.allocationSize(value.`alsoInChat`) +
-            FfiConverterOptionalTypeLinkPreview.allocationSize(value.`preview`)
+            FfiConverterOptionalTypeLinkPreview.allocationSize(value.`preview`) +
+            FfiConverterBoolean.allocationSize(value.`saved`) +
+            FfiConverterOptionalLong.allocationSize(value.`remindAtMs`)
     )
 
     override fun write(value: MessageView, buf: ByteBuffer) {
@@ -7387,6 +7532,8 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalString.write(value.`threadRoot`, buf)
             FfiConverterBoolean.write(value.`alsoInChat`, buf)
             FfiConverterOptionalTypeLinkPreview.write(value.`preview`, buf)
+            FfiConverterBoolean.write(value.`saved`, buf)
+            FfiConverterOptionalLong.write(value.`remindAtMs`, buf)
     }
 }
 
@@ -8149,6 +8296,171 @@ public object FfiConverterTypeRegistration: FfiConverterRustBuffer<Registration>
 
 
 
+/**
+ * A notification to show at a time.
+ */
+data class Reminder (
+    /**
+     * Starts with "reminder-", and stays the same for as long as it's about
+     * this message at this time.
+     */
+    var `id`: kotlin.String
+    , 
+    var `kind`: ReminderKind
+    , 
+    /**
+     * When to show it: at once if that has passed.
+     */
+    var `atMs`: kotlin.Long
+    , 
+    var `conversationId`: kotlin.String
+    , 
+    var `messageId`: kotlin.String
+    , 
+    /**
+     * Its chat is locked: only say that there's something. What follows is
+     * empty then.
+     */
+    var `locked`: kotlin.Boolean
+    , 
+    /**
+     * The message is in the thread under this one: open it there.
+     */
+    var `threadRoot`: kotlin.String?
+    , 
+    /**
+     * The other person in a 1:1 chat, by the name they go by, or the group's
+     * name.
+     */
+    var `title`: kotlin.String
+    , 
+    var `isGroup`: kotlin.Boolean
+    , 
+    /**
+     * Who wrote the message, by the name they go by ("You" for us), unless
+     * it's one of ours that waits.
+     */
+    var `senderName`: kotlin.String
+    , 
+    var `text`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReminder: FfiConverterRustBuffer<Reminder> {
+    override fun read(buf: ByteBuffer): Reminder {
+        return Reminder(
+            FfiConverterString.read(buf),
+            FfiConverterTypeReminderKind.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Reminder) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterTypeReminderKind.allocationSize(value.`kind`) +
+            FfiConverterLong.allocationSize(value.`atMs`) +
+            FfiConverterString.allocationSize(value.`conversationId`) +
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterBoolean.allocationSize(value.`locked`) +
+            FfiConverterOptionalString.allocationSize(value.`threadRoot`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterBoolean.allocationSize(value.`isGroup`) +
+            FfiConverterString.allocationSize(value.`senderName`) +
+            FfiConverterString.allocationSize(value.`text`)
+    )
+
+    override fun write(value: Reminder, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterTypeReminderKind.write(value.`kind`, buf)
+            FfiConverterLong.write(value.`atMs`, buf)
+            FfiConverterString.write(value.`conversationId`, buf)
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterBoolean.write(value.`locked`, buf)
+            FfiConverterOptionalString.write(value.`threadRoot`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterBoolean.write(value.`isGroup`, buf)
+            FfiConverterString.write(value.`senderName`, buf)
+            FfiConverterString.write(value.`text`, buf)
+    }
+}
+
+
+
+/**
+ * What an app is to do about its reminders (`reminders_to_show`).
+ */
+data class ReminderChanges (
+    /**
+     * To show at their time, in place of the one with the same id if there
+     * is one.
+     */
+    var `show`: List<Reminder>
+    , 
+    /**
+     * To take back, shown or not: their ids.
+     */
+    var `withdraw`: List<kotlin.String>
+    , 
+    /**
+     * For a device that wakes up by itself: when to sync and ask again. Nil:
+     * not until something changes.
+     */
+    var `nextAtMs`: kotlin.Long?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReminderChanges: FfiConverterRustBuffer<ReminderChanges> {
+    override fun read(buf: ByteBuffer): ReminderChanges {
+        return ReminderChanges(
+            FfiConverterSequenceTypeReminder.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ReminderChanges) = (
+            FfiConverterSequenceTypeReminder.allocationSize(value.`show`) +
+            FfiConverterSequenceString.allocationSize(value.`withdraw`) +
+            FfiConverterOptionalLong.allocationSize(value.`nextAtMs`)
+    )
+
+    override fun write(value: ReminderChanges, buf: ByteBuffer) {
+            FfiConverterSequenceTypeReminder.write(value.`show`, buf)
+            FfiConverterSequenceString.write(value.`withdraw`, buf)
+            FfiConverterOptionalLong.write(value.`nextAtMs`, buf)
+    }
+}
+
+
+
 data class ReplyPreview (
     var `id`: kotlin.String
     , 
@@ -8266,6 +8578,55 @@ public object FfiConverterTypeSafetyNumber: FfiConverterRustBuffer<SafetyNumber>
     override fun write(value: SafetyNumber, buf: ByteBuffer) {
             FfiConverterString.write(value.`digits`, buf)
             FfiConverterString.write(value.`qrPayload`, buf)
+    }
+}
+
+
+
+/**
+ * A message the person saved for themselves, on all their devices.
+ */
+data class SavedMessage (
+    var `conversationId`: kotlin.String
+    , 
+    /**
+     * Also says when to remind them of it, if at all.
+     */
+    var `message`: MessageView
+    , 
+    var `savedAtMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSavedMessage: FfiConverterRustBuffer<SavedMessage> {
+    override fun read(buf: ByteBuffer): SavedMessage {
+        return SavedMessage(
+            FfiConverterString.read(buf),
+            FfiConverterTypeMessageView.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SavedMessage) = (
+            FfiConverterString.allocationSize(value.`conversationId`) +
+            FfiConverterTypeMessageView.allocationSize(value.`message`) +
+            FfiConverterLong.allocationSize(value.`savedAtMs`)
+    )
+
+    override fun write(value: SavedMessage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`conversationId`, buf)
+            FfiConverterTypeMessageView.write(value.`message`, buf)
+            FfiConverterLong.write(value.`savedAtMs`, buf)
     }
 }
 
@@ -10123,6 +10484,52 @@ public object FfiConverterTypePushTarget : FfiConverterRustBuffer<PushTarget>{
 
 
 
+
+enum class ReminderKind {
+    
+    /**
+     * Of a message the person saved.
+     */
+    SAVED,
+    /**
+     * A message of theirs goes out once the app is opened: this device can't
+     * wake up to send it, and none of their others has.
+     */
+    READY_TO_SEND,
+    /**
+     * A message of theirs didn't go out, and waits for them to see to it
+     * (`later_messages` says why).
+     */
+    NOT_SENT;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReminderKind: FfiConverterRustBuffer<ReminderKind> {
+    override fun read(buf: ByteBuffer) = try {
+        ReminderKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReminderKind) = 4UL
+
+    override fun write(value: ReminderKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 /**
  * Why someone is reported.
  */
@@ -11428,6 +11835,34 @@ public object FfiConverterSequenceTypeReactionSummary: FfiConverterRustBuffer<Li
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeReminder: FfiConverterRustBuffer<List<Reminder>> {
+    override fun read(buf: ByteBuffer): List<Reminder> {
+        val len = buf.getInt()
+        return List<Reminder>(len) {
+            FfiConverterTypeReminder.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Reminder>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeReminder.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Reminder>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeReminder.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer<List<ReportChoice>> {
     override fun read(buf: ByteBuffer): List<ReportChoice> {
         val len = buf.getInt()
@@ -11446,6 +11881,34 @@ public object FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeReportChoice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSavedMessage: FfiConverterRustBuffer<List<SavedMessage>> {
+    override fun read(buf: ByteBuffer): List<SavedMessage> {
+        val len = buf.getInt()
+        return List<SavedMessage>(len) {
+            FfiConverterTypeSavedMessage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SavedMessage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSavedMessage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SavedMessage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSavedMessage.write(it, buf)
         }
     }
 }

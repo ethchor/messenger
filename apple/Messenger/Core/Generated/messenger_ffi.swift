@@ -1033,6 +1033,18 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func register(username: String, invite: String?) throws  -> Registration
     
     /**
+     * Goes through this device's reminders, after each sync and after saving
+     * a message or putting one off: `has` are the ids of those it's showing
+     * or has given the system to show later. At most `limit` new ones come
+     * back.
+     *
+     * `wakes_up` says that this device can wake up at a time by itself, as
+     * Android can: it gets the ones to show now, and when to sync and ask
+     * again. iPhones and Macs get those to come too, to give to the system.
+     */
+    func remindersToShow(has: [String], wakesUp: Bool, limit: UInt32) throws  -> ReminderChanges
+    
+    /**
      * Ends a connection. What it had is erased there once that computer is
      * online.
      */
@@ -1081,6 +1093,20 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func resetIdentity(recoveryKey: String) throws  -> AccountInfo
     
     func safetyNumber(conversationId: String) throws  -> SafetyNumber
+    
+    /**
+     * Saves a message for the person alone, on all their devices, and reminds
+     * them of it at `remind_at_ms`. For one that's saved already it changes
+     * the reminder, or drops it with nil.
+     */
+    func saveMessage(conversationId: String, messageId: String, remindAtMs: Int64?) throws 
+    
+    /**
+     * What they saved, in one chat, or in all of them but the locked ones:
+     * first those whose reminder has come, the latest on top, then the rest,
+     * the last one saved on top.
+     */
+    func savedMessages(conversationId: String?) throws  -> [SavedMessage]
     
     /**
      * The messages that fit what's typed, the latest first: every word has
@@ -1328,6 +1354,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Who is typing in a conversation right now.
      */
     func typingUsers(conversationId: String) throws  -> [String]
+    
+    /**
+     * Takes a message off what they saved: done with, and so is its reminder.
+     */
+    func unsaveMessage(messageId: String) throws 
     
     /**
      * Sends a new position to every conversation we share in. Returns how
@@ -2386,6 +2417,28 @@ open func register(username: String, invite: String? = nil)throws  -> Registrati
 }
     
     /**
+     * Goes through this device's reminders, after each sync and after saving
+     * a message or putting one off: `has` are the ids of those it's showing
+     * or has given the system to show later. At most `limit` new ones come
+     * back.
+     *
+     * `wakes_up` says that this device can wake up at a time by itself, as
+     * Android can: it gets the ones to show now, and when to sync and ask
+     * again. iPhones and Macs get those to come too, to give to the system.
+     */
+open func remindersToShow(has: [String], wakesUp: Bool, limit: UInt32)throws  -> ReminderChanges  {
+    return try  FfiConverterTypeReminderChanges_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_reminders_to_show(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(has),
+        FfiConverterBool.lower(wakesUp),
+        FfiConverterUInt32.lower(limit),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Ends a connection. What it had is erased there once that computer is
      * online.
      */
@@ -2509,6 +2562,37 @@ open func safetyNumber(conversationId: String)throws  -> SafetyNumber  {
     uniffi_messenger_ffi_fn_method_messengerclient_safety_number(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Saves a message for the person alone, on all their devices, and reminds
+     * them of it at `remind_at_ms`. For one that's saved already it changes
+     * the reminder, or drops it with nil.
+     */
+open func saveMessage(conversationId: String, messageId: String, remindAtMs: Int64?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_save_message(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),
+        FfiConverterOptionInt64.lower(remindAtMs),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * What they saved, in one chat, or in all of them but the locked ones:
+     * first those whose reminder has come, the latest on top, then the rest,
+     * the last one saved on top.
+     */
+open func savedMessages(conversationId: String?)throws  -> [SavedMessage]  {
+    return try  FfiConverterSequenceTypeSavedMessage.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_saved_messages(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(conversationId),uniffiCallStatus
     )
 })
 }
@@ -3122,6 +3206,18 @@ open func typingUsers(conversationId: String)throws  -> [String]  {
         FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Takes a message off what they saved: done with, and so is its reminder.
+     */
+open func unsaveMessage(messageId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_unsave_message(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -4416,12 +4512,6 @@ public struct LaterMessage: Equatable, Hashable {
      * Whether it goes if the person says so now (`send_later_now`).
      */
     public var canSend: Bool
-    /**
-     * When to notify that it's ready to go, on a device that can't wake up by
-     * itself to send it: our others have had their turn by then. Take the
-     * notification back once the message is off this list.
-     */
-    public var sayReadyAtMs: Int64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4443,12 +4533,7 @@ public struct LaterMessage: Equatable, Hashable {
          */problem: LaterProblem?, 
         /**
          * Whether it goes if the person says so now (`send_later_now`).
-         */canSend: Bool, 
-        /**
-         * When to notify that it's ready to go, on a device that can't wake up by
-         * itself to send it: our others have had their turn by then. Take the
-         * notification back once the message is off this list.
-         */sayReadyAtMs: Int64) {
+         */canSend: Bool) {
         self.id = id
         self.conversationId = conversationId
         self.sendAtMs = sendAtMs
@@ -4461,7 +4546,6 @@ public struct LaterMessage: Equatable, Hashable {
         self.silent = silent
         self.problem = problem
         self.canSend = canSend
-        self.sayReadyAtMs = sayReadyAtMs
     }
 
     
@@ -4491,8 +4575,7 @@ public struct FfiConverterTypeLaterMessage: FfiConverterRustBuffer {
                 alsoInChat: FfiConverterBool.read(from: &buf), 
                 silent: FfiConverterBool.read(from: &buf), 
                 problem: FfiConverterOptionTypeLaterProblem.read(from: &buf), 
-                canSend: FfiConverterBool.read(from: &buf), 
-                sayReadyAtMs: FfiConverterInt64.read(from: &buf)
+                canSend: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4509,7 +4592,6 @@ public struct FfiConverterTypeLaterMessage: FfiConverterRustBuffer {
         FfiConverterBool.write(value.silent, into: &buf)
         FfiConverterOptionTypeLaterProblem.write(value.problem, into: &buf)
         FfiConverterBool.write(value.canSend, into: &buf)
-        FfiConverterInt64.write(value.sayReadyAtMs, into: &buf)
     }
 }
 
@@ -5318,6 +5400,11 @@ public struct MessageView: Equatable, Hashable {
      * the page. Only with link previews on.
      */
     public var preview: LinkPreview?
+    /**
+     * The person saved it, and when to remind them of it. Nobody else knows.
+     */
+    public var saved: Bool
+    public var remindAtMs: Int64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5363,7 +5450,10 @@ public struct MessageView: Equatable, Hashable {
         /**
          * What a link in the text leads to: a card, or a chip when nobody read
          * the page. Only with link previews on.
-         */preview: LinkPreview?) {
+         */preview: LinkPreview?, 
+        /**
+         * The person saved it, and when to remind them of it. Nobody else knows.
+         */saved: Bool, remindAtMs: Int64?) {
         self.id = id
         self.sender = sender
         self.outgoing = outgoing
@@ -5387,6 +5477,8 @@ public struct MessageView: Equatable, Hashable {
         self.threadRoot = threadRoot
         self.alsoInChat = alsoInChat
         self.preview = preview
+        self.saved = saved
+        self.remindAtMs = remindAtMs
     }
 
     
@@ -5427,7 +5519,9 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 poll: FfiConverterOptionTypePollView.read(from: &buf), 
                 threadRoot: FfiConverterOptionString.read(from: &buf), 
                 alsoInChat: FfiConverterBool.read(from: &buf), 
-                preview: FfiConverterOptionTypeLinkPreview.read(from: &buf)
+                preview: FfiConverterOptionTypeLinkPreview.read(from: &buf), 
+                saved: FfiConverterBool.read(from: &buf), 
+                remindAtMs: FfiConverterOptionInt64.read(from: &buf)
         )
     }
 
@@ -5455,6 +5549,8 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.threadRoot, into: &buf)
         FfiConverterBool.write(value.alsoInChat, into: &buf)
         FfiConverterOptionTypeLinkPreview.write(value.preview, into: &buf)
+        FfiConverterBool.write(value.saved, into: &buf)
+        FfiConverterOptionInt64.write(value.remindAtMs, into: &buf)
     }
 }
 
@@ -6475,6 +6571,226 @@ public func FfiConverterTypeRegistration_lower(_ value: Registration) -> RustBuf
 }
 
 
+/**
+ * A notification to show at a time.
+ */
+public struct Reminder: Equatable, Hashable {
+    /**
+     * Starts with "reminder-", and stays the same for as long as it's about
+     * this message at this time.
+     */
+    public var id: String
+    public var kind: ReminderKind
+    /**
+     * When to show it: at once if that has passed.
+     */
+    public var atMs: Int64
+    public var conversationId: String
+    public var messageId: String
+    /**
+     * Its chat is locked: only say that there's something. What follows is
+     * empty then.
+     */
+    public var locked: Bool
+    /**
+     * The message is in the thread under this one: open it there.
+     */
+    public var threadRoot: String?
+    /**
+     * The other person in a 1:1 chat, by the name they go by, or the group's
+     * name.
+     */
+    public var title: String
+    public var isGroup: Bool
+    /**
+     * Who wrote the message, by the name they go by ("You" for us), unless
+     * it's one of ours that waits.
+     */
+    public var senderName: String
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Starts with "reminder-", and stays the same for as long as it's about
+         * this message at this time.
+         */id: String, kind: ReminderKind, 
+        /**
+         * When to show it: at once if that has passed.
+         */atMs: Int64, conversationId: String, messageId: String, 
+        /**
+         * Its chat is locked: only say that there's something. What follows is
+         * empty then.
+         */locked: Bool, 
+        /**
+         * The message is in the thread under this one: open it there.
+         */threadRoot: String?, 
+        /**
+         * The other person in a 1:1 chat, by the name they go by, or the group's
+         * name.
+         */title: String, isGroup: Bool, 
+        /**
+         * Who wrote the message, by the name they go by ("You" for us), unless
+         * it's one of ours that waits.
+         */senderName: String, text: String) {
+        self.id = id
+        self.kind = kind
+        self.atMs = atMs
+        self.conversationId = conversationId
+        self.messageId = messageId
+        self.locked = locked
+        self.threadRoot = threadRoot
+        self.title = title
+        self.isGroup = isGroup
+        self.senderName = senderName
+        self.text = text
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Reminder: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReminder: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Reminder {
+        return
+            try Reminder(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeReminderKind.read(from: &buf), 
+                atMs: FfiConverterInt64.read(from: &buf), 
+                conversationId: FfiConverterString.read(from: &buf), 
+                messageId: FfiConverterString.read(from: &buf), 
+                locked: FfiConverterBool.read(from: &buf), 
+                threadRoot: FfiConverterOptionString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                isGroup: FfiConverterBool.read(from: &buf), 
+                senderName: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Reminder, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterTypeReminderKind.write(value.kind, into: &buf)
+        FfiConverterInt64.write(value.atMs, into: &buf)
+        FfiConverterString.write(value.conversationId, into: &buf)
+        FfiConverterString.write(value.messageId, into: &buf)
+        FfiConverterBool.write(value.locked, into: &buf)
+        FfiConverterOptionString.write(value.threadRoot, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterBool.write(value.isGroup, into: &buf)
+        FfiConverterString.write(value.senderName, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminder_lift(_ buf: RustBuffer) throws -> Reminder {
+    return try FfiConverterTypeReminder.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminder_lower(_ value: Reminder) -> RustBuffer {
+    return FfiConverterTypeReminder.lower(value)
+}
+
+
+/**
+ * What an app is to do about its reminders (`reminders_to_show`).
+ */
+public struct ReminderChanges: Equatable, Hashable {
+    /**
+     * To show at their time, in place of the one with the same id if there
+     * is one.
+     */
+    public var show: [Reminder]
+    /**
+     * To take back, shown or not: their ids.
+     */
+    public var withdraw: [String]
+    /**
+     * For a device that wakes up by itself: when to sync and ask again. Nil:
+     * not until something changes.
+     */
+    public var nextAtMs: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * To show at their time, in place of the one with the same id if there
+         * is one.
+         */show: [Reminder], 
+        /**
+         * To take back, shown or not: their ids.
+         */withdraw: [String], 
+        /**
+         * For a device that wakes up by itself: when to sync and ask again. Nil:
+         * not until something changes.
+         */nextAtMs: Int64?) {
+        self.show = show
+        self.withdraw = withdraw
+        self.nextAtMs = nextAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ReminderChanges: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReminderChanges: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReminderChanges {
+        return
+            try ReminderChanges(
+                show: FfiConverterSequenceTypeReminder.read(from: &buf), 
+                withdraw: FfiConverterSequenceString.read(from: &buf), 
+                nextAtMs: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReminderChanges, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeReminder.write(value.show, into: &buf)
+        FfiConverterSequenceString.write(value.withdraw, into: &buf)
+        FfiConverterOptionInt64.write(value.nextAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminderChanges_lift(_ buf: RustBuffer) throws -> ReminderChanges {
+    return try FfiConverterTypeReminderChanges.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminderChanges_lower(_ value: ReminderChanges) -> RustBuffer {
+    return FfiConverterTypeReminderChanges.lower(value)
+}
+
+
 public struct ReplyPreview: Equatable, Hashable {
     public var id: String
     public var sender: String
@@ -6641,6 +6957,73 @@ public func FfiConverterTypeSafetyNumber_lift(_ buf: RustBuffer) throws -> Safet
 #endif
 public func FfiConverterTypeSafetyNumber_lower(_ value: SafetyNumber) -> RustBuffer {
     return FfiConverterTypeSafetyNumber.lower(value)
+}
+
+
+/**
+ * A message the person saved for themselves, on all their devices.
+ */
+public struct SavedMessage: Equatable, Hashable {
+    public var conversationId: String
+    /**
+     * Also says when to remind them of it, if at all.
+     */
+    public var message: MessageView
+    public var savedAtMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(conversationId: String, 
+        /**
+         * Also says when to remind them of it, if at all.
+         */message: MessageView, savedAtMs: Int64) {
+        self.conversationId = conversationId
+        self.message = message
+        self.savedAtMs = savedAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SavedMessage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSavedMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SavedMessage {
+        return
+            try SavedMessage(
+                conversationId: FfiConverterString.read(from: &buf), 
+                message: FfiConverterTypeMessageView.read(from: &buf), 
+                savedAtMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SavedMessage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.conversationId, into: &buf)
+        FfiConverterTypeMessageView.write(value.message, into: &buf)
+        FfiConverterInt64.write(value.savedAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSavedMessage_lift(_ buf: RustBuffer) throws -> SavedMessage {
+    return try FfiConverterTypeSavedMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSavedMessage_lower(_ value: SavedMessage) -> RustBuffer {
+    return FfiConverterTypeSavedMessage.lower(value)
 }
 
 
@@ -9403,6 +9786,90 @@ public func FfiConverterTypePushTarget_lower(_ value: PushTarget) -> RustBuffer 
 
 
 
+
+public enum ReminderKind: Equatable, Hashable {
+    
+    /**
+     * Of a message the person saved.
+     */
+    case saved
+    /**
+     * A message of theirs goes out once the app is opened: this device can't
+     * wake up to send it, and none of their others has.
+     */
+    case readyToSend
+    /**
+     * A message of theirs didn't go out, and waits for them to see to it
+     * (`later_messages` says why).
+     */
+    case notSent
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ReminderKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReminderKind: FfiConverterRustBuffer {
+    typealias SwiftType = ReminderKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReminderKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .saved
+        
+        case 2: return .readyToSend
+        
+        case 3: return .notSent
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReminderKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .saved:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .readyToSend:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notSent:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminderKind_lift(_ buf: RustBuffer) throws -> ReminderKind {
+    return try FfiConverterTypeReminderKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReminderKind_lower(_ value: ReminderKind) -> RustBuffer {
+    return FfiConverterTypeReminderKind.lower(value)
+}
+
+
+
 /**
  * Why someone is reported.
  */
@@ -10617,6 +11084,31 @@ fileprivate struct FfiConverterSequenceTypeReactionSummary: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeReminder: FfiConverterRustBuffer {
+    typealias SwiftType = [Reminder]
+
+    public static func write(_ value: [Reminder], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeReminder.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Reminder] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Reminder]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeReminder.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer {
     typealias SwiftType = [ReportChoice]
 
@@ -10634,6 +11126,31 @@ fileprivate struct FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeReportChoice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSavedMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [SavedMessage]
+
+    public static func write(_ value: [SavedMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSavedMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SavedMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SavedMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSavedMessage.read(from: &buf))
         }
         return seq
     }
@@ -11205,6 +11722,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_register() != 49125) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_reminders_to_show() != 3014) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_remove_connector() != 23724) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -11233,6 +11753,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_safety_number() != 33779) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_save_message() != 27066) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_saved_messages() != 13600) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_search() != 60463) {
@@ -11365,6 +11891,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() != 37456) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_unsave_message() != 2597) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_update_location() != 12751) {
