@@ -162,7 +162,7 @@ private struct LinkAddress: View {
 }
 
 /// In the site's own app if it's here, or in the browser.
-@MainActor private func openOutside(_ url: URL) {
+@MainActor func openOutside(_ url: URL) {
     #if os(iOS)
     UIApplication.shared.open(url)
     #else

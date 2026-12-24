@@ -71,7 +71,8 @@ final class Calls {
     private(set) var elsewhere: [String: CallView] = [:]
 
     /// The server has what calls need: without it, there are no call buttons.
-    private(set) var offered = false
+    /// The model says so, which asks the server.
+    var offered = false
 
     /// The call changed, or went: for the window it shows in.
     @ObservationIgnored var onChange: (() -> Void)?
@@ -133,7 +134,6 @@ final class Calls {
                     Self.log.error("couldn't get ready for calls: \(error.userMessage)")
                 }
                 await refresh()
-                Task { offered = (try? await core.run { try client.serverInfo() })?.calls ?? false }
             }
         }
         await preparing?.value

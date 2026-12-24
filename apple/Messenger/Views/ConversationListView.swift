@@ -218,7 +218,13 @@ struct ConversationListView: View {
             }
             .onChange(of: model.composeRequest) { _, _ in sheet = .newChat }
             .chatConfirmation($confirm, model: model)
-            .sheet(item: $held) { ChatActionsSheet(conversation: $0.conversation) }
+            .sheet(item: $held) { held in
+                if held.reports {
+                    ReportSheet(target: ReportTarget(username: held.conversation.title))
+                } else {
+                    ChatActionsSheet(conversation: held.conversation)
+                }
+            }
             .toolbar {
                 #if os(macOS)
                 ToolbarItem(placement: .primaryAction) {

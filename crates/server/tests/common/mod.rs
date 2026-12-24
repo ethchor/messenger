@@ -46,6 +46,8 @@ pub async fn start_with(change: impl FnOnce(&mut messenger_server::Config)) -> S
         rate_limits: true,
         invite_only: false,
         calls: None,
+        operator: None,
+        reports_to: None,
     };
     change(&mut config);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -86,6 +88,11 @@ impl Server {
         request.send().await.unwrap()
     }
 
+    /// The database, for what an operator does beside the running server.
+    pub fn db(&self) -> std::path::PathBuf {
+        self._dir.path().join("server.db")
+    }
+
     pub async fn register(&self, username: &str, account_key: &SigningKey) -> Vec<u8> {
         let response = self.try_register(username, account_key).await;
         assert_eq!(response.status(), StatusCode::OK, "{}", response.text().await.unwrap());
@@ -93,7 +100,15 @@ impl Server {
     }
 
     pub async fn try_register(&self, username: &str, account_key: &SigningKey) -> reqwest::Response {
-        let recovery = key();
+        self.register_with(username, account_key, &key()).await
+    }
+
+    pub async fn register_with(
+        &self,
+        username: &str,
+        account_key: &SigningKey,
+        recovery: &SigningKey,
+    ) -> reqwest::Response {
         let intro_inbox = random::<32>();
         let timestamp = now_ms();
         let identity = account_key.verifying_key().to_bytes().to_vec();

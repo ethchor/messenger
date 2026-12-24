@@ -79,6 +79,8 @@ impl Net {
             rate_limits: false,
             invite_only: false,
             calls: Some(CallsConfig { url: livekit_url, api_key: "key".into(), api_secret: "secret".into() }),
+            operator: None,
+            reports_to: None,
         };
         let listener = listen();
         let url = format!("http://{}", listener.local_addr().unwrap());

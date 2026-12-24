@@ -74,6 +74,7 @@ Every member reads the same mailbox in the same order, so messages are shown in 
 
 - Leaving posts an MLS Remove proposal for ourselves; a member can't commit their own removal. The next member to see it commits it, and everyone shows "alice left". Until then the chat shows as leaving and takes no new messages from us. A 1:1 chat ends when either person leaves.
 - **Delete account** leaves every chat, then deletes the account on the server: its key packages, its intro inbox, the files it sent, and the username, which becomes free. **Remove from this device** leaves every chat and withdraws the device's key packages, but keeps the account for the recovery key.
+- **On the web:** the server's `/delete-account` page does the same without the app, from the username and the recovery key. The browser derives the recovery key pair as the core does and signs the request with it (`POST /v1/accounts/delete`, a label of its own, the time within five minutes); the key itself goes nowhere. The chats don't see a leave then: to the others the person just stops answering.
 - Both then erase the local database. The server side goes first, so if the server can't be reached nothing changes; if the app stops halfway, the wipe finishes on the next start.
 - **Panic wipe** only erases the local database, at once: nothing is sent, so it works with no connection, and neither the server nor contacts notice. The recovery key brings the account back, without the old messages. The deleted database was encrypted (see On the device), and the platform's file encryption covers what the flash storage keeps of deleted files.
 
@@ -184,6 +185,11 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 - On iPhone, background sharing uses Core Location's background updates. With "Always" access, iOS may pause them while the phone stands still, and a significant move resumes them. Without it they aren't allowed to pause, since nothing would resume them. On Android, a foreground service with a visible notification and a Stop button keeps sharing going.
 - Maps: Apple Maps on iPhone and Mac; MapLibre with OpenStreetMap tiles (OpenFreeMap) on Android. Map tiles are fetched from the map provider, which can see which area is being viewed, though not whose position is shown there. Self-hosted tiles would remove that.
 
+## Reports
+
+- A server can name an account that takes reports (`reports_to` in `GET /v1/server`). **Report** in the apps then sends it an ordinary encrypted message, in a 1:1 chat with whoever reports: whom it's about, one of six reasons, what they add, and, if it started from a message and they leave that on, that message's text. Photos and files never go along, and neither does anything else from the chat.
+- So it proves nothing: the text is what the reporter's app says was written. To the server it's a message like any other, and whoever is reported isn't told.
+
 ## Notifications
 
 - A push carries nothing. It only wakes the device: the app fetches from its mailboxes, decrypts, and writes the notification itself, so names and text never leave the device. Each message gets one notification, and none once it has been read; one that's showing goes when its message is read on another of our devices, or deleted.
@@ -225,6 +231,7 @@ The calls anyone can make without signing in are rate-limited per client address
 
 ## Known gaps
 
+- Someone who reports a message can make it up: nothing ties the text to whoever wrote it. A server can vouch for that without reading along ("message franking", as Facebook Messenger does); ours doesn't.
 - Photos, videos and files that have been fetched sit decrypted in the app's own folder, protected by the platform's file encryption (iOS Data Protection, Android's file-based encryption) but not by the database key.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
 - In a group, only whoever adds a device checks that its account key vouches for it. Someone in the group with a changed app could bring in a device that says it's somebody else there, and write as them. On your own devices it can't pass for you: only what your account key vouches for counts as yours. In chats with rules every member will check every device ([TEAMS.md](TEAMS.md)).

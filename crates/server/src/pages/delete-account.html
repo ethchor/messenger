@@ -1,0 +1,39 @@
+<h1>Delete your Qchat account</h1>
+<p class="lead">This takes effect at once and can’t be undone.</p>
+
+<section>
+<h2>In the app</h2>
+<p>Open <b>You</b>, scroll to the end and tap <b>Delete account</b>.</p>
+</section>
+
+<section>
+<h2>Without the app</h2>
+<p>Type your username and your recovery key: the 64 letters and digits you saved when you signed up. The key doesn’t leave this page. Your browser only signs the request with it.</p>
+<form id="delete">
+<label for="username">Username</label>
+<input id="username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="33" required>
+<label for="key">Recovery key</label>
+<textarea id="key" name="key" rows="3" autocomplete="off" autocapitalize="none" spellcheck="false" required></textarea>
+<label class="check"><input id="sure" type="checkbox" required> I know that this can’t be undone</label>
+<button type="submit">Delete my account</button>
+<p id="result" role="status"></p>
+</form>
+<noscript><p>This form needs JavaScript. You can also write to us, as below.</p></noscript>
+</section>
+
+<section>
+<h2>Lost your phone and your recovery key?</h2>
+<p>Write to <!--email_off--><a href="mailto:{{contact}}?subject=Delete%20my%20Qchat%20account">{{contact}}</a><!--/email_off--> with your username. A username doesn’t show whose account it is, so we’ll ask when you made the account and when you last used it. Files you sent are then deleted within {{days}} days, and the rest at once, as below.</p>
+</section>
+
+<section>
+<h2>What is deleted</h2>
+<ul>
+<li><b>At once:</b> your username, which someone else can take then, your keys, the names and times of your devices, the address for notifications, your unused invite codes, the invitations waiting for you, and the files you sent.</li>
+<li><b>Within {{days}} days:</b> encrypted messages you sent before. The server can’t tell which are yours, and it deletes them all by then.</li>
+<li><b>Within 30 days:</b> encrypted backups.</li>
+<li><b>Not deleted:</b> what others have received on their devices already.</li>
+</ul>
+<p>Deleting the account in the app also deletes the chats on that phone. If you delete it here, remove the app from your phone too.</p>
+</section>
+<script src="/pages/delete-account.js"></script>

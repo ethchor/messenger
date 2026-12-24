@@ -1,6 +1,7 @@
 package com.qwantarc.messenger.ui
 
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.platform.LocalContext
 import com.qwantarc.messenger.core.normalizeInvite
 import com.qwantarc.messenger.userMessage
 import androidx.activity.compose.BackHandler
@@ -88,7 +89,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -97,6 +100,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -405,11 +409,19 @@ private fun NameStep(t: OnboardTones, state: UiState, model: AppViewModel) {
     // server changes; null if it couldn't be told.
     var invite by rememberSaveable { mutableStateOf("") }
     var inviteOnly by remember { mutableStateOf<Boolean?>(null) }
+    var hasTerms by remember { mutableStateOf(false) }
     var rulesKnown by remember { mutableStateOf(false) }
     LaunchedEffect(state.serverUrl) {
         rulesKnown = false
-        inviteOnly = checkInviteOnly(state.serverUrl)
-        rulesKnown = true
+        while (true) {
+            val rules = checkRules(state.serverUrl)
+            inviteOnly = rules?.inviteOnly
+            hasTerms = rules?.terms == true
+            rulesKnown = true
+            if (rules != null) break
+            // No answer, so maybe offline: once more in a moment.
+            delay(5_000)
+        }
     }
     val inviteCode = normalizeInvite(invite)
     // A server that asks for a code gets a whole one; one that can't be asked
@@ -553,8 +565,28 @@ private fun NameStep(t: OnboardTones, state: UiState, model: AppViewModel) {
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Palette.VanishAccent).padding(horizontal = 16.dp, vertical = 14.dp),
         )
         ServerLine(t, state, model, showServer) { showServer = it }
-        BigButton(t, "Continue", enabled = nameOk && inviteOk, busy = state.busy) { submit() }
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BigButton(t, "Continue", enabled = nameOk && inviteOk, busy = state.busy) { submit() }
+            if (hasTerms) TermsLine(t, state.serverUrl)
+        }
     }
+}
+
+/** What signing up agrees to, where the server has terms. */
+@Composable
+private fun TermsLine(t: OnboardTones, server: String) {
+    val context = LocalContext.current
+    val style = TextLinkStyles(SpanStyle(color = t.text, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline))
+    Text(
+        buildAnnotatedString {
+            append("By continuing you accept the ")
+            withLink(LinkAnnotation.Clickable(TERMS, style) { openLink(context, serverPage(server, TERMS)) }) { append("terms") }
+            append(" and the ")
+            withLink(LinkAnnotation.Clickable(PRIVACY_POLICY, style) { openLink(context, serverPage(server, PRIVACY_POLICY)) }) { append("privacy policy") }
+            append(".")
+        },
+        fontSize = 13.sp, lineHeight = 20.sp, color = t.sub, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable
@@ -960,11 +992,15 @@ private fun DoneStep(
 
 internal enum class Availability { Checking, Free, Taken, Unknown }
 
+/** What a server asks of someone who signs up. [inviteOnly] is null when it can't be told. */
+internal class ServerRules(val inviteOnly: Boolean?, val terms: Boolean)
+
 /**
- * Whether a server asks for an invite code to sign up, from GET /v1/server.
- * A server from before invitations answers 404: no. Null when it can't be told.
+ * Whether a server asks for an invite code to sign up, and has terms, from
+ * GET /v1/server. A server from before invitations answers 404: neither.
+ * Null when it can't be told.
  */
-internal suspend fun checkInviteOnly(server: String): Boolean? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+internal suspend fun checkRules(server: String): ServerRules? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
     runCatching {
         val url = java.net.URL(server.trim().trimEnd('/') + "/v1/server")
         val connection = (url.openConnection() as java.net.HttpURLConnection).apply {
@@ -974,10 +1010,10 @@ internal suspend fun checkInviteOnly(server: String): Boolean? = kotlinx.corouti
         }
         try {
             when (connection.responseCode) {
-                404 -> false
+                404 -> ServerRules(inviteOnly = false, terms = false)
                 200 -> {
                     val body = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
-                    if (body.has("invite_only")) body.getBoolean("invite_only") else null
+                    ServerRules(if (body.has("invite_only")) body.getBoolean("invite_only") else null, body.optBoolean("terms"))
                 }
                 else -> null
             }

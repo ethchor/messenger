@@ -15,7 +15,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,12 +30,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,9 +43,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,9 +54,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,19 +64,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -108,8 +97,6 @@ import com.qwantarc.messenger.calls.Calls
 import com.qwantarc.messenger.media.AttachmentTray
 import com.qwantarc.messenger.media.MediaLimits
 import com.qwantarc.messenger.media.MediaSide
-import com.qwantarc.messenger.media.RecentMedia
-import com.qwantarc.messenger.media.Recents
 import com.qwantarc.messenger.media.SnapCamera
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -121,22 +108,20 @@ import kotlin.math.roundToInt
 
 /** The card for a chat's or a thread's composer, which sits right above it. */
 @Composable
-internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, trayKey: String, onLocation: (() -> Unit)? = null) {
+internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -> Unit)? = null) {
     val pickers = LocalPickers.current
     DisposableEffect(tray) { onDispose { tray.panel = null } }
     MediaSheet(
         side = tray.panel,
         onSide = { tray.panel = it },
         free = tray.room,
-        picked = tray.picked,
-        onPicked = tray::toggle,
         onTaken = tray::addCapture,
-        onSearch = {
+        onPhotos = {
             tray.panel = null
-            pickers.pickPhotosAndVideos(trayKey)
+            pickers.pickPhotosAndVideos(tray.key)
         },
         onClose = tray::backToText,
-        onFiles = { pickers.pickFiles(trayKey) },
+        onFiles = { pickers.pickFiles(tray.key) },
         onLocation = onLocation?.let { share ->
             {
                 tray.panel = null
@@ -148,10 +133,11 @@ internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, trayKey: String, 
 }
 
 /**
- * What there is to add, the camera, or the newest photos and videos, in a
- * card at the bottom of the screen: where the keyboard would be. Its × brings
- * the keyboard back. Dragged up, it grows to the whole screen. The iPhone
- * app's MediaSheet.swift is the same.
+ * What there is to add, or the camera, in a card at the bottom of the screen:
+ * where the keyboard would be. Its × brings the keyboard back. Dragged up, it
+ * grows to the whole screen. The iPhone app's MediaSheet.swift is the same,
+ * and has the newest photos in it too. Here they're in the phone's own sheet:
+ * Google Play lets an app read all photos only when it can't do without.
  */
 @Composable
 internal fun BoxScope.MediaSheet(
@@ -160,19 +146,14 @@ internal fun BoxScope.MediaSheet(
     onSide: (MediaSide?) -> Unit,
     /** How many more files fit. */
     free: Int,
-    picked: List<Uri>,
-    /** Tapped: in if it wasn't, out if it was. */
-    onPicked: (Uri) -> Unit,
     onTaken: (File, Boolean) -> Unit,
-    /** The phone's own picker, with its albums and search. */
-    onSearch: () -> Unit,
+    /** The phone's own photo sheet, over everything. */
+    onPhotos: () -> Unit,
     /** The ×. */
     onClose: () -> Unit = { onSide(null) },
     onFiles: () -> Unit = {},
     /** Shares a live location from here. Null elsewhere. */
     onLocation: (() -> Unit)? = null,
-    /** Goes on with what's picked. Null where it's in the message at once. */
-    onNext: (() -> Unit)? = null,
     /** How much of the screen the small card takes, in pixels. */
     onHeight: (Float) -> Unit = {},
     /** Darkens what's behind it; a tap there closes it. */
@@ -278,12 +259,11 @@ internal fun BoxScope.MediaSheet(
                 ),
         ) {
             when (shown) {
-                MediaSide.Choices -> ChoicesSide(free, onClose, onSide, onFiles, onLocation, Modifier.nestedScroll(withCard))
-                MediaSide.Photos -> PhotosSide(picked, free, onPicked, onClose, onCamera = { onSide(MediaSide.Camera) }, onSearch, onNext, Modifier.nestedScroll(withCard))
+                MediaSide.Choices -> ChoicesSide(free, onClose, onPhotos, onCamera = { onSide(MediaSide.Camera) }, onFiles, onLocation, Modifier.nestedScroll(withCard))
                 MediaSide.Camera -> CameraSide(
                     free,
                     onClose,
-                    onPhotos = { onSide(MediaSide.Photos) },
+                    onPhotos = onPhotos,
                     onTaken = { file, video ->
                         // It lands above the composer: back to the small card, to see it there.
                         go(small)
@@ -311,7 +291,8 @@ private const val FULL = "${MediaLimits.FILES} is the most in one message"
 private fun BoxScope.ChoicesSide(
     free: Int,
     onClose: () -> Unit,
-    onSide: (MediaSide?) -> Unit,
+    onPhotos: () -> Unit,
+    onCamera: () -> Unit,
     onFiles: () -> Unit,
     onLocation: (() -> Unit)?,
     scrolls: Modifier,
@@ -325,8 +306,8 @@ private fun BoxScope.ChoicesSide(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choice("Photos", Glyphs.Photos, 0xFFFFD9E6) { onSide(MediaSide.Photos) }
-            if (camera) Choice("Camera", Glyphs.Camera, 0xFFFFE58A) { onSide(MediaSide.Camera) }
+            Choice("Photos", Glyphs.Photos, 0xFFFFD9E6) { if (free > 0) onPhotos() else showToast(FULL) }
+            if (camera) Choice("Camera", Glyphs.Camera, 0xFFFFE58A, onCamera)
             Choice("File", Glyphs.Doc, 0xFFD9D2FF) { if (free > 0) onFiles() else showToast(FULL) }
             if (onLocation != null) Choice("Location", Glyphs.Location, 0xFFBDEBCB, onLocation)
         }
@@ -578,130 +559,7 @@ private fun BoxScope.NoPicture(words: String, action: String? = null, onAction: 
     }
 }
 
-// ---- the photos ----
-
-@Composable
-private fun BoxScope.PhotosSide(
-    picked: List<Uri>,
-    free: Int,
-    onPicked: (Uri) -> Unit,
-    onClose: () -> Unit,
-    onCamera: () -> Unit,
-    onSearch: () -> Unit,
-    onNext: (() -> Unit)?,
-    scrolls: Modifier,
-) {
-    val context = LocalContext.current
-    val t = tones()
-    val showToast = LocalShowToast.current
-    // Looked at again whenever the app comes back: there may be new ones, or fewer allowed.
-    var looks by remember { mutableIntStateOf(0) }
-    LifecycleResumeEffect(Unit) {
-        looks++
-        onPauseOrDispose {}
-    }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { looks++ }
-    val access = remember(looks) { Recents.access(context) }
-    var asked by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (access == Recents.Access.None) ask.launch(Recents.permissions)
-        asked = true
-    }
-    val media by produceState<List<RecentMedia>?>(null, looks) { value = if (access == Recents.Access.None) emptyList() else Recents.load(context) }
-
-    val all = media
-    val nothing = access == Recents.Access.None && asked || all?.isEmpty() == true
-    if (nothing) {
-        Column(
-            Modifier.fillMaxSize().padding(start = 44.dp, end = 44.dp, bottom = 40.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-        ) {
-            Text(
-                if (access == Recents.Access.None) "To see your photos here, allow Qchat to show them. They stay on your phone until you send one." else "No photos or videos yet.",
-                fontSize = 15.sp, color = t.secondary, textAlign = TextAlign.Center,
-            )
-            if (access == Recents.Access.None) {
-                MarigoldButton("Choose photos", onClick = onSearch)
-                Text(
-                    "Open Settings", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = t.text,
-                    modifier = Modifier.clip(CircleShape).clickable(role = Role.Button) { openAppSettings(context) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-        }
-    } else {
-        LazyVerticalGrid(
-            GridCells.Fixed(3),
-            Modifier.fillMaxSize().then(scrolls),
-            contentPadding = PaddingValues(bottom = bottomRoom() + 78.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            items(all.orEmpty(), key = { it.id }) { one ->
-                PhotoTile(one, picked.indexOf(one.uri) + 1) {
-                    if (free > 0 || one.uri in picked) onPicked(one.uri) else showToast(FULL)
-                }
-            }
-        }
-    }
-    // Over the photos, which go on to the card's edges.
-    val dark = isDark()
-    Row(Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        RoundGlass(Glyphs.Cross, "Close", dark = dark, onClick = onClose)
-        if (access == Recents.Access.Some) {
-            val source = remember { MutableInteractionSource() }
-            Box(
-                Modifier.pressScale(source).height(44.dp).glass(CircleShape, dark)
-                    .clickable(source, indication = null, role = Role.Button) { ask.launch(Recents.permissions) }.padding(horizontal = 16.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("Choose more", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (dark) Color.White else Palette.Ink) }
-        }
-    }
-    if (nothing) Handle(t.secondary.copy(alpha = 0.45f)) else Handle(shadow = 3.dp)
-    // Level with the camera's own.
-    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 23.dp).padding(bottom = bottomRoom() + 12.dp)) {
-        RoundGlass(Glyphs.Camera, "Camera", size = 54.dp, dark = dark, onClick = onCamera)
-        if (onNext != null && picked.isNotEmpty()) {
-            Box(Modifier.align(Alignment.Center)) { MarigoldButton("Next · ${picked.size}", onClick = onNext) }
-        }
-        RoundGlass(Glyphs.Search, "Search photos", Modifier.align(Alignment.CenterEnd), 54.dp, dark = dark, onClick = onSearch)
-    }
-}
-
-/** One of the grid's; [order] is its place among those picked, or 0. */
-@Composable
-private fun PhotoTile(media: RecentMedia, order: Int, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val side = with(LocalDensity.current) { 130.dp.roundToPx() }.coerceAtMost(360)
-    val picture by produceState(Recents.keptThumbnail(media), media.uri) { if (value == null) value = Recents.thumbnail(context, media, side) }
-    val shrink by animateFloatAsState(if (order > 0) 0.88f else 1f, spring(stiffness = 700f), label = "picked")
-    val length = if (media.video && media.durationMs > 0) durationText(media.durationMs) else null
-    Box(
-        Modifier.aspectRatio(1f).background(tones().text.copy(alpha = 0.07f)).clickable(onClick = onClick).semantics(mergeDescendants = true) {
-            role = Role.Checkbox
-            selected = order > 0
-            contentDescription = if (media.video) "Video" else "Photo"
-        },
-    ) {
-        Box(Modifier.fillMaxSize().scale(shrink).clip(RoundedCornerShape(if (order > 0) 12.dp else 0.dp))) {
-            picture?.let { Image(remember(it) { it.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-            if (length != null) {
-                Text(
-                    length, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)).padding(horizontal = 6.dp, vertical = 1.dp),
-                )
-            }
-        }
-        if (order > 0) {
-            Box(
-                Modifier.align(Alignment.TopEnd).padding(5.dp).size(24.dp).clip(CircleShape).background(Palette.Marigold).border(1.5.dp, Color.White, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) { Text("$order", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Palette.Ink) }
-        }
-    }
-}
-
-/** Where the camera and the photos can be allowed after all. */
+/** Where the camera can be allowed after all. */
 private fun openAppSettings(context: Context) {
     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
 }

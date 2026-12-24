@@ -701,6 +701,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_normalize_invite(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_report_choices(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_account(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_keyword(
@@ -854,6 +856,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_rename_group(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_report(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_report_screenshot(
     ): Int
@@ -1125,6 +1129,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_reply_in_thread(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`preview`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_report(`ptr`: Long,`username`: RustBuffer.ByValue,`reason`: RustBuffer.ByValue,`note`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_report_screenshot(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_reset_identity(`ptr`: Long,`recoveryKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1238,6 +1244,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_func_muted_forever(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_messenger_ffi_fn_func_normalize_invite(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_report_choices(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_messenger_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1395,6 +1403,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_normalize_invite() and 0xFFFF) != 9532) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_report_choices() and 0xFFFF) != 65099) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_account() and 0xFFFF) != 22644) {
@@ -1626,6 +1637,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread() and 0xFFFF) != 38611) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_report() and 0xFFFF) != 65025) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_report_screenshot() and 0xFFFF) != 64580) {
@@ -2635,6 +2649,15 @@ public interface MessengerClientInterface {
      * Replies in the thread under `message_id` (or the thread it's in).
      */
     fun `replyInThread`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `text`: kotlin.String, `preview`: NewPreview? = null): kotlin.String
+    
+    /**
+     * Reports someone to whoever looks after the server, as an encrypted
+     * message to the account in `ServerInfo::reports_to`: whom, why, and
+     * `note`. With `message_id`, a message of theirs in `conversation_id`,
+     * its words go along; photos and files never do. Returns the chat it
+     * went to.
+     */
+    fun `report`(`username`: kotlin.String, `reason`: ReportReason, `note`: kotlin.String, `conversationId`: kotlin.String?, `messageId`: kotlin.String?): kotlin.String
     
     /**
      * Call when the user takes a screenshot of a chat; announced only in vanish mode.
@@ -4339,6 +4362,32 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterString.lower(`messageId`),
         FfiConverterString.lower(`text`),
         FfiConverterOptionalTypeNewPreview.lower(`preview`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Reports someone to whoever looks after the server, as an encrypted
+     * message to the account in `ServerInfo::reports_to`: whom, why, and
+     * `note`. With `message_id`, a message of theirs in `conversation_id`,
+     * its words go along; photos and files never do. Returns the chat it
+     * went to.
+     */
+    @Throws(MessengerException::class)override fun `report`(`username`: kotlin.String, `reason`: ReportReason, `note`: kotlin.String, `conversationId`: kotlin.String?, `messageId`: kotlin.String?): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_report(
+        it,
+        
+        FfiConverterString.lower(`username`),
+        FfiConverterTypeReportReason.lower(`reason`),
+        FfiConverterString.lower(`note`),
+        FfiConverterOptionalString.lower(`conversationId`),
+        FfiConverterOptionalString.lower(`messageId`),_status)
 }
     }
     )
@@ -7317,6 +7366,47 @@ public object FfiConverterTypeReplyPreview: FfiConverterRustBuffer<ReplyPreview>
 
 
 
+/**
+ * A reason, as people read it in the app and in the report.
+ */
+data class ReportChoice (
+    var `reason`: ReportReason
+    , 
+    var `label`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReportChoice: FfiConverterRustBuffer<ReportChoice> {
+    override fun read(buf: ByteBuffer): ReportChoice {
+        return ReportChoice(
+            FfiConverterTypeReportReason.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ReportChoice) = (
+            FfiConverterTypeReportReason.allocationSize(value.`reason`) +
+            FfiConverterString.allocationSize(value.`label`)
+    )
+
+    override fun write(value: ReportChoice, buf: ByteBuffer) {
+            FfiConverterTypeReportReason.write(value.`reason`, buf)
+            FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
 data class SafetyNumber (
     var `digits`: kotlin.String
     , 
@@ -7369,6 +7459,18 @@ data class ServerInfo (
      * buttons.
      */
     var `calls`: kotlin.Boolean
+    , 
+    /**
+     * People accept the terms and the privacy policy by signing up: show
+     * both, at the server's `/terms` and `/privacy`.
+     */
+    var `terms`: kotlin.Boolean
+    , 
+    /**
+     * The account that takes reports about people. Without it, or when it's
+     * this account, show no Report button.
+     */
+    var `reportsTo`: kotlin.String?
     
 ){
     
@@ -7387,17 +7489,23 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
         return ServerInfo(
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
     override fun allocationSize(value: ServerInfo) = (
             FfiConverterBoolean.allocationSize(value.`inviteOnly`) +
-            FfiConverterBoolean.allocationSize(value.`calls`)
+            FfiConverterBoolean.allocationSize(value.`calls`) +
+            FfiConverterBoolean.allocationSize(value.`terms`) +
+            FfiConverterOptionalString.allocationSize(value.`reportsTo`)
     )
 
     override fun write(value: ServerInfo, buf: ByteBuffer) {
             FfiConverterBoolean.write(value.`inviteOnly`, buf)
             FfiConverterBoolean.write(value.`calls`, buf)
+            FfiConverterBoolean.write(value.`terms`, buf)
+            FfiConverterOptionalString.write(value.`reportsTo`, buf)
     }
 }
 
@@ -8846,6 +8954,47 @@ public object FfiConverterTypePushTarget : FfiConverterRustBuffer<PushTarget>{
 
 
 /**
+ * Why someone is reported.
+ */
+
+enum class ReportReason {
+    
+    SPAM,
+    ABUSE,
+    SEXUAL,
+    CHILD,
+    VIOLENCE,
+    OTHER;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeReportReason: FfiConverterRustBuffer<ReportReason> {
+    override fun read(buf: ByteBuffer) = try {
+        ReportReason.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: ReportReason) = 4UL
+
+    override fun write(value: ReportReason, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * What can be done to the words selected in a text field.
  */
 
@@ -9888,6 +10037,34 @@ public object FfiConverterSequenceTypeReactionSummary: FfiConverterRustBuffer<Li
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer<List<ReportChoice>> {
+    override fun read(buf: ByteBuffer): List<ReportChoice> {
+        val len = buf.getInt()
+        return List<ReportChoice>(len) {
+            FfiConverterTypeReportChoice.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ReportChoice>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeReportChoice.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ReportChoice>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeReportChoice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer<List<SharedLocation>> {
     override fun read(buf: ByteBuffer): List<SharedLocation> {
         val len = buf.getInt()
@@ -10135,6 +10312,19 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
     
         
         FfiConverterString.lower(`text`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What someone can be reported for, in the order to show.
+         */ fun `reportChoices`(): List<ReportChoice> {
+            return FfiConverterSequenceTypeReportChoice.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_report_choices(
+    
+        _status)
 }
     )
     }

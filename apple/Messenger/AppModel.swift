@@ -48,6 +48,8 @@ final class AppModel {
     var typing: [String: [String]] = [:]
     /// A recovery key that hasn't been confirmed as written down yet.
     var unconfirmedRecoveryKey: String?
+    /// What the server offers. Nil until it has said so.
+    private(set) var server: ServerInfo?
     /// The latest position of everyone sharing their location with us.
     var sharedLocations: [SharedLocation] = []
     /// The chats we share our own location in.
@@ -196,7 +198,25 @@ final class AppModel {
         }
         linkPreviews = (try? await core.run { try client.linkPreviews() }) ?? false
         unconfirmedRecoveryKey = try? await core.run { try client.pendingRecoveryKey() }
+        await askServer()
     }
+
+    /// What the server offers. Asked again after a sync until it has said so:
+    /// the app may have started offline.
+    private func askServer() async {
+        guard server == nil, let client, let info = try? await core.run({ try client.serverInfo() }) else { return }
+        server = info
+        calls.offered = info.calls
+    }
+
+    /// It has terms and a privacy policy, as pages of its own.
+    var hasTerms: Bool { server?.terms == true }
+
+    /// The account that takes reports about people, if there is one.
+    var reportsTo: String? { server?.reportsTo }
+
+    /// Someone else takes reports about people.
+    var canReport: Bool { reportsTo != nil && reportsTo != account?.username }
 
     private func normalizedServerURL() throws -> String {
         var url = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -437,6 +457,7 @@ final class AppModel {
         selectedConversationId = nil
         EmojiCatalog.reset()
         unconfirmedRecoveryKey = nil
+        server = nil
         privacy = PrivacySettings(readReceipts: true, typingIndicators: true)
         profiles = [:]
         phase = .onboarding
@@ -548,6 +569,7 @@ final class AppModel {
                     self.isOnline = true
                     delay = 1
                     await self.apply(report)
+                    await self.askServer()
                 } catch {
                     guard let self, !Task.isCancelled else { return }
                     if error.isNetworkError {
@@ -1466,6 +1488,21 @@ extension AppModel {
         if await chatAction({ try $0.setBlocked(username: username, blocked: blocked) }), blocked {
             showToast("Blocked")
         }
+    }
+
+    /// Reports someone to whoever looks after the server, and blocks them too
+    /// if `block`. With `withMessage`, what they wrote goes along.
+    func report(_ target: ReportTarget, reason: ReportReason, note: String, withMessage: Bool, block: Bool) async throws {
+        let client = try requireClient()
+        _ = try await core.run {
+            _ = try client.report(
+                username: target.username, reason: reason, note: note,
+                conversationId: withMessage ? target.conversationId : nil, messageId: withMessage ? target.message?.id : nil
+            )
+            if block { try client.setBlocked(username: target.username, blocked: true) }
+        }
+        await refreshConversations()
+        showToast("Reported to @\(reportsTo ?? "")")
     }
 
     func clearChat(_ id: String) async {

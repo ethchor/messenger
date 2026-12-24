@@ -39,6 +39,7 @@ struct ChatView: View {
     /// The message being held: its reactions and actions are open over the chat.
     @State private var held: MessageView?
     @State private var forwardingHeld: MessageView?
+    @State private var reporting: ReportTarget?
     @State private var end = ChatEnd()
     /// The pull counts only if it began at the end of the chat.
     @State private var pullTracking: Bool?
@@ -327,6 +328,7 @@ struct ChatView: View {
                     forward: { forwardingHeld = message },
                     edit: { editing = message },
                     delete: { Task { await model.delete(message, in: conversationId) } },
+                    report: model.canReport ? { reporting = ReportTarget(username: message.sender, conversationId: conversationId, message: message) } : nil,
                     close: { withAnimation(.easeOut(duration: 0.2)) { held = nil } }
                 )
                 .transition(.opacity)
@@ -335,6 +337,7 @@ struct ChatView: View {
         .sheet(item: $forwardingHeld) { message in
             ForwardSheet(conversationId: conversationId, message: message)
         }
+        .sheet(item: $reporting) { ReportSheet(target: $0) }
         .underBar { notices }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.isOnline)
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: callGoingOn == nil)
@@ -715,6 +718,7 @@ extension MessageRun {
 
 struct MessageRow: View {
     @State private var forwarding = false
+    @State private var reporting: ReportTarget?
     @State private var retrying = false
     @Environment(AppModel.self) private var model
     @Environment(Appearance.self) private var appearance
@@ -1010,6 +1014,7 @@ struct MessageRow: View {
         .sheet(isPresented: $forwarding) {
             ForwardSheet(conversationId: conversationId, message: message)
         }
+        .sheet(item: $reporting) { ReportSheet(target: $0) }
     }
 
     private var footer: some View {
@@ -1086,6 +1091,10 @@ struct MessageRow: View {
             if message.outgoing {
                 Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
                 Button(role: .destructive) { onDelete() } label: { Label("Delete for everyone", systemImage: "trash") }
+            } else if model.canReport && !message.system {
+                Button(role: .destructive) {
+                    reporting = ReportTarget(username: message.sender, conversationId: conversationId, message: message)
+                } label: { Label("Report", systemImage: "exclamationmark.bubble") }
             }
         }
     }
@@ -1714,6 +1723,8 @@ struct MessageHoldOverlay: View {
     let forward: () -> Void
     let edit: () -> Void
     let delete: () -> Void
+    /// Nil where nobody takes reports.
+    var report: (() -> Void)?
     let close: () -> Void
 
     @State private var shown = false
@@ -1855,6 +1866,8 @@ struct MessageHoldOverlay: View {
             }
             if message.outgoing {
                 row("Delete for everyone", "trash", danger: true, last: true) { delete() }
+            } else if let report, !message.system {
+                row("Report", "exclamationmark.bubble", danger: true, last: true) { report() }
             }
         }
         .frame(width: 230)

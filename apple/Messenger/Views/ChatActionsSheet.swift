@@ -15,6 +15,7 @@ struct ChatActionsSheet: View {
     /// Picking the icon and the colour for its card.
     @State private var iconsOpen = false
     @State private var emojiOpen = false
+    @State private var reporting: ReportTarget?
 
     private var isUnread: Bool { conversation.unread > 0 || conversation.markedUnread }
 
@@ -67,6 +68,7 @@ struct ChatActionsSheet: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: levelOpen)
         .animation(.easeOut(duration: 0.2), value: confirm?.id)
         .animation(.easeOut(duration: 0.2), value: iconsOpen)
+        .sheet(item: $reporting) { ReportSheet(target: $0) { dismiss() } }
         .sheet(isPresented: $emojiOpen) {
             EmojiPicker(title: "Icon") { emoji in Task { await model.setIcon(conversation.id, emoji) } }
         }
@@ -152,6 +154,10 @@ struct ChatActionsSheet: View {
                 KitSeparator()
             } else {
                 row("Block \(model.name(of: conversation))", "hand.raised", danger: true) { confirm = .block(conversation) }
+                KitSeparator()
+            }
+            if conversation.kind == .direct && model.canReport {
+                row("Report \(model.name(of: conversation))", "exclamationmark.bubble", danger: true) { reporting = ReportTarget(username: conversation.title) }
                 KitSeparator()
             }
             row("Clear chat", "eraser", danger: true) { confirm = .clear(conversation) }
@@ -340,9 +346,10 @@ struct ChatActionsSheet: View {
     }
 }
 
-/// A chat to show the actions sheet for.
+/// A chat to show the actions sheet for, or the one for reporting who it's with.
 struct HeldChat: Identifiable {
     let conversation: ConversationSummary
+    var reports = false
     var id: String { conversation.id }
 }
 
@@ -356,7 +363,7 @@ extension View {
     /// Holding a chat: the actions sheet on iPhone and iPad, the menu on the Mac.
     func chatActions(_ conversation: ConversationSummary, confirm: Binding<ChatConfirm?>, held: Binding<HeldChat?>) -> some View {
         #if os(macOS)
-        contextMenu { ChatActionsMenu(conversation: conversation, confirm: confirm) }
+        contextMenu { ChatActionsMenu(conversation: conversation, confirm: confirm, held: held) }
         #else
         simultaneousGesture(
             LongPressGesture(minimumDuration: 0.4).onEnded { _ in held.wrappedValue = HeldChat(conversation: conversation) }

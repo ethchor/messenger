@@ -643,6 +643,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_rename_group(uint64_t ptr, R
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_reply_in_thread(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustBuffer text, RustBuffer preview, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REPORT
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REPORT
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_report(uint64_t ptr, RustBuffer username, RustBuffer reason, RustBuffer note, RustBuffer conversation_id, RustBuffer message_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REPORT_SCREENSHOT
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_REPORT_SCREENSHOT
 void uniffi_messenger_ffi_fn_method_messengerclient_report_screenshot(uint64_t ptr, RustBuffer conversation_id, RustCallStatus *_Nonnull out_status
@@ -933,6 +938,12 @@ int64_t uniffi_messenger_ffi_fn_func_muted_forever(RustCallStatus *_Nonnull out_
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_NORMALIZE_INVITE
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_NORMALIZE_INVITE
 RustBuffer uniffi_messenger_ffi_fn_func_normalize_invite(RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_REPORT_CHOICES
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_REPORT_CHOICES
+RustBuffer uniffi_messenger_ffi_fn_func_report_choices(RustCallStatus *_Nonnull out_status
+    
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_MESSENGER_FFI_RUSTBUFFER_ALLOC
@@ -1270,6 +1281,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_muted_forever(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_NORMALIZE_INVITE
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_NORMALIZE_INVITE
 uint16_t uniffi_messenger_ffi_checksum_func_normalize_invite(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_REPORT_CHOICES
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_REPORT_CHOICES
+uint16_t uniffi_messenger_ffi_checksum_func_report_choices(void
     
 );
 #endif
@@ -1732,6 +1749,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_rename_group(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REPLY_IN_THREAD
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REPLY_IN_THREAD
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REPORT
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_REPORT
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_report(void
     
 );
 #endif

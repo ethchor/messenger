@@ -216,7 +216,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
         }
         }
     }
-    ComposerMediaSheet(tray, trayKey)
+    ComposerMediaSheet(tray)
     }
 
     editing?.let { message ->

@@ -101,6 +101,8 @@ impl Net {
             rate_limits: false,
             invite_only: false,
             calls: None,
+            operator: None,
+            reports_to: None,
         };
         let listener = listen();
         let relay = Relay {

@@ -1029,6 +1029,15 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func replyInThread(conversationId: String, messageId: String, text: String, preview: NewPreview?) throws  -> String
     
     /**
+     * Reports someone to whoever looks after the server, as an encrypted
+     * message to the account in `ServerInfo::reports_to`: whom, why, and
+     * `note`. With `message_id`, a message of theirs in `conversation_id`,
+     * its words go along; photos and files never do. Returns the chat it
+     * went to.
+     */
+    func report(username: String, reason: ReportReason, note: String, conversationId: String?, messageId: String?) throws  -> String
+    
+    /**
      * Call when the user takes a screenshot of a chat; announced only in vanish mode.
      */
     func reportScreenshot(conversationId: String) throws 
@@ -2298,6 +2307,27 @@ open func replyInThread(conversationId: String, messageId: String, text: String,
         FfiConverterString.lower(messageId),
         FfiConverterString.lower(text),
         FfiConverterOptionTypeNewPreview.lower(preview),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Reports someone to whoever looks after the server, as an encrypted
+     * message to the account in `ServerInfo::reports_to`: whom, why, and
+     * `note`. With `message_id`, a message of theirs in `conversation_id`,
+     * its words go along; photos and files never do. Returns the chat it
+     * went to.
+     */
+open func report(username: String, reason: ReportReason, note: String, conversationId: String?, messageId: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_report(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(username),
+        FfiConverterTypeReportReason_lower(reason),
+        FfiConverterString.lower(note),
+        FfiConverterOptionString.lower(conversationId),
+        FfiConverterOptionString.lower(messageId),uniffiCallStatus
     )
 })
 }
@@ -5676,6 +5706,63 @@ public func FfiConverterTypeReplyPreview_lower(_ value: ReplyPreview) -> RustBuf
 }
 
 
+/**
+ * A reason, as people read it in the app and in the report.
+ */
+public struct ReportChoice: Equatable, Hashable {
+    public var reason: ReportReason
+    public var label: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(reason: ReportReason, label: String) {
+        self.reason = reason
+        self.label = label
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ReportChoice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReportChoice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReportChoice {
+        return
+            try ReportChoice(
+                reason: FfiConverterTypeReportReason.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ReportChoice, into buf: inout [UInt8]) {
+        FfiConverterTypeReportReason.write(value.reason, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReportChoice_lift(_ buf: RustBuffer) throws -> ReportChoice {
+    return try FfiConverterTypeReportChoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReportChoice_lower(_ value: ReportChoice) -> RustBuffer {
+    return FfiConverterTypeReportChoice.lower(value)
+}
+
+
 public struct SafetyNumber: Equatable, Hashable {
     public var digits: String
     public var qrPayload: String
@@ -5743,6 +5830,16 @@ public struct ServerInfo: Equatable, Hashable {
      * buttons.
      */
     public var calls: Bool
+    /**
+     * People accept the terms and the privacy policy by signing up: show
+     * both, at the server's `/terms` and `/privacy`.
+     */
+    public var terms: Bool
+    /**
+     * The account that takes reports about people. Without it, or when it's
+     * this account, show no Report button.
+     */
+    public var reportsTo: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5753,9 +5850,19 @@ public struct ServerInfo: Equatable, Hashable {
         /**
          * The server has a media server for calls: without it, show no call
          * buttons.
-         */calls: Bool) {
+         */calls: Bool, 
+        /**
+         * People accept the terms and the privacy policy by signing up: show
+         * both, at the server's `/terms` and `/privacy`.
+         */terms: Bool, 
+        /**
+         * The account that takes reports about people. Without it, or when it's
+         * this account, show no Report button.
+         */reportsTo: String?) {
         self.inviteOnly = inviteOnly
         self.calls = calls
+        self.terms = terms
+        self.reportsTo = reportsTo
     }
 
     
@@ -5775,13 +5882,17 @@ public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
         return
             try ServerInfo(
                 inviteOnly: FfiConverterBool.read(from: &buf), 
-                calls: FfiConverterBool.read(from: &buf)
+                calls: FfiConverterBool.read(from: &buf), 
+                terms: FfiConverterBool.read(from: &buf), 
+                reportsTo: FfiConverterOptionString.read(from: &buf)
         )
     }
 
     public static func write(_ value: ServerInfo, into buf: inout [UInt8]) {
         FfiConverterBool.write(value.inviteOnly, into: &buf)
         FfiConverterBool.write(value.calls, into: &buf)
+        FfiConverterBool.write(value.terms, into: &buf)
+        FfiConverterOptionString.write(value.reportsTo, into: &buf)
     }
 }
 
@@ -7962,6 +8073,103 @@ public func FfiConverterTypePushTarget_lower(_ value: PushTarget) -> RustBuffer 
 
 
 /**
+ * Why someone is reported.
+ */
+
+public enum ReportReason: Equatable, Hashable {
+    
+    case spam
+    case abuse
+    case sexual
+    case child
+    case violence
+    case other
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ReportReason: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeReportReason: FfiConverterRustBuffer {
+    typealias SwiftType = ReportReason
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ReportReason {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .spam
+        
+        case 2: return .abuse
+        
+        case 3: return .sexual
+        
+        case 4: return .child
+        
+        case 5: return .violence
+        
+        case 6: return .other
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ReportReason, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .spam:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .abuse:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .sexual:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .child:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .violence:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .other:
+            writeInt(&buf, Int32(6))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReportReason_lift(_ buf: RustBuffer) throws -> ReportReason {
+    return try FfiConverterTypeReportReason.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeReportReason_lower(_ value: ReportReason) -> RustBuffer {
+    return FfiConverterTypeReportReason.lower(value)
+}
+
+
+
+/**
  * What can be done to the words selected in a text field.
  */
 
@@ -8852,6 +9060,31 @@ fileprivate struct FfiConverterSequenceTypeReactionSummary: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer {
+    typealias SwiftType = [ReportChoice]
+
+    public static func write(_ value: [ReportChoice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeReportChoice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ReportChoice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ReportChoice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeReportChoice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer {
     typealias SwiftType = [SharedLocation]
 
@@ -9059,6 +9292,16 @@ public func normalizeInvite(text: String) -> String?  {
     )
 })
 }
+/**
+ * What someone can be reported for, in the order to show.
+ */
+public func reportChoices() -> [ReportChoice]  {
+    return try!  FfiConverterSequenceTypeReportChoice.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_report_choices(uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -9112,6 +9355,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_normalize_invite() != 9532) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_report_choices() != 65099) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_account() != 22644) {
@@ -9343,6 +9589,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_reply_in_thread() != 38611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_report() != 65025) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_report_screenshot() != 64580) {

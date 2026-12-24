@@ -25,7 +25,7 @@ struct SettingsView: View {
         Group {
             if let account = model.account, model.phase == .ready {
                 if searching {
-                    SettingsResults(query: query, lock: lock.methodName, ask: ask) { page($0, account) }
+                    SettingsResults(query: query, lock: lock.methodName, terms: model.hasTerms, ask: ask) { page($0, account) }
                         #if os(iOS)
                         .contentMargins(.bottom, 90, for: .scrollContent)
                         #endif
@@ -142,6 +142,13 @@ struct SettingsView: View {
                     KitSeparator()
                     KitLink(label: "Safety numbers", value: safetyCount) { SafetyNumbersView() }
                 }
+                if model.hasTerms {
+                    KitCard(radius: 24) {
+                        pageRow("Privacy policy", .privacyPolicy)
+                        KitSeparator()
+                        pageRow("Terms", .terms)
+                    }
+                }
                 KitCard(radius: 24) {
                     KitButton(label: "Remove from this device", weight: .medium, centred: true, height: 56) { confirmRemove = true }
                     KitSeparator()
@@ -195,9 +202,21 @@ struct SettingsView: View {
         case .account: accountPage(account)
         case .recoveryKey: RecoveryKeyPage()
         case .invite: InvitePage()
-        // Not pages: they're asked about (see `ask`).
-        case .resetIdentity, .remove, .delete: EmptyView()
+        // Not pages: they're asked about, or in the browser (see `ask`).
+        case .resetIdentity, .remove, .delete, .privacyPolicy, .terms: EmptyView()
         }
+    }
+
+    /// One of the server's own pages, which open in the browser.
+    private func pageRow(_ label: String, _ place: SettingsPlace) -> some View {
+        Button { ask(place) } label: {
+            KitValue(label: label) {
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isLink)
     }
 
     private func ask(_ place: SettingsPlace) {
@@ -205,6 +224,8 @@ struct SettingsView: View {
         case .resetIdentity: showReset = true
         case .remove: confirmRemove = true
         case .delete: showDelete = true
+        case .privacyPolicy: ServerPage.privacy.open(on: model.serverURL)
+        case .terms: ServerPage.terms.open(on: model.serverURL)
         default: break
         }
     }

@@ -9,7 +9,9 @@
 #   only whoever holds the matching key file (kept off the VPS) can open it.
 # - With BACKUP_S3_BUCKET set too, it's uploaded to that bucket on the same
 #   S3-compatible service as the files (MESSENGER_S3_ENDPOINT).
-# - The last 14 stay in infra/backups either way.
+# - The last 14 stay in infra/backups either way, for 30 days at most, as the
+#   privacy policy says. So do copies you make by hand before an update, as
+#   /data/before-<something>.db.
 #
 # The database holds usernames, public keys and ciphertext; the files are
 # encrypted on the phones. Neither can be read without the devices' keys.
@@ -48,4 +50,6 @@ if [ -n "${BACKUP_S3_BUCKET:-}" ] && [ "${file%.age}" != "$file" ]; then
 fi
 
 ls -1t backups/messenger-*.tar.gz* | tail -n +15 | xargs -r rm -f
+find backups -name "messenger-*.tar.gz*" -mtime +29 -delete
+"${compose[@]}" exec -T server find /data -maxdepth 1 -name "before-*.db" -mtime +29 -delete
 echo "backed up to infra/$file"

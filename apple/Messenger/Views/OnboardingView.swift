@@ -407,6 +407,8 @@ private struct NameStep: View {
     @State private var invite = ""
     /// Whether the server asks for an invite code; nil if it couldn't be told.
     @State private var inviteOnly: Bool?
+    /// It has terms, and a privacy policy.
+    @State private var hasTerms = false
     @State private var rulesKnown = false
 
     private var cleaned: String { name.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -553,7 +555,10 @@ private struct NameStep: View {
 
                 ServerLine(t: t, expanded: $showServer)
 
-                BigButton(t: t, title: "Continue", enabled: nameOk && inviteOk, busy: model.busy) { submit() }
+                VStack(spacing: 12) {
+                    BigButton(t: t, title: "Continue", enabled: nameOk && inviteOk, busy: model.busy) { submit() }
+                    if hasTerms { TermsLine(t: t, server: model.serverURL) }
+                }
             }
             .padding(.horizontal, 24)
             .padding(.top, 68)
@@ -564,11 +569,18 @@ private struct NameStep: View {
         // the server changes.
         .task(id: model.serverURL) {
             rulesKnown = false
-            let rules = await SignUpRules.inviteOnly(server: model.serverURL)
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.2)) {
-                inviteOnly = rules
-                rulesKnown = true
+            while true {
+                let rules = await SignUpRules.of(server: model.serverURL)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.2)) {
+                    inviteOnly = rules?.inviteOnly
+                    hasTerms = rules?.terms == true
+                    rulesKnown = true
+                }
+                if rules != nil { break }
+                // No answer, so maybe offline: once more in a moment.
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
             }
         }
         // Live: ask the server's directory a moment after typing stops.
@@ -632,6 +644,36 @@ private struct NameStep: View {
         PendingFace.set = true
         let code = inviteCode
         Task { await model.register(username: cleaned, invite: code) }
+    }
+}
+
+/// What signing up agrees to, where the server has terms.
+private struct TermsLine: View {
+    let t: OnboardTones
+    let server: String
+
+    private var text: AttributedString {
+        func link(_ words: String, _ page: ServerPage) -> AttributedString {
+            var part = AttributedString(words)
+            part.link = page.url(on: server)
+            part.foregroundColor = t.text
+            part.underlineStyle = .single
+            part.font = .system(size: 13, weight: .semibold)
+            return part
+        }
+        return AttributedString("By continuing you accept the ") + link("terms", .terms) + AttributedString(" and the ")
+            + link("privacy policy", .privacy) + AttributedString(".")
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13))
+            .foregroundStyle(t.sub)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
+            // Without the question that links in messages get.
+            .environment(\.openURL, OpenURLAction { _ in .systemAction })
     }
 }
 
@@ -1150,10 +1192,15 @@ private struct RiseIn: ViewModifier {
 }
 
 
-/// Whether a server asks for an invite code to sign up, from GET /v1/server.
-/// A server from before invitations answers 404: no. Nil when it can't be told.
-enum SignUpRules {
-    static func inviteOnly(server: String) async -> Bool? {
+/// What a server asks of someone who signs up: an invite code, and to accept
+/// its terms if it has any, from GET /v1/server. A server from before
+/// invitations answers 404: neither.
+struct SignUpRules {
+    /// Nil when it can't be told.
+    var inviteOnly: Bool?
+    var terms: Bool
+
+    static func of(server: String) async -> SignUpRules? {
         var base = server.trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }
         guard let url = URL(string: base + "/v1/server") else { return nil }
@@ -1162,11 +1209,9 @@ enum SignUpRules {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
-        if status == 404 { return false }
-        guard status == 200,
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let inviteOnly = object["invite_only"] as? Bool else { return nil }
-        return inviteOnly
+        if status == 404 { return SignUpRules(inviteOnly: false, terms: false) }
+        guard status == 200, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return SignUpRules(inviteOnly: object["invite_only"] as? Bool, terms: object["terms"] as? Bool ?? false)
     }
 }
 

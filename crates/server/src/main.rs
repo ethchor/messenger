@@ -85,6 +85,24 @@ struct Args {
     /// That key's secret.
     #[arg(long, env = "MESSENGER_LIVEKIT_API_SECRET", hide_env_values = true)]
     livekit_api_secret: Option<String>,
+    /// Who runs this server: a person's or a company's name. With it (and
+    /// --contact and --hosting) the server has a privacy policy at /privacy,
+    /// terms at /terms and a page to delete an account at /delete-account,
+    /// and people accept the terms by signing up. Read them first: they speak
+    /// in this name.
+    #[arg(long, env = "MESSENGER_OPERATOR", requires_all = ["contact", "hosting"])]
+    operator: Option<String>,
+    /// The e-mail address those pages give.
+    #[arg(long, env = "MESSENGER_CONTACT")]
+    contact: Option<String>,
+    /// Where the server and its files are, and which companies have a hand in
+    /// it: a sentence or two for the privacy policy.
+    #[arg(long, env = "MESSENGER_HOSTING")]
+    hosting: Option<String>,
+    /// The username that takes reports about people. The apps send a report
+    /// to it as an encrypted message; without it they have no Report button.
+    #[arg(long, env = "MESSENGER_REPORTS_TO")]
+    reports_to: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -106,6 +124,16 @@ enum Command {
         #[arg(long, default_value_t = 7)]
         days: u32,
     },
+    /// Closes someone's account: when they break the terms, or ask for it and
+    /// have neither a device nor the recovery key any more. Shows when it was
+    /// made and last used; only with --yes is it deleted. Safe while the
+    /// server runs.
+    Remove {
+        username: String,
+        /// Delete it. It can't be brought back.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[tokio::main]
@@ -114,12 +142,26 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
     let args = Args::parse();
-    if let Some(Command::Invite { count, days }) = args.command {
-        for code in messenger_server::make_invites(&args.db, count, days)? {
-            println!("{code}");
+    match args.command {
+        Some(Command::Invite { count, days }) => {
+            for code in messenger_server::make_invites(&args.db, count, days)? {
+                println!("{code}");
+            }
+            return Ok(());
         }
-        return Ok(());
+        Some(Command::Remove { username, yes }) => {
+            println!("{}", messenger_server::remove_account(&args.db, &username, yes)?);
+            return Ok(());
+        }
+        None => {}
     }
+    let reports_to = match args.reports_to.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => Some(
+            messenger_protocol::normalize_username(name.trim_start_matches('@'))
+                .map_err(|e| anyhow::anyhow!("--reports-to: {e}"))?,
+        ),
+        None => None,
+    };
     let apns = match (args.apns_key, args.apns_key_id, args.apns_team_id) {
         (Some(path), Some(key_id), Some(team_id)) => Some(messenger_server::push::ApnsConfig {
             key_pem: std::fs::read_to_string(&path)
@@ -164,6 +206,13 @@ async fn main() -> anyhow::Result<()> {
             }
             _ => None,
         },
+        operator: match (args.operator, args.contact, args.hosting) {
+            (Some(name), Some(contact), Some(hosting)) => {
+                Some(messenger_server::pages::Operator { name, contact, hosting })
+            }
+            _ => None,
+        },
+        reports_to,
     };
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);

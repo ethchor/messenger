@@ -532,7 +532,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         }
         }
         }
-        ComposerMediaSheet(tray, trayKey, onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null)
+        ComposerMediaSheet(tray, onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null)
     }
 
     notifyingAll?.let { people -> NotifyAllDialog(people, onSend = ::send) { notifyingAll = null } }
@@ -636,6 +636,7 @@ internal fun MessageRow(
     val clipboard = LocalClipboardManager.current
     val openLink = LocalOpenLink.current
     val showToast = LocalShowToast.current
+    val report = LocalReport.current
     val context = LocalContext.current
     val pressed = remember { PressedLink() }
     val holdLink = LocalHoldLink.current
@@ -890,6 +891,8 @@ internal fun MessageRow(
                         }
                         if (message.outgoing) {
                             MenuAction("Delete for everyone", Glyphs.Trash, danger = true, last = true) { menuOpen = false; onDelete() }
+                        } else if (report != null && !message.system) {
+                            MenuAction("Report", Glyphs.Warning, danger = true, last = true) { menuOpen = false; report(ReportTarget(message.sender, conversationId, message)) }
                         }
                     }
                 }
@@ -1240,6 +1243,10 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                                     InfoDanger("Unblock ${name ?: c.title}", color = t.text) { model.setBlocked(c.title, false) }
                                 } else {
                                     InfoDanger("Block ${name ?: c.title}") { confirm = ChatConfirm.Block(c) }
+                                }
+                                LocalReport.current?.let { report ->
+                                    InfoDivider()
+                                    InfoDanger("Report ${name ?: c.title}") { report(ReportTarget(c.title)) }
                                 }
                             }
                             InfoDivider()

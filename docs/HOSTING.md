@@ -54,7 +54,7 @@ What the storage sees: encrypted files of padded sizes, and the IP addresses tha
 - with `BACKUP_AGE_RECIPIENT` set in `.env`, encrypts it with [age](https://age-encryption.org) to that public key;
 - with `BACKUP_S3_BUCKET` set too, uploads it to that bucket. Use a bucket of its own with a write-only token and a lifecycle rule that deletes backups after 30 days.
 
-The last 14 also stay in `infra/backups/` on the VPS.
+The last 14 also stay in `infra/backups/` on the VPS, for 30 days at most.
 
 **Keep somewhere safe, off the VPS** (a password manager is fine): the age key file (`age-keygen -o messenger-backup.key` makes it; the VPS gets only the public `age1…` line), `infra/.env` (the tunnel token, R2 tokens and settings), and the APNs key if you use one. With those and a backup, the server comes back anywhere. The people using it keep their own keys on their devices, and their recovery keys move their accounts; the server has no secret that unlocks their messages.
 

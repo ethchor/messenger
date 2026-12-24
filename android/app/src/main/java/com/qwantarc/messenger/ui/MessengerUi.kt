@@ -150,8 +150,11 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
         val canGo = timeUp && state.phase != Phase.Starting && state.phase !is Phase.Failed
         LaunchedEffect(canGo) { if (canGo) gone = true }
         Box(Modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalShowToast provides model::showToast, LocalToast provides state.toast, LocalPreviewPicture provides model::previewPicture, LocalFillPreview provides model::fillPreview) {
+            var reporting by remember { mutableStateOf<ReportTarget?>(null) }
+            val report = remember(state.canReport) { if (state.canReport) { target: ReportTarget -> reporting = target } else null }
+            CompositionLocalProvider(LocalReport provides report, LocalShowToast provides model::showToast, LocalToast provides state.toast, LocalPreviewPicture provides model::previewPicture, LocalFillPreview provides model::fillPreview) {
                 AsksBeforeLinks(model) { Screens(state, model, lock, onTurnOnLock) }
+                reporting?.let { ReportSheet(it, state, model) { reporting = null } }
                 // Once, before the system asks: what notifications mean here.
                 val context = LocalContext.current
                 val prefs = remember { context.getSharedPreferences("messenger.ui", android.content.Context.MODE_PRIVATE) }
@@ -234,29 +237,21 @@ private fun Screens(state: UiState, model: AppViewModel, lock: AppLock.State, on
 
 private val noAutocorrect = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
 
-/** The camera or the photos over the chats. Then it's asked which chat they're for. */
+/** The camera over the chats. Then it's asked which chat it's for. */
 @Composable
 private fun BoxScope.TakeForAChat(side: MediaSide?, onSide: (MediaSide?) -> Unit, model: AppViewModel) {
     val pickers = LocalPickers.current
-    var picked by remember { mutableStateOf(emptyList<android.net.Uri>()) }
-    LaunchedEffect(side) { if (side == null) picked = emptyList() }
     MediaSheet(
         side,
         onSide,
-        free = MediaLimits.FILES - picked.size,
-        picked = picked,
-        onPicked = { picked = if (it in picked) picked - it else picked + it },
+        free = MediaLimits.FILES,
         onTaken = { file, video ->
             onSide(null)
             model.tookForAChat(file, video)
         },
-        onSearch = {
+        onPhotos = {
             onSide(null)
             pickers.pickPhotosAndVideos(CAMERA_TRAY)
-        },
-        onNext = {
-            model.pickedForAChat(picked)
-            onSide(null)
         },
         dims = true,
     )

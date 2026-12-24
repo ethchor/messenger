@@ -7,7 +7,7 @@ use std::{
 
 use messenger_core::{
     AttachmentKind, AttachmentState, Client, ConversationKind, Error, LinkPreview, LocationFix, MessageStatus,
-    NewAttachment, NewPreview, PushTarget, Site,
+    NewAttachment, NewPreview, PushTarget, ReportReason, Site,
 };
 use messenger_server::push::{Delivery, PushConfig};
 use tempfile::TempDir;
@@ -42,10 +42,11 @@ struct ServerSettings {
     blobs: messenger_server::blobs::BlobConfig,
     rate_limits: bool,
     invite_only: bool,
+    reports_to: Option<String>,
 }
 
 fn start_server_as(settings: ServerSettings) -> TestServer {
-    let ServerSettings { push, blobs, rate_limits, invite_only } = settings;
+    let ServerSettings { push, blobs, rate_limits, invite_only, reports_to } = settings;
     let dir = tempfile::tempdir().unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let config = messenger_server::Config {
@@ -56,6 +57,8 @@ fn start_server_as(settings: ServerSettings) -> TestServer {
         rate_limits,
         invite_only,
         calls: None,
+        operator: None,
+        reports_to,
     };
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -1889,6 +1892,45 @@ fn blocking_someone() {
     bob.send_text(&chat_b, "now?", None).unwrap();
     settle(&[&alice, &bob]);
     assert_eq!(texts(&alice, &chat), vec!["now?"]);
+}
+
+#[test]
+fn reporting_someone() {
+    let settings = ServerSettings { reports_to: Some("warden".into()), ..ServerSettings::default() };
+    let net = Devices { server: start_server_as(settings), dir: tempfile::tempdir().unwrap() };
+    let (alice, bob, warden) = (net.register("alice"), net.register("bob"), net.register("warden"));
+    let group = bob.create_group("Three", &["alice".into(), "warden".into()], "").unwrap();
+    bob.send_text(&group, "cheap watches\nbuy now", None).unwrap();
+    settle(&[&alice, &bob, &warden]);
+    let theirs = alice.messages(&group, 10).unwrap().into_iter().find(|m| m.sender == "bob" && !m.system).unwrap();
+
+    // Without a message: whom and why, and what the reporter adds.
+    let chat = alice.report("Bob", ReportReason::Spam, "  He writes to everyone.  ", None).unwrap();
+    // With one, its words go along, and nothing else from the chat.
+    let again = alice.report("bob", ReportReason::Other, "", Some((&group, &theirs.id))).unwrap();
+    assert_eq!(chat, again, "one chat for all reports");
+    settle(&[&alice, &bob, &warden]);
+    let inbox = warden.conversations().unwrap().into_iter().find(|c| c.title == "alice").unwrap().id;
+    let got = texts(&warden, &inbox);
+    assert_eq!(got[0], "Report about bob\nReason: Spam or a scam\n\nHe writes to everyone.");
+    assert!(got[1].starts_with("Report about bob\nReason: Something else\n\nTheir message of 20"), "{}", got[1]);
+    assert!(got[1].ends_with(" UTC:\n> cheap watches\n> buy now"), "{}", got[1]);
+    // Bob isn't told, and has no chat with either.
+    assert_eq!(bob.conversations().unwrap().len(), 1);
+
+    // Only their own messages can be reported as theirs.
+    let ours = alice.send_text(&group, "no thanks", None).unwrap();
+    assert!(alice.report("bob", ReportReason::Spam, "", Some((&group, &ours))).is_err());
+    assert_eq!(texts(&alice, &chat).len(), 2);
+}
+
+#[test]
+fn a_server_without_anyone_for_reports_takes_none() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    net.register("bob");
+    assert!(matches!(alice.report("bob", ReportReason::Spam, "", None), Err(Error::InvalidInput(_))));
+    assert!(alice.conversations().unwrap().is_empty());
 }
 
 #[test]

@@ -57,6 +57,7 @@ struct ChatActionsMenu: View {
     @Environment(AppModel.self) private var model
     let conversation: ConversationSummary
     @Binding var confirm: ChatConfirm?
+    @Binding var held: HeldChat?
 
     private var isUnread: Bool { conversation.unread > 0 || conversation.markedUnread }
 
@@ -99,6 +100,13 @@ struct ChatActionsMenu: View {
                     confirm = .block(conversation)
                 } label: {
                     Label("Block \(model.name(of: conversation))", systemImage: "hand.raised")
+                }
+            }
+            if model.canReport {
+                Button(role: .destructive) {
+                    held = HeldChat(conversation: conversation, reports: true)
+                } label: {
+                    Label("Report \(model.name(of: conversation))", systemImage: "exclamationmark.bubble")
                 }
             }
         }
