@@ -2100,6 +2100,7 @@ dependencies = [
  "getrandom 0.3.4",
  "hex",
  "hkdf 0.12.4",
+ "icu_normalizer",
  "log",
  "messenger-core",
  "messenger-protocol",

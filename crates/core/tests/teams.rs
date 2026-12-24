@@ -19,7 +19,8 @@ use axum::{
 };
 use messenger_core::{
     AttachmentKind, BlockKind, Client, Error, GroupPicture, MessageView, NewAttachment, NewGroupPicture,
-    NotificationLevel, Profile, PushTarget, SendOptions, Status, TextBlock, TextRun, MUTED_FOREVER,
+    NotificationLevel, Profile, PushTarget, SearchPage, SendOptions, SharedKind, Status, TextBlock, TextRun,
+    MUTED_FOREVER,
 };
 use messenger_protocol::{api::PostMessage, v1::Profile as ProfileMessage};
 use prost::Message as _;
@@ -746,8 +747,7 @@ fn a_device_linked_later_knows_the_votes() {
     assert_eq!(poll(&mac, &group, &id), "Yes*: bob, No: alice (2)");
 }
 
-/// A 1:1 chat that ends and starts again, or that both people started at
-/// once, carries on as one: so do the polls in it.
+/// A 1:1 chat that ends and starts again carries on: so do the polls in it.
 #[test]
 fn votes_keep_their_order_when_a_chat_carries_on_in_another() {
     let net = Net::new();
@@ -775,6 +775,246 @@ fn votes_keep_their_order_when_a_chat_carries_on_in_another() {
     alice.close_poll(&second, &id).unwrap();
     settle(&everyone);
     assert_eq!(poll(&bob, &second, &id), "Yes*: bob, No:  (1, closed)");
+}
+
+// ---- search ----
+
+/// What was found, with the words it was found by in brackets.
+fn hits(page: SearchPage) -> Vec<String> {
+    let run = |r: messenger_core::SearchRun| if r.found { format!("[{}]", r.text) } else { r.text };
+    let text =
+        |h: messenger_core::SearchHit| format!("{}: {}", h.sender, h.text.into_iter().map(run).collect::<String>());
+    page.hits.into_iter().map(text).collect()
+}
+
+fn found(client: &Client, typed: &str) -> Vec<String> {
+    hits(client.search(typed, None, None, 50).unwrap())
+}
+
+fn note(client: &Client, typed: &str) -> String {
+    let page = client.search(typed, None, None, 50).unwrap();
+    assert!(page.hits.is_empty(), "{page:?}");
+    page.note.unwrap_or_default()
+}
+
+fn a_file(net: &Net, name: &str, kind: AttachmentKind) -> NewAttachment {
+    NewAttachment {
+        path: a_photo(net, name, 5).0,
+        kind,
+        content_type: "application/octet-stream".into(),
+        file_name: name.into(),
+        width: 4,
+        height: 3,
+        duration_ms: 0,
+        thumbnail: None,
+        waveform: Vec::new(),
+    }
+}
+
+#[test]
+fn a_search_looks_in_every_chat_that_may_be_seen() {
+    let net = Net::new();
+    let ([alice, bob, maya], design) = net.group(["alice", "bob", "maya"]);
+    let everyone = [&alice, &bob, &maya];
+    maya.set_about("Maya Rao", "", "").unwrap();
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&everyone);
+    let asked = bob.send_text(&chat, "Sushi tonight?", None).unwrap();
+    settle(&everyone);
+    let place = maya.send_text(&design, "The *sushi* place, near the café: https://sushi.example/menu", None).unwrap();
+    settle(&everyone);
+    alice.send_text(&design, "明日の会議は寿司屋で", None).unwrap();
+    settle(&everyone);
+
+    let maya_says = "maya: The [sushi] place, near the café: https://[sushi].example/menu";
+    assert_eq!(found(&alice, "sushi"), [maya_says, "bob: [Sushi] tonight?"]);
+    assert_eq!(found(&alice, "SUSH"), found(&alice, "sushi"));
+    // Every word, wherever it is in the message; in quotes, as it's written.
+    assert_eq!(found(&alice, "sushi ton"), ["bob: [Sushi] [ton]ight?".replace("[ton]ight", "[tonight]")]);
+    assert_eq!(found(&alice, "cafe the").len(), 1);
+    assert_eq!((found(&alice, "\"sushi place\"").len(), found(&alice, "\"place sushi\"").len()), (1, 0));
+    assert_eq!(found(&maya, "会議"), ["alice: 明日の[会議]は寿司屋で"]);
+    // Bob isn't told what's in chats he isn't in, nor maya.
+    assert_eq!(found(&maya, "tonight"), [""; 0]);
+    // The chat's own notices aren't messages.
+    assert!(bob.messages(&design, 50).unwrap().iter().any(|m| m.system && m.text.contains("added you")));
+    assert_eq!(found(&bob, "added"), [""; 0]);
+    assert_eq!(alice.search("  ", None, None, 50).unwrap(), SearchPage::default());
+
+    // By who wrote it, by username or name, and where.
+    assert_eq!(found(&alice, "from:maya"), [maya_says.replace(['[', ']'], "")]);
+    assert_eq!(found(&bob, "from:rao sushi"), [maya_says]);
+    assert_eq!(found(&bob, "from:\"maya rao\" from:alice").len(), 2);
+    assert_eq!(found(&bob, "from:me"), ["bob: Sushi tonight?"]);
+    assert_eq!(found(&alice, "sushi in:design"), [maya_says]);
+    assert_eq!(found(&alice, "sushi in:bob"), ["bob: [Sushi] tonight?"]);
+    assert_eq!(found(&alice, "sushi in:design from:bob in:bob"), ["bob: [Sushi] tonight?"]);
+    assert_eq!(note(&alice, "sushi in:kitchen"), "No chat called “kitchen”.");
+    assert_eq!(note(&alice, "from:zed"), "Nobody called “zed” wrote here.");
+    // And when.
+    assert_eq!(found(&alice, "sushi after:yesterday").len(), 2);
+    assert_eq!(found(&alice, "sushi after:2020 before:2021"), [""; 0]);
+    assert!(note(&alice, "sushi before:soon").contains("2026-12-23"));
+    // Nothing that means something to a database does anything.
+    for odd in ["\"", "sushi\"", "'; DROP TABLE messages; --", "NEAR(sushi, 2)", "text:sushi OR", "* ^ + -", "%", "\0"]
+    {
+        alice.search(odd, None, None, 50).unwrap();
+    }
+
+    // What an edit changed, and what's deleted.
+    bob.edit_message(&chat, &asked, "Ramen tonight?").unwrap();
+    maya.delete_message(&design, &place).unwrap();
+    settle(&everyone);
+    assert_eq!((found(&alice, "sushi"), found(&alice, "ramen")), (vec![], vec!["bob: [Ramen] tonight?".to_string()]));
+    // What vanishes once it's seen is never found, even in its own chat.
+    bob.set_vanish_mode(&chat, true).unwrap();
+    bob.send_text(&chat, "Ramen, and don't tell", None).unwrap();
+    settle(&everyone);
+    assert_eq!(alice.messages(&chat, 1).unwrap()[0].text, "Ramen, and don't tell");
+    assert_eq!(hits(alice.search("ramen", Some(&chat), None, 50).unwrap()), ["bob: [Ramen] tonight?"]);
+    // A locked chat says nothing from outside.
+    alice.set_locked(&chat, true).unwrap();
+    assert_eq!(found(&alice, "ramen"), [""; 0]);
+    assert_eq!(note(&alice, "ramen in:bob"), "No chat called “bob”.");
+    assert_eq!(hits(alice.search("ramen", Some(&chat), None, 50).unwrap()), ["bob: [Ramen] tonight?"]);
+}
+
+#[test]
+fn a_search_finds_files_polls_and_threads() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let how = SendOptions::default();
+    let photo = a_file(&net, "IMG_2041.jpg", AttachmentKind::Photo);
+    let plan = a_file(&net, "Floor plan été.pdf", AttachmentKind::File);
+    let root = bob.send_media(&group, "The hall", vec![photo], &how).unwrap();
+    bob.send_media(&group, "", vec![plan], &how).unwrap();
+    bob.send_pending().unwrap();
+    settle(&everyone);
+    bob.send_poll(&group, "Which colour?", &answers(&["Blue", "Green"]), false, &how).unwrap();
+    settle(&everyone);
+    bob.send_text(&group, "Like qwantarc.com", None).unwrap();
+    settle(&everyone);
+
+    // By name, whether or not there's a word with it.
+    assert_eq!(found(&alice, "plan ete"), ["bob: Floor [plan] [été].pdf"]);
+    assert_eq!(found(&alice, "img_20"), ["bob: [IMG_2041].jpg"]);
+    assert_eq!(found(&alice, "has:photo"), ["bob: The hall"]);
+    assert_eq!(found(&alice, "hall has:pictures"), ["bob: The [hall]"]);
+    assert_eq!(found(&alice, "has:file"), ["bob: Floor plan été.pdf"]);
+    assert_eq!(found(&alice, "has:link"), ["bob: Like qwantarc.com"]);
+    assert_eq!(found(&alice, "green has:poll"), ["bob: 📊 Which colour? 1. Blue 2. [Green]"]);
+    assert_eq!(found(&alice, "has:video"), [""; 0]);
+    assert!(note(&alice, "has:cheese").contains("photo, video, voice, file, link, poll"));
+
+    // A reply in a thread leads to the thread, unless it's in the chat too.
+    bob.reply_in_thread(&group, &root, "Paint it teal").unwrap();
+    let both = SendOptions { also_in_chat: true, ..SendOptions::in_thread(&root) };
+    bob.send(&group, "Teal it is", &both).unwrap();
+    settle(&everyone);
+    let page = alice.search("teal", None, None, 50).unwrap();
+    let threads: Vec<_> = page.hits.iter().map(|h| h.thread_root.clone()).collect();
+    assert_eq!(threads, [None, Some(root)]);
+    assert!(page.hits.iter().all(|h| h.conversation_id == group && !h.outgoing));
+}
+
+#[test]
+fn a_search_comes_in_pages() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    for n in 1..=5 {
+        bob.send_text(&group, &format!("tick {n}"), None).unwrap();
+    }
+    settle(&everyone);
+    let first = alice.search("tick", None, None, 2).unwrap();
+    // What comes in meanwhile is on none of the pages after it.
+    bob.send_text(&group, "tick 6", None).unwrap();
+    settle(&everyone);
+    let second = alice.search("tick", None, first.next.as_deref(), 2).unwrap();
+    let third = alice.search("tick", None, second.next.as_deref(), 2).unwrap();
+    assert_eq!(third.next, None);
+    let all: Vec<String> = [first, second, third].into_iter().flat_map(hits).collect();
+    assert_eq!(all, [5, 4, 3, 2, 1].map(|n| format!("bob: [tick] {n}")));
+    assert!(alice.search("tick", None, Some("nowhere"), 2).is_err());
+}
+
+#[test]
+fn a_new_device_finds_what_came_with_it() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    bob.send_text(&group, "The key is under the mat", None).unwrap();
+    settle(&[&alice, &bob]);
+    let mac = net.link(&alice, "alice-mac", true);
+    let tablet = net.link(&alice, "alice-tablet", false);
+    settle(&[&alice, &bob, &mac, &tablet]);
+    assert_eq!(found(&mac, "mat"), ["bob: The key is under the [mat]"]);
+    assert_eq!(found(&tablet, "mat"), [""; 0]);
+    bob.send_text(&group, "Or in the mat box", None).unwrap();
+    settle(&[&alice, &bob, &mac, &tablet]);
+    assert_eq!((found(&mac, "mat").len(), found(&tablet, "mat").len()), (2, 1));
+}
+
+#[test]
+fn a_chat_opens_at_a_message_from_long_ago() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let ids: Vec<String> = (0..30).map(|n| bob.send_text(&group, &format!("m{n}"), None).unwrap()).collect();
+    let reply = bob.reply_in_thread(&group, &ids[12], "aside").unwrap();
+    settle(&[&alice, &bob]);
+    let around = |id: &str, earlier: u32, later: u32| {
+        let part = alice.messages_around(&group, id, earlier, later).unwrap();
+        let texts: Vec<String> = part.messages.into_iter().filter(|m| !m.system).map(|m| m.text).collect();
+        (texts, part.more_before, part.more_after)
+    };
+    let from_to = |a: u32, b: u32| (a..=b).map(|n| format!("m{n}")).collect::<Vec<_>>();
+    assert_eq!(around(&ids[10], 3, 4), (from_to(7, 14), true, true));
+    assert_eq!(around(&ids[29], 2, 10), (from_to(27, 29), true, false));
+    assert_eq!(around(&ids[27], 0, 2), (from_to(27, 29), true, false));
+    let (texts, before, after) = around(&ids[1], 50, 1);
+    assert_eq!((texts, before, after), (from_to(0, 2), false, true));
+    // The message has all it has in the chat.
+    let part = alice.messages_around(&group, &ids[12], 0, 0).unwrap();
+    assert_eq!(part.messages[0].thread.as_ref().unwrap().reply_count, 1);
+    // One in a thread isn't in the chat, and one from nowhere is in neither.
+    for nowhere in [reply.as_str(), &"0".repeat(32)] {
+        assert!(alice.messages_around(&group, nowhere, 5, 5).is_err());
+    }
+}
+
+#[test]
+fn a_chat_shows_its_photos_files_and_links_by_themselves() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let everyone = [&alice, &bob];
+    let how = SendOptions::default();
+    let mut photos = Vec::new();
+    for n in 0..5 {
+        let kind = if n == 3 { AttachmentKind::Video } else { AttachmentKind::Photo };
+        photos.push(bob.send_media(&group, "", vec![a_file(&net, &format!("{n}.jpg"), kind)], &how).unwrap());
+        bob.send_pending().unwrap();
+    }
+    let file = alice.send_media(&group, "", vec![a_file(&net, "plan.pdf", AttachmentKind::File)], &how).unwrap();
+    alice.send_pending().unwrap();
+    // In a thread too.
+    let link = bob.reply_in_thread(&group, &photos[0], "See qwantarc.com").unwrap();
+    bob.send_text(&group, "No link. At all", None).unwrap();
+    settle(&everyone);
+
+    let shared = |kind: SharedKind, before: Option<&str>, limit: u32| {
+        let page = alice.shared(&group, kind, before, limit).unwrap();
+        (page.messages.into_iter().map(|m| m.id).collect::<Vec<_>>(), page.more)
+    };
+    let latest_first: Vec<String> = photos.iter().rev().cloned().collect();
+    assert_eq!(shared(SharedKind::Media, None, 50), (latest_first.clone(), false));
+    assert_eq!(shared(SharedKind::Media, None, 2), (latest_first[..2].to_vec(), true));
+    assert_eq!(shared(SharedKind::Media, Some(&latest_first[1]), 3), (latest_first[2..].to_vec(), false));
+    assert_eq!(shared(SharedKind::Files, None, 50), (vec![file], false));
+    assert_eq!(shared(SharedKind::Links, None, 50), (vec![link], false));
+    // Deleted, it's gone from there.
+    bob.delete_message(&group, &photos[4]).unwrap();
+    settle(&everyone);
+    assert_eq!(shared(SharedKind::Media, None, 50).0, latest_first[1..]);
 }
 
 #[test]

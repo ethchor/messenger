@@ -193,6 +193,9 @@ impl Client {
             Err(e) => log::warn!("folding merged chats: {e}"),
         }
         self.with_tx(|ctx| store::catch_up_read(ctx.conn))?;
+        if let Err(e) = self.tend_index() {
+            log::warn!("putting messages in the search index: {e}");
+        }
         report.pending_outbox = store::outbox_len(&self.lock()?.conn)?;
         report.unsent_media = store::unsent_media(&self.lock()?.conn)?.len() as u32;
         for list in [&mut report.updated_conversations, &mut report.typing_changed, &mut report.locations_changed] {

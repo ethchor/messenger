@@ -46,6 +46,9 @@ thiserror = "2"
 anyhow = "1"
 hex = "0.4"
 log = "0.4"
+# Letters without their accents, for finding messages. The server has it through
+# `url`.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "fs", "io-util"] }

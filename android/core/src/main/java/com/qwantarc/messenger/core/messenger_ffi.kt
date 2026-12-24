@@ -813,6 +813,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_messages(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_messages_around(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_mute_conversation(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_new_recovery_key(
@@ -867,6 +869,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_safety_number(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_search(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_media(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_pending(
@@ -920,6 +924,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_vanish_mode(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_share_time_zone(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_shared(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations(
     ): Int
@@ -1089,6 +1095,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_messages_around(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`earlier`: Int,`later`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_mute_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`untilMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_new_recovery_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1142,6 +1150,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_reset_identity(`ptr`: Long,`recoveryKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_safety_number(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_search(`ptr`: Long,`typed`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_media(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`caption`: RustBuffer.ByValue,`attachments`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1197,6 +1207,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_share_time_zone(`ptr`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_shared(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`before`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_shared_locations(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_start_call(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`video`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1585,6 +1597,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_messages() and 0xFFFF) != 52327) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_messages_around() and 0xFFFF) != 28312) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_mute_conversation() and 0xFFFF) != 43040) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1666,6 +1681,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_safety_number() and 0xFFFF) != 33779) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_search() and 0xFFFF) != 60463) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_media() and 0xFFFF) != 17196) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1745,6 +1763,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_share_time_zone() and 0xFFFF) != 17414) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_shared() and 0xFFFF) != 24675) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations() and 0xFFFF) != 25299) {
@@ -2559,6 +2580,13 @@ public interface MessengerClientInterface {
     fun `messages`(`conversationId`: kotlin.String, `limit`: kotlin.UInt): List<MessageView>
     
     /**
+     * The chat around one of its messages: that one, at most `earlier` from
+     * before it and `later` from after it. For opening a chat at a message
+     * that was found.
+     */
+    fun `messagesAround`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `earlier`: kotlin.UInt, `later`: kotlin.UInt): MessagesAround
+    
+    /**
      * Mutes until `until_ms` (`muted_forever()` for always), or unmutes with nil.
      */
     fun `muteConversation`(`conversationId`: kotlin.String, `untilMs`: kotlin.Long?)
@@ -2693,6 +2721,19 @@ public interface MessengerClientInterface {
     fun `resetIdentity`(`recoveryKey`: kotlin.String): AccountInfo
     
     fun `safetyNumber`(`conversationId`: kotlin.String): SafetyNumber
+    
+    /**
+     * The messages that fit what's typed, the latest first: every word has
+     * to be in the message, or start one that is. "Quotes" are for the same
+     * words in a row, and from:maya, in:design, has:photo, before:2026-12-23
+     * and after:yesterday narrow it down.
+     *
+     * With `conversation_id` it looks in that chat, which may be a locked
+     * one: it's open. Otherwise in every chat but the locked ones. `after`
+     * is the last page's `next`. Quick enough to ask again with every
+     * letter, but drop answers to what's no longer typed.
+     */
+    fun `search`(`typed`: kotlin.String, `conversationId`: kotlin.String?, `after`: kotlin.String?, `limit`: kotlin.UInt): SearchPage
     
     /**
      * Sends files with `caption` as their text. Returns at once with the
@@ -2836,6 +2877,13 @@ public interface MessengerClientInterface {
      * IANA name), or no longer.
      */
     fun `shareTimeZone`(`zone`: kotlin.String?)
+    
+    /**
+     * A chat's messages with photos and videos, or files, or links, the
+     * latest first, those in threads too. `before` is the id of the last
+     * one there already.
+     */
+    fun `shared`(`conversationId`: kotlin.String, `kind`: SharedKind, `before`: kotlin.String?, `limit`: kotlin.UInt): SharedPage
     
     /**
      * The latest position of everyone sharing their location with us.
@@ -3995,6 +4043,29 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * The chat around one of its messages: that one, at most `earlier` from
+     * before it and `later` from after it. For opening a chat at a message
+     * that was found.
+     */
+    @Throws(MessengerException::class)override fun `messagesAround`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `earlier`: kotlin.UInt, `later`: kotlin.UInt): MessagesAround {
+            return FfiConverterTypeMessagesAround.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_messages_around(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),
+        FfiConverterUInt.lower(`earlier`),
+        FfiConverterUInt.lower(`later`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Mutes until `until_ms` (`muted_forever()` for always), or unmutes with nil.
      */
     @Throws(MessengerException::class)override fun `muteConversation`(`conversationId`: kotlin.String, `untilMs`: kotlin.Long?)
@@ -4467,6 +4538,35 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The messages that fit what's typed, the latest first: every word has
+     * to be in the message, or start one that is. "Quotes" are for the same
+     * words in a row, and from:maya, in:design, has:photo, before:2026-12-23
+     * and after:yesterday narrow it down.
+     *
+     * With `conversation_id` it looks in that chat, which may be a locked
+     * one: it's open. Otherwise in every chat but the locked ones. `after`
+     * is the last page's `next`. Quick enough to ask again with every
+     * letter, but drop answers to what's no longer typed.
+     */
+    @Throws(MessengerException::class)override fun `search`(`typed`: kotlin.String, `conversationId`: kotlin.String?, `after`: kotlin.String?, `limit`: kotlin.UInt): SearchPage {
+            return FfiConverterTypeSearchPage.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_search(
+        it,
+        
+        FfiConverterString.lower(`typed`),
+        FfiConverterOptionalString.lower(`conversationId`),
+        FfiConverterOptionalString.lower(`after`),
+        FfiConverterUInt.lower(`limit`),_status)
 }
     }
     )
@@ -4971,6 +5071,29 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 }
     }
     
+    
+
+    
+    /**
+     * A chat's messages with photos and videos, or files, or links, the
+     * latest first, those in threads too. `before` is the id of the last
+     * one there already.
+     */
+    @Throws(MessengerException::class)override fun `shared`(`conversationId`: kotlin.String, `kind`: SharedKind, `before`: kotlin.String?, `limit`: kotlin.UInt): SharedPage {
+            return FfiConverterTypeSharedPage.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_shared(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterTypeSharedKind.lower(`kind`),
+        FfiConverterOptionalString.lower(`before`),
+        FfiConverterUInt.lower(`limit`),_status)
+}
+    }
+    )
+    }
     
 
     
@@ -6882,6 +7005,55 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
 
 
 /**
+ * Part of a chat, oldest first.
+ */
+data class MessagesAround (
+    var `messages`: List<MessageView>
+    , 
+    /**
+     * The chat goes on before these, and after them.
+     */
+    var `moreBefore`: kotlin.Boolean
+    , 
+    var `moreAfter`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessagesAround: FfiConverterRustBuffer<MessagesAround> {
+    override fun read(buf: ByteBuffer): MessagesAround {
+        return MessagesAround(
+            FfiConverterSequenceTypeMessageView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MessagesAround) = (
+            FfiConverterSequenceTypeMessageView.allocationSize(value.`messages`) +
+            FfiConverterBoolean.allocationSize(value.`moreBefore`) +
+            FfiConverterBoolean.allocationSize(value.`moreAfter`)
+    )
+
+    override fun write(value: MessagesAround, buf: ByteBuffer) {
+            FfiConverterSequenceTypeMessageView.write(value.`messages`, buf)
+            FfiConverterBoolean.write(value.`moreBefore`, buf)
+            FfiConverterBoolean.write(value.`moreAfter`, buf)
+    }
+}
+
+
+
+/**
  * A file to send, as the app prepared it: a photo made smaller, without
  * its location; a video, a voice note or a document.
  */
@@ -7712,6 +7884,180 @@ public object FfiConverterTypeSafetyNumber: FfiConverterRustBuffer<SafetyNumber>
 
 
 /**
+ * A message that was found.
+ */
+data class SearchHit (
+    var `conversationId`: kotlin.String
+    , 
+    var `messageId`: kotlin.String
+    , 
+    /**
+     * It shows only in a thread: open that one, by its first message, which
+     * this is. Otherwise open the chat at the message.
+     */
+    var `threadRoot`: kotlin.String?
+    , 
+    /**
+     * Their username.
+     */
+    var `sender`: kotlin.String
+    , 
+    var `outgoing`: kotlin.Boolean
+    , 
+    var `sentAtMs`: kotlin.Long
+    , 
+    /**
+     * What it says around the words looked for, or the name of its file.
+     * One line, to draw in a row.
+     */
+    var `text`: List<SearchRun>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
+    override fun read(buf: ByteBuffer): SearchHit {
+        return SearchHit(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterSequenceTypeSearchRun.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchHit) = (
+            FfiConverterString.allocationSize(value.`conversationId`) +
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterOptionalString.allocationSize(value.`threadRoot`) +
+            FfiConverterString.allocationSize(value.`sender`) +
+            FfiConverterBoolean.allocationSize(value.`outgoing`) +
+            FfiConverterLong.allocationSize(value.`sentAtMs`) +
+            FfiConverterSequenceTypeSearchRun.allocationSize(value.`text`)
+    )
+
+    override fun write(value: SearchHit, buf: ByteBuffer) {
+            FfiConverterString.write(value.`conversationId`, buf)
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterOptionalString.write(value.`threadRoot`, buf)
+            FfiConverterString.write(value.`sender`, buf)
+            FfiConverterBoolean.write(value.`outgoing`, buf)
+            FfiConverterLong.write(value.`sentAtMs`, buf)
+            FfiConverterSequenceTypeSearchRun.write(value.`text`, buf)
+    }
+}
+
+
+
+/**
+ * What a search found, the latest first.
+ */
+data class SearchPage (
+    var `hits`: List<SearchHit>
+    , 
+    /**
+     * There's more: search again with this for `after`.
+     */
+    var `next`: kotlin.String?
+    , 
+    /**
+     * Why nothing was found, when it's the way it was asked: "Nobody called
+     * “zed” wrote here." Show it in place of the results.
+     */
+    var `note`: kotlin.String?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchPage: FfiConverterRustBuffer<SearchPage> {
+    override fun read(buf: ByteBuffer): SearchPage {
+        return SearchPage(
+            FfiConverterSequenceTypeSearchHit.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchPage) = (
+            FfiConverterSequenceTypeSearchHit.allocationSize(value.`hits`) +
+            FfiConverterOptionalString.allocationSize(value.`next`) +
+            FfiConverterOptionalString.allocationSize(value.`note`)
+    )
+
+    override fun write(value: SearchPage, buf: ByteBuffer) {
+            FfiConverterSequenceTypeSearchHit.write(value.`hits`, buf)
+            FfiConverterOptionalString.write(value.`next`, buf)
+            FfiConverterOptionalString.write(value.`note`, buf)
+    }
+}
+
+
+
+/**
+ * A piece of the text in a search result.
+ */
+data class SearchRun (
+    var `text`: kotlin.String
+    , 
+    /**
+     * It's what was looked for: stands out.
+     */
+    var `found`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchRun: FfiConverterRustBuffer<SearchRun> {
+    override fun read(buf: ByteBuffer): SearchRun {
+        return SearchRun(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SearchRun) = (
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterBoolean.allocationSize(value.`found`)
+    )
+
+    override fun write(value: SearchRun, buf: ByteBuffer) {
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterBoolean.write(value.`found`, buf)
+    }
+}
+
+
+
+/**
  * How a message is sent, besides what it says.
  */
 data class SendOptions (
@@ -7920,6 +8266,47 @@ public object FfiConverterTypeSharedLocation: FfiConverterRustBuffer<SharedLocat
             FfiConverterOptionalFloat.write(value.`speedMps`, buf)
             FfiConverterOptionalFloat.write(value.`courseDeg`, buf)
             FfiConverterOptionalUByte.write(value.`batteryPercent`, buf)
+    }
+}
+
+
+
+/**
+ * Some of what was shared in a chat, the latest first.
+ */
+data class SharedPage (
+    var `messages`: List<MessageView>
+    , 
+    var `more`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSharedPage: FfiConverterRustBuffer<SharedPage> {
+    override fun read(buf: ByteBuffer): SharedPage {
+        return SharedPage(
+            FfiConverterSequenceTypeMessageView.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SharedPage) = (
+            FfiConverterSequenceTypeMessageView.allocationSize(value.`messages`) +
+            FfiConverterBoolean.allocationSize(value.`more`)
+    )
+
+    override fun write(value: SharedPage, buf: ByteBuffer) {
+            FfiConverterSequenceTypeMessageView.write(value.`messages`, buf)
+            FfiConverterBoolean.write(value.`more`, buf)
     }
 }
 
@@ -9317,6 +9704,47 @@ public object FfiConverterTypeReportReason: FfiConverterRustBuffer<ReportReason>
 
 
 /**
+ * What to look through a chat for.
+ */
+
+enum class SharedKind {
+    
+    /**
+     * Photos and videos.
+     */
+    MEDIA,
+    FILES,
+    LINKS;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSharedKind: FfiConverterRustBuffer<SharedKind> {
+    override fun read(buf: ByteBuffer) = try {
+        SharedKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SharedKind) = 4UL
+
+    override fun write(value: SharedKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * What can be done to the words selected in a text field.
  */
 
@@ -10465,6 +10893,62 @@ public object FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeReportChoice.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSearchHit: FfiConverterRustBuffer<List<SearchHit>> {
+    override fun read(buf: ByteBuffer): List<SearchHit> {
+        val len = buf.getInt()
+        return List<SearchHit>(len) {
+            FfiConverterTypeSearchHit.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SearchHit>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSearchHit.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SearchHit>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSearchHit.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeSearchRun: FfiConverterRustBuffer<List<SearchRun>> {
+    override fun read(buf: ByteBuffer): List<SearchRun> {
+        val len = buf.getInt()
+        return List<SearchRun>(len) {
+            FfiConverterTypeSearchRun.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<SearchRun>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeSearchRun.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<SearchRun>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeSearchRun.write(it, buf)
         }
     }
 }

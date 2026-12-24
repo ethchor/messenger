@@ -973,6 +973,83 @@ impl From<core::PollView> for PollView {
     }
 }
 
+/// A piece of the text in a search result.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchRun {
+    pub text: String,
+    /// It's what was looked for: stands out.
+    pub found: bool,
+}
+
+/// A message that was found.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchHit {
+    pub conversation_id: String,
+    pub message_id: String,
+    /// It shows only in a thread: open that one, by its first message, which
+    /// this is. Otherwise open the chat at the message.
+    pub thread_root: Option<String>,
+    /// Their username.
+    pub sender: String,
+    pub outgoing: bool,
+    pub sent_at_ms: i64,
+    /// What it says around the words looked for, or the name of its file.
+    /// One line, to draw in a row.
+    pub text: Vec<SearchRun>,
+}
+
+/// What a search found, the latest first.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchPage {
+    pub hits: Vec<SearchHit>,
+    /// There's more: search again with this for `after`.
+    pub next: Option<String>,
+    /// Why nothing was found, when it's the way it was asked: "Nobody called
+    /// “zed” wrote here." Show it in place of the results.
+    pub note: Option<String>,
+}
+
+impl From<core::SearchPage> for SearchPage {
+    fn from(p: core::SearchPage) -> Self {
+        let run = |r: core::SearchRun| SearchRun { text: r.text, found: r.found };
+        let hit = |h: core::SearchHit| SearchHit {
+            conversation_id: h.conversation_id,
+            message_id: h.message_id,
+            thread_root: h.thread_root,
+            sender: h.sender,
+            outgoing: h.outgoing,
+            sent_at_ms: h.sent_at_ms,
+            text: h.text.into_iter().map(run).collect(),
+        };
+        Self { hits: p.hits.into_iter().map(hit).collect(), next: p.next, note: p.note }
+    }
+}
+
+/// Part of a chat, oldest first.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MessagesAround {
+    pub messages: Vec<MessageView>,
+    /// The chat goes on before these, and after them.
+    pub more_before: bool,
+    pub more_after: bool,
+}
+
+/// What to look through a chat for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SharedKind {
+    /// Photos and videos.
+    Media,
+    Files,
+    Links,
+}
+
+/// Some of what was shared in a chat, the latest first.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SharedPage {
+    pub messages: Vec<MessageView>,
+    pub more: bool,
+}
+
 /// What a poll can be.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct PollLimits {
@@ -2204,6 +2281,62 @@ impl MessengerClient {
     /// A thread: its first message, then the latest `limit` replies, oldest first.
     pub fn thread_messages(&self, conversation_id: String, message_id: String, limit: u32) -> Result<Vec<MessageView>> {
         Ok(self.inner.thread_messages(&conversation_id, &message_id, limit)?.into_iter().map(Into::into).collect())
+    }
+
+    /// The chat around one of its messages: that one, at most `earlier` from
+    /// before it and `later` from after it. For opening a chat at a message
+    /// that was found.
+    pub fn messages_around(
+        &self,
+        conversation_id: String,
+        message_id: String,
+        earlier: u32,
+        later: u32,
+    ) -> Result<MessagesAround> {
+        let part = self.inner.messages_around(&conversation_id, &message_id, earlier, later)?;
+        Ok(MessagesAround {
+            messages: part.messages.into_iter().map(Into::into).collect(),
+            more_before: part.more_before,
+            more_after: part.more_after,
+        })
+    }
+
+    /// The messages that fit what's typed, the latest first: every word has
+    /// to be in the message, or start one that is. "Quotes" are for the same
+    /// words in a row, and from:maya, in:design, has:photo, before:2026-12-23
+    /// and after:yesterday narrow it down.
+    ///
+    /// With `conversation_id` it looks in that chat, which may be a locked
+    /// one: it's open. Otherwise in every chat but the locked ones. `after`
+    /// is the last page's `next`. Quick enough to ask again with every
+    /// letter, but drop answers to what's no longer typed.
+    pub fn search(
+        &self,
+        typed: String,
+        conversation_id: Option<String>,
+        after: Option<String>,
+        limit: u32,
+    ) -> Result<SearchPage> {
+        Ok(self.inner.search(&typed, conversation_id.as_deref(), after.as_deref(), limit)?.into())
+    }
+
+    /// A chat's messages with photos and videos, or files, or links, the
+    /// latest first, those in threads too. `before` is the id of the last
+    /// one there already.
+    pub fn shared(
+        &self,
+        conversation_id: String,
+        kind: SharedKind,
+        before: Option<String>,
+        limit: u32,
+    ) -> Result<SharedPage> {
+        let kind = match kind {
+            SharedKind::Media => core::SharedKind::Media,
+            SharedKind::Files => core::SharedKind::Files,
+            SharedKind::Links => core::SharedKind::Links,
+        };
+        let page = self.inner.shared(&conversation_id, kind, before.as_deref(), limit)?;
+        Ok(SharedPage { messages: page.messages.into_iter().map(Into::into).collect(), more: page.more })
     }
 
     pub fn members(&self, conversation_id: String) -> Result<Vec<MemberView>> {

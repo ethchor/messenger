@@ -916,6 +916,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func messages(conversationId: String, limit: UInt32) throws  -> [MessageView]
     
     /**
+     * The chat around one of its messages: that one, at most `earlier` from
+     * before it and `later` from after it. For opening a chat at a message
+     * that was found.
+     */
+    func messagesAround(conversationId: String, messageId: String, earlier: UInt32, later: UInt32) throws  -> MessagesAround
+    
+    /**
      * Mutes until `until_ms` (`muted_forever()` for always), or unmutes with nil.
      */
     func muteConversation(conversationId: String, untilMs: Int64?) throws 
@@ -1050,6 +1057,19 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func resetIdentity(recoveryKey: String) throws  -> AccountInfo
     
     func safetyNumber(conversationId: String) throws  -> SafetyNumber
+    
+    /**
+     * The messages that fit what's typed, the latest first: every word has
+     * to be in the message, or start one that is. "Quotes" are for the same
+     * words in a row, and from:maya, in:design, has:photo, before:2026-12-23
+     * and after:yesterday narrow it down.
+     *
+     * With `conversation_id` it looks in that chat, which may be a locked
+     * one: it's open. Otherwise in every chat but the locked ones. `after`
+     * is the last page's `next`. Quick enough to ask again with every
+     * letter, but drop answers to what's no longer typed.
+     */
+    func search(typed: String, conversationId: String?, after: String?, limit: UInt32) throws  -> SearchPage
     
     /**
      * Sends files with `caption` as their text. Returns at once with the
@@ -1193,6 +1213,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * IANA name), or no longer.
      */
     func shareTimeZone(zone: String?) throws 
+    
+    /**
+     * A chat's messages with photos and videos, or files, or links, the
+     * latest first, those in threads too. `before` is the id of the last
+     * one there already.
+     */
+    func shared(conversationId: String, kind: SharedKind, before: String?, limit: UInt32) throws  -> SharedPage
     
     /**
      * The latest position of everyone sharing their location with us.
@@ -2031,6 +2058,24 @@ open func messages(conversationId: String, limit: UInt32)throws  -> [MessageView
 }
     
     /**
+     * The chat around one of its messages: that one, at most `earlier` from
+     * before it and `later` from after it. For opening a chat at a message
+     * that was found.
+     */
+open func messagesAround(conversationId: String, messageId: String, earlier: UInt32, later: UInt32)throws  -> MessagesAround  {
+    return try  FfiConverterTypeMessagesAround_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_messages_around(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),
+        FfiConverterUInt32.lower(earlier),
+        FfiConverterUInt32.lower(later),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Mutes until `until_ms` (`muted_forever()` for always), or unmutes with nil.
      */
 open func muteConversation(conversationId: String, untilMs: Int64?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -2371,6 +2416,30 @@ open func safetyNumber(conversationId: String)throws  -> SafetyNumber  {
     uniffi_messenger_ffi_fn_method_messengerclient_safety_number(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The messages that fit what's typed, the latest first: every word has
+     * to be in the message, or start one that is. "Quotes" are for the same
+     * words in a row, and from:maya, in:design, has:photo, before:2026-12-23
+     * and after:yesterday narrow it down.
+     *
+     * With `conversation_id` it looks in that chat, which may be a locked
+     * one: it's open. Otherwise in every chat but the locked ones. `after`
+     * is the last page's `next`. Quick enough to ask again with every
+     * letter, but drop answers to what's no longer typed.
+     */
+open func search(typed: String, conversationId: String?, after: String?, limit: UInt32)throws  -> SearchPage  {
+    return try  FfiConverterTypeSearchPage_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_search(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(typed),
+        FfiConverterOptionString.lower(conversationId),
+        FfiConverterOptionString.lower(after),
+        FfiConverterUInt32.lower(limit),uniffiCallStatus
     )
 })
 }
@@ -2738,6 +2807,24 @@ open func shareTimeZone(zone: String?)throws   {try rustCallWithError(FfiConvert
         FfiConverterOptionString.lower(zone),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * A chat's messages with photos and videos, or files, or links, the
+     * latest first, those in threads too. `before` is the id of the last
+     * one there already.
+     */
+open func shared(conversationId: String, kind: SharedKind, before: String?, limit: UInt32)throws  -> SharedPage  {
+    return try  FfiConverterTypeSharedPage_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_shared(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterTypeSharedKind_lower(kind),
+        FfiConverterOptionString.lower(before),
+        FfiConverterUInt32.lower(limit),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -5018,6 +5105,73 @@ public func FfiConverterTypeMessageView_lower(_ value: MessageView) -> RustBuffe
 
 
 /**
+ * Part of a chat, oldest first.
+ */
+public struct MessagesAround: Equatable, Hashable {
+    public var messages: [MessageView]
+    /**
+     * The chat goes on before these, and after them.
+     */
+    public var moreBefore: Bool
+    public var moreAfter: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(messages: [MessageView], 
+        /**
+         * The chat goes on before these, and after them.
+         */moreBefore: Bool, moreAfter: Bool) {
+        self.messages = messages
+        self.moreBefore = moreBefore
+        self.moreAfter = moreAfter
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MessagesAround: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMessagesAround: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MessagesAround {
+        return
+            try MessagesAround(
+                messages: FfiConverterSequenceTypeMessageView.read(from: &buf), 
+                moreBefore: FfiConverterBool.read(from: &buf), 
+                moreAfter: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MessagesAround, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeMessageView.write(value.messages, into: &buf)
+        FfiConverterBool.write(value.moreBefore, into: &buf)
+        FfiConverterBool.write(value.moreAfter, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessagesAround_lift(_ buf: RustBuffer) throws -> MessagesAround {
+    return try FfiConverterTypeMessagesAround.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessagesAround_lower(_ value: MessagesAround) -> RustBuffer {
+    return FfiConverterTypeMessagesAround.lower(value)
+}
+
+
+/**
  * A file to send, as the app prepared it: a photo made smaller, without
  * its location; a video, a voice note or a document.
  */
@@ -6121,6 +6275,243 @@ public func FfiConverterTypeSafetyNumber_lower(_ value: SafetyNumber) -> RustBuf
 
 
 /**
+ * A message that was found.
+ */
+public struct SearchHit: Equatable, Hashable {
+    public var conversationId: String
+    public var messageId: String
+    /**
+     * It shows only in a thread: open that one, by its first message, which
+     * this is. Otherwise open the chat at the message.
+     */
+    public var threadRoot: String?
+    /**
+     * Their username.
+     */
+    public var sender: String
+    public var outgoing: Bool
+    public var sentAtMs: Int64
+    /**
+     * What it says around the words looked for, or the name of its file.
+     * One line, to draw in a row.
+     */
+    public var text: [SearchRun]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(conversationId: String, messageId: String, 
+        /**
+         * It shows only in a thread: open that one, by its first message, which
+         * this is. Otherwise open the chat at the message.
+         */threadRoot: String?, 
+        /**
+         * Their username.
+         */sender: String, outgoing: Bool, sentAtMs: Int64, 
+        /**
+         * What it says around the words looked for, or the name of its file.
+         * One line, to draw in a row.
+         */text: [SearchRun]) {
+        self.conversationId = conversationId
+        self.messageId = messageId
+        self.threadRoot = threadRoot
+        self.sender = sender
+        self.outgoing = outgoing
+        self.sentAtMs = sentAtMs
+        self.text = text
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SearchHit: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchHit: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchHit {
+        return
+            try SearchHit(
+                conversationId: FfiConverterString.read(from: &buf), 
+                messageId: FfiConverterString.read(from: &buf), 
+                threadRoot: FfiConverterOptionString.read(from: &buf), 
+                sender: FfiConverterString.read(from: &buf), 
+                outgoing: FfiConverterBool.read(from: &buf), 
+                sentAtMs: FfiConverterInt64.read(from: &buf), 
+                text: FfiConverterSequenceTypeSearchRun.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SearchHit, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.conversationId, into: &buf)
+        FfiConverterString.write(value.messageId, into: &buf)
+        FfiConverterOptionString.write(value.threadRoot, into: &buf)
+        FfiConverterString.write(value.sender, into: &buf)
+        FfiConverterBool.write(value.outgoing, into: &buf)
+        FfiConverterInt64.write(value.sentAtMs, into: &buf)
+        FfiConverterSequenceTypeSearchRun.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchHit_lift(_ buf: RustBuffer) throws -> SearchHit {
+    return try FfiConverterTypeSearchHit.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchHit_lower(_ value: SearchHit) -> RustBuffer {
+    return FfiConverterTypeSearchHit.lower(value)
+}
+
+
+/**
+ * What a search found, the latest first.
+ */
+public struct SearchPage: Equatable, Hashable {
+    public var hits: [SearchHit]
+    /**
+     * There's more: search again with this for `after`.
+     */
+    public var next: String?
+    /**
+     * Why nothing was found, when it's the way it was asked: "Nobody called
+     * “zed” wrote here." Show it in place of the results.
+     */
+    public var note: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(hits: [SearchHit], 
+        /**
+         * There's more: search again with this for `after`.
+         */next: String?, 
+        /**
+         * Why nothing was found, when it's the way it was asked: "Nobody called
+         * “zed” wrote here." Show it in place of the results.
+         */note: String?) {
+        self.hits = hits
+        self.next = next
+        self.note = note
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SearchPage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchPage {
+        return
+            try SearchPage(
+                hits: FfiConverterSequenceTypeSearchHit.read(from: &buf), 
+                next: FfiConverterOptionString.read(from: &buf), 
+                note: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SearchPage, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeSearchHit.write(value.hits, into: &buf)
+        FfiConverterOptionString.write(value.next, into: &buf)
+        FfiConverterOptionString.write(value.note, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchPage_lift(_ buf: RustBuffer) throws -> SearchPage {
+    return try FfiConverterTypeSearchPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchPage_lower(_ value: SearchPage) -> RustBuffer {
+    return FfiConverterTypeSearchPage.lower(value)
+}
+
+
+/**
+ * A piece of the text in a search result.
+ */
+public struct SearchRun: Equatable, Hashable {
+    public var text: String
+    /**
+     * It's what was looked for: stands out.
+     */
+    public var found: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, 
+        /**
+         * It's what was looked for: stands out.
+         */found: Bool) {
+        self.text = text
+        self.found = found
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SearchRun: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchRun: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchRun {
+        return
+            try SearchRun(
+                text: FfiConverterString.read(from: &buf), 
+                found: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SearchRun, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterBool.write(value.found, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchRun_lift(_ buf: RustBuffer) throws -> SearchRun {
+    return try FfiConverterTypeSearchRun.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchRun_lower(_ value: SearchRun) -> RustBuffer {
+    return FfiConverterTypeSearchRun.lower(value)
+}
+
+
+/**
  * How a message is sent, besides what it says.
  */
 public struct SendOptions: Equatable, Hashable {
@@ -6398,6 +6789,63 @@ public func FfiConverterTypeSharedLocation_lift(_ buf: RustBuffer) throws -> Sha
 #endif
 public func FfiConverterTypeSharedLocation_lower(_ value: SharedLocation) -> RustBuffer {
     return FfiConverterTypeSharedLocation.lower(value)
+}
+
+
+/**
+ * Some of what was shared in a chat, the latest first.
+ */
+public struct SharedPage: Equatable, Hashable {
+    public var messages: [MessageView]
+    public var more: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(messages: [MessageView], more: Bool) {
+        self.messages = messages
+        self.more = more
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SharedPage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSharedPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SharedPage {
+        return
+            try SharedPage(
+                messages: FfiConverterSequenceTypeMessageView.read(from: &buf), 
+                more: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SharedPage, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeMessageView.write(value.messages, into: &buf)
+        FfiConverterBool.write(value.more, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedPage_lift(_ buf: RustBuffer) throws -> SharedPage {
+    return try FfiConverterTypeSharedPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedPage_lower(_ value: SharedPage) -> RustBuffer {
+    return FfiConverterTypeSharedPage.lower(value)
 }
 
 
@@ -8554,6 +9002,85 @@ public func FfiConverterTypeReportReason_lower(_ value: ReportReason) -> RustBuf
 
 
 /**
+ * What to look through a chat for.
+ */
+
+public enum SharedKind: Equatable, Hashable {
+    
+    /**
+     * Photos and videos.
+     */
+    case media
+    case files
+    case links
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SharedKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSharedKind: FfiConverterRustBuffer {
+    typealias SwiftType = SharedKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SharedKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .media
+        
+        case 2: return .files
+        
+        case 3: return .links
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SharedKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .media:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .files:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .links:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedKind_lift(_ buf: RustBuffer) throws -> SharedKind {
+    return try FfiConverterTypeSharedKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedKind_lower(_ value: SharedKind) -> RustBuffer {
+    return FfiConverterTypeSharedKind.lower(value)
+}
+
+
+
+/**
  * What can be done to the words selected in a text field.
  */
 
@@ -9543,6 +10070,56 @@ fileprivate struct FfiConverterSequenceTypeReportChoice: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSearchHit: FfiConverterRustBuffer {
+    typealias SwiftType = [SearchHit]
+
+    public static func write(_ value: [SearchHit], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSearchHit.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SearchHit] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SearchHit]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSearchHit.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSearchRun: FfiConverterRustBuffer {
+    typealias SwiftType = [SearchRun]
+
+    public static func write(_ value: [SearchRun], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSearchRun.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SearchRun] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SearchRun]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSearchRun.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSharedLocation: FfiConverterRustBuffer {
     typealias SwiftType = [SharedLocation]
 
@@ -9990,6 +10567,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_messages() != 52327) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_messages_around() != 28312) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_mute_conversation() != 43040) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10071,6 +10651,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_safety_number() != 33779) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_search() != 60463) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_media() != 17196) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -10150,6 +10733,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_share_time_zone() != 17414) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_shared() != 24675) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations() != 25299) {

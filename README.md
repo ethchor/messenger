@@ -372,7 +372,7 @@ Every command explains itself with `--help`.
 |---|---|
 | Account | `register`, `invite`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `status`, `sign-out`, `delete-account`, `wipe` |
 | Devices | `link-code`, `link-wait` (on the new device), `approve`, `devices`, `remove-device`, `reset-identity` |
-| Chats | `chat`, `group`, `group-look`, `add`, `remove`, `leave`, `members`, `safety`, `check`, `list`, `show`, `thread`, `start-over` |
+| Chats | `chat`, `group`, `group-look`, `add`, `remove`, `leave`, `members`, `safety`, `check`, `list`, `show`, `thread`, `search`, `start-over` |
 | Chat actions | `pin`, `archive`, `mute`, `lock`, `unread`, `block`, `blocked`, `clear`, `delete-chat`, `vanish` |
 | Messages | `send` (with `--reply-to`, or `--thread` and maybe `--also-in-chat`), `send-file`, `download`, `react`, `edit`, `delete`, `forward`, `typing` |
 | Polls | `poll`, `vote`, `close-poll` |

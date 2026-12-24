@@ -531,6 +531,28 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (conversation_id, content_id)
     ) WITHOUT ROWID;
     "#,
+    // 24: finding messages (see search.rs). The index goes by the messages'
+    // local ids, which never change.
+    r#"
+    CREATE VIRTUAL TABLE message_words USING fts5(text, kind, tokenize = 'ascii');
+    -- What's deleted goes from the index itself, not only from its answers.
+    INSERT INTO message_words (message_words, rank) VALUES ('secure-delete', 1);
+    -- Messages still to be put in it.
+    CREATE TABLE words_waiting (local_id INTEGER PRIMARY KEY);
+    CREATE TRIGGER message_came AFTER INSERT ON messages WHEN NEW.system = 0 BEGIN
+        INSERT OR IGNORE INTO words_waiting (local_id) VALUES (NEW.local_id);
+    END;
+    CREATE TRIGGER message_changed AFTER UPDATE OF text, deleted, vanish ON messages BEGIN
+        DELETE FROM message_words WHERE rowid = OLD.local_id;
+        INSERT OR IGNORE INTO words_waiting (local_id) VALUES (NEW.local_id);
+    END;
+    CREATE TRIGGER message_went AFTER DELETE ON messages BEGIN
+        DELETE FROM message_words WHERE rowid = OLD.local_id;
+        DELETE FROM words_waiting WHERE local_id = OLD.local_id;
+    END;
+    INSERT INTO words_waiting (local_id)
+        SELECT local_id FROM messages WHERE system = 0 AND deleted = 0 AND vanish = 0;
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -2795,6 +2817,36 @@ mod tests {
         migrate(&mut conn).unwrap();
         assert!(add_read_receipt(&conn, b"c", b"t", b"r", "bob").is_ok());
         assert!(unreceipted_incoming(&conn, b"c", 10).unwrap().is_empty());
+    }
+
+    /// An app from before the index is updated: what it had is found too.
+    #[test]
+    fn an_older_database_gets_an_index() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        for step in &MIGRATIONS[..23] {
+            conn.execute_batch(step).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 23).unwrap();
+        let columns = "conversation_id, content_id, sender_account, sender_username, outgoing, system, sent_at, \
+                       received_at, text, status, deleted, vanish";
+        for (id, text, system, deleted, vanish) in
+            [(1, "A zebra", 0, 0, 0), (2, "zebra joined", 1, 0, 0), (3, "", 0, 1, 0), (4, "zebra", 0, 0, 1)]
+        {
+            conn.execute(
+                &format!(
+                    "INSERT INTO messages ({columns}) VALUES (x'01', ?1, x'02', 'bob', 0, ?3, 0, 0, ?2, 0, ?4, ?5)"
+                ),
+                params![vec![id as u8; 16], text, system, deleted, vanish],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn).unwrap();
+        assert_eq!(crate::search::index_batch(&conn).unwrap(), 1);
+        let sql =
+            "SELECT group_concat(hex(m.content_id)) FROM message_words w JOIN messages m ON m.local_id = w.rowid \
+                   WHERE w.message_words MATCH 'zebra'";
+        assert_eq!(conn.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap(), "01".repeat(16));
     }
 
     /// Another of our devices may have read less than this one has, or more.

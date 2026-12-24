@@ -6,9 +6,9 @@
 //! screen are left out of it: they can carry words to a model that nobody
 //! reading along would ever see.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 
-use messenger_protocol::mcp::{MOST_MESSAGES, USUAL_MESSAGES};
+use messenger_protocol::mcp::{MOST_FOUND, MOST_MESSAGES, USUAL_FOUND, USUAL_MESSAGES};
 use rusqlite::{params, Connection as Db};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Map, Value};
@@ -20,6 +20,7 @@ use crate::{
     mls as group_ops,
     names::visible,
     provider::Provider,
+    search::{Query, Scope},
     store::conversation_kind,
     views::{MessageStatus, MessageView, Page},
     Error, Result,
@@ -28,9 +29,10 @@ use crate::{
 /// About how much one answer holds, in bytes: what Claude Code still takes
 /// whole, also in scripts that need more bytes for a letter.
 const MOST_BYTES: usize = 60_000;
-/// Longest text of one message among others, and of one only named, in
-/// characters.
+/// Longest text of one message among others, of one that was found, and of
+/// one only named, in characters.
 const LONG_TEXT: usize = 8_000;
+const FOUND_TEXT: usize = 600;
 const GLIMPSE: usize = 200;
 /// Most people named for each chat in the list, and most other threads named
 /// with a chat's messages.
@@ -69,6 +71,7 @@ struct ReadChat {
     before: Option<String>,
     since: Option<String>,
     until: Option<String>,
+    around: Option<String>,
     message: Option<String>,
 }
 
@@ -79,6 +82,19 @@ struct ReadThread {
     message: String,
     limit: Option<u32>,
     before: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SearchMessages {
+    query: Option<String>,
+    chat: Option<String>,
+    from: Option<String>,
+    has: Option<String>,
+    since: Option<String>,
+    until: Option<String>,
+    limit: Option<u32>,
+    after: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -271,6 +287,26 @@ fn that_fit(conn: &Db, messages: &[MessageView], mut room: usize) -> Vec<Value> 
     out
 }
 
+/// As many of the messages as fit in one answer around the one at `at`, and
+/// how many before them were left out.
+fn that_fit_around(conn: &Db, messages: &[MessageView], at: usize) -> (usize, Vec<Value>) {
+    let size = |value: &Value| value.to_string().len();
+    let mut shown: VecDeque<Value> = messages.iter().map(|m| message_json(conn, m, LONG_TEXT)).collect();
+    let mut total: usize = shown.iter().map(size).sum();
+    let mut left_out = 0;
+    while total > MOST_BYTES && shown.len() > 1 {
+        let before = at - left_out;
+        let gone = if before >= shown.len() - before {
+            left_out += 1;
+            shown.pop_front()
+        } else {
+            shown.pop_back()
+        };
+        total -= gone.as_ref().map_or(0, size);
+    }
+    (left_out, shown.into())
+}
+
 /// Every text in an answer, usernames among them.
 fn texts_in<'a>(value: &'a Value, found: &mut HashSet<&'a str>) {
     match value {
@@ -306,6 +342,7 @@ impl Client {
             }
             "read_chat" => self.read_chat(arguments(given)?)?,
             "read_thread" => self.read_thread(arguments(given)?)?,
+            "search_messages" => self.search_messages(arguments(given)?)?,
             "send_message" | "reply_in_thread" | "react" => {
                 // Written over an old copy, it could answer something long
                 // settled.
@@ -498,19 +535,18 @@ impl Client {
             let state = self.lock().map_err(say)?;
             return Ok(json!({ "chat": heading, "messages": [message_json(&state.conn, &message, usize::MAX)] }));
         }
+        let limit = wanted.limit.unwrap_or(USUAL_MESSAGES).clamp(1, MOST_MESSAGES);
+        if let Some(id) = &wanted.around {
+            if wanted.before.is_some() || wanted.since.is_some() || wanted.until.is_some() {
+                return Err("Only `limit` goes with `around`.".into());
+            }
+            let mut answer = self.read_around(&chat, id, limit)?;
+            answer["chat"] = heading;
+            return Ok(answer);
+        }
         let before = self.place_for_claude(&chat, &wanted.before)?;
-        let (since_ms, until_ms) = {
-            let state = self.lock().map_err(say)?;
-            let read = |text: &Option<String>| text.as_deref().map(|t| moment(&state.conn, t)).transpose();
-            (read(&wanted.since)?, read(&wanted.until)?)
-        };
-        let page = Page {
-            before: before.as_deref(),
-            since_ms,
-            until_ms,
-            limit: wanted.limit.unwrap_or(USUAL_MESSAGES).clamp(1, MOST_MESSAGES),
-            ..Default::default()
-        };
+        let (since_ms, until_ms) = self.times_for_claude(&wanted.since, &wanted.until)?;
+        let page = Page { before: before.as_deref(), since_ms, until_ms, limit, ..Default::default() };
         let (messages, more) = self.message_page(&chat.id, &page).map_err(say)?;
         // Threads aren't in the chat itself, so new replies in the ones that
         // hang off older messages would go unseen.
@@ -535,6 +571,102 @@ impl Client {
         answer["messages"] = json!(shown);
         if !threads.is_empty() {
             answer["threads"] = json!(threads);
+        }
+        Ok(answer)
+    }
+
+    /// What was said before and after a message.
+    fn read_around(&self, chat: &Chat, id: &str, limit: u32) -> Outcome<Value> {
+        let target = self.message_for_claude(chat, id)?;
+        if target.thread_root.is_some() && !target.also_in_chat {
+            return Err("That message is in a thread, not in the chat itself: read_thread has it.".into());
+        }
+        let others = limit as usize - 1;
+        let part = self.messages_around(&chat.id, &target.id, limit - 1, limit - 1).map_err(say)?;
+        let messages = &part.messages;
+        let at = messages.iter().position(|m| m.id == target.id).ok_or_else(|| no_such_message(id))?;
+        // Half of them from before it, or more where there's little after.
+        let earlier = at.min(others.div_ceil(2).max(others.saturating_sub(messages.len() - 1 - at)));
+        let wanted = at - earlier..messages.len().min(at + 1 + others - earlier);
+        let state = self.lock().map_err(say)?;
+        let (left_out, shown) = that_fit_around(&state.conn, &messages[wanted.clone()], earlier);
+        let from = wanted.start + left_out;
+        let to = from + shown.len();
+        let mut answer = json!({ "messages": shown });
+        if part.more_before || from > 0 {
+            answer["earlier"] = json!(messages[from].id);
+        }
+        if part.more_after || to < messages.len() {
+            // Not a notice: those aren't named.
+            answer["later"] = json!(messages[at..to].iter().rfind(|m| !m.system).map(|m| &m.id));
+        }
+        Ok(answer)
+    }
+
+    /// The times something is asked from and until.
+    fn times_for_claude(&self, since: &Option<String>, until: &Option<String>) -> Outcome<(Option<i64>, Option<i64>)> {
+        let state = self.lock().map_err(say)?;
+        let read = |text: &Option<String>| text.as_deref().map(|t| moment(&state.conn, t)).transpose();
+        Ok((read(since)?, read(until)?))
+    }
+
+    fn search_messages(&self, wanted: SearchMessages) -> Outcome<Value> {
+        let chats = match &wanted.chat {
+            Some(chat) => vec![self.chat_for_claude(chat)?],
+            None => self.chats_for_claude()?,
+        };
+        let mut query = Query::read(wanted.query.as_deref().unwrap_or_default());
+        query.from.extend(wanted.from);
+        query.has.extend(wanted.has);
+        (query.since_ms, query.until_ms) = self.times_for_claude(&wanted.since, &wanted.until)?;
+        if query.is_empty() {
+            return Err("Say what to look for: words that would be in it, who wrote it, when, or what it has.".into());
+        }
+        let scope = Scope::Only(chats.iter().filter_map(|c| hex::decode(&c.id).ok()).collect());
+        let limit = wanted.limit.unwrap_or(USUAL_FOUND).clamp(1, MOST_FOUND);
+        let page = self.find(&query, &scope, wanted.after.as_deref().map(str::trim), limit, FOUND_TEXT).map_err(say)?;
+
+        let mut by_chat: HashMap<&str, Vec<&str>> = HashMap::new();
+        for hit in &page.hits {
+            by_chat.entry(&hit.conversation_id).or_default().push(&hit.message_id);
+        }
+        let mut messages: HashMap<(&str, String), MessageView> = HashMap::new();
+        for (chat, ids) in by_chat {
+            let those = self.messages_by_id(chat, &ids).map_err(say)?;
+            messages.extend(those.into_iter().map(|m| ((chat, m.id.clone()), m)));
+        }
+
+        let state = self.lock().map_err(say)?;
+        let (mut found, mut room, mut next) = (Vec::new(), MOST_BYTES, page.next.as_ref());
+        let mut last = None;
+        for hit in &page.hits {
+            let Some(message) = messages.get(&(hit.conversation_id.as_str(), hit.message_id.clone())) else { continue };
+            let mut value = message_json(&state.conn, message, FOUND_TEXT);
+            if value.get("shortened").is_some() {
+                // The part with the words in it, not the start.
+                let part: String = hit.text.iter().map(|run| run.text.as_str()).collect();
+                value["text"] = json!(visible(&part));
+            }
+            value["chat"] = json!(hit.conversation_id);
+            value["chat_name"] = json!(chats.iter().find(|c| c.id == hit.conversation_id).map(|c| &c.name));
+            if let Some(root) = &hit.thread_root {
+                value["in_thread"] = json!(root);
+            }
+            let size = value.to_string().len();
+            if size > room && last.is_some() {
+                next = last;
+                break;
+            }
+            room = room.saturating_sub(size);
+            last = Some(&hit.place);
+            found.push(value);
+        }
+        let mut answer = json!({ "found": found });
+        if let Some(next) = next {
+            answer["next"] = json!(next);
+        }
+        if let Some(note) = &page.note {
+            answer["note"] = json!(note);
         }
         Ok(answer)
     }
@@ -622,6 +754,13 @@ mod tests {
 
     fn db() -> Db {
         Db::open_in_memory().unwrap()
+    }
+
+    #[test]
+    fn a_search_is_told_of_as_it_is() {
+        let tools = messenger_protocol::mcp::tools(false);
+        let search = tools.iter().find(|t| t["name"] == "search_messages").unwrap();
+        assert_eq!(search["inputSchema"]["properties"]["has"]["enum"], json!(crate::search::KINDS));
     }
 
     #[test]

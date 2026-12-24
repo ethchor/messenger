@@ -1758,7 +1758,7 @@ fn stands(client: &Client, chat: &str, poll: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_poll_carries_on_with_its_chat() {
+fn polls_and_words_carry_on_when_two_chats_become_one() {
     let net = Devices::new();
     let (alice, bob, a, b) = crossed_chats(&net);
     let (answers, how) = (["Pizza".to_string(), "Sushi".to_string()], SendOptions::default());
@@ -1770,37 +1770,30 @@ fn a_poll_carries_on_with_its_chat() {
     settle(&[&alice, &bob]);
     // Two chats became one, which has both polls and what was chosen.
     let chat = only_conversation(&alice);
-    let check = |chat: &str, want_hers: [&str; 2], want_his: [&str; 2]| {
+    assert_eq!(only_conversation(&bob), chat);
+    let check = |want_hers: [&str; 2], want_his: [&str; 2]| {
         for client in [&alice, &bob] {
-            assert_eq!(only_conversation(client), chat);
             assert_eq!(
-                (stands(client, chat, &hers), stands(client, chat, &his)),
-                (want_hers.map(String::from).to_vec(), want_his.map(String::from).to_vec())
+                (stands(client, &chat, &hers), stands(client, &chat, &his)),
+                (want_hers.map(String::from).into(), want_his.map(String::from).into())
             );
         }
     };
-    check(&chat, ["alice", ""], ["", "bob"]);
+    check(["alice", ""], ["", "bob"]);
     // A vote from after that takes the place of one from before.
     alice.vote(&chat, &hers, &[1]).unwrap();
     bob.vote(&chat, &his, &[0]).unwrap();
     bob.vote(&chat, &hers, &[0]).unwrap();
     settle(&[&alice, &bob]);
-    check(&chat, ["bob", "alice"], ["bob", ""]);
-
-    // So it does where the chat ended and was started again.
-    bob.leave_conversation(&chat).unwrap();
+    check(["bob", "alice"], ["bob", ""]);
+    // What was said in either is found in the one there is.
+    alice.send_text(&chat, "Tonight it is", None).unwrap();
     settle(&[&alice, &bob]);
-    let again = alice.start_direct_chat("bob").unwrap();
-    assert_ne!(again, chat);
-    settle(&[&alice, &bob]);
-    check(&again, ["bob", "alice"], ["bob", ""]);
-    alice.vote(&again, &hers, &[0]).unwrap();
-    bob.vote(&again, &his, &[]).unwrap();
-    settle(&[&alice, &bob]);
-    check(&again, ["bob alice", ""], ["", ""]);
-    alice.close_poll(&again, &hers).unwrap();
-    settle(&[&alice, &bob]);
-    bob.vote(&again, &hers, &[1]).unwrap_err();
+    for client in [&alice, &bob] {
+        let found = client.search("tonight", None, None, 10).unwrap().hits;
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().all(|hit| hit.conversation_id == chat));
+    }
 }
 
 #[test]

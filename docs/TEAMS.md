@@ -176,11 +176,11 @@ message Status {
 
 ### Search, drafts, sending later, saved messages and reminders
 
-- **Search** is an FTS5 index of message text and file names inside the core's database, so SQLCipher encrypts it with everything else. FTS5 is already compiled into the bundled SQLite and SQLCipher. The index is roughly the size of the text.
-  - It matches words and the starts of words, with `from:`, `in:`, `has:file`, `has:link`, `before:` and `after:`.
+- **Search** is an FTS5 index of message text and file names inside the core's database, so SQLCipher encrypts it with everything else (built, but for its pages in the apps: [ARCHITECTURE.md](ARCHITECTURE.md#search)). FTS5 is already compiled into the bundled SQLite and SQLCipher. The index takes about one and a half times the room of the text.
+  - It matches words and the starts of words, with `from:`, `in:`, `before:`, `after:`, and `has:` for a photo, video, voice note, file, link or poll.
   - A result opens its chat, or its thread, at the message.
-  - Vanish messages are never indexed. A message that's deleted or disappears leaves the index with it. Locked chats stay out of the results until unlocked.
-  - A migration indexes the messages already there.
+  - Vanish messages are never indexed. A message that's deleted or disappears leaves the index with it. What's in a locked chat is found only by searching inside it.
+  - The messages already there are indexed once the app is updated.
 - **A chat's photos, files and links** have a page of their own in chat info, newest first, each opening at its message. It's what this device has.
 - **Drafts** are kept for each chat and each thread, in the encrypted database, until sent. A chat with one says "Draft" in the list. They stay on the device they were written on.
 - **Send later.** The server can't hold a message for later: a message is locked to the chat as it is when it's sealed, and the chat may have changed by then. So your own devices hold it, synced over `DeviceSync` with its message id already chosen. At its time, each device that's running sends it; the first one wins, and the others see it's gone. So a Mac or an Android phone sends on time. An iPhone alone shows "Your message to Design is ready to send", and sends it when you tap. If the chat has ended or you may no longer post there, the message says so and stays with you.
@@ -411,7 +411,7 @@ messenger --data /srv/claude bot --listen 127.0.0.1:8090 \
 **Claude's apps reading Messenger, on your computer.** `messenger mcp` is a connector: an MCP server (the protocol Claude's apps use for connectors) that Claude Code or Claude Desktop starts on your computer. It's a small device of yours, with keys of its own, in the chats you pick for it and no others. [CONNECT-CLAUDE.md](CONNECT-CLAUDE.md) says how to use it.
 
 - **Setting it up.** The first time Claude asks for something, a page with a code opens on your computer. You scan it in the app, under Linked devices, which says what the computer calls itself and asks which chats Claude may see, whether it may write in them (off unless you say so), and whether it gets the messages from before. The code never goes through Claude, so nothing Claude reads can swap it for someone else's. It's good for a day. Someone who sees it could connect your computer to *their* account, so the page then says whose it is.
-- **Its tools** list chats, read a chat or a thread, search (once search exists), send a message, reply in a thread and react. Each says whether it only reads or changes something, so a Claude app can let it read freely and still ask you before anything goes out. `--read-only` leaves the sending ones out.
+- **Its tools** list chats, read a chat or a thread, search in all of them or one, send a message, reply in a thread and react. Each says whether it only reads or changes something, so a Claude app can let it read freely and still ask you before anything goes out. `--read-only` leaves the sending ones out.
 - **It has only the chats you pick.** Your devices bring it into those, and take it out of any other. The list is shared by your devices, so you can change it on each: add a chat, take one away, let it write or not. The connector drops what isn't on the list, too, and refuses any other invitation.
 - **It's less than a linked device.** Your account key vouches for it, so nobody can add one in your name. But it never gets that key, so it can't link devices or change your account; it isn't in your devices' own group, so it doesn't learn your settings; and the server isn't told of it, so it isn't one of your five devices. You can have five connectors, with 50 chats each. Its id is made from its key, which marks it for every app that knows of connectors: they take messages and reactions from it, and no edits, deletes, calls or invitations. An older app takes it for one more device of yours, and shows what it writes as yours.
 - **Never locked chats or vanish messages.** A chat you lock, leave, or that ends comes off the list for good, and its copy goes with the connector's next sync. A chat in vanish mode can't be picked; in one that goes into it later, those messages are dropped as they arrive, and it can't write there.
@@ -613,12 +613,12 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 ## Building it, in order
 
-Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens: the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now.
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Of step 4 there's search, also without its screens: the command line and Claude can use it.
 
 | Step | What |
 |---|---|
 | 1 | Mentions, notification levels, keywords, the wake cap, following a thread by being mentioned |
-| 1b | Claude: the connector on your computer, and its desktop extension (search joins it after step 4) |
+| 1b | Claude: the connector on your computer, and its desktop extension |
 | 2 | Names, pronouns, titles, time zones and statuses; one profile for all your devices |
 | 3 | Formatting and links in one parser, polls, link previews, thread replies that show in the chat too |
 | 4 | Search, a chat's files page, drafts, sending later and without a sound, saved messages, reminders |
