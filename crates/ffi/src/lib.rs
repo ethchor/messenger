@@ -103,6 +103,57 @@ pub struct ServerInfo {
     /// The server has a media server for calls: without it, show no call
     /// buttons.
     pub calls: bool,
+    /// People accept the terms and the privacy policy by signing up: show
+    /// both, at the server's `/terms` and `/privacy`.
+    pub terms: bool,
+    /// The account that takes reports about people. Without it, or when it's
+    /// this account, show no Report button.
+    pub reports_to: Option<String>,
+}
+
+/// Why someone is reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum ReportReason {
+    Spam,
+    Abuse,
+    Sexual,
+    Child,
+    Violence,
+    Other,
+}
+
+/// A reason, as people read it in the app and in the report.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReportChoice {
+    pub reason: ReportReason,
+    pub label: String,
+}
+
+impl From<core::ReportReason> for ReportReason {
+    fn from(r: core::ReportReason) -> Self {
+        use core::ReportReason as R;
+        match r {
+            R::Spam => Self::Spam,
+            R::Abuse => Self::Abuse,
+            R::Sexual => Self::Sexual,
+            R::Child => Self::Child,
+            R::Violence => Self::Violence,
+            R::Other => Self::Other,
+        }
+    }
+}
+
+impl From<ReportReason> for core::ReportReason {
+    fn from(r: ReportReason) -> Self {
+        match r {
+            ReportReason::Spam => Self::Spam,
+            ReportReason::Abuse => Self::Abuse,
+            ReportReason::Sexual => Self::Sexual,
+            ReportReason::Child => Self::Child,
+            ReportReason::Violence => Self::Violence,
+            ReportReason::Other => Self::Other,
+        }
+    }
 }
 
 /// A code someone can sign up with: it works once, until `expires_at_ms`.
@@ -1221,7 +1272,12 @@ impl MessengerClient {
     /// What the server asks of people signing up. Works before signing up.
     pub fn server_info(&self) -> Result<ServerInfo> {
         let info = self.inner.server_info()?;
-        Ok(ServerInfo { invite_only: info.invite_only, calls: info.calls })
+        Ok(ServerInfo {
+            invite_only: info.invite_only,
+            calls: info.calls,
+            terms: info.terms,
+            reports_to: info.reports_to,
+        })
     }
 
     /// A new invite code for someone to sign up with. It works once, for a
@@ -1472,6 +1528,23 @@ impl MessengerClient {
     /// Blocks or unblocks someone: their messages are dropped on this device.
     pub fn set_blocked(&self, username: String, blocked: bool) -> Result<()> {
         Ok(self.inner.set_blocked(&username, blocked)?)
+    }
+
+    /// Reports someone to whoever looks after the server, as an encrypted
+    /// message to the account in `ServerInfo::reports_to`: whom, why, and
+    /// `note`. With `message_id`, a message of theirs in `conversation_id`,
+    /// its words go along; photos and files never do. Returns the chat it
+    /// went to.
+    pub fn report(
+        &self,
+        username: String,
+        reason: ReportReason,
+        note: String,
+        conversation_id: Option<String>,
+        message_id: Option<String>,
+    ) -> Result<String> {
+        let message = conversation_id.as_deref().zip(message_id.as_deref());
+        Ok(self.inner.report(&username, reason.into(), &note, message)?)
     }
 
     pub fn blocked_users(&self) -> Result<Vec<String>> {
@@ -2055,6 +2128,12 @@ impl From<NewPreview> for core::NewPreview {
     fn from(p: NewPreview) -> Self {
         Self { url: p.url, title: p.title, description: p.description, picture: p.picture }
     }
+}
+
+/// What someone can be reported for, in the order to show.
+#[uniffi::export]
+pub fn report_choices() -> Vec<ReportChoice> {
+    core::ReportReason::ALL.map(|r| ReportChoice { reason: r.into(), label: r.label().into() }).to_vec()
 }
 
 /// The link in a draft that gets a preview: the first one.

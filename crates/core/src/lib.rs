@@ -39,6 +39,7 @@ mod previews;
 mod profile;
 mod provider;
 mod push;
+mod reports;
 mod settings;
 mod sites;
 mod store;
@@ -64,6 +65,7 @@ pub use messenger_protocol::invite::normalize_invite;
 pub use opening::LinkCheck;
 pub use previews::{link_from_address, link_to_preview, LinkDraft, LinkPreview, NewPreview, MAX_PREVIEW_PICTURE};
 pub use profile::{PersonProfile, Profile, Status};
+pub use reports::ReportReason;
 pub use sites::Site;
 pub use views::{
     AccountInfo, AttachmentState, AttachmentView, ChatCheck, ConversationKind, ConversationSummary, Invite, MemberView,
