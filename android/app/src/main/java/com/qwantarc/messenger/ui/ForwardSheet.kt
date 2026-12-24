@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.AttachmentKind
-import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.userMessage
 import kotlinx.coroutines.launch
@@ -125,7 +124,7 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                Avatar(chat.title, isGroup = chat.kind == ConversationKind.GROUP, size = 40, stamp = true)
+                                ChatAvatar(chat, size = 40, stamp = true)
                                 Text(state.profiles.nameOf(chat), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
                                 PickTick(on)
                             }

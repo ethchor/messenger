@@ -18,8 +18,8 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    AttachmentKind, BlockKind, Client, Error, MessageView, NewAttachment, NotificationLevel, Profile, PushTarget,
-    Status, TextBlock, TextRun, MUTED_FOREVER,
+    AttachmentKind, BlockKind, Client, Error, GroupPicture, MessageView, NewAttachment, NewGroupPicture,
+    NotificationLevel, Profile, PushTarget, Status, TextBlock, TextRun, MUTED_FOREVER,
 };
 use messenger_protocol::{api::PostMessage, v1::Profile as ProfileMessage};
 use prost::Message as _;
@@ -1087,9 +1087,14 @@ fn a_photo(net: &Net, name: &str, seed: u8) -> (String, Vec<u8>) {
 
 /// The profile photos in a device's folder.
 fn kept_photos(net: &Net, name: &str) -> Vec<String> {
+    files(net, name, "profile-")
+}
+
+/// The files in a device's folder whose names begin with `start`.
+fn files(net: &Net, name: &str, start: &str) -> Vec<String> {
     let dir = std::fs::read_dir(net.dir.path().join(name).join("media"));
     let files = dir.into_iter().flatten().map(|f| f.unwrap().file_name().to_string_lossy().into_owned());
-    files.filter(|f| f.starts_with("profile-")).collect()
+    files.filter(|f| f.starts_with(start)).collect()
 }
 
 #[test]
@@ -1144,6 +1149,149 @@ fn a_photo_goes_up_again_before_the_server_lets_go_of_it() {
         client.refresh_profile_photo().unwrap();
         assert!(kept_photos(&net, name).is_empty(), "{name}");
     }
+}
+
+fn system_lines(client: &Client, group: &str) -> Vec<String> {
+    client.messages(group, 100).unwrap().into_iter().filter(|m| m.system).map(|m| m.text).collect()
+}
+
+#[test]
+fn everyone_sees_a_groups_picture() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let look = |client: &Client| {
+        let chat = client.conversation(&group).unwrap();
+        (chat.colour, chat.picture)
+    };
+    assert_eq!(look(&bob), (String::new(), None));
+
+    alice.set_group_look(&group, "blue", NewGroupPicture::Avatar("fox".into())).unwrap();
+    settle(&[&alice, &bob]);
+    for client in [&alice, &bob] {
+        assert_eq!(look(client), ("blue".into(), Some(GroupPicture::Avatar("fox".into()))));
+        assert_eq!(client.group_photo(&group).unwrap(), None);
+    }
+    assert_eq!(system_lines(&alice, &group).last().unwrap(), "You changed the group’s picture");
+    assert_eq!(system_lines(&bob, &group).last().unwrap(), "alice changed the group’s picture");
+
+    // Anyone in it can, and a new name leaves it.
+    bob.set_group_look(&group, "blue", NewGroupPicture::Icon("🏖️".into())).unwrap();
+    bob.rename_group(&group, "Goa").unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(look(&alice), ("blue".into(), Some(GroupPicture::Icon("🏖️".into()))));
+    assert_eq!(alice.conversation(&group).unwrap().title, "Goa");
+
+    let (path, bytes) = a_photo(&net, "beach.jpg", 7);
+    bob.set_group_look(&group, "blue", NewGroupPicture::Photo(path)).unwrap();
+    settle(&[&alice, &bob]);
+    // Only the colour: the photo stays.
+    alice.set_group_look(&group, "rose", NewGroupPicture::Same).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(system_lines(&bob, &group).last().unwrap(), "alice changed the group’s colour");
+    // Whoever comes later has all of it.
+    let carol = net.register("carol");
+    alice.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    for client in [&alice, &bob, &carol] {
+        let (colour, picture) = look(client);
+        assert_eq!(colour, "rose");
+        assert!(matches!(picture, Some(GroupPicture::Photo(_))), "{picture:?}");
+        assert_eq!(std::fs::read(client.group_photo(&group).unwrap().unwrap()).unwrap(), bytes);
+    }
+
+    carol.set_group_look(&group, "rose", NewGroupPicture::Initials).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert_eq!(look(&alice), ("rose".into(), None));
+    assert_eq!(system_lines(&alice, &group).last().unwrap(), "carol removed the group’s picture");
+    alice.refresh_profile_photo().unwrap();
+    assert_eq!(files(&net, "alice", "group-"), Vec::<String>::new());
+
+    // A group can have one from the start.
+    let (path, bytes) = a_photo(&net, "crew.jpg", 5);
+    let crew = alice.create_group_with("Crew", &["bob".into()], "green", NewGroupPicture::Photo(path)).unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(std::fs::read(bob.group_photo(&crew).unwrap().unwrap()).unwrap(), bytes);
+    assert!(!system_lines(&bob, &crew).iter().any(|line| line.contains("picture")), "{:?}", system_lines(&bob, &crew));
+}
+
+#[test]
+fn a_groups_picture_is_one_of_ours_and_only_groups_have_one() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let (big, _) = a_photo(&net, "big.jpg", 1);
+    std::fs::write(&big, vec![0; 1024 * 1024 + 1]).unwrap();
+    for picture in [
+        NewGroupPicture::Avatar(String::new()),
+        NewGroupPicture::Avatar("a fox".into()),
+        NewGroupPicture::Icon("two 🏖️🏖️".into()),
+        NewGroupPicture::Icon("x".repeat(65)),
+        NewGroupPicture::Photo(big),
+        NewGroupPicture::Photo("/nowhere.jpg".into()),
+    ] {
+        assert!(alice.set_group_look(&group, "", picture.clone()).is_err(), "{picture:?}");
+    }
+    assert!(alice.set_group_look(&group, "teal", NewGroupPicture::Same).is_err());
+    let with_bob = alice.start_direct_chat("bob").unwrap();
+    assert!(alice.set_group_look(&with_bob, "", NewGroupPicture::Avatar("fox".into())).is_err());
+
+    alice.remove_member(&group, "bob").unwrap();
+    settle(&[&alice, &bob]);
+    assert!(bob.set_group_look(&group, "", NewGroupPicture::Avatar("fox".into())).is_err());
+}
+
+#[test]
+fn a_groups_photo_goes_up_again_by_turns() {
+    let net = Net::new();
+    let ([alice, bob], group) = net.group(["alice", "bob"]);
+    let (path, bytes) = a_photo(&net, "beach.jpg", 7);
+    bob.set_group_look(&group, "", NewGroupPicture::Photo(path)).unwrap();
+    settle(&[&alice, &bob]);
+    let shown = alice.conversation(&group).unwrap().picture;
+    let kept = |name: &str| -> Vec<u8> {
+        net.db(name).query_row("SELECT picture FROM group_pictures", [], |r| r.get(0)).unwrap()
+    };
+    let hours_later = |hours: i64| {
+        for name in ["alice", "bob"] {
+            net.db(name).execute("UPDATE group_pictures SET since = since - ?1", [hours * 3_600_000]).unwrap();
+        }
+    };
+    let first = kept("alice");
+    alice.refresh_profile_photo().unwrap();
+    assert_eq!(kept("alice"), first, "it's new");
+
+    // After two weeks it's the first one's turn, not yet the second's.
+    hours_later(14 * 24 + 1);
+    bob.refresh_profile_photo().unwrap();
+    settle(&[&alice, &bob]);
+    assert_eq!(kept("bob"), first);
+    alice.refresh_profile_photo().unwrap();
+    settle(&[&alice, &bob]);
+    let second = kept("bob");
+    assert_ne!(second, first);
+    assert_eq!(kept("alice"), second);
+    // Done, for both.
+    for client in [&alice, &bob] {
+        client.refresh_profile_photo().unwrap();
+    }
+    settle(&[&alice, &bob]);
+    assert_eq!(kept("alice"), second);
+
+    // The first one isn't around this time.
+    hours_later(14 * 24 + 13);
+    bob.refresh_profile_photo().unwrap();
+    settle(&[&alice, &bob]);
+    assert_ne!(kept("alice"), second);
+
+    // It's the same photo all along, and nobody is told anything.
+    for (client, name) in [(&alice, "alice"), (&bob, "bob")] {
+        assert_eq!(client.conversation(&group).unwrap().picture, shown);
+        assert_eq!(files(&net, name, "group-").len(), 1);
+        assert_eq!(system_lines(client, &group).iter().filter(|line| line.contains("picture")).count(), 1);
+    }
+    let carol = net.register("carol");
+    alice.add_members(&group, &["carol".into()]).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert_eq!(std::fs::read(carol.group_photo(&group).unwrap().unwrap()).unwrap(), bytes);
 }
 
 /// A device's database, as the version before names left it.

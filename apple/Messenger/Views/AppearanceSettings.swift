@@ -241,10 +241,6 @@ struct AvatarStylePicker: View {
     private var avatar: AvatarDrawing? { AvatarDrawing(named: model.myProfile?.avatar) }
     private var current: Style { hasPhoto ? .photo : (avatar != nil ? .sticker : .initials) }
 
-    /// The tile behind a chosen sticker, as on the design: four colours in turn.
-    private static let tileColours = [Color(rgb: 0xFFD23F), Color(rgb: 0xF4A6D0), Color(rgb: 0xC3B5FF), Color(rgb: 0x5DC584)]
-    private static let tileGround = Color(light: 0xF7F5EE, dark: 0x1F1F23)
-
     var body: some View {
         let shown = style ?? current
         KitSegmented(
@@ -269,36 +265,12 @@ struct AvatarStylePicker: View {
         Text("Pick a sticker · \(AvatarDrawing.allCases.count) in the app")
             .font(.system(size: 13, weight: .semibold))
             .foregroundStyle(Palette.secondary)
-        // All of them, in a box that scrolls: about three rows show.
-        ScrollView {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
-            ForEach(Array(AvatarDrawing.allCases.enumerated()), id: \.element) { index, drawing in
-                let on = !hasPhoto && avatar == drawing
-                Button {
-                    Task {
-                        if hasPhoto { await model.setProfilePhoto(nil) }
-                        await model.setProfile(avatar: drawing, ink: appearance.ink)
-                    }
-                } label: {
-                    AvatarArt(drawing: drawing, background: .clear)
-                        .padding(10)
-                        .aspectRatio(1, contentMode: .fit)
-                        .background(on ? Self.tileColours[index % 4] : Self.tileGround, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                            .strokeBorder(on ? Palette.text : Palette.line, lineWidth: on ? 2 : 1.5))
-                        .offset(y: on ? -3 : 0)
-                        .animation(.spring(response: 0.25, dampingFraction: 0.55), value: on)
-                }
-                .buttonStyle(PressScale())
-                .accessibilityLabel(drawing.title)
-                .accessibilityAddTraits(on ? .isSelected : [])
+        AvatarGrid(picked: hasPhoto ? nil : avatar) { drawing in
+            Task {
+                if hasPhoto { await model.setProfilePhoto(nil) }
+                await model.setProfile(avatar: drawing, ink: appearance.ink)
             }
         }
-        .padding(.top, 4)
-        .padding(.bottom, 6)
-        }
-        .frame(height: 300)
-        .scrollIndicators(.visible)
     }
 
     @ViewBuilder private var photo: some View {

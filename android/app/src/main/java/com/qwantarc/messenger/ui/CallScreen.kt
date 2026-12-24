@@ -50,6 +50,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -96,6 +97,8 @@ import com.qwantarc.messenger.calls.OngoingCall
 import com.qwantarc.messenger.core.CallEndReason
 import com.qwantarc.messenger.core.CallState
 import com.qwantarc.messenger.core.CallView
+import com.qwantarc.messenger.core.ConversationKind
+import com.qwantarc.messenger.core.ConversationSummary
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.delay
@@ -155,10 +158,22 @@ private fun WithFaces(model: AppViewModel, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalProfiles provides state.profiles,
         LocalProfilePhotos provides state.profilePhotos,
+        LocalGroupPhotos provides state.groupPhotos,
+        LocalGroups provides remember(state.conversations) { state.conversations.filter { it.kind == ConversationKind.GROUP }.associateBy { it.id } },
         LocalMyName provides state.account?.username,
         LocalForceDark provides true,
         content = content,
     )
+}
+
+/** The groups we're in, by chat. */
+private val LocalGroups = compositionLocalOf<Map<String, ConversationSummary>> { emptyMap() }
+
+/** Who a call is with: the group, or the person. */
+@Composable
+private fun CallAvatar(ongoing: OngoingCall, size: Int) {
+    val group = if (ongoing.call.isGroup) LocalGroups.current[ongoing.call.conversationId] else null
+    if (group != null) ChatAvatar(group, size, stamp = true) else Avatar(ongoing.name, size, stamp = true)
 }
 
 private enum class Look { Ringing, Voice, Video, Group }
@@ -245,7 +260,7 @@ private fun Who(ongoing: OngoingCall, modifier: Modifier = Modifier, more: @Comp
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Avatar(ongoing.name, isGroup = ongoing.call.isGroup, size = 136, stamp = true)
+        CallAvatar(ongoing, size = 136)
         Spacer(Modifier.height(24.dp))
         Text(
             ongoing.name, style = displayStyle(34.sp), color = t.text, textAlign = TextAlign.Center,
@@ -783,27 +798,28 @@ fun FloatingCall(model: AppViewModel) {
                         )
                     }
                 } else {
-                    Someone(name ?: call.name, isGroup = call.call.isGroup && name == null, status(call))
+                    Someone(call, name)
                 }
             }
         }
     }
 }
 
-/** No picture: their face and name, and how long it's been, as big as fits. */
+/** No picture: who it's with, or in a group [person], and how long it's been, as big as fits. */
 @Composable
-private fun Someone(name: String, isGroup: Boolean, status: String) {
+private fun Someone(ongoing: OngoingCall, person: String?) {
     val t = tones()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val side = minOf(maxWidth, maxHeight)
         val size = with(LocalDensity.current) { { share: Float -> (side * share).toSp() } }
         Column(Modifier.fillMaxSize().padding(horizontal = side * 0.06f), Arrangement.Center, Alignment.CenterHorizontally) {
-            Avatar(name, isGroup = isGroup, size = (side.value * 0.46f).roundToInt(), stamp = true)
+            val face = (side.value * 0.46f).roundToInt()
+            if (person != null) Avatar(person, face, stamp = true) else CallAvatar(ongoing, face)
             Text(
-                name, color = t.text, fontSize = size(0.1f), lineHeight = size(0.13f), fontWeight = FontWeight.SemiBold,
+                person ?: ongoing.name, color = t.text, fontSize = size(0.1f), lineHeight = size(0.13f), fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = side * 0.06f),
             )
-            Text(status, color = t.secondary, fontSize = size(0.085f), lineHeight = size(0.11f), maxLines = 1, modifier = Modifier.padding(top = side * 0.02f))
+            Text(status(ongoing), color = t.secondary, fontSize = size(0.085f), lineHeight = size(0.11f), maxLines = 1, modifier = Modifier.padding(top = side * 0.02f))
         }
     }
 }

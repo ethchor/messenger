@@ -779,6 +779,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_forward_message(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_group_photo(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_join_call(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_keep_preview(
@@ -882,6 +884,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_card_colour(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_connector(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_icon(
     ): Int
@@ -1015,7 +1019,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_conversations(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_messenger_ffi_fn_method_messengerclient_create_group(`ptr`: Long,`title`: RustBuffer.ByValue,`usernames`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_create_group(`ptr`: Long,`title`: RustBuffer.ByValue,`usernames`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,`picture`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_create_invite(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1044,6 +1048,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_finish_link(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_messenger_ffi_fn_method_messengerclient_forward_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,`to`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_group_photo(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_join_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1148,6 +1154,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_card_colour(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_connector(`ptr`: Long,`id`: RustBuffer.ByValue,`chats`: RustBuffer.ByValue,`maySend`: Byte,`withEarlier`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_group_look(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,`picture`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_icon(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`icon`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1461,7 +1469,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_conversations() and 0xFFFF) != 16620) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_create_group() and 0xFFFF) != 57379) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_create_group() and 0xFFFF) != 54595) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_create_invite() and 0xFFFF) != 32424) {
@@ -1504,6 +1512,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_forward_message() and 0xFFFF) != 60799) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_group_photo() and 0xFFFF) != 38650) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_join_call() and 0xFFFF) != 44671) {
@@ -1590,7 +1601,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_recover() and 0xFFFF) != 2511) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo() and 0xFFFF) != 30875) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_refresh_profile_photo() and 0xFFFF) != 16808) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_register() and 0xFFFF) != 49125) {
@@ -1660,6 +1671,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() and 0xFFFF) != 13900) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look() and 0xFFFF) != 65472) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_icon() and 0xFFFF) != 51862) {
@@ -2363,9 +2377,10 @@ public interface MessengerClientInterface {
     fun `conversations`(): List<ConversationSummary>
     
     /**
-     * Makes a group, in one of the group colours (or "" for none).
+     * Makes a group, in one of the group colours (or "" for none), with a
+     * picture if it's to have one.
      */
-    fun `createGroup`(`title`: kotlin.String, `usernames`: List<kotlin.String>, `colour`: kotlin.String): kotlin.String
+    fun `createGroup`(`title`: kotlin.String, `usernames`: List<kotlin.String>, `colour`: kotlin.String, `picture`: NewGroupPicture): kotlin.String
     
     /**
      * A new invite code for someone to sign up with. It works once, for a
@@ -2439,6 +2454,12 @@ public interface MessengerClientInterface {
      * copy. Returns the new messages' ids.
      */
     fun `forwardMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String, `to`: List<kotlin.String>): List<kotlin.String>
+    
+    /**
+     * Where a group's photo is on this device, fetching it first if needed.
+     * None: it has no photo.
+     */
+    fun `groupPhoto`(`conversationId`: kotlin.String): kotlin.String?
     
     /**
      * Joins a group's call: we're in it once its state is `Active`.
@@ -2572,7 +2593,8 @@ public interface MessengerClientInterface {
     
     /**
      * Uploads our photo again when it's been up two weeks, so it never
-     * expires on the server. Cheap otherwise; call it after each sync loop start.
+     * expires on the server; and those of our groups, by turns with the
+     * others. Cheap otherwise; call it after each sync loop start.
      */
     fun `refreshProfilePhoto`()
     
@@ -2697,6 +2719,12 @@ public interface MessengerClientInterface {
      * that's no longer in `chats` is erased from its computer.
      */
     fun `setConnector`(`id`: kotlin.String, `chats`: List<kotlin.String>, `maySend`: kotlin.Boolean, `withEarlier`: kotlin.Boolean)
+    
+    /**
+     * Changes a group's colour and picture, for everyone in it; anyone in
+     * it can. A photo is uploaded, so that needs the network.
+     */
+    fun `setGroupLook`(`conversationId`: kotlin.String, `colour`: kotlin.String, `picture`: NewGroupPicture)
     
     /**
      * Picks what's drawn on a chat's card while it's pinned, here and on our
@@ -3384,9 +3412,10 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Makes a group, in one of the group colours (or "" for none).
+     * Makes a group, in one of the group colours (or "" for none), with a
+     * picture if it's to have one.
      */
-    @Throws(MessengerException::class)override fun `createGroup`(`title`: kotlin.String, `usernames`: List<kotlin.String>, `colour`: kotlin.String): kotlin.String {
+    @Throws(MessengerException::class)override fun `createGroup`(`title`: kotlin.String, `usernames`: List<kotlin.String>, `colour`: kotlin.String, `picture`: NewGroupPicture): kotlin.String {
             return FfiConverterString.lift(
     callWithHandle {
     uniffiRustCallWithError(MessengerException) { _status ->
@@ -3395,7 +3424,8 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         
         FfiConverterString.lower(`title`),
         FfiConverterSequenceString.lower(`usernames`),
-        FfiConverterString.lower(`colour`),_status)
+        FfiConverterString.lower(`colour`),
+        FfiConverterTypeNewGroupPicture.lower(`picture`),_status)
 }
     }
     )
@@ -3647,6 +3677,25 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterString.lower(`conversationId`),
         FfiConverterString.lower(`messageId`),
         FfiConverterSequenceString.lower(`to`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Where a group's photo is on this device, fetching it first if needed.
+     * None: it has no photo.
+     */
+    @Throws(MessengerException::class)override fun `groupPhoto`(`conversationId`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_group_photo(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
 }
     }
     )
@@ -4140,7 +4189,8 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
     /**
      * Uploads our photo again when it's been up two weeks, so it never
-     * expires on the server. Cheap otherwise; call it after each sync loop start.
+     * expires on the server; and those of our groups, by turns with the
+     * others. Cheap otherwise; call it after each sync loop start.
      */
     @Throws(MessengerException::class)override fun `refreshProfilePhoto`()
         = 
@@ -4576,6 +4626,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterSequenceString.lower(`chats`),
         FfiConverterBoolean.lower(`maySend`),
         FfiConverterBoolean.lower(`withEarlier`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Changes a group's colour and picture, for everyone in it; anyone in
+     * it can. A photo is uploaded, so that needs the network.
+     */
+    @Throws(MessengerException::class)override fun `setGroupLook`(`conversationId`: kotlin.String, `colour`: kotlin.String, `picture`: NewGroupPicture)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_group_look(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`colour`),
+        FfiConverterTypeNewGroupPicture.lower(`picture`),_status)
 }
     }
     
@@ -5787,10 +5857,16 @@ data class ConversationSummary (
     var `vanishMode`: kotlin.Boolean
     , 
     /**
-     * Groups: the colour it was made in ("rose", "blue", "green",
+     * Groups: the colour picked for it ("rose", "blue", "green",
      * "marigold", "lilac", "graphite"); empty for none.
      */
     var `colour`: kotlin.String
+    , 
+    /**
+     * Groups: what it shows for a face, to everyone in it. Nil: its
+     * initials.
+     */
+    var `picture`: GroupPicture?
     , 
     /**
      * 1:1 chats: when the other person's safety number changed, until
@@ -5844,6 +5920,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
+            FfiConverterOptionalTypeGroupPicture.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterBoolean.read(buf),
         )
@@ -5874,6 +5951,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.allocationSize(value.`blocked`) +
             FfiConverterBoolean.allocationSize(value.`vanishMode`) +
             FfiConverterString.allocationSize(value.`colour`) +
+            FfiConverterOptionalTypeGroupPicture.allocationSize(value.`picture`) +
             FfiConverterOptionalLong.allocationSize(value.`safetyChangedMs`) +
             FfiConverterBoolean.allocationSize(value.`fellBehind`)
     )
@@ -5903,6 +5981,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.write(value.`blocked`, buf)
             FfiConverterBoolean.write(value.`vanishMode`, buf)
             FfiConverterString.write(value.`colour`, buf)
+            FfiConverterOptionalTypeGroupPicture.write(value.`picture`, buf)
             FfiConverterOptionalLong.write(value.`safetyChangedMs`, buf)
             FfiConverterBoolean.write(value.`fellBehind`, buf)
     }
@@ -8062,6 +8141,125 @@ public object FfiConverterTypeConversationKind: FfiConverterRustBuffer<Conversat
 
 
 /**
+ * What a group shows for a face.
+ */
+sealed class GroupPicture {
+    
+    /**
+     * One of the app's avatars, by name.
+     */
+    data class Avatar(
+        val `name`: kotlin.String) : GroupPicture()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * One of the app's small drawings, by name, or an emoji.
+     */
+    data class Icon(
+        val `name`: kotlin.String) : GroupPicture()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * A photo, by an id that changes with it: `group_photo` fetches it.
+     */
+    data class Photo(
+        val `id`: kotlin.String) : GroupPicture()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeGroupPicture : FfiConverterRustBuffer<GroupPicture>{
+    override fun read(buf: ByteBuffer): GroupPicture {
+        return when(buf.getInt()) {
+            1 -> GroupPicture.Avatar(
+                FfiConverterString.read(buf),
+                )
+            2 -> GroupPicture.Icon(
+                FfiConverterString.read(buf),
+                )
+            3 -> GroupPicture.Photo(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: GroupPicture): ULong = when(value) {
+        is GroupPicture.Avatar -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is GroupPicture.Icon -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is GroupPicture.Photo -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`id`)
+            )
+        }
+    }
+
+    override fun write(value: GroupPicture, buf: ByteBuffer) {
+        when(value) {
+            is GroupPicture.Avatar -> {
+                buf.putInt(1)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is GroupPicture.Icon -> {
+                buf.putInt(2)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is GroupPicture.Photo -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`id`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+/**
  * Where a link goes, for its look and its icon.
  */
 
@@ -8313,6 +8511,159 @@ public object FfiConverterTypeMessengerError : FfiConverterRustBuffer<MessengerE
     }
 
 }
+
+
+
+/**
+ * What to make a group's picture.
+ */
+sealed class NewGroupPicture {
+    
+    /**
+     * The one it has.
+     */
+    object Same : NewGroupPicture()
+    
+    
+    /**
+     * None: its initials show.
+     */
+    object Initials : NewGroupPicture()
+    
+    
+    /**
+     * One of the app's avatars, by name.
+     */
+    data class Avatar(
+        val `name`: kotlin.String) : NewGroupPicture()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * One of the app's small drawings, by name, or an emoji.
+     */
+    data class Icon(
+        val `name`: kotlin.String) : NewGroupPicture()
+        
+    {
+        
+
+        companion object
+    }
+    
+    /**
+     * The JPEG at this path (at most 1 MB, already cropped square).
+     */
+    data class Photo(
+        val `path`: kotlin.String) : NewGroupPicture()
+        
+    {
+        
+
+        companion object
+    }
+    
+
+    
+
+    
+    
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNewGroupPicture : FfiConverterRustBuffer<NewGroupPicture>{
+    override fun read(buf: ByteBuffer): NewGroupPicture {
+        return when(buf.getInt()) {
+            1 -> NewGroupPicture.Same
+            2 -> NewGroupPicture.Initials
+            3 -> NewGroupPicture.Avatar(
+                FfiConverterString.read(buf),
+                )
+            4 -> NewGroupPicture.Icon(
+                FfiConverterString.read(buf),
+                )
+            5 -> NewGroupPicture.Photo(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: NewGroupPicture): ULong = when(value) {
+        is NewGroupPicture.Same -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is NewGroupPicture.Initials -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is NewGroupPicture.Avatar -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is NewGroupPicture.Icon -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`name`)
+            )
+        }
+        is NewGroupPicture.Photo -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`path`)
+            )
+        }
+    }
+
+    override fun write(value: NewGroupPicture, buf: ByteBuffer) {
+        when(value) {
+            is NewGroupPicture.Same -> {
+                buf.putInt(1)
+                Unit
+            }
+            is NewGroupPicture.Initials -> {
+                buf.putInt(2)
+                Unit
+            }
+            is NewGroupPicture.Avatar -> {
+                buf.putInt(3)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is NewGroupPicture.Icon -> {
+                buf.putInt(4)
+                FfiConverterString.write(value.`name`, buf)
+                Unit
+            }
+            is NewGroupPicture.Photo -> {
+                buf.putInt(5)
+                FfiConverterString.write(value.`path`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
 
 
 
@@ -9071,6 +9422,38 @@ public object FfiConverterOptionalTypeCallEndReason: FfiConverterRustBuffer<Call
         } else {
             buf.put(1)
             FfiConverterTypeCallEndReason.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeGroupPicture: FfiConverterRustBuffer<GroupPicture?> {
+    override fun read(buf: ByteBuffer): GroupPicture? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeGroupPicture.read(buf)
+    }
+
+    override fun allocationSize(value: GroupPicture?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeGroupPicture.allocationSize(value)
+        }
+    }
+
+    override fun write(value: GroupPicture?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeGroupPicture.write(value, buf)
         }
     }
 }

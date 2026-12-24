@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -336,7 +337,9 @@ fun marigoldSwitchColors(): SwitchColors = SwitchDefaults.colors(
 
 /**
  * The switch, as on the iPhone: a 51 × 31 track, marigold when on, with a
- * white thumb that springs across. [onCheckedChange] null: the row handles taps.
+ * white thumb that springs across, a little too far at first (so it's an
+ * offset: a padding can't go below nothing). [onCheckedChange] null: the row
+ * handles taps.
  */
 @Composable
 fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
@@ -364,7 +367,7 @@ fun IosSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier:
     ) {
         Box(
             Modifier
-                .padding(start = x)
+                .offset(x = x)
                 .size(27.dp)
                 .shadow(3.dp, CircleShape)
                 .background(Color.White, CircleShape),
@@ -396,7 +399,7 @@ fun IosSegmented(labels: List<String>, selected: Int, modifier: Modifier = Modif
             label = "segment",
         )
         val thumbShape = RoundedCornerShape(radius - inset)
-        Box(Modifier.padding(start = x).width(w).fillMaxHeight().shadow(if (large) 2.dp else 3.dp, thumbShape).background(thumb, thumbShape))
+        Box(Modifier.offset(x = x).width(w).fillMaxHeight().shadow(if (large) 2.dp else 3.dp, thumbShape).background(thumb, thumbShape))
         Row(Modifier.fillMaxSize()) {
             labels.forEachIndexed { i, label ->
                 Box(

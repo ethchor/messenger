@@ -16,26 +16,28 @@ struct GroupHeroCard: View {
     let members: [MemberView]
     @State private var renaming = false
     @State private var draft = ""
-    @State private var boing = 0
+    @State private var picturing = false
     @State private var error: String?
     @FocusState private var focused: Bool
 
     private var colour: GroupColour { conversation.groupColour ?? .green }
+    private var look: GroupLook { model.look(of: conversation) }
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(groupInitials(conversation.title))
-                .font(.display(36, weight: 700))
-                .foregroundStyle(colour.deep)
-                .frame(width: 100, height: 100)
-                .background(.white, in: RoundedRectangle(cornerRadius: 33, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 33, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2))
-                .background(RoundedRectangle(cornerRadius: 33, style: .continuous).fill(Palette.ink).offset(y: 7))
-                .phaseAnimator([1.0, 0.84, 1.1, 1.0], trigger: boing) { view, scale in
-                    view.scaleEffect(scale)
-                } animation: { _ in .spring(duration: 0.22, bounce: 0.5) }
-                .onTapGesture { boing += 1 }
-                .accessibilityHidden(true)
+            // Changes it, or once we're out of the group, shows it full size.
+            Button { picturing = true } label: {
+                GroupTile(title: conversation.title, look: look, size: 100, editable: conversation.active)
+            }
+            .buttonStyle(PressScale())
+            .accessibilityLabel(conversation.active ? "Group picture. Change" : "Group picture")
+            .padding(.bottom, 4)
+            .sheet(isPresented: Binding(get: { picturing && conversation.active }, set: { picturing = $0 })) {
+                GroupPicturePage(title: conversation.title, now: look, save: change)
+            }
+            .avatarViewer(Binding(get: { picturing && !conversation.active }, set: { picturing = $0 })) {
+                GroupPictureViewer(title: conversation.title, look: look)
+            }
             if renaming {
                 HStack(spacing: 8) {
                     TextField("Group name", text: $draft)
@@ -111,11 +113,22 @@ struct GroupHeroCard: View {
         .overlay(alignment: .topLeading) {
             ShapeSticker(kind: .sparkle, size: 28, delay: 0.18, tappable: true).padding(.top, 26).padding(.leading, 22)
         }
-        .overlay(alignment: .bottomTrailing) {
-            ShapeSticker(kind: .bolt, size: 24, delay: 0.3, phase: -1, tappable: true).padding(.bottom, 54).padding(.trailing, 30)
+        .overlay(alignment: .topLeading) {
+            // Beside the picture: further down, it lay on the name and on Save.
+            ShapeSticker(kind: .bolt, size: 24, delay: 0.3, phase: -1, tappable: true).padding(.top, 92).padding(.leading, 58)
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: renaming)
         .designFields()
+    }
+
+    private func change(to look: GroupLook, newFace: Bool) async -> String? {
+        do {
+            let done = try await model.setLook(of: conversation, to: look, newFace: newFace)
+            model.showToast(done ? "Everyone in the group sees it" : "It changes once you’re online")
+            return nil
+        } catch {
+            return error.userMessage
+        }
     }
 
     private func save() async {

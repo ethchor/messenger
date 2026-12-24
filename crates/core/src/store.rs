@@ -494,6 +494,14 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (conversation_id, content_id)
     );
     "#,
+    // 22: what groups show for a face (see group_pictures.rs).
+    r#"
+    CREATE TABLE group_pictures (
+        conversation_id BLOB PRIMARY KEY,
+        picture         BLOB NOT NULL,         -- the protocol's GroupPicture
+        since           INTEGER NOT NULL       -- when we got it
+    );
+    "#,
 ];
 
 /// Where a note made on this device goes: after everything that has come in,

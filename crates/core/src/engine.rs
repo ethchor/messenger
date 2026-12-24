@@ -13,7 +13,7 @@
 use messenger_protocol::{
     api::{Cursor, FetchRequest, MailboxBatch, MessageKind, PostMessage},
     padding,
-    v1::{content::Body, group_meta::Kind, Content, GroupMeta, MemberIdentity},
+    v1::{content::Body, group_meta::Kind, Content, GroupMeta, GroupPicture, MemberIdentity},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
 };
 use openmls::prelude::{
@@ -33,7 +33,7 @@ use crate::{
     },
     connector,
     error::mls,
-    keys,
+    group_pictures, keys,
     location::apply_location,
     media::{self, MAX_ATTACHMENTS},
     mentions,
@@ -437,12 +437,11 @@ impl Client {
                             group.commit_to_pending_proposals(ctx.provider, ctx.signer).map_err(mls)?;
                         (commit, None, Vec::new())
                     }
-                    Op::Rename { title } => {
-                        let meta = group_ops::group_meta(&group);
-                        if meta.title == title {
+                    Op::Rename { .. } | Op::Look { .. } | Op::RenewPhoto { .. } => {
+                        let Some(meta) = changed_details(ctx, &conv, &group, parsed)? else {
                             return store::set_op_state(ctx.conn, op.id, op_state::DONE);
-                        }
-                        let extensions = group_ops::group_extensions(&GroupMeta { title, ..meta })?;
+                        };
+                        let extensions = group_ops::group_extensions(&meta)?;
                         let (commit, _, _) =
                             group.update_group_context_extensions(ctx.provider, extensions, ctx.signer).map_err(mls)?;
                         (commit, None, Vec::new())
@@ -1006,6 +1005,9 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     if !meta.colour.is_empty() && !direct {
         store::set_conversation_meta(conn, &id, &conv.title, &meta.colour)?;
     }
+    if conv.kind == conversation_kind::GROUP {
+        group_pictures::keep(conn, &id, &meta)?;
+    }
     note_peer_key(ctx, &conv, &group)?;
     // A connector is where one of our devices put it, and says nothing.
     if ctx.is_connector() {
@@ -1266,12 +1268,10 @@ fn enter_new_epoch(
         store::move_ops(ctx.conn, &conv.id, LEAVE_OP, &[op_state::COMMITTED], op_state::PENDING)?;
         return calls::entered_epoch(ctx, conv, group);
     }
-    // A new name for the group.
-    let meta = group_ops::group_meta(group);
-    if conv.kind == conversation_kind::GROUP && !meta.title.is_empty() && meta.title != conv.title {
-        store::set_conversation_meta(ctx.conn, &conv.id, &meta.title, &meta.colour)?;
-        conv.title = meta.title.clone();
-        system_message(ctx, &conv.id, actor, &format!("{who} renamed the group “{}”", meta.title), position)?;
+    if conv.kind == conversation_kind::GROUP {
+        for what in enter_new_details(ctx, conv, &group_ops::group_meta(group))? {
+            system_message(ctx, &conv.id, actor, &format!("{who} {what}"), position)?;
+        }
     }
     note_peer_key(ctx, conv, group)?;
     // Our leave proposal (if any) didn't make it into this epoch; it is
@@ -1319,6 +1319,56 @@ fn enter_new_epoch(
         }
     }
     Ok(())
+}
+
+/// A group's details with a change made to them. `None` if someone else made
+/// it meanwhile, or if there's nothing left to change.
+fn changed_details(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGroup, change: Op) -> Result<Option<GroupMeta>> {
+    let mut old = group_ops::group_meta(group);
+    // An older app may have dropped it.
+    if old.picture.is_none() {
+        old.picture = group_pictures::kept(ctx.conn, &conv.id)?;
+    }
+    let picture = |bytes: Vec<u8>| GroupPicture::decode(bytes.as_slice()).map_err(|e| Error::Internal(e.to_string()));
+    let mut new = old.clone();
+    match change {
+        Op::Rename { title } => new.title = title,
+        Op::Look { colour, picture: look } => {
+            new.colour = colour;
+            if let Some(look) = look {
+                new.picture = Some(picture(look)?);
+            }
+        }
+        Op::RenewPhoto { picture: renewed } => {
+            let renewed = picture(renewed)?;
+            if old.picture.as_ref().is_some_and(|old| group_pictures::same_photo(old, &renewed)) {
+                new.picture = Some(renewed);
+            }
+        }
+        _ => return Err(Error::Internal("not a change to a group's details".into())),
+    }
+    Ok((new != old).then_some(new))
+}
+
+/// Takes over a group's details after a commit. Returns what's new about
+/// them, each to go after whoever made it.
+fn enter_new_details(ctx: &Ctx<'_>, conv: &mut ConversationRow, meta: &GroupMeta) -> Result<Vec<String>> {
+    let mut news = Vec::new();
+    let renamed = !meta.title.is_empty() && meta.title != conv.title;
+    let (colour, _) = store::conversation_extras(ctx.conn, &conv.id)?;
+    if renamed {
+        conv.title = meta.title.clone();
+        news.push(format!("renamed the group “{}”", meta.title));
+    }
+    if renamed || meta.colour != colour {
+        store::set_conversation_meta(ctx.conn, &conv.id, &conv.title, &meta.colour)?;
+    }
+    if let Some(what) = group_pictures::keep(ctx.conn, &conv.id, meta)? {
+        news.push(what.into());
+    } else if meta.colour != colour && !meta.colour.is_empty() && !colour.is_empty() {
+        news.push("changed the group’s colour".into());
+    }
+    Ok(news)
 }
 
 /// Whoever did something, in a notice about it.
@@ -1627,7 +1677,7 @@ mod tests {
     use messenger_protocol::{
         api::Envelope,
         auth::device_certificate_payload,
-        v1::{Delete, Edit, Profile, Text, VanishMode},
+        v1::{group_picture::What, Delete, Edit, Profile, Text, VanishMode},
     };
     use openmls::prelude::{KeyPackage, Lifetime};
     use openmls_basic_credential::SignatureKeyPair;
@@ -1789,6 +1839,58 @@ mod tests {
         fn number(&self, sql: &str) -> i64 {
             self.conn.query_row(sql, [], |row| row.get(0)).unwrap()
         }
+    }
+
+    /// An app from before pictures puts a group's details together again from
+    /// the parts it knows.
+    #[test]
+    fn a_groups_picture_outlives_an_older_app() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let (mut group, welcome) = alice.invite(Kind::Group, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        let mut set = |change: &dyn Fn(&mut GroupMeta)| {
+            alice
+                .with(|ctx| {
+                    let mut meta = group_ops::group_meta(&group);
+                    change(&mut meta);
+                    let extensions = group_ops::group_extensions(&meta)?;
+                    let (commit, _, _) =
+                        group.update_group_context_extensions(ctx.provider, extensions, ctx.signer).map_err(mls)?;
+                    group.merge_pending_commit(ctx.provider).map_err(mls)?;
+                    commit.tls_serialize_detached().map_err(mls)
+                })
+                .unwrap()
+        };
+        let named = |name: &str| GroupPicture { what: Some(What::Avatar(name.into())), ..GroupPicture::default() };
+        let seen = || group_pictures::picture_of(&bob.conn, &chat).unwrap();
+        let fox = Some(group_pictures::GroupPicture::Avatar("fox".into()));
+
+        bob.read(&chat, 1, MessageKind::Commit, set(&|meta| meta.picture = Some(named("fox"))));
+        assert_eq!(seen(), fox);
+        bob.read(&chat, 1, MessageKind::Commit, set(&|meta| (meta.title, meta.picture) = ("Goa".into(), None)));
+        assert_eq!(seen(), fox);
+        assert_eq!(bob.number("SELECT COUNT(*) FROM messages WHERE text LIKE '%picture%'"), 1);
+
+        // Whatever we change next puts it back for whoever comes later.
+        let next = |change: Op| {
+            bob.with(|ctx| {
+                let conv = store::conversation(ctx.conn, &chat)?.expect("a chat we're in");
+                changed_details(ctx, &conv, &group_ops::load_group(ctx.provider, &chat)?, change)
+            })
+            .unwrap()
+        };
+        let renamed = next(Op::Rename { title: "Goa Trip".into() }).unwrap();
+        assert_eq!((renamed.title.as_str(), renamed.picture), ("Goa Trip", Some(named("fox"))));
+        // Nothing to change, or no longer about this picture.
+        assert_eq!(next(Op::Rename { title: "Goa".into() }), None);
+        assert_eq!(next(Op::RenewPhoto { picture: named("fox").encode_to_vec() }), None);
+
+        // Taken away on purpose, it's gone. And what we can't show, we don't.
+        bob.read(&chat, 1, MessageKind::Commit, set(&|meta| meta.picture = Some(named("not a name"))));
+        assert_eq!(seen(), None);
+        bob.read(&chat, 1, MessageKind::Commit, set(&|meta| meta.picture = Some(named("owl"))));
+        bob.read(&chat, 1, MessageKind::Commit, set(&|meta| meta.picture = Some(GroupPicture::default())));
+        assert_eq!(seen(), None);
     }
 
     /// The devices' group says what to lock, mute and block, so nobody else

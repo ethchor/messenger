@@ -1,10 +1,22 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import android.content.Context
 import androidx.compose.foundation.Canvas
@@ -28,7 +40,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.core.PersonProfile
 
 // The look of the app: inks to colour it, papers to put behind chats, and
@@ -232,9 +249,6 @@ val LocalMyName = compositionLocalOf<String?> { null }
 /** Profile photos on this device, by username. */
 val LocalProfilePhotos = compositionLocalOf<Map<String, String>> { emptyMap() }
 
-/** Groups' colours, by title, for their stamps. */
-val LocalGroupColours = compositionLocalOf<Map<String, String>> { emptyMap() }
-
 /** Someone's ink: the one they picked, or a steady one from their name. */
 fun inkFor(username: String, profiles: Map<String, PersonProfile>): Ink =
     Ink.byId(profiles[username]?.ink) ?: Ink.forName(username)
@@ -425,7 +439,38 @@ fun ScreenDialog(onDismiss: () -> Unit, lightTop: Boolean = false, lightBottom: 
             }
         }
         // Without a Surface around it, text would be black, in the dark too.
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides tones().text, content = content)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides tones().text) {
+            content()
+            // The app's own is under this page.
+            ToastPill()
+        }
+    }
+}
+
+/** What there is to confirm just now, for the [ToastPill]. */
+val LocalToast = compositionLocalOf<String?> { null }
+
+/** Confirmations: a dark pill above the tab bar, or where it would be. */
+@Composable
+fun ToastPill() {
+    val said = LocalToast.current
+    val t = tones()
+    Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp), contentAlignment = Alignment.BottomCenter) {
+        AnimatedVisibility(
+            visible = said != null,
+            enter = fadeIn(tween(200)) + slideInVertically(tween(300)) { it / 2 },
+            exit = fadeOut(tween(200)),
+        ) {
+            var last by remember { mutableStateOf("") }
+            said?.let { last = it }
+            Text(
+                last,
+                fontSize = 14.sp, fontWeight = FontWeight.Medium, color = t.home,
+                modifier = Modifier.shadow(12.dp, CircleShape).clip(CircleShape).background(t.text)
+                    .padding(horizontal = 18.dp, vertical = 11.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
     }
 }
 

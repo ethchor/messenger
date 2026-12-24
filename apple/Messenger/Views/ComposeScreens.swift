@@ -466,7 +466,8 @@ struct NewGroupView: View {
     @State private var query = ""
     @State private var naming = false
     @State private var title = ""
-    @State private var colour: GroupColour = .green
+    @State private var look = GroupLook(colour: .green)
+    @State private var picturing = false
     @State private var working = false
     @State private var error: String?
 
@@ -607,25 +608,26 @@ struct NewGroupView: View {
         VStack(spacing: 16) {
             ScreenHeader(title: "Name it") { naming = false }
             VStack(spacing: 12) {
-                Text(groupInitials(title.isEmpty ? "New group" : title))
-                    .font(.display(38, weight: 700))
-                    .foregroundStyle(colour.deep)
-                    .frame(width: 104, height: 104)
-                    .background(colour.tint, in: RoundedRectangle(cornerRadius: 34, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).strokeBorder(Palette.ink, lineWidth: 2))
-                    .background(RoundedRectangle(cornerRadius: 34, style: .continuous).fill(Palette.ink).offset(y: 6))
-                    .animation(.easeOut(duration: 0.25), value: colour)
+                let name = title.isEmpty ? "New group" : title
+                Button { picturing = true } label: { GroupTile(title: name, look: look, size: 104, editable: true) }
+                    .buttonStyle(PressScale())
+                    .accessibilityLabel("Group picture. Change")
+                    .padding(.bottom, 6)
+                    .animation(.easeOut(duration: 0.25), value: look)
+                    .sheet(isPresented: $picturing) {
+                        GroupPicturePage(title: name, now: look) { new, _ in look = new; return nil }
+                    }
                 HStack(spacing: 8) {
                     ForEach(GroupColour.allCases) { option in
-                        Button { colour = option } label: {
+                        Button { look.colour = option } label: {
                             Circle()
                                 .fill(option.tint)
                                 .frame(width: 30, height: 30)
-                                .overlay(Circle().strokeBorder(colour == option ? Palette.text : Palette.line, lineWidth: colour == option ? 3 : 1.5))
+                                .overlay(Circle().strokeBorder(look.colour == option ? Palette.text : Palette.line, lineWidth: look.colour == option ? 3 : 1.5))
                         }
                         .buttonStyle(PressScale())
                         .accessibilityLabel(option.title)
-                        .accessibilityAddTraits(colour == option ? .isSelected : [])
+                        .accessibilityAddTraits(look.colour == option ? .isSelected : [])
                     }
                 }
             }
@@ -696,7 +698,7 @@ struct NewGroupView: View {
         working = true
         defer { working = false }
         do {
-            try await model.createGroup(title: name, usernames: picked, colour: colour.rawValue)
+            try await model.createGroup(title: name, usernames: picked, look: look)
             if let onDone { onDone() } else { dismiss() }
         } catch {
             self.error = error.userMessage

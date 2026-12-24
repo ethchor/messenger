@@ -16,6 +16,7 @@ import com.qwantarc.messenger.core.AttachmentView
 import com.qwantarc.messenger.core.ChatCheck
 import com.qwantarc.messenger.core.Connector
 import com.qwantarc.messenger.core.ConversationSummary
+import com.qwantarc.messenger.core.GroupPicture
 import com.qwantarc.messenger.core.Invite
 import com.qwantarc.messenger.core.LinkCheck
 import com.qwantarc.messenger.core.LinkDraft
@@ -27,6 +28,7 @@ import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
+import com.qwantarc.messenger.core.NewGroupPicture
 import com.qwantarc.messenger.core.NewPreview
 import com.qwantarc.messenger.core.NotificationLevel
 import com.qwantarc.messenger.core.PersonProfile
@@ -46,6 +48,7 @@ import com.qwantarc.messenger.push.Push
 import com.qwantarc.messenger.ui.Appearance
 import com.qwantarc.messenger.ui.AvatarDrawing
 import com.qwantarc.messenger.ui.EmojiCatalog
+import com.qwantarc.messenger.ui.GroupLook
 import com.qwantarc.messenger.ui.Ink
 import com.qwantarc.messenger.ui.Mentionable
 import com.qwantarc.messenger.ui.nameOf
@@ -127,6 +130,8 @@ data class UiState(
     val profiles: Map<String, PersonProfile> = emptyMap(),
     /** Profile photos on this device, by username. */
     val profilePhotos: Map<String, String> = emptyMap(),
+    /** The photos of our groups, by their id: where each is on this phone. */
+    val groupPhotos: Map<String, String> = emptyMap(),
     /** A short confirmation at the foot of the screen, gone after 1.7 s. */
     val toast: String? = null,
     /** The server has what calls need: without it, there are no call buttons. */
@@ -661,8 +666,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { core { client -> Notifier.clearRead(app) { client.stillUnread(it) } } }
     }
 
+    private val fetchingPhotos = mutableSetOf<String>()
+
+    /**
+     * Fetches the photos of the groups that have one (the core keeps them),
+     * and forgets those that aren't any group's now.
+     */
+    private fun fetchGroupPhotos(chats: List<ConversationSummary>) {
+        val wanted = chats.mapNotNull { chat -> (chat.picture as? GroupPicture.Photo)?.let { it.id to chat.id } }.toMap()
+        if (_state.value.groupPhotos.keys.any { it !in wanted }) _state.update { it.copy(groupPhotos = it.groupPhotos.filterKeys(wanted::containsKey)) }
+        for ((id, chat) in wanted) {
+            if (id in _state.value.groupPhotos || !fetchingPhotos.add(id)) continue
+            viewModelScope.launch {
+                val path = runCatching { core { it.groupPhoto(chat) } }.getOrNull()
+                if (path != null) _state.update { it.copy(groupPhotos = it.groupPhotos + (id to path)) }
+                // Offline, most likely. Not again at once.
+                else delay(30_000)
+                fetchingPhotos.remove(id)
+            }
+        }
+    }
+
     private suspend fun refreshConversations() {
-        runCatching { core { it.conversations() } }.onSuccess { list -> _state.update { it.copy(conversations = list) } }
+        runCatching { core { it.conversations() } }.onSuccess { list ->
+            _state.update { it.copy(conversations = list) }
+            fetchGroupPhotos(list)
+        }
         // A chat open on screen that was merged into another with the same
         // person (both started one at once) carries on in that one.
         val open = _state.value.openConversationId ?: return
@@ -1202,8 +1231,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openConversation(id)
     }
 
-    suspend fun createGroup(title: String, usernames: List<String>, colour: String = "") {
-        val id = core { it.createGroup(title, usernames, colour) }
+    suspend fun createGroup(title: String, usernames: List<String>, look: GroupLook) {
+        val id = core { it.createGroup(title, usernames, look.colour?.id ?: "", look.face.forCore()) }
         refreshConversations()
         openConversation(id)
     }
@@ -1214,6 +1243,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { core { it.sync(0u) } }
         refreshConversations()
         loadMessages(conversationId)
+    }
+
+    /**
+     * Changes a group's colour, and its picture if there's a [newFace];
+     * everyone in it sees them. Returns whether it's done: offline, it waits.
+     */
+    suspend fun setLook(group: ConversationSummary, look: GroupLook, newFace: Boolean): Boolean {
+        val picture = if (newFace) look.face.forCore() else NewGroupPicture.Same
+        core { it.setGroupLook(group.id, look.colour?.id ?: "", picture) }
+        refreshConversations()
+        loadMessages(group.id)
+        val now = _state.value.conversations.firstOrNull { it.id == group.id }
+        return now?.colour != group.colour || now.picture != group.picture
     }
 
     /** Sends a copy of a message to up to five chats. */

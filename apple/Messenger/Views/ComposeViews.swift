@@ -327,7 +327,7 @@ struct InfoHero: View {
     var body: some View {
         VStack(spacing: 6) {
             // Tap the picture (photo, sticker or initials) to see it full size.
-            Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: 108, stamp: true)
+            Avatar(chat: conversation, size: 108, stamp: true)
                 .padding(.bottom, 8)
                 .contentShape(Rectangle())
                 .onTapGesture { viewing = true }
@@ -335,7 +335,7 @@ struct InfoHero: View {
                 .accessibilityLabel("Show \(model.name(of: conversation))'s picture")
                 .avatarViewer($viewing) {
                     AvatarViewer(name: model.name(of: conversation), photo: photo) { side in
-                        Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: side, stamp: true)
+                        Avatar(chat: conversation, size: side, stamp: true)
                     }
                     .environment(model)
                 }

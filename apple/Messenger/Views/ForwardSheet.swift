@@ -73,7 +73,7 @@ struct ForwardSheet: View {
                         let on = picked.contains(chat.id)
                         Button { toggle(chat.id) } label: {
                             HStack(spacing: 14) {
-                                Avatar(title: chat.title, isGroup: chat.kind == .group, size: 40, stamp: true)
+                                Avatar(chat: chat, size: 40, stamp: true)
                                 Text(model.name(of: chat))
                                     .font(.system(size: 16, weight: .semibold))
                                     .lineLimit(1)

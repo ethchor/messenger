@@ -11,6 +11,7 @@ use crate::{
     chats,
     client::{leaving, parse_id, Client},
     formatting::{self, TextBlock},
+    group_pictures::{self, GroupPicture},
     links,
     media::{self, AttachmentKind},
     mentions::{self, NotificationLevel},
@@ -146,8 +147,10 @@ pub struct ConversationSummary {
     pub blocked: bool,
     /// In vanish mode: messages go once seen and the chat is closed.
     pub vanish_mode: bool,
-    /// Groups: the colour it was made in ("rose", "blue"…); empty for none.
+    /// Groups: the colour picked for it ("rose", "blue"…); empty for none.
     pub colour: String,
+    /// Groups: what it shows for a face. `None`: its initials.
+    pub picture: Option<GroupPicture>,
     /// 1:1 chats: when the other person's safety number changed, until it's
     /// been compared again.
     pub safety_changed_ms: Option<i64>,
@@ -435,6 +438,7 @@ impl Client {
                     && c.peer_username.as_deref().map(|p| store::is_blocked(conn, p)).transpose()?.unwrap_or(false),
                 vanish_mode: store::is_vanish(conn, &c.id)?,
                 colour,
+                picture: group_pictures::picture_of(conn, &c.id)?,
                 safety_changed_ms: if direct { safety_changed_ms } else { None },
                 fell_behind: behind.contains(&c.id),
             });

@@ -841,7 +841,7 @@ fun ChatPickerSheet(title: String, state: UiState, onDismiss: () -> Unit, onPick
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                Avatar(chat.title, isGroup = chat.kind == ConversationKind.GROUP, size = 40, stamp = true)
+                                ChatAvatar(chat, size = 40, stamp = true)
                                 Text(state.profiles.nameOf(chat), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, modifier = Modifier.weight(1f))
                                 KitChevron()
                             }

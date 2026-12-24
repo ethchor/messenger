@@ -36,7 +36,7 @@ struct ChatActionsSheet: View {
                 preview
             } else {
                 HStack(spacing: 12) {
-                    Avatar(title: conversation.title, isGroup: conversation.kind == .group, size: 52, stamp: true)
+                    Avatar(chat: conversation, size: 52, stamp: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.name(of: conversation)).font(.display(21)).lineLimit(1)
                         Text(status).font(.system(size: 13.5)).foregroundStyle(Palette.secondary).lineLimit(1)
@@ -165,7 +165,7 @@ struct ChatActionsSheet: View {
         let icon = PinnedCard.icon(for: chat, model: model)
         let colour = PinnedCard.colour(for: chat, model: model)
         return HStack(spacing: 12) {
-            Avatar(title: chat.title, isGroup: chat.kind == .group, size: 52, stamp: true)
+            Avatar(chat: chat, size: 52, stamp: true)
                 .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(Palette.ink, lineWidth: 1.5))
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.name(of: chat)).font(.display(21)).lineLimit(1)
@@ -196,24 +196,7 @@ struct ChatActionsSheet: View {
             row("Automatic", "wand.and.stars", detail: "Shows how the chat is doing: unread, muted, live", checked: picked == nil) { pick(nil) }
         }
         card {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 6), spacing: 4) {
-                ForEach(ShapeKind.picks, id: \.self) { kind in
-                    let on = picked == .drawing(kind)
-                    Button { pick(kind.rawValue) } label: {
-                        // Only the picked one moves.
-                        CardSticker(icon: .drawing(kind), size: 38)
-                            .environment(\.holdStill, !on)
-                            .frame(maxWidth: .infinity, minHeight: 52)
-                            .background(on ? Palette.marigold.opacity(0.28) : .clear, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(on ? Palette.text : .clear, lineWidth: 1.5))
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressScale())
-                    .accessibilityLabel(kind.title)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-            .padding(10)
+            IconGrid(picked: picked) { pick($0.rawValue) }.padding(10)
         }
         card {
             if case .emoji = picked {

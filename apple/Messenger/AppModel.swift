@@ -56,6 +56,9 @@ final class AppModel {
     var profiles: [String: PersonProfile] = [:]
     /// Profile photos on this device, by username.
     var profilePhotos: [String: String] = [:]
+    /// The photos of our groups, by their id: where each is on this device.
+    private(set) var groupPhotos: [String: String] = [:]
+    @ObservationIgnored private var fetchingPhotos: Set<String> = []
     /// A short confirmation at the foot of the screen, gone after 1.7 s.
     var toast: String?
     /// A message to reply to, asked for from outside the chat (the viewer).
@@ -615,6 +618,7 @@ final class AppModel {
         if let list = try? await core.run({ try client.conversations() }) {
             conversations = list
             notifications.setBadge(Self.badge(list))
+            fetchGroupPhotos()
             // A chat open on screen that was merged into another with the same
             // person (both started one at once) carries on in that one.
             if let open = selectedConversationId, !list.contains(where: { $0.id == open }),
@@ -722,6 +726,28 @@ final class AppModel {
             let name = person.username
             if let path = try? await core.run({ try client.profilePhoto(username: name) }), profilePhotos[name] != path {
                 profilePhotos[name] = path
+            }
+        }
+    }
+
+    /// Fetches the photos of the groups that have one (the core keeps them),
+    /// and forgets those that aren't any group's now.
+    private func fetchGroupPhotos() {
+        guard let client else { return }
+        var wanted: [String: String] = [:]
+        for chat in conversations {
+            if case .photo(let id) = chat.picture { wanted[id] = chat.id }
+        }
+        for id in groupPhotos.keys where wanted[id] == nil { groupPhotos[id] = nil }
+        for (id, chat) in wanted where groupPhotos[id] == nil && fetchingPhotos.insert(id).inserted {
+            Task {
+                if let path = try? await core.run({ try client.groupPhoto(conversationId: chat) }) {
+                    groupPhotos[id] = path
+                } else {
+                    // Offline, most likely. Not again at once.
+                    try? await Task.sleep(for: .seconds(30))
+                }
+                fetchingPhotos.remove(id)
             }
         }
     }
@@ -1140,9 +1166,12 @@ final class AppModel {
         selectedConversationId = id
     }
 
-    func createGroup(title: String, usernames: [String], colour: String = "") async throws {
+    func createGroup(title: String, usernames: [String], look: GroupLook) async throws {
         let client = try requireClient()
-        let id = try await core.run { try client.createGroup(title: title, usernames: usernames, colour: colour) }
+        let (colour, picture) = (look.colour?.rawValue ?? "", NewGroupPicture(look.face))
+        let id = try await core.run {
+            try client.createGroup(title: title, usernames: usernames, colour: colour, picture: picture)
+        }
         await refreshConversations()
         selectedConversationId = id
     }
@@ -1153,6 +1182,19 @@ final class AppModel {
         try await core.run { try client.renameGroup(conversationId: conversationId, title: title) }
         await refreshConversations()
         await loadMessages(conversationId)
+    }
+
+    /// Changes a group's colour, and its picture if there's a `newFace`;
+    /// everyone in it sees them. Returns whether it's done: offline, it waits.
+    func setLook(of group: ConversationSummary, to look: GroupLook, newFace: Bool) async throws -> Bool {
+        let client = try requireClient()
+        let picture = newFace ? NewGroupPicture(look.face) : .same
+        let (id, colour) = (group.id, look.colour?.rawValue ?? "")
+        try await core.run { try client.setGroupLook(conversationId: id, colour: colour, picture: picture) }
+        await refreshConversations()
+        await loadMessages(id)
+        let now = conversations.first { $0.id == id }
+        return now?.colour != group.colour || now?.picture != group.picture
     }
 
     /// Sends a copy of a message to up to five chats.
