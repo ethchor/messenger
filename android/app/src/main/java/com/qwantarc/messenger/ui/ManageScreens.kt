@@ -498,7 +498,7 @@ fun OwnServerScreen(state: UiState, model: AppViewModel, onDismiss: () -> Unit) 
             Column(Modifier.fillMaxSize().background(t.home).verticalScroll(top.scroll).padding(top).padding(bottom = 30.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Use your own server", style = displayStyle(32.sp), color = t.text, modifier = Modifier.padding(horizontal = 20.dp))
                 Text(
-                    "Run Messenger's server yourself and sign up on it. Everyone you want to chat with needs an account on the same server.",
+                    "Run Qchat's server yourself and sign up on it. Everyone you want to chat with needs an account on the same server.",
                     fontSize = 13.sp, lineHeight = 18.5.sp, color = t.secondary, modifier = Modifier.padding(horizontal = 22.dp),
                 )
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -529,8 +529,8 @@ fun OwnServerScreen(state: UiState, model: AppViewModel, onDismiss: () -> Unit) 
                         Text(
                             when (check) {
                                 1 -> "Checking $cleaned…"
-                                2 -> "Messenger server found"
-                                3 -> "No Messenger server answered there. Check the address with whoever runs it."
+                                2 -> "Qchat server found"
+                                3 -> "No Qchat server answered there. Check the address with whoever runs it."
                                 else -> ""
                             },
                             fontSize = 14.sp, color = when (check) { 2 -> Kit.OkGreen; 3 -> t.danger; else -> t.secondary },
@@ -672,7 +672,7 @@ fun LiveLocationSheet(conversationId: String, state: UiState, model: AppViewMode
                         Text("📍", fontSize = 16.sp)
                         Text(
                             buildAnnotatedString {
-                                append("To keep sharing when Messenger is closed, allow location ")
+                                append("To keep sharing when Qchat is closed, allow location ")
                                 withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("All the time") }
                                 append(" next. Otherwise it pauses while the app is in the background.")
                             },

@@ -1,7 +1,7 @@
 //! Apple Push Notification service, with token-based (.p8 key) auth over
 //! HTTP/2.
 //!
-//! The push is an alert ("Messenger: New message") with `mutable-content`,
+//! The push is an alert ("Qchat: New message") with `mutable-content`,
 //! so the app's notification extension can fetch, decrypt and replace it.
 //! It names nothing: no sender, no conversation.
 //!
@@ -80,7 +80,7 @@ impl Apns {
             };
         }
         let mut aps = json!({
-            "alert": {"title": "Messenger", "body": "New message"},
+            "alert": {"title": "Qchat", "body": "New message"},
             "sound": "default",
             "mutable-content": 1,
         });

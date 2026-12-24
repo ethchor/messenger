@@ -57,7 +57,7 @@ fun InvitePage(state: UiState, model: AppViewModel, onBack: () -> Unit) {
     val server = state.account?.serverUrl ?: state.serverUrl
     KitPage("Invite someone", onBack) {
         if (inviteOnly == false) {
-            KitFoot("Anyone can sign up on ${hostOf(server)}, so nobody needs a code here: tell them to download Messenger and use that server.")
+            KitFoot("Anyone can sign up on ${hostOf(server)}, so nobody needs a code here: tell them to download Qchat and use that server.")
         }
         KitCard(radius = 24.dp) {
             Column(
@@ -121,7 +121,7 @@ private fun expiry(invite: Invite): String {
 /** Shares an invite code, with the server it's for, through whatever app the person picks. */
 fun shareInvite(context: Context, server: String, invite: Invite, me: String?) {
     val text = buildString {
-        append("Join me on Messenger. Server: $server. Invite code: ${invite.code} (it works once, for a week).")
+        append("Join me on Qchat. Server: $server. Invite code: ${invite.code} (it works once, for a week).")
         if (me != null) append(" Then find me as @$me.")
     }
     val send = Intent(Intent.ACTION_SEND).apply {

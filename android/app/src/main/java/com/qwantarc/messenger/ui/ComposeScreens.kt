@@ -349,7 +349,7 @@ private fun NewChatContent(state: UiState, model: AppViewModel, onDismiss: () ->
                     } else {
                         val send = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "Find me on Messenger: @$me")
+                            putExtra(Intent.EXTRA_TEXT, "Find me on Qchat: @$me")
                         }
                         context.startActivity(Intent.createChooser(send, null))
                     }

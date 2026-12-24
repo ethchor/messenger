@@ -118,7 +118,7 @@ struct MacCameraView: View {
                     CameraPreview(session: camera.session)
                 case .denied:
                     ContentUnavailableView(
-                        "Messenger can't use the camera",
+                        "Qchat can't use the camera",
                         systemImage: "video.slash",
                         description: Text("Allow it in System Settings → Privacy & Security → Camera.")
                     )

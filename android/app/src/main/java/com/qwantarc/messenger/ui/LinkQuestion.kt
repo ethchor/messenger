@@ -158,7 +158,7 @@ private fun LinkQuestion(check: LinkCheck, onOpen: (dontAsk: Boolean) -> Unit, o
             }
         }
         Text(
-            "It opens outside Messenger, and it could be unsafe. Open it only if you trust it.",
+            "It opens outside Qchat, and it could be unsafe. Open it only if you trust it.",
             fontSize = 15.sp, lineHeight = 21.sp, color = t.secondary, modifier = Modifier.padding(horizontal = 4.dp),
         )
         if (check.warnings.isEmpty()) {

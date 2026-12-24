@@ -385,7 +385,7 @@ private fun MainPage(
                 }
                 error?.let { KitFoot(it, color = t.danger) }
                 Text(
-                    "Messenger ${coreVersion()} · MLS encryption with a post-quantum key exchange",
+                    "Qchat ${coreVersion()} · MLS encryption with a post-quantum key exchange",
                     color = t.secondary,
                     fontSize = 12.5.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -504,7 +504,7 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
             if (!allowed) {
                 ListItem(
                     headlineContent = { Text("Blocked by Android") },
-                    supportingContent = { Text("Messenger isn't allowed to show notifications on this phone.") },
+                    supportingContent = { Text("Qchat isn't allowed to show notifications on this phone.") },
                     leadingContent = { Icon(Glyphs.Warning, contentDescription = null, tint = Color(0xFFE5940B)) },
                 )
                 ActionRow("Allow in Android settings") { runCatching { context.startActivity(Notifier.settingsIntent(context)) } }
@@ -518,9 +518,9 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
                 Push.Status.NoDistributor -> {
                     HelperCard(
                         title = "Instant notifications without Google",
-                        text = "Messenger is woken by a UnifiedPush app, which keeps one connection open for all your apps. " +
+                        text = "Qchat is woken by a UnifiedPush app, which keeps one connection open for all your apps. " +
                             "Install one, such as ntfy (from F-Droid or ntfy.sh), then come back here. " +
-                            "Until then, new messages show up while Messenger is open or still running in the background.",
+                            "Until then, new messages show up while Qchat is open or still running in the background.",
                     )
                     ActionRow("Check again") { retry() }
                 }

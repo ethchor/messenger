@@ -315,7 +315,7 @@ class MainActivity : FragmentActivity() {
         }
         if (!lock.startAuthenticating(purpose)) return
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle(if (purpose == AppLock.Purpose.TURN_ON) "Turn on app lock" else "Unlock Messenger")
+            .setTitle(if (purpose == AppLock.Purpose.TURN_ON) "Turn on app lock" else "Unlock Qchat")
             .setSubtitle("Use your fingerprint, face or screen lock")
             .setAllowedAuthenticators(
                 if (credentialOnly && Build.VERSION.SDK_INT >= 30) androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL else AppLock.AUTHENTICATORS,

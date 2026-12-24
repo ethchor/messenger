@@ -409,7 +409,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                 EmptyState(
                     Illustration.Chats,
                     title = "No chats yet",
-                    text = "Start one with someone's username. They need to have opened Messenger once.",
+                    text = "Start one with someone's username. They need to have opened Qchat once.",
                     modifier = Modifier.padding(top),
                 ) {
                     MarigoldButton("New chat") { dialog = "chat" }

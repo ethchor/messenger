@@ -68,7 +68,7 @@ The script installs Docker, opens only SSH (and HTTP and HTTPS for Caddy), turns
 
 ### Get an APK
 
-- **From GitHub:** Actions → **Release builds** → **Run workflow**. When it's done, download `android-apk` from the run's page. Pushing a tag like `v0.1.1` also makes a draft release with the APK and the Mac disk image attached.
+- **From GitHub:** Actions → **Release builds** → **Run workflow**. When it's done, download `android-apk` from the run's page (`android-bundle` is for [Google Play](#google-play)). Pushing a tag like `v0.1.1` also makes a draft release with the APK and the Mac disk image attached.
 - **Build it yourself** (Android Studio installs the SDK; you also need the NDK and [Rust](https://rustup.rs)):
 
   ```sh
@@ -111,6 +111,21 @@ gh secret set ANDROID_KEY_PASSWORD
 ```
 
 Android Studio signs what it runs on the emulator with your Mac's debug key, so uninstall that copy before installing a release APK on the same device.
+
+### Google Play
+
+The app is **Qchat** there, with the package name `com.qwantarc.messenger`.
+
+- **What to upload:** `android-bundle` from the **Release builds** run (an `.aab`; Google makes each phone's APK from it). Build it from `main`. Its version is the hour it was built in, so two uploads need an hour between them.
+- **The signing key:** Google signs what it hands out. Give it our own key (above) before the first release, under the release's **Change signing key**. With a key Google makes, nobody who got the app from us by hand could update from Play: they'd have to uninstall, which erases their messages.
+- **Internal testing** is open to a new account at once: up to 100 people, listed by the Google account on their phone, who join through a link. Google doesn't review it first.
+- **Closed testing** comes next, and a personal account needs it: 12 people for 14 days in a row before the app can be public or have an open beta. Google reviews it, and asks for these first:
+  - a privacy policy, and a page to ask for an account's deletion, both on the web
+  - an account and an invitation its reviewers can sign in with
+  - terms people accept before they write, and a way to report someone in the app (blocking is there)
+  - why we read photos (`READ_MEDIA_*`, for the newest ones under the text box) instead of using Android's picker; without a reason it accepts, that permission has to go
+  - a short video each of a call and of sharing a location, for the two services that go on in the background
+  - its forms on data safety, age rating and audience, an icon, a banner and at least two screenshots
 
 ### Notifications
 

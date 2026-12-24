@@ -198,7 +198,7 @@ private struct LinkQuestion: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                 }
-                Text("It opens outside Messenger, and it could be unsafe. Open it only if you trust it.")
+                Text("It opens outside Qchat, and it could be unsafe. Open it only if you trust it.")
                     .font(.system(size: 15))
                     .lineSpacing(2)
                     .foregroundStyle(Palette.secondary)

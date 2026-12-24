@@ -939,10 +939,10 @@ private fun DoneStep(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Lock Messenger", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
+                    Text("Lock Qchat", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.text)
                     Text("With your fingerprint, face or screen lock", fontSize = 13.5.sp, color = t.sub)
                 }
-                GreenSwitch(t, "Lock Messenger", lockOn) { lockOn = it }
+                GreenSwitch(t, "Lock Qchat", lockOn) { lockOn = it }
             }
         }
         Spacer(Modifier.weight(1f).height(20.dp))

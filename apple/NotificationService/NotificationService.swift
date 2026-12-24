@@ -16,7 +16,7 @@ final class NotificationService: UNNotificationServiceExtension {
     ) {
         self.contentHandler = contentHandler
         let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
-        content.title = "Messenger"
+        content.title = "Qchat"
         content.body = "New message"
         content.sound = .default
         bestAttempt = content

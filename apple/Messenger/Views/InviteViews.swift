@@ -13,7 +13,7 @@ struct InvitePage: View {
     var body: some View {
         DesignPage("Invite someone") {
             if inviteOnly == false {
-                KitFoot("Anyone can sign up on \(host), so nobody needs a code here: tell them to download Messenger and use that server.")
+                KitFoot("Anyone can sign up on \(host), so nobody needs a code here: tell them to download Qchat and use that server.")
             }
             KitCard(radius: 24) {
                 VStack(spacing: 6) {
@@ -82,7 +82,7 @@ struct InvitePage: View {
 
     private func message(for invite: Invite) -> String {
         let server = model.account?.serverUrl ?? model.serverURL
-        return "Join me on Messenger. Server: \(server). Invite code: \(invite.code) (it works once, for a week)."
+        return "Join me on Qchat. Server: \(server). Invite code: \(invite.code) (it works once, for a week)."
     }
 
     private func make() async {

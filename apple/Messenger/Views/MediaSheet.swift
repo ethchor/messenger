@@ -215,7 +215,7 @@ struct MediaSheet: View {
         } else {
             switch camera.state {
             case .denied:
-                NoPicture("To take photos and videos here, allow Messenger to use the camera.") {
+                NoPicture("To take photos and videos here, allow Qchat to use the camera.") {
                     if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
                 }
             case .missing: NoPicture("There’s no camera here.")
@@ -360,7 +360,7 @@ struct MediaSheet: View {
     private var noPhotos: some View {
         VStack(spacing: 14) {
             Text(recents.access == .none
-                ? "To see your photos here, allow Messenger to show them. They stay on your phone until you send one."
+                ? "To see your photos here, allow Qchat to show them. They stay on your phone until you send one."
                 : "No photos or videos yet.")
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.secondary)

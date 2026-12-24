@@ -74,7 +74,7 @@ object Notifier {
             // Tapping opens the latest message: its thread, if it's in one.
             val thread = items.last().threadRoot
             val onLockScreen = baseBuilder(context, conversationId, items.last().sentAtMs, thread)
-                .setContentTitle("Messenger")
+                .setContentTitle("Qchat")
                 .setContentText(if (count > 1) "New messages" else "New message")
                 .build()
             val earlier = active.firstOrNull { it.id == id && it.tag == TAG }?.notification
@@ -96,7 +96,7 @@ object Notifier {
                     .setContentText(items.last().preview)
             } else {
                 // Nothing about who or what; the chat shows it once opened.
-                builder.setContentTitle("Messenger")
+                builder.setContentTitle("Qchat")
                     .setContentText(if (count > 1) "New messages" else "New message")
             }
             manager.notify(TAG, id, builder.build())

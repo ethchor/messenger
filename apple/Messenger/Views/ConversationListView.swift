@@ -168,7 +168,7 @@ struct ConversationListView: View {
                     EmptyState(
                         illustration: .chats,
                         title: "No chats yet",
-                        text: "Start one with someone's username. They need to have opened Messenger once."
+                        text: "Start one with someone's username. They need to have opened Qchat once."
                     ) {
                         Button("New chat") { sheet = .newChat }
                             .buttonStyle(.marigold)

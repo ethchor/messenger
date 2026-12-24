@@ -433,7 +433,7 @@ private fun BoxScope.CameraSide(
     }
     when {
         callHasCamera -> NoPicture("Your call is using the camera.")
-        !allowed -> NoPicture("To take photos and videos here, allow Messenger to use the camera.", "Open Settings") { openAppSettings(context) }
+        !allowed -> NoPicture("To take photos and videos here, allow Qchat to use the camera.", "Open Settings") { openAppSettings(context) }
         camera.state == SnapCamera.State.Missing -> NoPicture("There’s no camera here.")
         camera.state == SnapCamera.State.Busy -> NoPicture("Something else is using the camera.")
     }
@@ -618,7 +618,7 @@ private fun BoxScope.PhotosSide(
             verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         ) {
             Text(
-                if (access == Recents.Access.None) "To see your photos here, allow Messenger to show them. They stay on your phone until you send one." else "No photos or videos yet.",
+                if (access == Recents.Access.None) "To see your photos here, allow Qchat to show them. They stay on your phone until you send one." else "No photos or videos yet.",
                 fontSize = 15.sp, color = t.secondary, textAlign = TextAlign.Center,
             )
             if (access == Recents.Access.None) {

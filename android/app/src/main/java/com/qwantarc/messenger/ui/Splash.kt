@@ -143,7 +143,7 @@ fun SplashScreen(failure: String?, slow: Boolean, retry: () -> Unit) {
             Modifier
                 .offset(cx - 70.dp, cy - 70.dp)
                 .size(140.dp)
-                .semantics { contentDescription = "Messenger" },
+                .semantics { contentDescription = "Qchat" },
         ) {
             Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = ring.value; scaleY = ring.value }) {
                 val k = size.width / 100f
@@ -160,7 +160,7 @@ fun SplashScreen(failure: String?, slow: Boolean, retry: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                "Messenger",
+                "Qchat",
                 style = displayStyle(38.sp, bold = true),
                 color = ink,
                 modifier = Modifier.graphicsLayer { alpha = word.value; translationY = (1 - word.value) * 14.dp.toPx() },
