@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,7 +49,7 @@ data class OngoingCall(
     val muted: Boolean = false,
     /** Sound comes from the speaker. */
     val speaker: Boolean = false,
-    /** We want our camera on. It's off all the same while the app isn't on screen. */
+    /** We want our camera on. It's off all the same while the call can't be seen. */
     val camera: Boolean = false,
     /** The camera has another side to turn to. */
     val canFlip: Boolean = false,
@@ -108,6 +109,9 @@ object Calls {
     private var visibilityJob: Job? = null
     private var nearEar: PowerManager.WakeLock? = null
 
+    /** Another app took our camera while the call floated over it. We get it back in the app. */
+    private var cameraTaken = false
+
     /** The call we hung up ourselves, rather than fell out of. */
     private var hungUp: String? = null
 
@@ -118,14 +122,17 @@ object Calls {
      */
     suspend fun prepare(context: Context) = withContext(Dispatchers.Main.immediate) {
         app = context.applicationContext
-        // Android takes the camera away from an app that's off screen. Turning
-        // the phone is also a moment off screen.
+        // Android takes the camera away from an app that's off screen, unless
+        // its call floats over the others. Going from one to the other can be
+        // a moment of neither.
         if (visibilityJob == null) {
             visibilityJob = scope.launch {
-                AppVisibility.onScreen.collectLatest { onScreen ->
-                    if (!onScreen) delay(700)
-                    followCamera()
-                }
+                combine(AppVisibility.onScreen, AppVisibility.floating) { onScreen, floating -> onScreen to floating }
+                    .collectLatest { (onScreen, floating) ->
+                        if (onScreen) cameraTaken = false
+                        if (!onScreen && !floating) delay(700)
+                        followCamera()
+                    }
             }
         }
         val preparing = prepared ?: scope.async {
@@ -266,10 +273,13 @@ object Calls {
 
     // ---- our camera ----
 
-    /** The camera as asked for, as long as the app is on screen, and all that hangs on it. */
+    private fun sendsCamera(now: OngoingCall) =
+        now.camera && !cameraTaken && (AppVisibility.onScreen.value || AppVisibility.floating.value)
+
+    /** The camera as asked for, as long as the call can be seen, and all that hangs on it. */
     private fun followCamera() {
         val now = _ongoing.value ?: return
-        session?.setCamera(now.camera && AppVisibility.onScreen.value)
+        session?.setCamera(sendsCamera(now))
         followVideo()
         tellTheOthers()
     }
@@ -287,7 +297,7 @@ object Calls {
             telling.withLock {
                 val now = _ongoing.value ?: return@withLock
                 if (now.call.state !in HERE || now.call.state == CallState.RINGING) return@withLock
-                val camera = now.camera && AppVisibility.onScreen.value
+                val camera = sendsCamera(now)
                 try {
                     core { it.setCallSending(now.call.id, now.muted, camera) }
                 } catch (e: CancellationException) {
@@ -385,6 +395,7 @@ object Calls {
     private fun stop() {
         session?.close()
         session = null
+        cameraTaken = false
         ringer?.stop()
         syncJob?.cancel()
         syncJob = null
@@ -444,6 +455,12 @@ object Calls {
 
         override fun onCameraFailed() {
             change { it.copy(camera = false, notice = "Your camera couldn't be used, so it's off") }
+            followCamera()
+        }
+
+        override fun onCameraLost() {
+            if (AppVisibility.onScreen.value) return onCameraFailed()
+            cameraTaken = true
             followCamera()
         }
 

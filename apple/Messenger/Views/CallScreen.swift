@@ -6,8 +6,9 @@ import AppKit
 #endif
 
 /// Where a call shows: on the iPhone, a window above the app's own, so it's
-/// over open sheets and the app lock too (it gives away no chats); on the
-/// Mac, a small window of its own, there even with the main one closed.
+/// over open sheets and the app lock too (it gives away no chats), and once
+/// someone leaves the app, a small one over the others; on the Mac, a small
+/// window of its own, there even with the main one closed.
 @MainActor
 final class CallWindow {
     private let model: AppModel
@@ -29,15 +30,26 @@ final class CallWindow {
 
     #if os(iOS)
     private var window: CallUIWindow?
+    private var floating: FloatingCall?
 
     private func follow() {
-        guard let ongoing = model.calls.ongoing else {
+        let ongoing = model.calls.ongoing
+        // One that's still ringing here, or over, doesn't come along.
+        let comesAlong = ongoing.map { $0.isHere && $0.call.state != .ringing } ?? false
+        if !comesAlong {
+            floating?.close()
+            floating = nil
+        }
+        guard let ongoing else {
             window?.isHidden = true
             window = nil
             return
         }
         if window == nil { window = open() }
         window?.isPutAway = ongoing.minimized
+        if comesAlong, floating == nil, let page = window?.rootViewController?.view {
+            floating = FloatingCall(over: page, model: model, appearance: appearance)
+        }
     }
 
     private func open() -> CallUIWindow? {
@@ -132,12 +144,13 @@ struct CallScreen: View {
 
     var body: some View {
         let calls = model.calls
+        let scene = calls.isInBackground ? CallScene() : calls.scene
         ZStack {
             if let ongoing = calls.ongoing {
                 if ongoing.minimized {
-                    CallCard(ongoing: ongoing, scene: calls.scene, moved: cardMoved).transition(.opacity)
+                    CallCard(ongoing: ongoing, scene: scene, moved: cardMoved).transition(.opacity)
                 } else {
-                    WholeCall(ongoing: ongoing, scene: calls.scene).transition(.opacity)
+                    WholeCall(ongoing: ongoing, scene: scene).transition(.opacity)
                 }
             }
         }
@@ -254,7 +267,7 @@ private struct Who<More: View>: View {
     }
 }
 
-private extension OngoingCall {
+extension OngoingCall {
     /// What's happening: a timer once you're talking.
     var status: Text {
         switch call.state {

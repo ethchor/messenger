@@ -4,10 +4,12 @@
 <dict>
 	<!-- A call goes on, and location sharing keeps updating, while the app
 	     is in the background; background refresh checks for messages now
-	     and then, for notifications without push. -->
+	     and then, for notifications without push. From iOS 18, "voip" lets
+	     a call's camera go on too, while the call floats over other apps. -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>voip</string>
 		<string>location</string>
 		<string>fetch</string>
 	</array>

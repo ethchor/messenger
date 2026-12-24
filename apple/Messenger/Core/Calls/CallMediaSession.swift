@@ -51,6 +51,8 @@ final class CallMediaSession {
         var cannotSend: () -> Void
         /// Our camera can't be used, or its picture can't be encrypted: it's off.
         var cameraFailed: () -> Void
+        /// The system took our camera for now, or gave it back.
+        var cameraTaken: (Bool) -> Void
         /// What there is to see changed.
         var scene: (CallScene) -> Void
     }
@@ -117,7 +119,7 @@ final class CallMediaSession {
             adaptiveStream: true,
             // Never on: see above.
             dynacast: false,
-            // `Calls` turns the camera off when the app leaves the screen, and tells the others.
+            // `Calls` turns the camera off when the call can't be seen, and tells the others.
             suspendLocalVideoTracksInBackground: false,
             encryptionOptions: EncryptionOptions(keyProvider: keys, encryptionType: .gcm)
         ))
@@ -403,6 +405,10 @@ final class CallMediaSession {
                 camera = new
                 scene.own = CallPicture(track: new.preview)
                 scene.isMirrored = new.isFront
+                new.onTaken = { [weak self, weak new] taken in
+                    guard let self, let new, self.camera === new else { return }
+                    self.camera(new, isTaken: taken)
+                }
                 change { await self.publish() }
             } catch {
                 Self.log.error("couldn't open the camera: \(String(describing: error), privacy: .public)")
@@ -415,6 +421,16 @@ final class CallMediaSession {
             await old.close()
             change { await self.unpublish(old) }
         }
+    }
+
+    /// While the system has it, it isn't sent at all: the others would only
+    /// look at its last picture.
+    private func camera(_ camera: CallCamera, isTaken: Bool) {
+        guard !closed else { return }
+        Self.log.notice("the system \(isTaken ? "took the camera" : "gave the camera back", privacy: .public)")
+        scene.own = isTaken ? nil : CallPicture(track: camera.preview)
+        events.cameraTaken(isTaken)
+        change { isTaken ? await self.unpublish(camera) : await self.publish() }
     }
 
     private func unpublish(_ camera: CallCamera) async {
@@ -456,7 +472,7 @@ final class CallMediaSession {
     }
 
     private func publishCamera() async {
-        guard !closed, let camera, publication(of: camera.outgoing) == nil else { return }
+        guard !closed, let camera, !camera.isTaken, publication(of: camera.outgoing) == nil else { return }
         do {
             try await room.localParticipant.publish(
                 videoTrack: camera.outgoing,
@@ -469,11 +485,11 @@ final class CallMediaSession {
                     preferredBackupCodec: nil
                 )
             )
-            // Turned off meanwhile.
-            guard self.camera === camera else { return await unpublish(camera) }
+            // Turned off meanwhile, or taken.
+            guard self.camera === camera, !camera.isTaken else { return await unpublish(camera) }
             watchEncryption()
         } catch {
-            guard !closed, room.connectionState == .connected, self.camera === camera else { return }
+            guard !closed, room.connectionState == .connected, self.camera === camera, !camera.isTaken else { return }
             Self.log.error("couldn't send the camera: \(String(describing: error))")
             cameraFailed()
         }
