@@ -11,11 +11,12 @@ use axum::{
 };
 use messenger_protocol::{
     api::{
-        error_code, ConflictResponse, DirectoryEntry, Empty, FetchRequest, FetchResponse, KeyPackageCount,
-        KeyPackageResponse, MessageKind, NewRecoveryKeyRequest, PostMessage, PostResponse, PushInfo, PushRegistered,
-        PushRegistration, RecoverRequest, RegisterRequest, RegisterResponse, UploadKeyPackagesRequest, MAX_WAKE_TOKENS,
+        error_code, ConflictResponse, DeleteAccountRequest, DirectoryEntry, Empty, FetchRequest, FetchResponse,
+        KeyPackageCount, KeyPackageResponse, MessageKind, NewRecoveryKeyRequest, PostMessage, PostResponse, PushInfo,
+        PushRegistered, PushRegistration, RecoverRequest, RegisterRequest, RegisterResponse, UploadKeyPackagesRequest,
+        MAX_WAKE_TOKENS,
     },
-    auth::{new_recovery_key_payload, recover_payload, register_payload},
+    auth::{delete_account_payload, new_recovery_key_payload, recover_payload, register_payload},
     b64, normalize_username, ACCOUNT_ID_LEN, CLIENT_MSG_ID_LEN, MAILBOX_ID_LEN, MAX_PAYLOAD_BYTES, RESERVED_USERNAMES,
     WAKE_TOKEN_LEN,
 };
@@ -24,7 +25,7 @@ use tower_http::trace::TraceLayer;
 use crate::{
     auth, blobs, calls, db, invites, key_packages,
     limits::{self, Kind},
-    push, ApiError, AppState,
+    pages, push, ApiError, AppState,
 };
 
 /// Longest a fetch may wait for new messages.
@@ -41,12 +42,15 @@ pub fn router(state: Arc<AppState>) -> Router {
         let state = state.clone();
         move |kind: Kind| middleware::from_fn_with_state((state.clone(), kind), limits::limit)
     };
+    let pages = state.operator.as_ref().map_or_else(Router::new, |operator| pages::router(operator, state.retention));
     Router::new()
+        .merge(pages)
         .route("/v1/health", get(|| async { "ok" }))
         .route("/v1/server", get(invites::server_info))
         .route("/v1/invites", post(invites::new_invite))
         .route("/v1/accounts", post(register).route_layer(limited(Kind::SignUp)))
         .route("/v1/accounts/recover", post(recover).route_layer(limited(Kind::SignUp)))
+        .route("/v1/accounts/delete", post(delete_with_recovery_key).route_layer(limited(Kind::SignUp)))
         .route("/v1/accounts/me", delete(delete_account))
         .route("/v1/accounts/me/recovery-key", post(new_recovery_key))
         .route("/v1/directory/{username}", get(directory).route_layer(limited(Kind::Directory)))
@@ -188,6 +192,31 @@ async fn delete_account(
         .await?;
     state.blobs.remove(&files).await;
     tracing::info!("account deleted");
+    Ok(Json(Empty {}))
+}
+
+/// Without a device: whoever has the recovery key may delete the account.
+async fn delete_with_recovery_key(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<DeleteAccountRequest>,
+) -> Result<Json<Empty>, ApiError> {
+    let username = normalize_username(&req.username).map_err(|e| ApiError::bad_request(e.to_string()))?;
+    auth::check_timestamp(req.timestamp_ms)?;
+    let payload = delete_account_payload(&username, req.timestamp_ms);
+    let files = state
+        .with_db(move |conn, _| {
+            // The same answer for an unknown username, as when recovering.
+            let refused = || ApiError::unauthorized("this username and recovery key don't belong together");
+            let account = db::account_by_username(conn, &username)?.ok_or_else(refused)?;
+            if !auth::verify(&account.recovery_key, &payload, &req.recovery_signature) {
+                return Err(refused());
+            }
+            db::delete_account(conn, &account)?;
+            Ok(db::delete_account_blobs(conn, &account.account_id)?)
+        })
+        .await?;
+    state.blobs.remove(&files).await;
+    tracing::info!("account deleted with its recovery key");
     Ok(Json(Empty {}))
 }
 

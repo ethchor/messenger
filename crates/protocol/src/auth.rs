@@ -11,6 +11,7 @@ const REQUEST_LABEL: &[u8] = b"\xffmessenger request v1";
 const REGISTER_LABEL: &[u8] = b"\xffmessenger register v1";
 const RECOVER_LABEL: &[u8] = b"\xffmessenger recover v1";
 const NEW_RECOVERY_KEY_LABEL: &[u8] = b"\xffmessenger new recovery key v1";
+const DELETE_ACCOUNT_LABEL: &[u8] = b"\xffmessenger delete account v1";
 const DEVICE_CERTIFICATE_LABEL: &[u8] = b"\xffmessenger device certificate v1";
 
 fn push_field(out: &mut Vec<u8>, field: &[u8]) {
@@ -71,6 +72,15 @@ pub fn new_recovery_key_payload(account_id: &[u8], recovery_key: &[u8], timestam
     let mut out = NEW_RECOVERY_KEY_LABEL.to_vec();
     push_field(&mut out, account_id);
     push_field(&mut out, recovery_key);
+    push_field(&mut out, &timestamp_ms.to_be_bytes());
+    out
+}
+
+/// Payload signed by the recovery key to delete an account without one of its
+/// devices, as the server's page for it does (`/delete-account`).
+pub fn delete_account_payload(username: &str, timestamp_ms: u64) -> Vec<u8> {
+    let mut out = DELETE_ACCOUNT_LABEL.to_vec();
+    push_field(&mut out, username.as_bytes());
     push_field(&mut out, &timestamp_ms.to_be_bytes());
     out
 }

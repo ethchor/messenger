@@ -343,6 +343,11 @@ pub fn account_by_username(conn: &Connection, username: &str) -> rusqlite::Resul
     .optional()
 }
 
+/// When an account was made, in ms.
+pub fn account_made_at(conn: &Connection, account_id: &[u8]) -> rusqlite::Result<i64> {
+    conn.query_row("SELECT created_at FROM accounts WHERE account_id = ?1", params![account_id], |r| r.get(0))
+}
+
 pub fn account_by_id(conn: &Connection, account_id: &[u8]) -> rusqlite::Result<Option<Account>> {
     conn.query_row(
         &format!("SELECT {ACCOUNT_COLUMNS} FROM accounts WHERE account_id = ?1"),

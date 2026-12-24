@@ -2,9 +2,10 @@
 //!
 //! | Method | Path | Auth | Body → Response |
 //! |---|---|---|---|
-//! | GET | `/v1/server` | none | → [`ServerInfo`] (whether signing up needs an invite, whether calls are on, and how many devices a post can wake) |
+//! | GET | `/v1/server` | none | → [`ServerInfo`] (whether signing up needs an invite, whether calls are on, how many devices a post can wake, whether it has terms, and who takes reports) |
 //! | POST | `/v1/accounts` | proof of key possession | [`RegisterRequest`] → [`RegisterResponse`] |
 //! | POST | `/v1/accounts/recover` | recovery key | [`RecoverRequest`] → [`RegisterResponse`] |
+//! | POST | `/v1/accounts/delete` | recovery key | [`DeleteAccountRequest`] → [`Empty`] (without a device; frees the username) |
 //! | DELETE | `/v1/accounts/me` | signed | → [`Empty`] (frees the username) |
 //! | POST | `/v1/invites` | signed | → [`InviteResponse`], or 429 with [`crate::invite::MAX_OPEN_INVITES`] waiting |
 //! | POST | `/v1/accounts/me/recovery-key` | signed + new recovery key | [`NewRecoveryKeyRequest`] → [`Empty`] |
@@ -102,6 +103,16 @@ pub struct RecoverRequest {
     pub timestamp_ms: u64,
     #[serde(with = "b64")]
     pub identity_signature: Vec<u8>,
+    #[serde(with = "b64")]
+    pub recovery_signature: Vec<u8>,
+}
+
+/// Deletes an account without one of its devices. `recovery_signature` is made
+/// with the recovery key, over [`crate::auth::delete_account_payload`].
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteAccountRequest {
+    pub username: String,
+    pub timestamp_ms: u64,
     #[serde(with = "b64")]
     pub recovery_signature: Vec<u8>,
 }
@@ -473,6 +484,14 @@ pub struct ServerInfo {
     /// Most wake tokens it takes with one post.
     #[serde(default = "old_max_wake_tokens")]
     pub max_wake_tokens: u32,
+    /// It has terms and a privacy policy, at `/terms` and `/privacy`, which
+    /// people accept by signing up.
+    #[serde(default)]
+    pub terms: bool,
+    /// The account that takes reports about people. They go to it as messages
+    /// like any other, so the server learns nothing from them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reports_to: Option<String>,
 }
 
 fn old_max_wake_tokens() -> u32 {
@@ -482,7 +501,7 @@ fn old_max_wake_tokens() -> u32 {
 impl Default for ServerInfo {
     /// A server from before it said anything.
     fn default() -> Self {
-        Self { invite_only: false, calls: false, max_wake_tokens: OLD_MAX_WAKE_TOKENS }
+        Self { invite_only: false, calls: false, max_wake_tokens: OLD_MAX_WAKE_TOKENS, terms: false, reports_to: None }
     }
 }
 
@@ -584,7 +603,7 @@ mod tests {
     #[test]
     fn an_older_server_leaves_things_out() {
         let info: ServerInfo = serde_json::from_str(r#"{"invite_only":true}"#).unwrap();
-        assert_eq!(info, ServerInfo { invite_only: true, calls: false, max_wake_tokens: 100 });
+        assert_eq!(info, ServerInfo { invite_only: true, max_wake_tokens: 100, ..Default::default() });
     }
 
     #[test]

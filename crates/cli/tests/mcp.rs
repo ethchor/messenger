@@ -42,6 +42,8 @@ impl Net {
             rate_limits: false,
             invite_only: false,
             calls: None,
+            operator: None,
+            reports_to: None,
         };
         runtime.spawn(messenger_server::serve(listener, config, std::future::pending()));
         Self { url, dir, _runtime: runtime }

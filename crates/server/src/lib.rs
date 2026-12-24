@@ -19,6 +19,7 @@ mod error;
 mod invites;
 mod key_packages;
 mod limits;
+pub mod pages;
 pub mod push;
 mod routes;
 pub mod s3;
@@ -52,6 +53,11 @@ pub struct Config {
     pub invite_only: bool,
     /// The media server for calls; without it, calls are off.
     pub calls: Option<calls::CallsConfig>,
+    /// Who runs the server. With it, there are pages with the terms and the
+    /// privacy policy, and signing up accepts them (see `pages`).
+    pub operator: Option<pages::Operator>,
+    /// The account that people's reports go to.
+    pub reports_to: Option<String>,
 }
 
 pub(crate) struct AppState {
@@ -65,6 +71,9 @@ pub(crate) struct AppState {
     pub limits: limits::Limits,
     pub invite_only: bool,
     pub calls: Option<calls::Calls>,
+    pub operator: Option<pages::Operator>,
+    pub reports_to: Option<String>,
+    pub retention: Duration,
 }
 
 impl AppState {
@@ -93,6 +102,9 @@ impl AppState {
             limits: limits::Limits::new(config.rate_limits)?,
             invite_only: config.invite_only,
             calls,
+            operator: config.operator.clone(),
+            reports_to: config.reports_to.clone(),
+            retention: config.retention,
         }))
     }
 
@@ -110,6 +122,30 @@ impl AppState {
         .await
         .map_err(|e| ApiError::internal(format!("database task failed: {e}")))?
     }
+}
+
+/// Closes an account as whoever runs the server, in the database at `db_path`
+/// (`messenger-server remove`), and says what it did. Without `yes` it only
+/// says when the account was made and last used. The files it sent go when
+/// they're too old, as they all do. Safe while the server runs.
+pub fn remove_account(db_path: &std::path::Path, username: &str, yes: bool) -> anyhow::Result<String> {
+    let mut conn = db::open(db_path)?;
+    let username = messenger_protocol::normalize_username(username.trim_start_matches('@'))?;
+    let Some(account) = db::account_by_username(&conn, &username)? else {
+        anyhow::bail!("there's no account called {username}");
+    };
+    if yes {
+        db::delete_account(&mut conn, &account)?;
+        return Ok(format!("The account {username} is deleted."));
+    }
+    let ago = |at: i64| match (db::now_ms() - at) / (24 * 3600 * 1000) {
+        0 => "less than a day ago".to_string(),
+        1 => "a day ago".into(),
+        days => format!("{days} days ago"),
+    };
+    let made = ago(db::account_made_at(&conn, &account.account_id)?);
+    let used = db::devices(&conn, &account.account_id)?.iter().map(|d| d.last_seen).max().map_or("never".into(), ago);
+    Ok(format!("{username}: made {made}, last used {used}. Add --yes to delete it; it can't be brought back."))
 }
 
 /// Deletes every message older than `cutoff_ms` from the database at
