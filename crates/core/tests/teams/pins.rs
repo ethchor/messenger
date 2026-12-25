@@ -546,16 +546,23 @@ fn a_direct_chat_has_pins_too_and_keeps_them() {
     }
 
     // Whoever leaves a chat may have deleted what it said, so its pins don't
-    // come back with it.
-    bob.delete_conversation(&chat).unwrap();
-    settle(&everyone);
-    chat = bob.start_direct_chat("alice").unwrap();
-    settle(&everyone);
-    pass(&everyone, 10_000);
-    for client in everyone {
-        assert!(client.pinned_messages(&chat).unwrap().is_empty());
+    // come back with it, whether or not Alice's devices have seen that.
+    for they_know in [false, true] {
+        let again = alice.send_text(&chat, "to look at", None).unwrap();
+        alice.pin_message(&chat, &again).unwrap();
+        settle(&everyone);
+        assert_eq!(pinned(&bob, &chat)[0], "to look at");
+        bob.delete_conversation(&chat).unwrap();
+        settle(&everyone[if they_know { 0 } else { 2 }..]);
+        chat = bob.start_direct_chat("alice").unwrap();
+        settle(&everyone);
+        pass(&everyone, 10_000);
+        for client in everyone {
+            assert!(client.pinned_messages(&chat).unwrap().is_empty());
+        }
+        assert!(said(&alice, &chat).contains(&"the first".to_string()));
+        assert_eq!(said(&bob, &chat), Vec::<String>::new());
     }
-    assert!(said(&alice, &chat).contains(&"the first".to_string()));
 }
 
 #[test]

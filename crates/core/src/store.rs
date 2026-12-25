@@ -916,19 +916,6 @@ fn conversations_where(conn: &Connection, filter: &str) -> Result<Vec<Conversati
     Ok(rows)
 }
 
-pub fn active_direct_with(conn: &Connection, username: &str) -> Result<Option<ConversationRow>> {
-    Ok(conn
-        .query_row(
-            &format!(
-                "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE kind = 1 AND active = 1 AND peer_username = ?1 \
-                 AND merged_into IS NULL ORDER BY created_at LIMIT 1"
-            ),
-            params![username],
-            conversation_from_row,
-        )
-        .optional()?)
-}
-
 /// Whether a chat is in vanish mode.
 pub fn is_vanish(conn: &Connection, id: &[u8]) -> Result<bool> {
     Ok(conn

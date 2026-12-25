@@ -756,6 +756,69 @@ fn a_chat_that_starts_again_stays_on_the_list_unless_the_person_may_be_another()
     assert_eq!(open(&claude), Vec::<String>::new());
 }
 
+/// Whoever has maya's name now may be another, also when it's us who start the
+/// chat again.
+#[test]
+fn a_chat_we_start_again_with_someone_who_has_new_keys_comes_off_the_list() {
+    let net = Net::new();
+    let [alice] = net.people(["alice"]);
+    let maya = net.open("maya");
+    let recovery = maya.register("maya").unwrap().recovery_key;
+    let mac = net.link(&alice, "mac");
+    let lunch = alice.start_direct_chat("maya").unwrap();
+    settle(&[&alice, &mac, &maya]);
+    let (claude, _) = net.connect(&alice, "claude", &[&lunch], true, true);
+    settle(&[&alice, &mac, &claude, &maya]);
+    assert_eq!(mac.connectors().unwrap()[0].chats, std::slice::from_ref(&lunch));
+    // The Mac misses that she has another device, and then she loses both.
+    net.link(&maya, "maya-tablet");
+    settle(&[&maya, &alice]);
+    net.forget_everything();
+    settle(&[&mac]);
+    assert!(mac.conversation(&lunch).unwrap().fell_behind);
+    net.open("maya-new").recover("maya", &recovery).unwrap();
+
+    let again = mac.start_over(&lunch).unwrap();
+    mac.send_text(&again, "Lunch?", None).unwrap();
+    for _ in 0..2 {
+        settle(&[&mac, &alice, &claude]);
+    }
+    assert_eq!(texts(&alice, &again).last().unwrap(), "Lunch?");
+    for client in [&mac, &alice] {
+        assert_eq!(client.connectors().unwrap()[0].chats, Vec::<String>::new());
+    }
+    assert_eq!(open(&claude), Vec::<String>::new());
+}
+
+/// A chat that ended comes off the list for good. That's so too when it starts
+/// again before anyone else has heard that it was ended.
+#[test]
+fn a_chat_that_was_ended_comes_off_the_list_even_if_it_starts_again_at_once() {
+    for by_us in [false, true] {
+        let net = Net::new();
+        let [alice, maya] = net.people(["alice", "maya"]);
+        let mac = net.link(&alice, "mac");
+        let lunch = alice.start_direct_chat("maya").unwrap();
+        settle(&[&alice, &mac, &maya]);
+        let (claude, _) = net.connect(&alice, "claude", &[&lunch], true, true);
+        settle(&[&alice, &mac, &claude, &maya]);
+        assert_eq!(open(&claude), ["maya"]);
+        let (who, whom) = if by_us { (&mac, "maya") } else { (&maya, "alice") };
+        who.leave_conversation(&lunch).unwrap();
+        let again = who.start_direct_chat(whom).unwrap();
+        assert_ne!(again, lunch);
+        who.send_text(&again, "Lunch?", None).unwrap();
+        for _ in 0..2 {
+            settle(&[&alice, &mac, &claude, &maya]);
+        }
+        assert_eq!(texts(&alice, &again), ["Lunch?"]);
+        for client in [&alice, &mac] {
+            assert_eq!(client.connectors().unwrap()[0].chats, Vec::<String>::new());
+        }
+        assert_eq!(open(&claude), Vec::<String>::new());
+    }
+}
+
 #[test]
 fn someone_leaving_is_seen_out_even_if_only_claude_is_there() {
     let net = Net::new();
