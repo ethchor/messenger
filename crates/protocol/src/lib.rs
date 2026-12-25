@@ -33,6 +33,11 @@ pub const GROUP_META_EXTENSION_TYPE: u16 = 0xF5A0;
 /// Private-use group context extension holding [`v1::ChatRules`].
 pub const CHAT_RULES_EXTENSION_TYPE: u16 = 0xF5A1;
 
+/// Private-use key package extension of a device that can't follow some of its
+/// chats any more: which places in them it may take, 32 bytes for each (see
+/// core's `keys::place_in`).
+pub const PLACES_EXTENSION_TYPE: u16 = 0xF5A3;
+
 /// MLS exporter label for the per-epoch delivery id (the group's mailbox).
 pub const DELIVERY_ID_LABEL: &str = "messenger delivery id v1";
 

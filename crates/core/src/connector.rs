@@ -1683,7 +1683,7 @@ impl Client {
 fn new_invitation(ctx: &Ctx<'_>, link: &mut Link) -> Result<()> {
     let account = ctx.account;
     let credential = keys::credential(&account.account_id, &account.username, ctx.signer, account.device.as_ref());
-    let made = keys::key_package(ctx.provider, ctx.signer, &credential, true)?;
+    let made = keys::key_package(ctx.provider, ctx.signer, &credential, true, &[])?;
     let hash_ref = made.hash_ref(ctx.provider.crypto_ref()).map_err(mls)?;
     let key_package = made.tls_serialize_detached().map_err(mls)?;
     for old in link.invitations.iter_mut() {

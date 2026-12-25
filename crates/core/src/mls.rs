@@ -141,7 +141,7 @@ pub fn commit(
     let details = details.map_or(chat.details.clone(), |new| chat.details.with(&group_meta(group), &new));
     let mut new = chat.rules.clone();
     if new.is_some() || new_rules.is_some() {
-        let coming: Vec<Leaf> = adds.iter().map(|package| Leaf::of(package.leaf_node())).collect();
+        let coming: Vec<Leaf> = adds.iter().map(Leaf::coming).collect();
         let taken: HashSet<u32> = removes.iter().map(|place| place.u32()).collect();
         let mut going = drop_requests(provider, group, &chat)?;
         going.extend(&taken);

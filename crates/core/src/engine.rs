@@ -2057,7 +2057,7 @@ pub(crate) mod tests {
             let Account { account_id, username, device, .. } = &self.account;
             self.with(|ctx| {
                 let credential = keys::credential(account_id, username, ctx.signer, device.as_ref());
-                keys::key_package(ctx.provider, ctx.signer, &credential, false)
+                keys::key_package(ctx.provider, ctx.signer, &credential, false, &[])
             })
             .unwrap()
         }
