@@ -53,9 +53,10 @@ impl From<core::Error> for MessengerError {
             core::Error::UsernameTaken => Self::UsernameTaken(message),
             core::Error::UserNotFound(_) => Self::UserNotFound(message),
             core::Error::NoKeyPackages(_) => Self::NoKeyPackages(message),
-            core::Error::InvalidInput(_) | core::Error::InviteRequired | core::Error::InviteInvalid => {
-                Self::InvalidInput(message)
-            }
+            core::Error::InvalidInput(_)
+            | core::Error::NotAllowed(_)
+            | core::Error::InviteRequired
+            | core::Error::InviteInvalid => Self::InvalidInput(message),
             core::Error::ConversationNotFound => Self::ConversationNotFound(message),
             core::Error::NotAMember | core::Error::FellBehind => Self::NotAMember(message),
             core::Error::BadRecoveryKey => Self::BadRecoveryKey(message),
@@ -1275,6 +1276,69 @@ pub struct MemberView {
     pub username: String,
     pub account_id: String,
     pub is_me: bool,
+    /// They lead the group (`chat_rules`).
+    pub is_admin: bool,
+}
+
+/// A group's rules, and what they mean for us (docs/TEAMS.md).
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RulesView {
+    /// Who leads the group, by username. With nobody, everyone in it may do
+    /// everything.
+    pub admins: Vec<String>,
+    /// We may change its rules and take people out.
+    pub may_lead: bool,
+    pub only_admins_add: bool,
+    pub may_add: bool,
+    /// Its name, colour and picture.
+    pub only_admins_edit: bool,
+    pub may_edit: bool,
+    /// A group without rules: these have to update before it can have any.
+    pub must_update: Vec<MustUpdate>,
+    /// And these have to be taken out first, and can then be added again: it
+    /// isn't clear who they are, as when someone lost their phone and is in
+    /// it twice, once with their old keys.
+    pub must_rejoin: Vec<String>,
+    /// We're its only admin, and it's big enough to need another: if we lose
+    /// our phone, nobody can change it any more.
+    pub needs_another_admin: bool,
+}
+
+/// Someone whose app has to be updated before a group can have rules.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MustUpdate {
+    pub username: String,
+    /// It's another device of ours.
+    pub is_me: bool,
+    /// It's not one of their devices but the Claude they connected.
+    pub connector: bool,
+}
+
+/// Something a group can leave to its admins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Permission {
+    /// Adding people.
+    Add,
+    /// Changing its name, colour and picture.
+    Edit,
+}
+
+impl From<core::RulesView> for RulesView {
+    fn from(r: core::RulesView) -> Self {
+        let must_update =
+            |m: core::MustUpdate| MustUpdate { username: m.username, is_me: m.is_me, connector: m.connector };
+        Self {
+            admins: r.admins,
+            may_lead: r.may_lead,
+            only_admins_add: r.only_admins_add,
+            may_add: r.may_add,
+            only_admins_edit: r.only_admins_edit,
+            may_edit: r.may_edit,
+            must_update: r.must_update.into_iter().map(must_update).collect(),
+            must_rejoin: r.must_rejoin,
+            needs_another_admin: r.needs_another_admin,
+        }
+    }
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -2034,8 +2098,8 @@ impl MessengerClient {
         Ok(self.inner.create_group_with(&title, &usernames, &colour, picture.into())?)
     }
 
-    /// Changes a group's colour and picture, for everyone in it; anyone in
-    /// it can. A photo is uploaded, so that needs the network.
+    /// Changes a group's colour and picture, for everyone in it, if its rules
+    /// let us. A photo is uploaded, so that needs the network.
     pub fn set_group_look(&self, conversation_id: String, colour: String, picture: NewGroupPicture) -> Result<()> {
         Ok(self.inner.set_group_look(&conversation_id, &colour, picture.into())?)
     }
@@ -2046,9 +2110,38 @@ impl MessengerClient {
         Ok(self.inner.group_photo(&conversation_id)?)
     }
 
-    /// Renames a group; anyone in it can.
+    /// Renames a group, if its rules let us.
     pub fn rename_group(&self, conversation_id: String, title: String) -> Result<()> {
         Ok(self.inner.rename_group(&conversation_id, &title)?)
+    }
+
+    /// Who leads a group, and what's left to them. Nothing is allowed in one
+    /// we're no longer in.
+    pub fn chat_rules(&self, conversation_id: String) -> Result<RulesView> {
+        Ok(self.inner.chat_rules(&conversation_id)?.into())
+    }
+
+    /// Makes someone in a group an admin, or takes that away again. In a
+    /// group without admins, whoever makes the first one becomes one too.
+    pub fn set_admin(&self, conversation_id: String, username: String, on: bool) -> Result<()> {
+        Ok(self.inner.set_admin(&conversation_id, &username, on)?)
+    }
+
+    /// Leaves something in a group to its admins, or to everyone. In a group
+    /// without admins, whoever leaves the first thing to them becomes one.
+    pub fn set_permission(&self, conversation_id: String, what: Permission, only_admins: bool) -> Result<()> {
+        let what = match what {
+            Permission::Add => core::Permission::Add,
+            Permission::Edit => core::Permission::Edit,
+        };
+        Ok(self.inner.set_permission(&conversation_id, what, only_admins)?)
+    }
+
+    /// The groups we're the only admin of, with others in them: before we
+    /// leave one, or delete our account, someone else should become one. When
+    /// their last admin goes, everyone may do everything again.
+    pub fn only_admin_in(&self) -> Result<Vec<String>> {
+        Ok(self.inner.only_admin_in()?)
     }
 
     /// Sends a copy of a message to up to five chats, each its own encrypted
@@ -2617,7 +2710,12 @@ impl MessengerClient {
             .inner
             .members(&conversation_id)?
             .into_iter()
-            .map(|m| MemberView { username: m.username, account_id: m.account_id, is_me: m.is_me })
+            .map(|m| MemberView {
+                username: m.username,
+                account_id: m.account_id,
+                is_me: m.is_me,
+                is_admin: m.is_admin,
+            })
             .collect())
     }
 

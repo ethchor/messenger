@@ -739,6 +739,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_chat_check(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_chat_rules(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_check_link(
@@ -829,6 +831,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_note_time_zone(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_only_admin_in(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture(
@@ -899,6 +903,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_about(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_admin(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_archived(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_blocked(
@@ -924,6 +930,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_locked(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_permission(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_pinned(
     ): Int
@@ -1041,6 +1049,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_chat_check(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_chat_rules(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_chats_for_connector(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_check_link(`ptr`: Long,`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1131,6 +1141,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_note_time_zone(`ptr`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_only_admin_in(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_pending_recovery_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_preview_picture(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1201,6 +1213,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_about(`ptr`: Long,`name`: RustBuffer.ByValue,`pronouns`: RustBuffer.ByValue,`title`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_admin(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_archived(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`archived`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_blocked(`ptr`: Long,`username`: RustBuffer.ByValue,`blocked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1226,6 +1240,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_locked(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`locked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_notification_level(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`level`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_permission(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`what`: RustBuffer.ByValue,`onlyAdmins`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_pinned(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`pinned`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1526,6 +1542,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chat_check() and 0xFFFF) != 616) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chat_rules() and 0xFFFF) != 15650) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_chats_for_connector() and 0xFFFF) != 21522) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1661,6 +1680,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_note_time_zone() and 0xFFFF) != 22158) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_only_admin_in() and 0xFFFF) != 41085) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key() and 0xFFFF) != 39315) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1721,7 +1743,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_remove_member() and 0xFFFF) != 38568) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_rename_group() and 0xFFFF) != 25204) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_rename_group() and 0xFFFF) != 12064) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_report() and 0xFFFF) != 65025) {
@@ -1766,6 +1788,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_about() and 0xFFFF) != 20282) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_admin() and 0xFFFF) != 6337) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_archived() and 0xFFFF) != 16237) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1790,7 +1815,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_draft() and 0xFFFF) != 57028) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look() and 0xFFFF) != 65472) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look() and 0xFFFF) != 29028) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_icon() and 0xFFFF) != 51862) {
@@ -1803,6 +1828,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level() and 0xFFFF) != 65332) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_permission() and 0xFFFF) != 49031) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_pinned() and 0xFFFF) != 3755) {
@@ -2473,6 +2501,12 @@ public interface MessengerClientInterface {
     fun `chatCheck`(`conversationId`: kotlin.String): ChatCheck
     
     /**
+     * Who leads a group, and what's left to them. Nothing is allowed in one
+     * we're no longer in.
+     */
+    fun `chatRules`(`conversationId`: kotlin.String): RulesView
+    
+    /**
      * The chats that can be picked for Claude, the latest active first. Not
      * locked ones, nor ones in vanish mode.
      */
@@ -2697,6 +2731,13 @@ public interface MessengerClientInterface {
      */
     fun `noteTimeZone`(`zone`: kotlin.String)
     
+    /**
+     * The groups we're the only admin of, with others in them: before we
+     * leave one, or delete our account, someone else should become one. When
+     * their last admin goes, everyone may do everything again.
+     */
+    fun `onlyAdminIn`(): List<kotlin.String>
+    
     fun `pendingRecoveryKey`(): kotlin.String?
     
     /**
@@ -2801,7 +2842,7 @@ public interface MessengerClientInterface {
     fun `removeMember`(`conversationId`: kotlin.String, `username`: kotlin.String)
     
     /**
-     * Renames a group; anyone in it can.
+     * Renames a group, if its rules let us.
      */
     fun `renameGroup`(`conversationId`: kotlin.String, `title`: kotlin.String)
     
@@ -2894,6 +2935,12 @@ public interface MessengerClientInterface {
      */
     fun `setAbout`(`name`: kotlin.String, `pronouns`: kotlin.String, `title`: kotlin.String)
     
+    /**
+     * Makes someone in a group an admin, or takes that away again. In a
+     * group without admins, whoever makes the first one becomes one too.
+     */
+    fun `setAdmin`(`conversationId`: kotlin.String, `username`: kotlin.String, `on`: kotlin.Boolean)
+    
     fun `setArchived`(`conversationId`: kotlin.String, `archived`: kotlin.Boolean)
     
     /**
@@ -2941,8 +2988,8 @@ public interface MessengerClientInterface {
     fun `setDraft`(`conversationId`: kotlin.String, `thread`: kotlin.String?, `text`: kotlin.String, `replyTo`: kotlin.String?)
     
     /**
-     * Changes a group's colour and picture, for everyone in it; anyone in
-     * it can. A photo is uploaded, so that needs the network.
+     * Changes a group's colour and picture, for everyone in it, if its rules
+     * let us. A photo is uploaded, so that needs the network.
      */
     fun `setGroupLook`(`conversationId`: kotlin.String, `colour`: kotlin.String, `picture`: NewGroupPicture)
     
@@ -2961,6 +3008,12 @@ public interface MessengerClientInterface {
      * Sets what a group notifies for, here and on our other devices.
      */
     fun `setNotificationLevel`(`conversationId`: kotlin.String, `level`: NotificationLevel)
+    
+    /**
+     * Leaves something in a group to its admins, or to everyone. In a group
+     * without admins, whoever leaves the first thing to them becomes one.
+     */
+    fun `setPermission`(`conversationId`: kotlin.String, `what`: Permission, `onlyAdmins`: kotlin.Boolean)
     
     /**
      * Pins a chat to the top, or unpins it; at most `max_pinned()` chats.
@@ -3527,6 +3580,25 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     callWithHandle {
     uniffiRustCallWithError(MessengerException) { _status ->
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_chat_check(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Who leads a group, and what's left to them. Nothing is allowed in one
+     * we're no longer in.
+     */
+    @Throws(MessengerException::class)override fun `chatRules`(`conversationId`: kotlin.String): RulesView {
+            return FfiConverterTypeRulesView.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_chat_rules(
         it,
         
         FfiConverterString.lower(`conversationId`),_status)
@@ -4333,6 +4405,25 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    /**
+     * The groups we're the only admin of, with others in them: before we
+     * leave one, or delete our account, someone else should become one. When
+     * their last admin goes, everyone may do everything again.
+     */
+    @Throws(MessengerException::class)override fun `onlyAdminIn`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_only_admin_in(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
     @Throws(MessengerException::class)override fun `pendingRecoveryKey`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
     callWithHandle {
@@ -4691,7 +4782,7 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Renames a group; anyone in it can.
+     * Renames a group, if its rules let us.
      */
     @Throws(MessengerException::class)override fun `renameGroup`(`conversationId`: kotlin.String, `title`: kotlin.String)
         = 
@@ -4993,6 +5084,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    /**
+     * Makes someone in a group an admin, or takes that away again. In a
+     * group without admins, whoever makes the first one becomes one too.
+     */
+    @Throws(MessengerException::class)override fun `setAdmin`(`conversationId`: kotlin.String, `username`: kotlin.String, `on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_admin(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`username`),
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
     @Throws(MessengerException::class)override fun `setArchived`(`conversationId`: kotlin.String, `archived`: kotlin.Boolean)
         = 
     callWithHandle {
@@ -5149,8 +5260,8 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Changes a group's colour and picture, for everyone in it; anyone in
-     * it can. A photo is uploaded, so that needs the network.
+     * Changes a group's colour and picture, for everyone in it, if its rules
+     * let us. A photo is uploaded, so that needs the network.
      */
     @Throws(MessengerException::class)override fun `setGroupLook`(`conversationId`: kotlin.String, `colour`: kotlin.String, `picture`: NewGroupPicture)
         = 
@@ -5229,6 +5340,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         
         FfiConverterString.lower(`conversationId`),
         FfiConverterTypeNotificationLevel.lower(`level`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Leaves something in a group to its admins, or to everyone. In a group
+     * without admins, whoever leaves the first thing to them becomes one.
+     */
+    @Throws(MessengerException::class)override fun `setPermission`(`conversationId`: kotlin.String, `what`: Permission, `onlyAdmins`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_permission(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterTypePermission.lower(`what`),
+        FfiConverterBoolean.lower(`onlyAdmins`),_status)
 }
     }
     
@@ -7218,6 +7349,11 @@ data class MemberView (
     var `accountId`: kotlin.String
     , 
     var `isMe`: kotlin.Boolean
+    , 
+    /**
+     * They lead the group (`chat_rules`).
+     */
+    var `isAdmin`: kotlin.Boolean
     
 ){
     
@@ -7237,19 +7373,22 @@ public object FfiConverterTypeMemberView: FfiConverterRustBuffer<MemberView> {
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
     override fun allocationSize(value: MemberView) = (
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterString.allocationSize(value.`accountId`) +
-            FfiConverterBoolean.allocationSize(value.`isMe`)
+            FfiConverterBoolean.allocationSize(value.`isMe`) +
+            FfiConverterBoolean.allocationSize(value.`isAdmin`)
     )
 
     override fun write(value: MemberView, buf: ByteBuffer) {
             FfiConverterString.write(value.`username`, buf)
             FfiConverterString.write(value.`accountId`, buf)
             FfiConverterBoolean.write(value.`isMe`, buf)
+            FfiConverterBoolean.write(value.`isAdmin`, buf)
     }
 }
 
@@ -7583,6 +7722,58 @@ public object FfiConverterTypeMessagesAround: FfiConverterRustBuffer<MessagesAro
             FfiConverterSequenceTypeMessageView.write(value.`messages`, buf)
             FfiConverterBoolean.write(value.`moreBefore`, buf)
             FfiConverterBoolean.write(value.`moreAfter`, buf)
+    }
+}
+
+
+
+/**
+ * Someone whose app has to be updated before a group can have rules.
+ */
+data class MustUpdate (
+    var `username`: kotlin.String
+    , 
+    /**
+     * It's another device of ours.
+     */
+    var `isMe`: kotlin.Boolean
+    , 
+    /**
+     * It's not one of their devices but the Claude they connected.
+     */
+    var `connector`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMustUpdate: FfiConverterRustBuffer<MustUpdate> {
+    override fun read(buf: ByteBuffer): MustUpdate {
+        return MustUpdate(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MustUpdate) = (
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterBoolean.allocationSize(value.`isMe`) +
+            FfiConverterBoolean.allocationSize(value.`connector`)
+    )
+
+    override fun write(value: MustUpdate, buf: ByteBuffer) {
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterBoolean.write(value.`isMe`, buf)
+            FfiConverterBoolean.write(value.`connector`, buf)
     }
 }
 
@@ -8540,6 +8731,104 @@ public object FfiConverterTypeReportChoice: FfiConverterRustBuffer<ReportChoice>
     override fun write(value: ReportChoice, buf: ByteBuffer) {
             FfiConverterTypeReportReason.write(value.`reason`, buf)
             FfiConverterString.write(value.`label`, buf)
+    }
+}
+
+
+
+/**
+ * A group's rules, and what they mean for us (docs/TEAMS.md).
+ */
+data class RulesView (
+    /**
+     * Who leads the group, by username. With nobody, everyone in it may do
+     * everything.
+     */
+    var `admins`: List<kotlin.String>
+    , 
+    /**
+     * We may change its rules and take people out.
+     */
+    var `mayLead`: kotlin.Boolean
+    , 
+    var `onlyAdminsAdd`: kotlin.Boolean
+    , 
+    var `mayAdd`: kotlin.Boolean
+    , 
+    /**
+     * Its name, colour and picture.
+     */
+    var `onlyAdminsEdit`: kotlin.Boolean
+    , 
+    var `mayEdit`: kotlin.Boolean
+    , 
+    /**
+     * A group without rules: these have to update before it can have any.
+     */
+    var `mustUpdate`: List<MustUpdate>
+    , 
+    /**
+     * And these have to be taken out first, and can then be added again: it
+     * isn't clear who they are, as when someone lost their phone and is in
+     * it twice, once with their old keys.
+     */
+    var `mustRejoin`: List<kotlin.String>
+    , 
+    /**
+     * We're its only admin, and it's big enough to need another: if we lose
+     * our phone, nobody can change it any more.
+     */
+    var `needsAnotherAdmin`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
+    override fun read(buf: ByteBuffer): RulesView {
+        return RulesView(
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeMustUpdate.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: RulesView) = (
+            FfiConverterSequenceString.allocationSize(value.`admins`) +
+            FfiConverterBoolean.allocationSize(value.`mayLead`) +
+            FfiConverterBoolean.allocationSize(value.`onlyAdminsAdd`) +
+            FfiConverterBoolean.allocationSize(value.`mayAdd`) +
+            FfiConverterBoolean.allocationSize(value.`onlyAdminsEdit`) +
+            FfiConverterBoolean.allocationSize(value.`mayEdit`) +
+            FfiConverterSequenceTypeMustUpdate.allocationSize(value.`mustUpdate`) +
+            FfiConverterSequenceString.allocationSize(value.`mustRejoin`) +
+            FfiConverterBoolean.allocationSize(value.`needsAnotherAdmin`)
+    )
+
+    override fun write(value: RulesView, buf: ByteBuffer) {
+            FfiConverterSequenceString.write(value.`admins`, buf)
+            FfiConverterBoolean.write(value.`mayLead`, buf)
+            FfiConverterBoolean.write(value.`onlyAdminsAdd`, buf)
+            FfiConverterBoolean.write(value.`mayAdd`, buf)
+            FfiConverterBoolean.write(value.`onlyAdminsEdit`, buf)
+            FfiConverterBoolean.write(value.`mayEdit`, buf)
+            FfiConverterSequenceTypeMustUpdate.write(value.`mustUpdate`, buf)
+            FfiConverterSequenceString.write(value.`mustRejoin`, buf)
+            FfiConverterBoolean.write(value.`needsAnotherAdmin`, buf)
     }
 }
 
@@ -10347,6 +10636,49 @@ public object FfiConverterTypeNotificationLevel: FfiConverterRustBuffer<Notifica
 
 
 /**
+ * Something a group can leave to its admins.
+ */
+
+enum class Permission {
+    
+    /**
+     * Adding people.
+     */
+    ADD,
+    /**
+     * Changing its name, colour and picture.
+     */
+    EDIT;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePermission: FfiConverterRustBuffer<Permission> {
+    override fun read(buf: ByteBuffer) = try {
+        Permission.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: Permission) = 4UL
+
+    override fun write(value: Permission, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * Where to push this device. Pushes carry no content; they only make the
  * app fetch.
  */
@@ -11713,6 +12045,34 @@ public object FfiConverterSequenceTypeMessageView: FfiConverterRustBuffer<List<M
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeMessageView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMustUpdate: FfiConverterRustBuffer<List<MustUpdate>> {
+    override fun read(buf: ByteBuffer): List<MustUpdate> {
+        val len = buf.getInt()
+        return List<MustUpdate>(len) {
+            FfiConverterTypeMustUpdate.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MustUpdate>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMustUpdate.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MustUpdate>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMustUpdate.write(it, buf)
         }
     }
 }

@@ -1167,6 +1167,9 @@ struct Invitation {
     hash_ref: KeyPackageRef,
     made_at_ms: i64,
     replaced_at_ms: Option<i64>,
+    /// It says that this program knows chat rules.
+    #[serde(default)]
+    says_rules: bool,
 }
 
 /// A chat on its list that it isn't in.
@@ -1457,6 +1460,7 @@ impl Client {
     pub(crate) fn sync_connector(&self, wait_ms: u32) -> Result<SyncReport> {
         let mut report = SyncReport::default();
         self.fetch_earlier();
+        self.speak_up_everywhere()?;
         self.retry_ops()?;
         self.flush()?;
         let mut wait = wait_ms;
@@ -1605,7 +1609,11 @@ impl Client {
             }
             link.missing = missing;
             let wants_note = link.lost_notes && now - link.asked_for_note_ms > HOUR_MS;
-            let renew = link.used || link.invitations.last().is_none_or(|i| now - i.made_at_ms > RENEW_MS);
+            let renew = link.used
+                || link
+                    .invitations
+                    .last()
+                    .is_none_or(|i| now - i.made_at_ms > RENEW_MS || (ctx.provider.knows_rules() && !i.says_rules));
             let due = renew || wants_note || !behind.is_empty() || link.hello_at_ms == 0;
             if !due {
                 save_link(ctx.conn, &link)?;
@@ -1684,7 +1692,8 @@ fn new_invitation(ctx: &Ctx<'_>, link: &mut Link) -> Result<()> {
         ctx.provider.storage().delete_key_package(&old.hash_ref).map_err(mls)?;
     }
     link.invitations = kept;
-    link.invitations.push(Invitation { key_package, hash_ref, made_at_ms: ctx.now, replaced_at_ms: None });
+    let says_rules = ctx.provider.knows_rules();
+    link.invitations.push(Invitation { key_package, hash_ref, made_at_ms: ctx.now, replaced_at_ms: None, says_rules });
     link.used = false;
     Ok(())
 }

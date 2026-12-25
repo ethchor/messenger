@@ -216,9 +216,9 @@ message ChatRules {
   Who mention_everyone = 5;
   bool quiet = 6;
   uint32 disappear_after_s = 7;   // 0: messages stay
-  repeated Pin pins = 8;
+  repeated bytes pins = 8;        // each a Pin
   string description = 9;
-  JoinLink join_link = 10;
+  bytes join_link = 10;           // a JoinLink
   bytes space = 11;               // a channel: its space's group id
   bool admins_add_bots = 12;      // only admins add bots, whatever `add` says
   Who start_calls = 13;
@@ -239,7 +239,7 @@ message Pin {
 message JoinLink {
   bytes secret = 1;
   bytes request_key = 2;          // private half; the public half is in the notice
-  bool approval = 3;
+  bool open = 3;                  // everyone's device lets people in; else an admin does
   uint64 until_ms = 4;
 }
 ```
@@ -250,10 +250,12 @@ message JoinLink {
 
 | The change | Who may make it |
 |---|---|
-| someone new comes in | whoever `add` says; for a bot, `admins_add_bots` too; for a guest, an admin |
+| someone new comes in | whoever `add` says; for a bot, `admins_add_bots` too; for a guest, an admin. While the chat has an open link, anyone, unless an admin took them out before |
 | someone goes | they themselves, or an admin |
-| someone who's in gets another device, or a fresh one in place of one that fell behind | anyone, if the same account key vouches for it |
-| name, colour, description, pins | whoever `edit` says |
+| someone who's in gets another device | anyone, if the same account key vouches for it |
+| a device that fell behind comes in again, in place of itself | anyone |
+| someone's Claude comes in | that person. It goes when they do, and lets nobody in |
+| name, colour, picture, description, pins | whoever `edit` says |
 | any other rule, and who's an admin | an admin |
 | new keys for a device | that device |
 
@@ -261,15 +263,17 @@ message JoinLink {
 
 - Every device is vouched for by its account key, and all of one account's devices have the same one. Today only whoever adds a device checks that. Without it, a changed app could add a device calling itself the admin.
 - No device turns into someone else's, and no two people have the same username.
-- Everyone on the admin list is in the chat. So a change that takes an admin out takes them off the list too, whoever makes it, and coming back doesn't make them one again.
+- Everyone on the admin list is in the chat. So a change that takes an admin out takes them off the list too, whoever makes it, and coming back doesn't make them one again. When the last one goes, nothing stays with admins.
 - What kind of chat it is never changes.
 
-**How every member enforces them.** In `process_envelope`, a member applies the commit inside a savepoint, compares the chat before and after, and undoes it if the rules as they stood before don't allow the difference. A commit that breaks them is skipped, the way an invalid commit is skipped now, and later posts name it in `prev_commit_seq`, so the chat moves on. Every member holds the same state, so every honest member decides the same way. The device that wrote it has only cut itself off.
+**How every member enforces them.** Every change to a chat is a commit. Before a member applies one, it compares the chat as it is with the chat as the commit would leave it, and skips the commit if the rules as they stood before don't allow the difference (`judge.rs`). An invalid commit is skipped the same way already: later posts name it in `prev_commit_seq`, so the chat moves on. Every member holds the same state, so every honest member decides the same way. The device that wrote it has only cut itself off. An app asks the same check about its own changes before it posts them, so you hear at once what isn't allowed.
 
 - **A check uses one chat only:** that chat's rules and members, nothing from other chats, no clock and nothing random. Two members can have read other chats to different points, and if their answers depended on that, the chat would split. So anything that crosses chats (asking to join a channel, leaving a space) only prompts someone who's allowed in the other chat to make an ordinary change there.
-- **Every app has to enforce them.** A chat with rules lists `ChatRules` among its required capabilities, as every chat lists `GroupMeta` today, so an app that doesn't know the rules can't be added, and OpenMLS refuses to turn them on while one is in the chat. A member's leaf shows what their app supported when they joined, so an updated app refreshes its leaf in each chat once (a small commit) and replaces the key packages it left on the server. Until everyone's has, the rules screen says who still has to update.
+- **It goes by what's written.** What a chat says about itself is compared field by field, as bytes, and only the fields the check needs are read. So two versions of the app can't disagree because one of them knows a field and the other doesn't. A field no app knows yet is for admins to change, and stays as it is when an older app changes something else.
+- **It never changes.** Once it's out, every later version has to come to the same answers, since old and new ones are in the same chats. The answers are kept in a file (`crates/core/tests/judged.json`), and the tests hold the app to them. A rule that needs another check brings an extension of its own, as the rules themselves do.
+- **Every app has to enforce them.** A chat with rules lists `ChatRules` among its required capabilities, as every chat lists `GroupMeta` today, so an app that doesn't know the rules can't be added, and OpenMLS refuses to turn them on while one is in the chat. A member's leaf shows what their app supported when they joined, so an updated app refreshes its leaf in each chat once (a small commit) and replaces the key packages it left on the server. Until everyone's has, the rules screen says who still has to update. To come into a chat that has rules, one updated device is enough; the others follow once they are.
 - **Changes don't clash.** Each change is an op that says what to change ("make Maya an admin", "timer: 7 days"), never the whole set of rules. It's applied to the rules as they stand when it's committed, as a rename is now, so two admins changing different things both get through. If someone was meanwhile no longer allowed to, their change is dropped and they're told.
-- **Every extension is carried forward on every change.** `group_extensions` builds the list afresh today, and would drop `ChatRules` on a rename.
+- **Every commit is made in one place** (`mls::commit`). It hands on whatever else the chat has. When someone goes, it also strikes them from the admins' list, and sees their Claude out.
 
 **Announcement channels** (`post` is `ADMINS`). The server can't refuse a post it can't read, so honest apps drop text, files, polls and shared locations from anyone else, and show them "Only admins can send messages" in place of the composer. Everyone can still react, vote and reply in threads (in the thread only).
 
@@ -478,7 +482,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | When | What happens |
 |---|---|
 | You have several devices | Each notifies, and reading on one clears the others. Levels, keywords, saved messages, reminders and messages to send later are the same on all of them; drafts aren't. If you're an admin, you are on all of them. A reminder rings once on each, until one marks it done. |
-| One of your devices has an older app | It carries on as before: "@maya" is plain text there, it notifies for everything, and it can't reset what the others set. The chats it's in can't have rules yet, and the rules screen names it. |
+| One of your devices has an older app | It carries on as before: "@maya" is plain text there, it notifies for everything, and it can't reset what the others set. The chats it's in can't have rules yet, and the rules screen names it. Chats that have rules it can't come into until it's updated; your other devices can. |
 | Someone else in the chat has an older app | Mentions, polls and formatting show there as text. They wake everyone they can, as today. The chat can have rules once they've updated. |
 | A device was away longer than the server keeps messages (30 days) | It has fallen behind in chats that changed meanwhile, as today. New: anyone in the group can bring it back in one step, whatever the rules, since it's the same person; an admin is still an admin. The rules, pins and description come with it. The messages in between are gone, unless someone hands over recent ones. |
 | You lost every device and used the recovery key | You have a new account key, so to your chats you're someone new, and no longer an admin. In a chat with rules an admin has to swap the old you for the new one, which is one step. |
@@ -503,6 +507,10 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | The last admin leaves | The app asks them to choose another first. If they don't, the chat has no admins, says so, and everyone may change it. The next rule that needs an admin makes one. |
 | The last admin deletes their account, signs out for good or uses Reset identity | The same: before going on, the app lists the groups where they're the only admin and offers to choose someone in each. Once added back after a reset, they're a member like any other until someone makes them an admin. |
 | The last admin is removed | Can't happen: only an admin removes people. If they're taken out of a space, their own app leaves its channels. |
+| You change something while offline, and by then it's left to admins | It's dropped, and the chat says so to you: "That didn’t work: only admins can add people to this chat". |
+| Someone asks to leave just as the first rule is set | They're seen out first. |
+| Someone is in the chat twice, as after losing their phone | Before the first rule it has to be clear who everyone is. The rules screen says who has to be taken out; they can be added again straight away. |
+| Someone's app has been changed to break the rules | Everyone else skips what it does: for them it never happened. Its own screen may say otherwise, and it hears nothing more from the chat. |
 | The only admin's phone is gone for good | It's still in the chat, and still the admin, so nobody can change anything. The app offers "Start this group again": a new group with the same people, name and rules. To avoid it, the app suggests a second admin in groups of more than five. |
 
 **People you've blocked**
@@ -590,6 +598,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | Roles | admins and members; whoever first leaves something to admins becomes one |
 | No admins left | everyone may do everything, as in a chat that never had any |
 | Deleting other people's messages | admins only |
+| What a chat says about itself, and its rules | 64 KiB each at most; the last 100 people an admin took out |
 | Chats' default | everyone can do everything, as today; rules are opt-in |
 | Announcement channels | everyone can react, vote and reply in threads |
 | Calls in a group | anyone may start one and it rings, as today; admins only and no ringing are rules. Channels start without ringing |
@@ -631,7 +640,9 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 ## Building it, in order
 
-Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Step 4 is there too, without its screens: search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts and sending later or without a sound ([#70](https://github.com/ethchor/messenger/pull/70)), saved messages and reminders. The command line can do all of it, and Claude can search.
+Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Step 4 is there too, without its screens: search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts and sending later or without a sound ([#70](https://github.com/ethchor/messenger/pull/70)), saved messages and reminders ([#71](https://github.com/ethchor/messenger/pull/71)). The command line can do all of it, and Claude can search.
+
+Of step 5 the first part is there ([#72](https://github.com/ethchor/messenger/pull/72)): the check every member makes, admins, and who may add people and change how a chat looks. It's switched off. An app that tells others it knows the rules has to keep to every one of them, so that goes on with the last part.
 
 | Step | What |
 |---|---|

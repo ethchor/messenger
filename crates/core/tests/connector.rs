@@ -15,8 +15,8 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, NewAttachment, PushTarget, SendOptions,
-    Status, MAX_CONNECTORS,
+    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, MustUpdate, NewAttachment, Permission,
+    PushTarget, SendOptions, Status, MAX_CONNECTORS,
 };
 use messenger_protocol::{
     api::{header, PostMessage},
@@ -80,6 +80,8 @@ struct Net {
     url: String,
     relay: Relay,
     server_db: PathBuf,
+    /// The programs opened from here on know chat rules.
+    knows_rules: bool,
     dir: TempDir,
     _runtime: tokio::runtime::Runtime,
 }
@@ -112,11 +114,13 @@ impl Net {
         let url = format!("http://{}", listener.local_addr().unwrap());
         let app = Router::new().fallback(Relay::pass).with_state(relay.clone());
         runtime.spawn(async move { axum::serve(listener, app).await });
-        Self { url, relay, server_db, dir, _runtime: runtime }
+        Self { url, relay, server_db, knows_rules: false, dir, _runtime: runtime }
     }
 
     fn open(&self, name: &str) -> Client {
-        Client::open(self.dir.path().join(name), &self.url).unwrap()
+        let client = Client::open(self.dir.path().join(name), &self.url).unwrap();
+        client.play_knowing_rules(self.knows_rules);
+        client
     }
 
     fn people<const N: usize>(&self, names: [&str; N]) -> [Client; N] {
@@ -768,6 +772,99 @@ fn someone_leaving_is_seen_out_even_if_only_claude_is_there() {
         assert_eq!(notices(client, &design).last().unwrap(), "bob left");
         assert_eq!(client.conversation(&design).unwrap().member_count, 2);
     }
+}
+
+/// Claude comes in for one person and goes with them, whoever leads the
+/// group.
+#[test]
+fn claude_keeps_to_a_groups_rules() {
+    let net = Net { knows_rules: true, ..Net::new() };
+    let [alice, bob, carol] = net.people(["alice", "bob", "carol"]);
+    let design = bob.create_group("Design", &names(&["alice", "carol"]), "").unwrap();
+    settle(&[&alice, &bob, &carol]);
+    for what in [Permission::Add, Permission::Edit] {
+        bob.set_permission(&design, what, true).unwrap();
+    }
+    settle(&[&alice, &bob, &carol]);
+    // Alice is no admin, but this is hers to decide.
+    let (claude, _) = net.connect(&alice, "claude", &[&design], true, true);
+    let everyone = [&alice, &bob, &carol, &claude];
+    settle(&everyone);
+    assert_eq!(open(&claude), ["Design"]);
+    bob.send_text(&design, "Blue or green?", None).unwrap();
+    settle(&everyone);
+    claude.send_text(&design, "Green", None).unwrap();
+    settle(&everyone);
+    assert_eq!(texts(&carol, &design), ["Blue or green?", "Green"]);
+
+    // After it was off for long her phone takes it out and in again.
+    bob.rename_group(&design, "Design team").unwrap();
+    settle(&[&alice, &bob, &carol]);
+    net.forget_everything();
+    claude.sync(0).unwrap();
+    settle(&everyone);
+    assert_eq!(open(&claude), ["Design team"]);
+    bob.send_text(&design, "Green it is", None).unwrap();
+    settle(&everyone);
+    assert_eq!(texts(&claude, &design).last().unwrap(), "Green it is");
+
+    // Once an admin takes Alice out, Claude hears no more, without her phone
+    // having to do anything about it.
+    bob.remove_member(&design, "alice").unwrap();
+    settle(&[&bob, &carol, &claude]);
+    assert_eq!(open(&claude), Vec::<String>::new());
+    assert_eq!(carol.conversation(&design).unwrap().member_count, 2);
+}
+
+/// A group can have its first rules once every program in it knows them, and
+/// that's the one Claude runs in too.
+#[test]
+fn an_older_program_holds_a_groups_first_rules_up() {
+    let mut net = Net::new();
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let design = alice.create_group("Design", &names(&["bob"]), "").unwrap();
+    let ops = bob.create_group("Ops", &names(&["alice"]), "").unwrap();
+    settle(&[&alice, &bob]);
+    let (claude, id) = net.connect(&alice, "claude", &[&design], true, true);
+    settle(&[&alice, &bob, &claude]);
+    drop((alice, bob));
+    net.knows_rules = true;
+    let (alice, bob) = (net.open("alice"), net.open("bob"));
+    // Each takes a moment of its own to say what its app knows, and another if
+    // someone else was first.
+    let catch_up = |clients: &[&Client]| {
+        for _ in 0..10 {
+            clients.iter().for_each(|c| c.skip_time(3_000));
+            settle(clients);
+        }
+    };
+    catch_up(&[&alice, &bob, &claude]);
+    for (client, is_me) in [(&alice, true), (&bob, false)] {
+        let missing = client.chat_rules(&design).unwrap().must_update;
+        assert_eq!(missing, [MustUpdate { username: "alice".into(), is_me, connector: true }]);
+    }
+    let add = |client: &Client, chat: &str| client.set_permission(chat, Permission::Add, true);
+    let refused = |client: &Client| add(client, &design).unwrap_err().to_string();
+    assert_eq!(refused(&alice), "the program your Claude is connected with needs its newest version first");
+    assert_eq!(refused(&bob), "the program alice’s Claude is connected with needs its newest version first");
+
+    // A group with rules that Claude is to have as well has to wait for the
+    // same.
+    add(&bob, &ops).unwrap();
+    settle(&[&alice, &bob, &claude]);
+    alice.set_connector(&id, &[design.clone(), ops.clone()], true, true).unwrap();
+    settle(&[&alice, &bob, &claude]);
+    assert_eq!(open(&claude), ["Design"]);
+    drop(claude);
+    let claude = net.open("claude");
+    catch_up(&[&alice, &bob, &claude]);
+    assert_eq!(open(&claude), ["Design", "Ops"]);
+    add(&bob, &design).unwrap();
+    settle(&[&alice, &bob, &claude]);
+    bob.send_text(&design, "Hello", None).unwrap();
+    settle(&[&alice, &bob, &claude]);
+    assert_eq!(texts(&claude, &design), ["Hello"]);
+    assert_eq!(alice.chat_rules(&design).unwrap().admins, ["bob"]);
 }
 
 #[test]

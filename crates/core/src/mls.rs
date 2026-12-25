@@ -1,14 +1,16 @@
 //! MLS group helpers: configuration, creation, delivery ids, member lists.
 
+use std::collections::HashSet;
+
 use messenger_protocol::{
-    v1::{GroupMeta, MemberIdentity},
-    DELIVERY_ID_LABEL, GROUP_META_EXTENSION_TYPE, MAILBOX_ID_LEN,
+    v1::{ChatRules, GroupMeta, MemberIdentity},
+    CHAT_RULES_EXTENSION_TYPE, DELIVERY_ID_LABEL, GROUP_META_EXTENSION_TYPE, MAILBOX_ID_LEN,
 };
 use openmls::prelude::{
-    CredentialType, Extension, ExtensionType, Extensions, GroupContext, GroupId, KeyPackage, KeyPackageIn,
-    KeyPackageVerifyError, LeafNodeIndex, MlsGroup, MlsGroupJoinConfig, MlsMessageBodyIn, MlsMessageIn,
-    ProtocolVersion, RequiredCapabilitiesExtension, StagedWelcome, UnknownExtension,
-    PURE_CIPHERTEXT_WIRE_FORMAT_POLICY,
+    CommitBuilderStageError, CredentialType, Extension, ExtensionType, Extensions, GroupContext, GroupId, KeyPackage,
+    KeyPackageIn, KeyPackageVerifyError, LeafNodeIndex, LeafNodeParameters, MlsGroup, MlsGroupJoinConfig,
+    MlsMessageBodyIn, MlsMessageIn, MlsMessageOut, Proposal, ProtocolVersion, RequiredCapabilitiesExtension, Sender,
+    StagedWelcome, UnknownExtension, PURE_CIPHERTEXT_WIRE_FORMAT_POLICY,
 };
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_traits::OpenMlsProvider;
@@ -17,9 +19,11 @@ use tls_codec::DeserializeBytes;
 
 use crate::{
     error::mls,
+    judge::{self, Chat, Details, Leaf, Rules},
     keys::{self, CIPHERSUITE},
+    names::mark,
     provider::Provider,
-    Error, Result,
+    rules, Error, Result,
 };
 
 /// OpenMLS pads every encrypted message to a multiple of this many bytes, on
@@ -39,18 +43,23 @@ pub fn join_config() -> MlsGroupJoinConfig {
         .build()
 }
 
-/// The group context's extensions: our meta (what kind of group it is, its
-/// title and so on), which every member must understand.
-pub fn group_extensions(meta: &GroupMeta) -> Result<Extensions<GroupContext>> {
-    Extensions::from_vec(vec![
-        Extension::Unknown(GROUP_META_EXTENSION_TYPE, UnknownExtension(meta.encode_to_vec())),
-        Extension::RequiredCapabilities(RequiredCapabilitiesExtension::new(
-            &[ExtensionType::Unknown(GROUP_META_EXTENSION_TYPE)],
-            &[],
-            &[CredentialType::Basic],
-        )),
-    ])
-    .map_err(mls)
+/// What every device in a group must know: what's in it. A chat with rules
+/// always has exactly this (see judge.rs).
+pub fn required_capabilities(rules: bool) -> RequiredCapabilitiesExtension {
+    let kinds = [GROUP_META_EXTENSION_TYPE, CHAT_RULES_EXTENSION_TYPE].map(ExtensionType::Unknown);
+    let kinds = if rules { &kinds[..] } else { &kinds[..1] };
+    RequiredCapabilitiesExtension::new(kinds, &[], &[CredentialType::Basic])
+}
+
+/// The group context's extensions: what kind of group it is with its title
+/// and so on, and a chat's rules, once it has some.
+fn group_extensions(details: &Details, rules: Option<&Rules>) -> Result<Extensions<GroupContext>> {
+    let mut all = vec![Extension::Unknown(GROUP_META_EXTENSION_TYPE, UnknownExtension(details.write()))];
+    if let Some(rules) = rules {
+        all.push(Extension::Unknown(CHAT_RULES_EXTENSION_TYPE, UnknownExtension(rules.write())));
+    }
+    all.push(Extension::RequiredCapabilities(required_capabilities(rules.is_some())));
+    Extensions::from_vec(all).map_err(mls)
 }
 
 /// Creates a new group with only us in it.
@@ -62,7 +71,7 @@ pub fn create_group(
     device: Option<&keys::DeviceCert>,
     meta: &GroupMeta,
 ) -> Result<MlsGroup> {
-    let extensions = group_extensions(meta)?;
+    let extensions = group_extensions(&Details::default().with(&GroupMeta::default(), meta), None)?;
     let group_id = GroupId::from_slice(&keys::random_bytes::<16>()?);
     MlsGroup::builder()
         .with_group_id(group_id)
@@ -71,15 +80,14 @@ pub fn create_group(
         .use_ratchet_tree_extension(true)
         .padding_size(PADDING_SIZE)
         .max_past_epochs(0)
-        .with_capabilities(keys::capabilities())
+        .with_capabilities(keys::capabilities(provider.knows_rules()))
         .with_group_context_extensions(extensions)
         .build(provider, signer, keys::credential(account_id, username, signer, device))
         .map_err(mls)
 }
 
 pub fn load_group(provider: &Provider<'_>, id: &[u8]) -> Result<MlsGroup> {
-    MlsGroup::load(provider.storage(), &GroupId::from_slice(id))
-        .map_err(mls)?
+    MlsGroup::load(provider.storage(), &GroupId::from_slice(id))?
         .ok_or_else(|| Error::Internal("group state missing".into()))
 }
 
@@ -95,6 +103,142 @@ pub fn group_meta(group: &MlsGroup) -> GroupMeta {
         .unknown(GROUP_META_EXTENSION_TYPE)
         .and_then(|ext| GroupMeta::decode(ext.0.as_slice()).ok())
         .unwrap_or_default()
+}
+
+/// A change to a group, for one commit.
+#[derive(Default)]
+pub struct Change<'a> {
+    pub adds: Vec<KeyPackage>,
+    pub removes: Vec<LeafNodeIndex>,
+    /// The details it should have from now on.
+    pub details: Option<GroupMeta>,
+    /// What to change about a chat's rules. One without any gets them.
+    pub rules: Option<&'a dyn Fn(&mut ChatRules)>,
+    /// New keys for this device in the group, even if nothing else changes.
+    pub renew: bool,
+    /// Whatever the chat's rules say (tests only).
+    pub regardless: bool,
+}
+
+/// Makes the commit for a change, and the invitation for whoever it adds. The
+/// requests to leave that are waiting go along with it, and a change without
+/// anything in it is only for them. `None` if there's nothing to do.
+///
+/// Every commit in a chat is made here, since one with rules asks more of it
+/// than the change itself: whoever goes is no admin any more, their connector
+/// goes along, and what this app doesn't know stays as it is. It's held
+/// against the rules as everyone else will do, so that one they'd refuse is
+/// never sent.
+pub fn commit(
+    provider: &Provider<'_>,
+    signer: &SignatureKeyPair,
+    group: &mut MlsGroup,
+    change: Change<'_>,
+) -> Result<Option<(MlsMessageOut, Option<MlsMessageOut>)>> {
+    let Change { adds, mut removes, details, rules: new_rules, renew, regardless } = change;
+    let only_requests = adds.is_empty() && removes.is_empty() && details.is_none() && new_rules.is_none() && !renew;
+    let chat = Chat::of(group).map_err(|why| Error::Mls(why.into()))?;
+    let details = details.map_or(chat.details.clone(), |new| chat.details.with(&group_meta(group), &new));
+    let mut new = chat.rules.clone();
+    if new.is_some() || new_rules.is_some() {
+        let coming: Vec<Leaf> = adds.iter().map(|package| Leaf::of(package.leaf_node())).collect();
+        let taken: HashSet<u32> = removes.iter().map(|place| place.u32()).collect();
+        let mut going = drop_requests(provider, group, &chat)?;
+        going.extend(&taken);
+        let stay = |going: &HashSet<u32>| -> Vec<&Leaf> {
+            chat.leaves.iter().filter(|(place, _)| !going.contains(place)).map(|(_, l)| l).chain(&coming).collect()
+        };
+        let after = stay(&going);
+        for (place, leaf) in &chat.leaves {
+            if !going.contains(place) && leaf.is_connector() && !judge::has_device(&after, leaf) {
+                removes.push(LeafNodeIndex::new(*place));
+            }
+        }
+        if let Some(old) = after.iter().find(|leaf| !leaf.knows_rules) {
+            return Err(Error::NotAllowed(rules::needs_newer_app(&mark(&old.identity.username))));
+        }
+        let before = chat.rules.clone().unwrap_or_default();
+        let due = before.once(&chat.leaves, &after);
+        let mut known = due.known.clone();
+        let me = chat.leaves.get(&group.own_leaf_index().u32()).ok_or_else(|| Error::Internal("we're gone".into()))?;
+        if !known.admins.is_empty() && due.led_by(me.account_id()) {
+            let out = taken.iter().filter_map(|place| chat.leaves.get(place)).filter(|l| !judge::has_device(&after, l));
+            rules::shut_out(&mut known, out.map(Leaf::account_id), coming.iter().map(Leaf::account_id));
+        }
+        if let Some(change) = new_rules {
+            change(&mut known);
+        }
+        new = Some(due.with(known));
+    }
+
+    let outdated = is_outdated(provider, group);
+    let changed = details != chat.details || new != chat.rules;
+    let nothing = adds.is_empty() && removes.is_empty() && !changed && !renew;
+    if nothing && !(only_requests && group.has_pending_proposals()) {
+        return Ok(None);
+    }
+    let extensions = if changed { Some(group_extensions(&details, new.as_ref())?) } else { None };
+    let mut commit = group
+        .commit_builder()
+        .force_self_update(renew || outdated || !adds.is_empty())
+        .propose_adds(adds)
+        .propose_removals(removes);
+    if let Some(extensions) = extensions {
+        commit = commit.propose_group_context_extensions(extensions).map_err(mls)?;
+    }
+    if outdated {
+        let capabilities = keys::capabilities(provider.knows_rules());
+        commit = commit.leaf_node_parameters(LeafNodeParameters::builder().with_capabilities(capabilities).build());
+    }
+    let made = commit
+        .load_psks(provider.storage())
+        .map_err(mls)?
+        .build(provider.rand(), provider.crypto(), signer, |_| true)
+        .map_err(mls)?
+        .stage_commit(provider)
+        .map_err(|e| match e {
+            CommitBuilderStageError::KeyStoreError(e) => e.into(),
+            e => mls(e),
+        })?;
+    let staged = group.pending_commit().ok_or_else(|| Error::Internal("the commit is gone".into()))?;
+    match judge::check(group, &Sender::Member(group.own_leaf_index()), staged) {
+        Err(why) if !regardless => return Err(Error::NotAllowed(why.into())),
+        _ => {}
+    }
+    let (commit, welcome, _) = made.into_messages();
+    Ok(Some((commit, welcome)))
+}
+
+/// Whether this device's app knows something its leaf in the group doesn't
+/// tell the others yet.
+pub fn is_outdated(provider: &Provider<'_>, group: &MlsGroup) -> bool {
+    let Some(leaf) = group.own_leaf_node() else { return false };
+    let told = leaf.capabilities().extensions();
+    keys::capabilities(provider.knows_rules()).extensions().iter().any(|kind| !told.contains(kind))
+}
+
+/// Forgets the requests to leave that a chat's rules don't allow, which were
+/// kept before it had any. Returns who goes on account of the others.
+fn drop_requests(provider: &Provider<'_>, group: &mut MlsGroup, chat: &Chat) -> Result<HashSet<u32>> {
+    let mut going = HashSet::new();
+    let mut refused = Vec::new();
+    for request in group.pending_proposals() {
+        let (Proposal::Remove(remove), Sender::Member(asks)) = (request.proposal(), request.sender()) else {
+            refused.push(request.proposal_reference_ref().clone());
+            continue;
+        };
+        let goes = remove.removed().u32();
+        match (chat.leaves.get(&asks.u32()), chat.leaves.get(&goes)) {
+            (Some(asks), Some(leaf)) if judge::may_ask(asks, leaf) => {
+                going.insert(goes);
+            }
+            _ => refused.push(request.proposal_reference_ref().clone()),
+        }
+    }
+    for request in refused {
+        group.remove_pending_proposal(provider.storage(), &request).map_err(mls)?;
+    }
+    Ok(going)
 }
 
 /// One leaf of a group: one device of someone in it.
@@ -165,12 +309,10 @@ pub fn open_invitation(provider: &Provider<'_>, payload: &[u8]) -> Result<Staged
     let MlsMessageBodyIn::Welcome(welcome) = message.extract() else {
         return Err(Error::Mls("not a Welcome".into()));
     };
-    StagedWelcome::build_from_welcome(provider, &join_config(), welcome)
-        .map_err(mls)?
+    Ok(StagedWelcome::build_from_welcome(provider, &join_config(), welcome)?
         .skip_lifetime_validation()
         .replace_old_group()
-        .build()
-        .map_err(mls)
+        .build()?)
 }
 
 /// Whether a key package has nothing wrong with it but its age: its device

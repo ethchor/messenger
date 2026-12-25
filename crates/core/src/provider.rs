@@ -30,11 +30,23 @@ pub type Storage<'a> = SqliteStorageProvider<JsonCodec, &'a Connection>;
 pub struct Provider<'a> {
     crypto: &'a CryptoProvider,
     storage: Storage<'a>,
+    knows_rules: bool,
 }
 
 impl<'a> Provider<'a> {
     pub fn new(crypto: &'a CryptoProvider, conn: &'a Connection) -> Self {
-        Self { crypto, storage: SqliteStorageProvider::new(conn) }
+        Self { crypto, storage: SqliteStorageProvider::new(conn), knows_rules: crate::rules::READY }
+    }
+
+    /// The same, for a device that says it knows chat rules, or that it
+    /// doesn't.
+    pub fn saying(self, knows_rules: bool) -> Self {
+        Self { knows_rules, ..self }
+    }
+
+    /// Whether this device tells every group that it knows chat rules.
+    pub fn knows_rules(&self) -> bool {
+        self.knows_rules
     }
 
     pub fn crypto_ref(&self) -> &'a CryptoProvider {

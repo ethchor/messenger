@@ -88,7 +88,8 @@ pub fn delete_account_payload(username: &str, timestamp_ms: u64) -> Vec<u8> {
 /// What the account key signs to vouch for one of the account's devices: its
 /// id, its own key and the inbox where its invitations arrive. Contacts check
 /// this before adding the device to a chat, and the server before
-/// registering it.
+/// registering it. In chats with rules every member does (judge.rs in the
+/// core), so this can't change.
 pub fn device_certificate_payload(
     account_id: &[u8],
     device_id: &[u8],

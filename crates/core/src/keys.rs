@@ -2,18 +2,18 @@
 
 use ed25519_dalek::{Signer as _, SigningKey};
 use hkdf::Hkdf;
-use messenger_protocol::{v1::MemberIdentity, DEVICE_ID_LEN, GROUP_META_EXTENSION_TYPE};
+use messenger_protocol::{v1::MemberIdentity, CHAT_RULES_EXTENSION_TYPE, DEVICE_ID_LEN, GROUP_META_EXTENSION_TYPE};
 use openmls::prelude::{
     BasicCredential, Capabilities, Ciphersuite, Credential, CredentialType, CredentialWithKey, ExtensionType,
     KeyPackage, Lifetime,
 };
 use openmls_basic_credential::SignatureKeyPair;
-use openmls_traits::{signatures::Signer, OpenMlsProvider};
+use openmls_traits::signatures::Signer;
 use prost::Message;
 use sha2::{Digest, Sha256};
 use tls_codec::Serialize as _;
 
-use crate::{error::mls, Error, Result};
+use crate::{error::mls, provider::Provider, Error, Result};
 
 pub const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_256_XWING_CHACHA20POLY1305_SHA256_Ed25519;
 
@@ -148,6 +148,7 @@ pub fn credential(
         account_key: device.account_key,
         intro_inbox: device.intro_inbox,
         certificate: device.certificate,
+        bot: false,
     };
     CredentialWithKey {
         credential: BasicCredential::new(identity.encode_to_vec()).into(),
@@ -159,6 +160,9 @@ pub fn credential(
 /// certificate must be its account key's signature over its own key. A member
 /// without one claims to be an account's first device, signing with the
 /// account key itself (checked against the directory by whoever adds it).
+///
+/// Chats with rules go by this, and by the two below, so they can't change
+/// (see judge.rs).
 pub fn member_is_valid(identity: &MemberIdentity, signature_key: &[u8]) -> bool {
     if identity.certificate.is_empty() {
         return identity.device_id.is_empty() && identity.account_key.is_empty();
@@ -210,17 +214,15 @@ pub fn identity_of(credential: &Credential) -> Option<MemberIdentity> {
 }
 
 /// What every leaf advertises: only our ciphersuite and credential type, plus
-/// the group metadata extension and the last-resort key package extension
-/// (OpenMLS adds the latter to last-resort key packages but not to the
-/// capabilities, and validation requires both).
-pub fn capabilities() -> Capabilities {
-    Capabilities::new(
-        None,
-        Some(&[CIPHERSUITE]),
-        Some(&[ExtensionType::Unknown(GROUP_META_EXTENSION_TYPE), ExtensionType::LastResort]),
-        None,
-        Some(&[CredentialType::Basic]),
-    )
+/// the group metadata extension, chat rules once the app knows them, and the
+/// last-resort key package extension (OpenMLS adds the latter to last-resort
+/// key packages but not to the capabilities, and validation requires both).
+pub fn capabilities(rules: bool) -> Capabilities {
+    let mut extensions = vec![ExtensionType::Unknown(GROUP_META_EXTENSION_TYPE), ExtensionType::LastResort];
+    if rules {
+        extensions.push(ExtensionType::Unknown(CHAT_RULES_EXTENSION_TYPE));
+    }
+    Capabilities::new(None, Some(&[CIPHERSUITE]), Some(&extensions), None, Some(&[CredentialType::Basic]))
 }
 
 /// Serialized key packages, plus a last-resort one when asked for.
@@ -228,8 +230,8 @@ pub type KeyPackageBatch = (Vec<Vec<u8>>, Option<Vec<u8>>);
 
 /// Makes `count` key packages (and optionally a last-resort one); their
 /// private keys go into the provider's storage.
-pub fn generate_key_packages<P: OpenMlsProvider>(
-    provider: &P,
+pub fn generate_key_packages(
+    provider: &Provider<'_>,
     signer: &SignatureKeyPair,
     credential: &CredentialWithKey,
     count: usize,
@@ -245,14 +247,14 @@ pub fn generate_key_packages<P: OpenMlsProvider>(
 
 /// Makes one key package; its private key goes into the provider's storage.
 /// A last-resort one can be used more than once, until it's deleted there.
-pub fn key_package<P: OpenMlsProvider>(
-    provider: &P,
+pub fn key_package(
+    provider: &Provider<'_>,
     signer: &SignatureKeyPair,
     credential: &CredentialWithKey,
     last_resort: bool,
 ) -> Result<KeyPackage> {
     let mut builder = KeyPackage::builder()
-        .leaf_node_capabilities(capabilities())
+        .leaf_node_capabilities(capabilities(provider.knows_rules()))
         .key_package_lifetime(Lifetime::new(KEY_PACKAGE_LIFETIME_SECS));
     if last_resort {
         builder = builder.mark_as_last_resort();

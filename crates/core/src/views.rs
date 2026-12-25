@@ -21,7 +21,7 @@ use crate::{
     polls::{self, PollView, Polls},
     previews::{self, LinkPreview},
     provider::Provider,
-    saved, search,
+    rules, saved, search,
     store::{self, conversation_kind, message_status},
     Error, Result,
 };
@@ -334,6 +334,8 @@ pub struct MemberView {
     pub username: String,
     pub account_id: String,
     pub is_me: bool,
+    /// They lead the group (see rules.rs).
+    pub is_admin: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -733,11 +735,13 @@ impl Client {
         }
         let provider = Provider::new(&self.crypto, &state.conn);
         let group = group_ops::load_group(&provider, &id)?;
+        let rules = rules::of(&state.conn, &id)?.known;
         // People, not their devices.
         let mut members: Vec<MemberView> = group_ops::people(&group)
             .into_iter()
             .map(|m| MemberView {
                 is_me: m.identity.account_id == me,
+                is_admin: rules.admins.contains(&m.identity.account_id),
                 account_id: hex::encode(&m.identity.account_id),
                 username: m.identity.username,
             })
