@@ -18,6 +18,7 @@ use crate::{
     mentions::{self, NotificationLevel},
     mls::{self as group_ops},
     names::Names,
+    pins,
     polls::{self, PollView, Polls},
     previews::{self, LinkPreview},
     provider::Provider,
@@ -334,6 +335,8 @@ pub struct MessageView {
     /// knows.
     pub saved: bool,
     pub remind_at_ms: Option<i64>,
+    /// It's pinned to the top of the chat (see pins.rs).
+    pub pinned: bool,
 }
 
 impl MessageView {
@@ -909,6 +912,8 @@ struct MessageViews<'a> {
     forwarded: std::collections::HashSet<Vec<u8>>,
     /// Sent without a sound.
     silent: std::collections::HashSet<Vec<u8>>,
+    /// Pinned to the top of the chat.
+    pinned: std::collections::HashSet<Vec<u8>>,
     /// What messages were written with, for those that say.
     via: HashMap<Vec<u8>, i32>,
     polls: Polls<'a>,
@@ -962,6 +967,7 @@ impl<'a> MessageViews<'a> {
             vanish,
             forwarded,
             silent,
+            pinned: pins::ids(conn, conversation_id)?,
             via,
             polls: Polls::of(conn, conversation_id)?,
             previews: previews::in_chat(conn, conversation_id)?,
@@ -1081,6 +1087,7 @@ impl<'a> MessageViews<'a> {
             vanish: self.vanish.contains(&row.content_id),
             forwarded: self.forwarded.contains(&row.content_id),
             silent: self.silent.contains(&row.content_id),
+            pinned: self.pinned.contains(&row.content_id) && row.deleted_by == 0,
             via: self.via.get(&row.content_id).map(|what| match Via::try_from(*what) {
                 Ok(Via::Claude) => "Claude".to_string(),
                 // From a newer app, or a connector that didn't say.

@@ -689,9 +689,13 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_connectors(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_max_description(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_keywords(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_pinned(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_func_max_pinned_messages(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_max_preview_picture(
     ): Int
@@ -841,6 +845,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_pin_message(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_privacy_settings(
@@ -925,6 +933,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_connector(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_description(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_draft(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_group_look(
@@ -990,6 +1000,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_typing_users(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_unpin_message(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_unsave_message(
     ): Int
@@ -1159,6 +1171,10 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_pending_recovery_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_pin_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_pinned_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_preview_picture(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_privacy_settings(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1243,6 +1259,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_connector(`ptr`: Long,`id`: RustBuffer.ByValue,`chats`: RustBuffer.ByValue,`maySend`: Byte,`withEarlier`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_description(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_draft(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`thread`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`replyTo`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_group_look(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`colour`: RustBuffer.ByValue,`picture`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1309,6 +1327,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_typing_users(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_unpin_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_unsave_message(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_update_location(`ptr`: Long,`fix`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1331,9 +1351,13 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_fn_func_max_connectors(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    external fun uniffi_messenger_ffi_fn_func_max_description(uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     external fun uniffi_messenger_ffi_fn_func_max_keywords(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_messenger_ffi_fn_func_max_pinned(uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
+    external fun uniffi_messenger_ffi_fn_func_max_pinned_messages(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_messenger_ffi_fn_func_max_preview_picture(uniffi_out_err: UniffiRustCallStatus, 
     ): Int
@@ -1491,10 +1515,16 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_func_max_connectors() and 0xFFFF) != 30349) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_func_max_description() and 0xFFFF) != 9315) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_func_max_keywords() and 0xFFFF) != 44829) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_max_pinned() and 0xFFFF) != 17694) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_max_pinned_messages() and 0xFFFF) != 26508) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_max_preview_picture() and 0xFFFF) != 44494) {
@@ -1719,6 +1749,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key() and 0xFFFF) != 39315) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_pin_message() and 0xFFFF) != 1393) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages() and 0xFFFF) != 37880) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture() and 0xFFFF) != 35285) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1845,6 +1881,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() and 0xFFFF) != 13900) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_description() and 0xFFFF) != 29381) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_draft() and 0xFFFF) != 57028) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1942,6 +1981,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() and 0xFFFF) != 37456) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_unpin_message() and 0xFFFF) != 13149) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_unsave_message() and 0xFFFF) != 2597) {
@@ -2790,6 +2832,18 @@ public interface MessengerClientInterface {
     fun `pendingRecoveryKey`(): kotlin.String?
     
     /**
+     * Pins a message to the top of its chat, for everyone in it and those who
+     * come later; at most `max_pinned_messages()`. People who come later see
+     * how it begins, though they can't read what was said before them.
+     */
+    fun `pinMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String)
+    
+    /**
+     * What's pinned in a chat, the last one first.
+     */
+    fun `pinnedMessages`(`conversationId`: kotlin.String): List<PinnedMessage>
+    
+    /**
      * The picture of a message's preview: a small JPEG from whoever sent it.
      */
     fun `previewPicture`(`conversationId`: kotlin.String, `messageId`: kotlin.String): kotlin.ByteArray?
@@ -3030,6 +3084,13 @@ public interface MessengerClientInterface {
     fun `setConnector`(`id`: kotlin.String, `chats`: List<kotlin.String>, `maySend`: kotlin.Boolean, `withEarlier`: kotlin.Boolean)
     
     /**
+     * Says what a group is about, up to `max_description()` characters, for
+     * everyone in it and those who come later. An empty text takes it away.
+     * Offer it, like pinning, to someone who `may_edit`.
+     */
+    fun `setDescription`(`conversationId`: kotlin.String, `text`: kotlin.String)
+    
+    /**
      * Keeps what's in the text box of a chat, or of the thread under
      * `thread`: when typing pauses, and when it's left. An empty text clears
      * it, and so does sending what it says. It stays on this device.
@@ -3212,6 +3273,11 @@ public interface MessengerClientInterface {
      * Who is typing in a conversation right now.
      */
     fun `typingUsers`(`conversationId`: kotlin.String): List<kotlin.String>
+    
+    /**
+     * Takes a pinned message down again, for everyone.
+     */
+    fun `unpinMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String)
     
     /**
      * Takes a message off what they saved: done with, and so is its reminder.
@@ -4529,6 +4595,44 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Pins a message to the top of its chat, for everyone in it and those who
+     * come later; at most `max_pinned_messages()`. People who come later see
+     * how it begins, though they can't read what was said before them.
+     */
+    @Throws(MessengerException::class)override fun `pinMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_pin_message(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * What's pinned in a chat, the last one first.
+     */
+    @Throws(MessengerException::class)override fun `pinnedMessages`(`conversationId`: kotlin.String): List<PinnedMessage> {
+            return FfiConverterSequenceTypePinnedMessage.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_pinned_messages(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * The picture of a message's preview: a small JPEG from whoever sent it.
      */
     @Throws(MessengerException::class)override fun `previewPicture`(`conversationId`: kotlin.String, `messageId`: kotlin.String): kotlin.ByteArray? {
@@ -5328,6 +5432,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Says what a group is about, up to `max_description()` characters, for
+     * everyone in it and those who come later. An empty text takes it away.
+     * Offer it, like pinning, to someone who `may_edit`.
+     */
+    @Throws(MessengerException::class)override fun `setDescription`(`conversationId`: kotlin.String, `text`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_description(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`text`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Keeps what's in the text box of a chat, or of the thread under
      * `thread`: when typing pauses, and when it's left. An empty text clears
      * it, and so does sending what it says. It stays on this device.
@@ -5937,6 +6061,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     }
     )
     }
+    
+
+    
+    /**
+     * Takes a pinned message down again, for everyone.
+     */
+    @Throws(MessengerException::class)override fun `unpinMessage`(`conversationId`: kotlin.String, `messageId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_unpin_message(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    
     
 
     
@@ -7696,6 +7838,11 @@ data class MessageView (
      */
     var `disappearsAtMs`: kotlin.Long?
     , 
+    /**
+     * It's pinned to the top of its chat (see `pinned_messages`).
+     */
+    var `pinned`: kotlin.Boolean
+    , 
     var `reactions`: List<ReactionSummary>
     , 
     /**
@@ -7791,6 +7938,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceTypeReactionSummary.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterOptionalTypeThreadSummary.read(buf),
@@ -7823,6 +7971,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.allocationSize(value.`deletedByAdmin`) +
             FfiConverterBoolean.allocationSize(value.`disappeared`) +
             FfiConverterOptionalLong.allocationSize(value.`disappearsAtMs`) +
+            FfiConverterBoolean.allocationSize(value.`pinned`) +
             FfiConverterSequenceTypeReactionSummary.allocationSize(value.`reactions`) +
             FfiConverterSequenceString.allocationSize(value.`readBy`) +
             FfiConverterOptionalTypeThreadSummary.allocationSize(value.`thread`) +
@@ -7854,6 +8003,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.write(value.`deletedByAdmin`, buf)
             FfiConverterBoolean.write(value.`disappeared`, buf)
             FfiConverterOptionalLong.write(value.`disappearsAtMs`, buf)
+            FfiConverterBoolean.write(value.`pinned`, buf)
             FfiConverterSequenceTypeReactionSummary.write(value.`reactions`, buf)
             FfiConverterSequenceString.write(value.`readBy`, buf)
             FfiConverterOptionalTypeThreadSummary.write(value.`thread`, buf)
@@ -8251,6 +8401,90 @@ public object FfiConverterTypePersonStatus: FfiConverterRustBuffer<PersonStatus>
             FfiConverterString.write(value.`emoji`, buf)
             FfiConverterString.write(value.`text`, buf)
             FfiConverterOptionalLong.write(value.`untilMs`, buf)
+    }
+}
+
+
+
+/**
+ * A message pinned to the top of its chat.
+ */
+data class PinnedMessage (
+    var `messageId`: kotlin.String
+    , 
+    /**
+     * Who wrote it, by username.
+     */
+    var `sender`: kotlin.String
+    , 
+    var `sentAtMs`: kotlin.Long
+    , 
+    /**
+     * What it says, in short: without marks, and "Photo" for only a photo.
+     */
+    var `text`: kotlin.String
+    , 
+    /**
+     * When it disappears, if it does. Take it off the screen then.
+     */
+    var `disappearsAtMs`: kotlin.Long?
+    , 
+    /**
+     * Someone we blocked wrote it: show "Someone you blocked". Nothing else
+     * is said about it here.
+     */
+    var `blocked`: kotlin.Boolean
+    , 
+    /**
+     * The message itself. Nil for one from before we came, and once the chat
+     * was cleared on this device: `text` is how it begins, and there's
+     * nothing to go to.
+     */
+    var `message`: MessageView?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePinnedMessage: FfiConverterRustBuffer<PinnedMessage> {
+    override fun read(buf: ByteBuffer): PinnedMessage {
+        return PinnedMessage(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeMessageView.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PinnedMessage) = (
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterString.allocationSize(value.`sender`) +
+            FfiConverterLong.allocationSize(value.`sentAtMs`) +
+            FfiConverterString.allocationSize(value.`text`) +
+            FfiConverterOptionalLong.allocationSize(value.`disappearsAtMs`) +
+            FfiConverterBoolean.allocationSize(value.`blocked`) +
+            FfiConverterOptionalTypeMessageView.allocationSize(value.`message`)
+    )
+
+    override fun write(value: PinnedMessage, buf: ByteBuffer) {
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterString.write(value.`sender`, buf)
+            FfiConverterLong.write(value.`sentAtMs`, buf)
+            FfiConverterString.write(value.`text`, buf)
+            FfiConverterOptionalLong.write(value.`disappearsAtMs`, buf)
+            FfiConverterBoolean.write(value.`blocked`, buf)
+            FfiConverterOptionalTypeMessageView.write(value.`message`, buf)
     }
 }
 
@@ -8951,7 +9185,7 @@ data class RulesView (
     var `mayAdd`: kotlin.Boolean
     , 
     /**
-     * Its name, colour and picture.
+     * Its name, colour, picture, pins and description.
      */
     var `onlyAdminsEdit`: kotlin.Boolean
     , 
@@ -9003,9 +9237,20 @@ data class RulesView (
     , 
     /**
      * What's written disappears this many seconds after it arrived; 0: it
-     * stays. The only rule a 1:1 chat can have.
+     * stays. A 1:1 chat can have this too.
      */
     var `disappearAfterS`: kotlin.UInt
+    , 
+    /**
+     * What the group is about, or empty.
+     */
+    var `description`: kotlin.String
+    , 
+    /**
+     * The same, cut into the parts it's drawn in, as a message's `blocks`
+     * are. Empty when it's only text.
+     */
+    var `descriptionBlocks`: List<TextBlock>
     , 
     /**
      * A group without rules: these have to update before it can have any.
@@ -9057,6 +9302,8 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeTextBlock.read(buf),
             FfiConverterSequenceTypeMustUpdate.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
@@ -9081,6 +9328,8 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.allocationSize(value.`quiet`) +
             FfiConverterBoolean.allocationSize(value.`quietCalls`) +
             FfiConverterUInt.allocationSize(value.`disappearAfterS`) +
+            FfiConverterString.allocationSize(value.`description`) +
+            FfiConverterSequenceTypeTextBlock.allocationSize(value.`descriptionBlocks`) +
             FfiConverterSequenceTypeMustUpdate.allocationSize(value.`mustUpdate`) +
             FfiConverterSequenceString.allocationSize(value.`mustRejoin`) +
             FfiConverterBoolean.allocationSize(value.`needsAnotherAdmin`)
@@ -9104,6 +9353,8 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.write(value.`quiet`, buf)
             FfiConverterBoolean.write(value.`quietCalls`, buf)
             FfiConverterUInt.write(value.`disappearAfterS`, buf)
+            FfiConverterString.write(value.`description`, buf)
+            FfiConverterSequenceTypeTextBlock.write(value.`descriptionBlocks`, buf)
             FfiConverterSequenceTypeMustUpdate.write(value.`mustUpdate`, buf)
             FfiConverterSequenceString.write(value.`mustRejoin`, buf)
             FfiConverterBoolean.write(value.`needsAnotherAdmin`, buf)
@@ -10928,7 +11179,7 @@ enum class Permission {
      */
     ADD,
     /**
-     * Changing its name, colour and picture.
+     * Changing its name, colour, picture, pins and description.
      */
     EDIT,
     /**
@@ -11624,6 +11875,38 @@ public object FfiConverterOptionalTypeLinkPreview: FfiConverterRustBuffer<LinkPr
         } else {
             buf.put(1)
             FfiConverterTypeLinkPreview.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeMessageView: FfiConverterRustBuffer<MessageView?> {
+    override fun read(buf: ByteBuffer): MessageView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMessageView.read(buf)
+    }
+
+    override fun allocationSize(value: MessageView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMessageView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MessageView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMessageView.write(value, buf)
         }
     }
 }
@@ -12434,6 +12717,34 @@ public object FfiConverterSequenceTypePersonProfile: FfiConverterRustBuffer<List
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypePinnedMessage: FfiConverterRustBuffer<List<PinnedMessage>> {
+    override fun read(buf: ByteBuffer): List<PinnedMessage> {
+        val len = buf.getInt()
+        return List<PinnedMessage>(len) {
+            FfiConverterTypePinnedMessage.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<PinnedMessage>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypePinnedMessage.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<PinnedMessage>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypePinnedMessage.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypePollOption: FfiConverterRustBuffer<List<PollOption>> {
     override fun read(buf: ByteBuffer): List<PollOption> {
         val len = buf.getInt()
@@ -12802,6 +13113,19 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
     
 
         /**
+         * The longest a group's description can be, in characters.
+         */ fun `maxDescription`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_max_description(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * How many keywords someone can have.
          */ fun `maxKeywords`(): kotlin.UInt {
             return FfiConverterUInt.lift(
@@ -12817,6 +13141,19 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
             return FfiConverterUInt.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_messenger_ffi_fn_func_max_pinned(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
+         * Most messages pinned in a chat.
+         */ fun `maxPinnedMessages`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_max_pinned_messages(
     
         _status)
 }

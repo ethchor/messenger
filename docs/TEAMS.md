@@ -146,8 +146,12 @@ message Status {
 
 ### Pins, polls, formatting and links
 
-- **Pins** are a list in `ChatRules`, changed by a commit like a rename, so people added later see them too. They can't read the pinned message, so each pin keeps a copy: its sender, time and up to 500 bytes of text. A chat has at most 10. With admins, pinning follows the edit rule. With a timer on, a pin says when its message goes, and is hidden from then on.
-  - **Tidying up.** When a pinned message is edited, deleted or gone, the first device that's allowed to changes the pin to match. The devices take turns, as in calls, so they don't all try at once.
+- **Pins** are a list in `ChatRules`, changed by a commit like a rename, so people added later see them too. They can't read the pinned message, so each pin keeps a copy: its sender, time and up to 500 bytes of text. Whoever has the message sees that instead, as it reads now. A chat has at most 10, a 1:1 chat too. With admins, pinning follows the edit rule. With a timer on, a pin says when its message goes, and is hidden from then on. The chat notes "Maya pinned a message", without its words, since the note would outlive them, and nothing when one is taken down.
+  - **What can be pinned** is what someone said, in a thread too. Not a notice, nor what was deleted, hasn't gone out yet, or is in vanish mode, where nothing is kept.
+  - **Tidying up.** When a pinned message is edited, deleted or gone, the first device that's allowed to changes the pin to match. Whoever edited or deleted it does so right away, if they may. The others take turns, as in calls, so they don't all try at once. Only an edit that just came in changes a copy: a device that missed one would otherwise put the old words back.
+  - **The copy is only as true as the app that made it.** Someone who doesn't have the message can't check it. It's also part of the chat's state: a device that's offline when a pin goes hides it, and lets go of the copy when it's back; one that has left the chat hides it too, and lets go when the chat is deleted there.
+  - **A 1:1 chat that starts again** because a device fell behind brings its pins along. One that either person left or deleted doesn't, nor one where the other person has a new key: they'd get back words they no longer have.
+- **A description** says what a group is about, in up to 2,000 characters, with marks and links as in a message. It's in `ChatRules` too, so people added later see it, and it follows the edit rule. The chat notes who changed it.
 - **A thread reply can show in the chat too** (`Text.also_in_chat = 11`), by a tick box under the reply. It's one message in both places, marked "replied in a thread", and it notifies like any message in the chat. Older apps show it in the thread only.
 - **Polls** travel inside a text message whose text is the poll written out, so older apps show that:
 
@@ -293,7 +297,7 @@ message JoinLink {
 
 The calls themselves are in [CALLS.md](CALLS.md); these are two questions they ask the rules.
 
-**Disappearing messages** (`disappear_after_s`): off, 1 day, 1 week, 4 weeks or 90 days. Each device deletes a message, its files, its search entry and its saved copy that long after it arrived, or after it was sent for our own. The timer covers everything after the commit that set it, which every member reads at the same point, and the chat notes "Alex set messages to disappear after 1 week". In a 1:1 chat either person can set it; it's the only rule there. If two people set it at once, the shorter one stays. Vanish mode stays as it is.
+**Disappearing messages** (`disappear_after_s`): off, 1 day, 1 week, 4 weeks or 90 days. Each device deletes a message, its files, its search entry and its saved copy that long after it arrived, or after it was sent for our own. The timer covers everything after the commit that set it, which every member reads at the same point, and the chat notes "Alex set messages to disappear after 1 week". In a 1:1 chat either person can set it; but for pins, it's the only rule there. If two people set it at once, the shorter one stays. Vanish mode stays as it is.
 
 - **When they go.** When the app starts and at every sync, before anything is shown, with a connection or without. One that's on the screen goes when its time comes.
 - **What stays.** Notices, and for 60 days a message's id and when it went, so that what someone still says about it, whose copy came later, is passed over. The database writes over what it deletes rather than only calling the space free. The server drops the sealed files when it always does, 30 days after they were sent.
@@ -566,6 +570,8 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | A message with a mention is edited | The new text's mentions replace the old. A new one is highlighted and tells nobody. One that's gone leaves Activity, and takes the @ off the row. |
 | An older app edits one | The text changes and the highlights go, since it can't say where they are. |
 | A message is deleted that mentions you, is pinned, saved, a poll, or has a reminder | It leaves Activity, the pins, search and the saved list. A poll takes its votes along. Its reminder and its notification are withdrawn. |
+| It's edited or deleted just as someone pins it | Whoever pinned it looks again once the pin is in, and puts it right. |
+| Two people pin at once, and there's room for one | The first one gets it. The other's chat says that 10 are pinned already. |
 | An admin deletes someone's message | It goes for everyone, with its files, votes and reactions, and says "Deleted by an admin". |
 | They stop being an admin before that got through | It stays with the others, and their own chat says so. |
 
@@ -627,6 +633,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | Announcement channels | everyone can react, vote and reply in threads |
 | Calls in a group | anyone may start one and it rings, as today; admins only and no ringing are rules. Channels start without ringing |
 | Pins | at most 10, each with a copy of up to 500 bytes |
+| Descriptions | groups only, at most 2,000 characters |
 | Polls | 2 to 10 options; votes show who cast them; the author closes them; no editing |
 | Sending later | from your own devices; an iPhone alone needs the app opened; text and polls, a year ahead at most; more than an hour late, it asks first |
 | Drafts | on the device they were written on |
@@ -666,7 +673,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Step 4 is there too, without its screens: search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts and sending later or without a sound ([#70](https://github.com/ethchor/messenger/pull/70)), saved messages and reminders ([#71](https://github.com/ethchor/messenger/pull/71)). The command line can do all of it, and Claude can search.
 
-Of step 5 the check every member makes is there, with admins, and who may add people and change how a chat looks ([#72](https://github.com/ethchor/messenger/pull/72)); and announcement channels, `@everyone`, quiet chats, who may start calls, and admins deleting what others wrote ([#73](https://github.com/ethchor/messenger/pull/73)); and messages that disappear ([#74](https://github.com/ethchor/messenger/pull/74)). It's switched off. An app that tells others it knows the rules has to keep to every one of them, so that goes on with the last part.
+Of step 5 the check every member makes is there, with admins, and who may add people and change how a chat looks ([#72](https://github.com/ethchor/messenger/pull/72)); announcement channels, `@everyone`, quiet chats, who may start calls, and admins deleting what others wrote ([#73](https://github.com/ethchor/messenger/pull/73)); messages that disappear ([#74](https://github.com/ethchor/messenger/pull/74)); and pins and descriptions ([#75](https://github.com/ethchor/messenger/pull/75)). It's switched off. An app that tells others it knows the rules has to keep to every one of them, so that goes on with the last part.
 
 | Step | What |
 |---|---|

@@ -904,6 +904,70 @@ fn messages_disappear_from_claudes_computer_too() {
     }
 }
 
+/// Claude is told what a group is about and what's pinned in it. Pins bring a
+/// copy of what they say for those who come later, and it's told nothing of
+/// one whose message it wasn't given.
+#[test]
+fn claude_knows_whats_pinned_of_what_it_was_given() {
+    let net = Net { knows_rules: true, ..Net::new() };
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let design = alice.create_group("Design", &names(&["bob"]), "").unwrap();
+    alice.set_permission(&design, Permission::Edit, true).unwrap();
+    settle(&[&alice, &bob]);
+    let before = bob.send_text(&design, "The door code is Nautilus", None).unwrap();
+    settle(&[&alice, &bob]);
+    alice.pin_message(&design, &before).unwrap();
+    let about = format!("Posters and *type*, {} and nothing else", "more or less, ".repeat(30));
+    alice.set_description(&design, &about).unwrap();
+    settle(&[&alice, &bob]);
+    // One gets the earlier messages, the other doesn't.
+    let (claude, _) = net.connect(&alice, "claude", &[&design], true, false);
+    let (told, _) = net.connect(&alice, "told", &[&design], false, true);
+    let everyone = [&alice, &bob, &claude, &told];
+    settle(&everyone);
+    let deadline = bob.send_text(&design, "It's due on Monday", None).unwrap();
+    settle(&everyone);
+    alice.pin_message(&design, &deadline).unwrap();
+    settle(&everyone);
+
+    let read = |client: &Client| tool(client, "read_chat", json!({ "chat": design })).unwrap();
+    let pinned = |client: &Client| -> Vec<Value> {
+        read(client)["pinned"].as_array().map(|all| all.iter().map(|m| m["text"].clone()).collect()).unwrap_or_default()
+    };
+    assert_eq!(pinned(&claude), ["It's due on Monday"]);
+    assert_eq!(pinned(&told), ["It's due on Monday", "The door code is Nautilus"]);
+    assert!(!read(&claude).to_string().contains("Nautilus"));
+    let last = read(&claude)["messages"].as_array().unwrap().iter().find(|m| m["id"] == json!(deadline)).cloned();
+    assert_eq!(last.unwrap()["pinned"], json!(true));
+    let listed = tool(&claude, "list_chats", json!({})).unwrap()["chats"][0]["about"].as_str().unwrap().to_string();
+    assert!(listed.starts_with("Posters and *type*, more or less") && listed.ends_with('…'), "{listed}");
+    assert_eq!(read(&claude)["chat"]["about"], json!(about));
+    // That's for whoever catches up, not for each step further back.
+    let further = tool(&told, "read_chat", json!({ "chat": design, "before": deadline })).unwrap();
+    assert!(further.get("pinned").is_none() && further["chat"].get("about").is_none(), "{further}");
+
+    // Pins are the people's, so its program changes none and doesn't tidy up
+    // after them, though it's the first to see that one is over.
+    claude.unpin_message(&design, &deadline).unwrap();
+    settle(&everyone);
+    assert_eq!(pinned(&told).len(), 2);
+    bob.delete_message(&design, &deadline).unwrap();
+    bob.sync(0).unwrap();
+    let epoch = claude.chat_check(&design).unwrap().epoch;
+    for _ in 0..3 {
+        claude.skip_time(HOUR_MS);
+        claude.sync(0).unwrap();
+    }
+    assert_eq!(claude.chat_check(&design).unwrap().epoch, epoch);
+    assert!(pinned(&claude).is_empty());
+    for _ in 0..2 {
+        alice.skip_time(HOUR_MS);
+        settle(&everyone);
+    }
+    assert_eq!(claude.chat_check(&design).unwrap().epoch, epoch + 1);
+    assert_eq!(pinned(&told), ["The door code is Nautilus"]);
+}
+
 /// A program from before messages could disappear would keep them, so it isn't
 /// given any. Once it's updated it is.
 #[test]

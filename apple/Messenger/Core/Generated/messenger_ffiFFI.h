@@ -588,6 +588,16 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_only_admin_in(uint64_t
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_pending_recovery_key(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_PIN_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_PIN_MESSAGE
+void uniffi_messenger_ffi_fn_method_messengerclient_pin_message(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_PINNED_MESSAGES
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_PINNED_MESSAGES
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_pinned_messages(uint64_t ptr, RustBuffer conversation_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_PREVIEW_PICTURE
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_PREVIEW_PICTURE
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_preview_picture(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustCallStatus *_Nonnull out_status
@@ -798,6 +808,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_set_card_colour(uint64_t ptr
 void uniffi_messenger_ffi_fn_method_messengerclient_set_connector(uint64_t ptr, RustBuffer id, RustBuffer chats, int8_t may_send, int8_t with_earlier, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_DESCRIPTION
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_DESCRIPTION
+void uniffi_messenger_ffi_fn_method_messengerclient_set_description(uint64_t ptr, RustBuffer conversation_id, RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_DRAFT
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_DRAFT
 void uniffi_messenger_ffi_fn_method_messengerclient_set_draft(uint64_t ptr, RustBuffer conversation_id, RustBuffer thread, RustBuffer text, RustBuffer reply_to, RustCallStatus *_Nonnull out_status
@@ -963,6 +978,11 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_trusted_sites(uint64_t
 RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_typing_users(uint64_t ptr, RustBuffer conversation_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_UNPIN_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_UNPIN_MESSAGE
+void uniffi_messenger_ffi_fn_method_messengerclient_unpin_message(uint64_t ptr, RustBuffer conversation_id, RustBuffer message_id, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_UNSAVE_MESSAGE
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_UNSAVE_MESSAGE
 void uniffi_messenger_ffi_fn_method_messengerclient_unsave_message(uint64_t ptr, RustBuffer message_id, RustCallStatus *_Nonnull out_status
@@ -1021,6 +1041,12 @@ uint32_t uniffi_messenger_ffi_fn_func_max_connectors(RustCallStatus *_Nonnull ou
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_DESCRIPTION
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_DESCRIPTION
+uint32_t uniffi_messenger_ffi_fn_func_max_description(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_KEYWORDS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_KEYWORDS
 uint32_t uniffi_messenger_ffi_fn_func_max_keywords(RustCallStatus *_Nonnull out_status
@@ -1030,6 +1056,12 @@ uint32_t uniffi_messenger_ffi_fn_func_max_keywords(RustCallStatus *_Nonnull out_
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_PINNED
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_PINNED
 uint32_t uniffi_messenger_ffi_fn_func_max_pinned(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_PINNED_MESSAGES
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MAX_PINNED_MESSAGES
+uint32_t uniffi_messenger_ffi_fn_func_max_pinned_messages(RustCallStatus *_Nonnull out_status
     
 );
 #endif
@@ -1380,6 +1412,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_max_connectors(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_DESCRIPTION
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_DESCRIPTION
+uint16_t uniffi_messenger_ffi_checksum_func_max_description(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_KEYWORDS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_KEYWORDS
 uint16_t uniffi_messenger_ffi_checksum_func_max_keywords(void
@@ -1389,6 +1427,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_max_keywords(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_PINNED
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_PINNED
 uint16_t uniffi_messenger_ffi_checksum_func_max_pinned(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_PINNED_MESSAGES
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MAX_PINNED_MESSAGES
+uint16_t uniffi_messenger_ffi_checksum_func_max_pinned_messages(void
     
 );
 #endif
@@ -1836,6 +1880,18 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_k
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_PIN_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_PIN_MESSAGE
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_pin_message(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_PINNED_MESSAGES
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_PINNED_MESSAGES
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_PREVIEW_PICTURE
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_PREVIEW_PICTURE
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture(void
@@ -2088,6 +2144,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_connector(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_DESCRIPTION
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_DESCRIPTION
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_description(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_DRAFT
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_DRAFT
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_draft(void
@@ -2283,6 +2345,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_TYPING_USERS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_TYPING_USERS
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_typing_users(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_UNPIN_MESSAGE
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_UNPIN_MESSAGE
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_unpin_message(void
     
 );
 #endif

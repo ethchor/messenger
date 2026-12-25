@@ -820,6 +820,8 @@ pub struct MessageView {
     /// When it disappears here. Take it off the screen then, with
     /// `let_messages_go`. Nil: it stays, or it's ours and not sent yet.
     pub disappears_at_ms: Option<i64>,
+    /// It's pinned to the top of its chat (see `pinned_messages`).
+    pub pinned: bool,
     pub reactions: Vec<ReactionSummary>,
     /// Our own messages: who has read them.
     pub read_by: Vec<String>,
@@ -1110,6 +1112,52 @@ pub fn timer_words(after_s: u32) -> String {
     core::timer_words(after_s)
 }
 
+/// A message pinned to the top of its chat.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct PinnedMessage {
+    pub message_id: String,
+    /// Who wrote it, by username.
+    pub sender: String,
+    pub sent_at_ms: i64,
+    /// What it says, in short: without marks, and "Photo" for only a photo.
+    pub text: String,
+    /// When it disappears, if it does. Take it off the screen then.
+    pub disappears_at_ms: Option<i64>,
+    /// Someone we blocked wrote it: show "Someone you blocked". Nothing else
+    /// is said about it here.
+    pub blocked: bool,
+    /// The message itself. Nil for one from before we came, and once the chat
+    /// was cleared on this device: `text` is how it begins, and there's
+    /// nothing to go to.
+    pub message: Option<MessageView>,
+}
+
+impl From<core::PinnedMessage> for PinnedMessage {
+    fn from(p: core::PinnedMessage) -> Self {
+        Self {
+            message_id: p.message_id,
+            sender: p.sender,
+            sent_at_ms: p.sent_at_ms,
+            text: p.text,
+            disappears_at_ms: p.disappears_at_ms,
+            blocked: p.blocked,
+            message: p.message.map(Into::into),
+        }
+    }
+}
+
+/// Most messages pinned in a chat.
+#[uniffi::export]
+pub fn max_pinned_messages() -> u32 {
+    core::MAX_PINNED_MESSAGES as u32
+}
+
+/// The longest a group's description can be, in characters.
+#[uniffi::export]
+pub fn max_description() -> u32 {
+    core::MAX_DESCRIPTION as u32
+}
+
 /// How a message is sent, besides what it says.
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct SendOptions {
@@ -1320,7 +1368,7 @@ pub struct RulesView {
     pub may_lead: bool,
     pub only_admins_add: bool,
     pub may_add: bool,
-    /// Its name, colour and picture.
+    /// Its name, colour, picture, pins and description.
     pub only_admins_edit: bool,
     pub may_edit: bool,
     /// Only admins write in the group itself: it's an announcement channel.
@@ -1344,8 +1392,13 @@ pub struct RulesView {
     /// A call shows in the group, and rings nobody.
     pub quiet_calls: bool,
     /// What's written disappears this many seconds after it arrived; 0: it
-    /// stays. The only rule a 1:1 chat can have.
+    /// stays. A 1:1 chat can have this too.
     pub disappear_after_s: u32,
+    /// What the group is about, or empty.
+    pub description: String,
+    /// The same, cut into the parts it's drawn in, as a message's `blocks`
+    /// are. Empty when it's only text.
+    pub description_blocks: Vec<TextBlock>,
     /// A group without rules: these have to update before it can have any.
     pub must_update: Vec<MustUpdate>,
     /// And these have to be taken out first, and can then be added again: it
@@ -1372,7 +1425,7 @@ pub struct MustUpdate {
 pub enum Permission {
     /// Adding people.
     Add,
-    /// Changing its name, colour and picture.
+    /// Changing its name, colour, picture, pins and description.
     Edit,
     /// Writing in the group itself. Left to admins, it's an announcement
     /// channel, and calls are theirs to start as well.
@@ -1405,6 +1458,8 @@ impl From<core::RulesView> for RulesView {
             quiet: r.quiet,
             quiet_calls: r.quiet_calls,
             disappear_after_s: r.disappear_after_s,
+            description: r.description,
+            description_blocks: r.description_blocks.into_iter().map(Into::into).collect(),
             must_update: r.must_update.into_iter().map(must_update).collect(),
             must_rejoin: r.must_rejoin,
             needs_another_admin: r.needs_another_admin,
@@ -1627,6 +1682,7 @@ impl From<core::MessageView> for MessageView {
             deleted_by_admin: m.deleted_by_admin,
             disappeared: m.disappeared,
             disappears_at_ms: m.disappears_at_ms,
+            pinned: m.pinned,
             reactions: m
                 .reactions
                 .into_iter()
@@ -2236,6 +2292,30 @@ impl MessengerClient {
     /// stays.
     pub fn set_message_timer(&self, conversation_id: String, after_s: u32) -> Result<()> {
         Ok(self.inner.set_message_timer(&conversation_id, after_s)?)
+    }
+
+    /// Says what a group is about, up to `max_description()` characters, for
+    /// everyone in it and those who come later. An empty text takes it away.
+    /// Offer it, like pinning, to someone who `may_edit`.
+    pub fn set_description(&self, conversation_id: String, text: String) -> Result<()> {
+        Ok(self.inner.set_description(&conversation_id, &text)?)
+    }
+
+    /// Pins a message to the top of its chat, for everyone in it and those who
+    /// come later; at most `max_pinned_messages()`. People who come later see
+    /// how it begins, though they can't read what was said before them.
+    pub fn pin_message(&self, conversation_id: String, message_id: String) -> Result<()> {
+        Ok(self.inner.pin_message(&conversation_id, &message_id)?)
+    }
+
+    /// Takes a pinned message down again, for everyone.
+    pub fn unpin_message(&self, conversation_id: String, message_id: String) -> Result<()> {
+        Ok(self.inner.unpin_message(&conversation_id, &message_id)?)
+    }
+
+    /// What's pinned in a chat, the last one first.
+    pub fn pinned_messages(&self, conversation_id: String) -> Result<Vec<PinnedMessage>> {
+        Ok(self.inner.pinned_messages(&conversation_id)?.into_iter().map(Into::into).collect())
     }
 
     /// Lets go of the messages whose time has come. Opening the app does that,

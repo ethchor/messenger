@@ -171,6 +171,12 @@ impl Details {
     }
 }
 
+/// A message with what's different between two readings of it, as
+/// [`Fields::with`] does that. `None` if it can't be read.
+pub(crate) fn rewritten<M: Message>(message: &[u8], before: &M, after: &M) -> Option<Vec<u8>> {
+    Some(Fields::read(message)?.with(before, after).write())
+}
+
 /// A chat's rules.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Rules {

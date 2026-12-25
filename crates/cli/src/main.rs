@@ -21,7 +21,7 @@ use messenger_core::{
     is_connector_code, link_to_preview, timer_words, AttachmentKind, AttachmentState, CallState, CallView, Client,
     ConversationKind, ConversationSummary, GroupPicture, LaterMessage, LaterProblem, LinkDraft, LocationFix,
     MessageStatus, MessageView, NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission,
-    PrivacySettings, PushTarget, Reminder, ReminderKind, RulesView, SavedMessage, SendOptions,
+    PinnedMessage, PrivacySettings, PushTarget, Reminder, ReminderKind, RulesView, SavedMessage, SendOptions,
 };
 
 #[derive(Debug, Parser)]
@@ -131,6 +131,20 @@ enum Command {
         /// 1d, 1w, 4w, 90d, or off.
         after: String,
     },
+    /// Say what a group is about, for everyone in it and those who come later.
+    /// An empty text takes it away.
+    Describe { conversation: String, text: String },
+    /// Pin a message to the top of a chat, for everyone in it and those who
+    /// come later (`pin` is for a chat in your list).
+    PinMessage {
+        conversation: String,
+        /// Id (or prefix) of the message.
+        message: String,
+    },
+    /// Take a pinned message down again: its id (or a prefix).
+    UnpinMessage { conversation: String, message: String },
+    /// List what's pinned in a chat.
+    Pins { conversation: String },
     /// Leave a conversation.
     Leave { conversation: String },
     /// Tell the others you're typing (or stopped).
@@ -499,7 +513,7 @@ enum Toggle {
 enum Doing {
     /// Adding people.
     Add,
-    /// Changing its name, colour and picture.
+    /// Changing its name, colour, picture, pins and description.
     Edit,
     /// Writing in it. Left to admins, the others can still react, vote and
     /// answer in threads.
@@ -675,6 +689,28 @@ fn main() -> Result<()> {
         Command::Timer { conversation, after } => {
             let after_ms = if after == "off" { 0 } else { span_ms(&after)? };
             client.set_message_timer(&resolve(&client, &conversation)?, u32::try_from(after_ms / 1000)?)?;
+        }
+        Command::Describe { conversation, text } => {
+            client.set_description(&resolve(&client, &conversation)?, &text)?;
+        }
+        Command::PinMessage { conversation, message } => {
+            let id = resolve(&client, &conversation)?;
+            client.pin_message(&id, &resolve_message(&client, &id, &message)?)?;
+        }
+        Command::UnpinMessage { conversation, message } => {
+            let id = resolve(&client, &conversation)?;
+            // One from before we came isn't among the messages.
+            let pinned = client.pinned_messages(&id)?.into_iter().map(|p| p.message_id).collect();
+            client.unpin_message(&id, &the_one(pinned, &message, "pinned message", "pins <chat>")?)?;
+        }
+        Command::Pins { conversation } => {
+            let pinned = client.pinned_messages(&resolve(&client, &conversation)?)?;
+            if pinned.is_empty() {
+                println!("Nothing is pinned.");
+            }
+            for pin in pinned {
+                print_pin(&pin);
+            }
         }
         Command::Leave { conversation } => {
             let id = resolve(&client, &conversation)?;
@@ -1310,14 +1346,28 @@ fn print_conversation(c: &ConversationSummary) {
     println!("{}  {:<20} {kind}{unread}{waiting}{state}  {last}", &c.id[..8], c.title);
 }
 
+fn print_pin(pin: &PinnedMessage) {
+    let text = if pin.blocked {
+        "Someone you blocked".to_string()
+    } else {
+        format!("{}: {}", pin.sender, pin.text.replace('\n', "\n          "))
+    };
+    let goes = pin.disappears_at_ms.map(|at| format!(" (disappears in {})", how_long(at - now_ms())));
+    let before = if pin.message.is_none() && !pin.blocked { " (not on this device)" } else { "" };
+    println!("{}  {text} ({}){}{before}", &pin.message_id[..8], ago(pin.sent_at_ms), goes.unwrap_or_default());
+}
+
 fn print_rules(rules: &RulesView) {
+    if !rules.description.is_empty() {
+        println!("{}\n", rules.description);
+    }
     if rules.admins.is_empty() {
         println!("Nobody leads it, so everyone may change it.");
     } else {
         println!("Led by {}{}.", rules.admins.join(", "), if rules.may_lead { " (you too)" } else { "" });
         let who = |only_admins| if only_admins { "only admins" } else { "everyone" };
         println!("Adding people: {}", who(rules.only_admins_add));
-        println!("Changing its name and picture: {}", who(rules.only_admins_edit));
+        println!("Changing its name, picture, pins and description: {}", who(rules.only_admins_edit));
         println!("Sending messages: {}", who(rules.only_admins_post));
         println!("Mentioning @everyone: {}", who(rules.only_admins_mention_everyone));
         println!("Starting calls: {}", who(rules.only_admins_start_calls));
@@ -1441,6 +1491,7 @@ fn print_message(m: &MessageView) {
     let for_us = if m.for_us() { " (mentions you)" } else { "" };
     let goes = m.disappears_at_ms.map(|at| format!(" (disappears in {})", how_long(at - now_ms())));
     let goes = goes.unwrap_or_default();
+    let pinned = if m.pinned { " (pinned)" } else { "" };
     let text = match &m.poll {
         _ if m.disappeared => "Message disappeared".to_string(),
         _ if m.deleted_by_admin => "Deleted by an admin".to_string(),
@@ -1456,7 +1507,7 @@ fn print_message(m: &MessageView) {
     }
     let reactions: String = m.reactions.iter().map(|r| format!(" {}{}", r.emoji, r.count)).collect();
     let from = if m.sender.is_empty() { String::new() } else { format!("{}: ", m.sender) };
-    println!("{}  {from}{text}{for_us}{edited}{silent}{goes}{status}{reactions}", &m.id[..8]);
+    println!("{}  {from}{text}{for_us}{pinned}{edited}{silent}{goes}{status}{reactions}", &m.id[..8]);
     if let Some(poll) = &m.poll {
         for (i, option) in poll.options.iter().enumerate() {
             let mine = if option.mine { "✓" } else { " " };

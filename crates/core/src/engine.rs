@@ -43,7 +43,7 @@ use crate::{
     mentions,
     mls::{self as group_ops, MemberInfo},
     names::{mark, mark_all},
-    polls, previews,
+    pins, polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
     rules::{self, LastWord, RuleChange},
@@ -436,7 +436,8 @@ impl Client {
                 // Nor does telling what this app knows.
                 if op.attempts >= MAX_OP_ATTEMPTS && !matches!(parsed, Op::Leave | Op::Refresh) {
                     store::set_op_state(ctx.conn, op.id, op_state::FAILED)?;
-                    if conv.kind == conversation_kind::CALL {
+                    let by_itself = matches!(&parsed, Op::Rules { change } if change.by_itself());
+                    if conv.kind == conversation_kind::CALL || by_itself {
                         return Ok(());
                     }
                     let text = "A group change kept conflicting with others and was dropped";
@@ -518,7 +519,16 @@ impl Client {
                         {
                             return done();
                         }
-                        new_rule = move |known: &mut ChatRules| rule.make(known, &ctx.account.account_id);
+                        let now = rules::of(ctx.conn, &conv.id)?.known.pins;
+                        let pins = pins::once(ctx, &conv.id, &now, &rule)?;
+                        if rule.by_itself() {
+                            // Should another change get in first.
+                            store::delay_op(ctx.conn, op.id, rules::some_time_soon(ctx, &group)?)?;
+                        }
+                        new_rule = move |known: &mut ChatRules| match &pins {
+                            Some(pins) => known.pins = pins.clone(),
+                            None => rule.make(known, &ctx.account.account_id),
+                        };
                         change.rules = Some(&new_rule);
                     }
                     Op::Refresh => {
@@ -917,7 +927,8 @@ fn turned_down(ctx: &Ctx<'_>, op: &store::OpRow, why: &str) -> Result<()> {
             let text = format!("Messages don’t disappear here any more: {why}");
             return system_message(ctx, &op.conversation_id, None, &text, None);
         }
-        Op::Remove { .. } | Op::Rename { .. } | Op::Look { .. } | Op::Rules { .. } => true,
+        Op::Rules { change } => !change.by_itself(),
+        Op::Remove { .. } | Op::Rename { .. } | Op::Look { .. } => true,
         _ => false,
     };
     if by_us {
@@ -974,6 +985,9 @@ fn merge_replaced(ctx: &Ctx<'_>, peer: &str, replaced: &[u8], into: &[u8]) -> Re
     let same_key = store::conversation_extras(ctx.conn, into)?.1.is_none();
     connector::chat_moved(ctx, &old.id, into, same_key)?;
     disappearing::go_along(ctx, &old.id, into, false)?;
+    if same_key {
+        pins::go_along(ctx, &old.id, into)?;
+    }
     store::set_merged_into(ctx.conn, &old.id, into)?;
     store::move_unsent(ctx.conn, &old.id, into)?;
     // Nobody could finish taking us out of it, with their device gone from
@@ -1032,6 +1046,7 @@ fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str, joined: &[u8]) -> Result<(
     for other in with_it {
         connector::chat_moved(ctx, &other.id, &keep.id, true)?;
         disappearing::go_along(ctx, &other.id, &keep.id, false)?;
+        pins::go_along(ctx, &other.id, &keep.id)?;
         store::set_merged_into(ctx.conn, &other.id, &keep.id)?;
         store::move_unsent(ctx.conn, &other.id, &keep.id)?;
         queue_leave(ctx, &other)?;
@@ -1464,6 +1479,7 @@ fn enter_new_epoch(
         system_message(ctx, &conv.id, actor, &what, position)?;
     }
     rules::follow(ctx, &conv.id)?;
+    pins::follow(ctx, conv, &old_rules.known, mine)?;
     if ended {
         store::touch_conversation(ctx.conn, &conv.id, 0)?;
         store::delete_conversation_locations(ctx.conn, &conv.id)?;
@@ -1781,12 +1797,14 @@ fn apply_content(
             if store::edit_message(ctx.conn, &conv.id, &edit.target, &sender.account_id, &edit.text)? {
                 mentions::edited(ctx, conv, &edit.target, (&edit.text, &edit.mentions), ours)?;
                 previews::edited(ctx.conn, &conv.id, &edit.target, &edit.text)?;
+                pins::look_after(ctx, conv, Some(&edit.target), false)?;
             }
             Ok(Effects::changed())
         }
         Some(Body::Delete(delete)) if valid_target(&delete.target) => {
             if store::delete_message(ctx.conn, &conv.id, &delete.target, by, rules.may_delete(by))? {
                 saved::deleted(ctx, &conv.id, &delete.target)?;
+                pins::look_after(ctx, conv, None, false)?;
                 // Their files go from this device too.
                 media::remove_files(&store::take_attachments(ctx.conn, &conv.id, &delete.target)?);
             }

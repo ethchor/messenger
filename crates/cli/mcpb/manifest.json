@@ -37,11 +37,11 @@
   "tools": [
     {
       "name": "list_chats",
-      "description": "Lists the Messenger chats Claude may see, the latest active first: id, name, who's in it, and the last message. People are named by username; `people` has what they go by, and what else they say about themselves, such as a status."
+      "description": "Lists the Messenger chats Claude may see, the latest active first: id, name, who's in it, what a group is about, and the last message. People are named by username; `people` has what they go by, and what else they say about themselves, such as a status."
     },
     {
       "name": "read_chat",
-      "description": "Reads the newest messages of a chat, oldest first, with replies, reactions, polls and the names of files. Or, with `around`, what was said before and after one message. Replies inside threads aren't among them, but for those sent to the chat too: a message with a thread says how many it has, `threads` lists other threads with new replies, and read_thread reads one. `people` has what those named by username go by."
+      "description": "Reads the newest messages of a chat, oldest first, with replies, reactions, polls and the names of files. Or, with `around`, what was said before and after one message. Replies inside threads aren't among them, but for those sent to the chat too: a message with a thread says how many it has, `threads` lists other threads with new replies, and read_thread reads one. `pinned` is what people pinned to the top of the chat, the last one first. `people` has what those named by username go by."
     },
     {
       "name": "read_thread",

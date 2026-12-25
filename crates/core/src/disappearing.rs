@@ -19,9 +19,9 @@ use messenger_protocol::v1::ChatRules;
 use rusqlite::{params, types::FromSql, Connection, OptionalExtension, Params};
 
 use crate::{
-    client::{Client, Ctx, Op},
+    client::{meta_key, Client, Ctx, Op},
     judge::Rules,
-    media, mls as group_ops,
+    media, mls as group_ops, pins,
     rules::{self, RuleChange},
     saved,
     store::{self, deleted_by, message_status, NewMessage, Place, ABOUT_MESSAGES},
@@ -187,6 +187,13 @@ fn over() -> String {
     )
 }
 
+/// What disappeared is overwritten in the database, but it's in the database's
+/// log file too until that's emptied. That can't be done in the middle of
+/// something, so it's for the next time we look for what's due.
+pub(crate) fn note_gone(conn: &Connection) -> Result<()> {
+    store::meta_set_bool(conn, meta_key::LOG_HOLDS_GONE, true)
+}
+
 fn anything_to_do(conn: &Connection, now: i64) -> Result<bool> {
     Ok(conn
         .prepare_cached(&format!(
@@ -249,9 +256,13 @@ fn let_go(ctx: &Ctx<'_>) -> Result<BTreeSet<Vec<u8>>> {
         "DELETE FROM disappearing WHERE state = ?1 AND at_ms <= ?2",
         params![state::GONE, now - REMEMBERED_MS],
     )?;
+    note_gone(conn)?;
     saved::went(ctx)?;
     for chat in &chats {
         store::count_unread(conn, chat)?;
+        if let Some(conv) = store::conversation(conn, chat)? {
+            pins::look_after(ctx, &conv, None, false)?;
+        }
     }
     // Before all this is final: if the app stops in between, it's done again.
     media::remove_files(&files);
@@ -393,18 +404,25 @@ impl Client {
     }
 
     fn let_due_go(&self) -> Result<()> {
-        {
+        let due = {
             let state = self.lock()?;
-            if state.account.is_none() || !anything_to_do(&state.conn, self.now())? {
+            if state.account.is_none() {
                 return Ok(());
             }
+            anything_to_do(&state.conn, self.now())?
+        };
+        if due {
+            let chats = self.with_tx(let_go)?;
+            self.lost_messages.lock().map_err(|_| Error::Internal("lost messages lock".into()))?.extend(chats);
         }
-        let chats = self.with_tx(let_go)?;
-        self.lost_messages.lock().map_err(|_| Error::Internal("lost messages lock".into()))?.extend(chats);
-        // What they said is still in the database's log file until that's
-        // emptied. If it can't be right now, it happens later on by itself.
-        if let Err(e) = self.lock()?.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())) {
-            log::info!("the database's log file stays as it is for now: {e}");
+        let conn = &self.lock()?.conn;
+        if store::meta_get_bool(conn, meta_key::LOG_HOLDS_GONE, false)? {
+            // Says whether someone else is reading it. Then it's for next time.
+            match conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0)) {
+                Ok(false) => store::meta_delete(conn, meta_key::LOG_HOLDS_GONE)?,
+                Ok(true) => log::info!("the database's log file is being read, and stays as it is for now"),
+                Err(e) => log::info!("the database's log file stays as it is for now: {e}"),
+            }
         }
         Ok(())
     }

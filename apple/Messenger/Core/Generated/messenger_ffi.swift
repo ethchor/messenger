@@ -986,6 +986,18 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func pendingRecoveryKey() throws  -> String?
     
     /**
+     * Pins a message to the top of its chat, for everyone in it and those who
+     * come later; at most `max_pinned_messages()`. People who come later see
+     * how it begins, though they can't read what was said before them.
+     */
+    func pinMessage(conversationId: String, messageId: String) throws 
+    
+    /**
+     * What's pinned in a chat, the last one first.
+     */
+    func pinnedMessages(conversationId: String) throws  -> [PinnedMessage]
+    
+    /**
      * The picture of a message's preview: a small JPEG from whoever sent it.
      */
     func previewPicture(conversationId: String, messageId: String) throws  -> Data?
@@ -1226,6 +1238,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: Bool) throws 
     
     /**
+     * Says what a group is about, up to `max_description()` characters, for
+     * everyone in it and those who come later. An empty text takes it away.
+     * Offer it, like pinning, to someone who `may_edit`.
+     */
+    func setDescription(conversationId: String, text: String) throws 
+    
+    /**
      * Keeps what's in the text box of a chat, or of the thread under
      * `thread`: when typing pauses, and when it's left. An empty text clears
      * it, and so does sending what it says. It stays on this device.
@@ -1408,6 +1427,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Who is typing in a conversation right now.
      */
     func typingUsers(conversationId: String) throws  -> [String]
+    
+    /**
+     * Takes a pinned message down again, for everyone.
+     */
+    func unpinMessage(conversationId: String, messageId: String) throws 
     
     /**
      * Takes a message off what they saved: done with, and so is its reminder.
@@ -2344,6 +2368,34 @@ open func pendingRecoveryKey()throws  -> String?  {
 }
     
     /**
+     * Pins a message to the top of its chat, for everyone in it and those who
+     * come later; at most `max_pinned_messages()`. People who come later see
+     * how it begins, though they can't read what was said before them.
+     */
+open func pinMessage(conversationId: String, messageId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_pin_message(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * What's pinned in a chat, the last one first.
+     */
+open func pinnedMessages(conversationId: String)throws  -> [PinnedMessage]  {
+    return try  FfiConverterSequenceTypePinnedMessage.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_pinned_messages(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * The picture of a message's preview: a small JPEG from whoever sent it.
      */
 open func previewPicture(conversationId: String, messageId: String)throws  -> Data?  {
@@ -2933,6 +2985,21 @@ open func setConnector(id: String, chats: [String], maySend: Bool, withEarlier: 
 }
     
     /**
+     * Says what a group is about, up to `max_description()` characters, for
+     * everyone in it and those who come later. An empty text takes it away.
+     * Offer it, like pinning, to someone who `may_edit`.
+     */
+open func setDescription(conversationId: String, text: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_description(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Keeps what's in the text box of a chat, or of the thread under
      * `thread`: when typing pauses, and when it's left. An empty text clears
      * it, and so does sending what it says. It stays on this device.
@@ -3378,6 +3445,19 @@ open func typingUsers(conversationId: String)throws  -> [String]  {
         FfiConverterString.lower(conversationId),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Takes a pinned message down again, for everyone.
+     */
+open func unpinMessage(conversationId: String, messageId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_unpin_message(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -5573,6 +5653,10 @@ public struct MessageView: Equatable, Hashable {
      * `let_messages_go`. Nil: it stays, or it's ours and not sent yet.
      */
     public var disappearsAtMs: Int64?
+    /**
+     * It's pinned to the top of its chat (see `pinned_messages`).
+     */
+    public var pinned: Bool
     public var reactions: [ReactionSummary]
     /**
      * Our own messages: who has read them.
@@ -5646,7 +5730,10 @@ public struct MessageView: Equatable, Hashable {
         /**
          * When it disappears here. Take it off the screen then, with
          * `let_messages_go`. Nil: it stays, or it's ours and not sent yet.
-         */disappearsAtMs: Int64?, reactions: [ReactionSummary], 
+         */disappearsAtMs: Int64?, 
+        /**
+         * It's pinned to the top of its chat (see `pinned_messages`).
+         */pinned: Bool, reactions: [ReactionSummary], 
         /**
          * Our own messages: who has read them.
          */readBy: [String], 
@@ -5699,6 +5786,7 @@ public struct MessageView: Equatable, Hashable {
         self.deletedByAdmin = deletedByAdmin
         self.disappeared = disappeared
         self.disappearsAtMs = disappearsAtMs
+        self.pinned = pinned
         self.reactions = reactions
         self.readBy = readBy
         self.thread = thread
@@ -5745,6 +5833,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 deletedByAdmin: FfiConverterBool.read(from: &buf), 
                 disappeared: FfiConverterBool.read(from: &buf), 
                 disappearsAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                pinned: FfiConverterBool.read(from: &buf), 
                 reactions: FfiConverterSequenceTypeReactionSummary.read(from: &buf), 
                 readBy: FfiConverterSequenceString.read(from: &buf), 
                 thread: FfiConverterOptionTypeThreadSummary.read(from: &buf), 
@@ -5777,6 +5866,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.deletedByAdmin, into: &buf)
         FfiConverterBool.write(value.disappeared, into: &buf)
         FfiConverterOptionInt64.write(value.disappearsAtMs, into: &buf)
+        FfiConverterBool.write(value.pinned, into: &buf)
         FfiConverterSequenceTypeReactionSummary.write(value.reactions, into: &buf)
         FfiConverterSequenceString.write(value.readBy, into: &buf)
         FfiConverterOptionTypeThreadSummary.write(value.thread, into: &buf)
@@ -6302,6 +6392,119 @@ public func FfiConverterTypePersonStatus_lift(_ buf: RustBuffer) throws -> Perso
 #endif
 public func FfiConverterTypePersonStatus_lower(_ value: PersonStatus) -> RustBuffer {
     return FfiConverterTypePersonStatus.lower(value)
+}
+
+
+/**
+ * A message pinned to the top of its chat.
+ */
+public struct PinnedMessage: Equatable, Hashable {
+    public var messageId: String
+    /**
+     * Who wrote it, by username.
+     */
+    public var sender: String
+    public var sentAtMs: Int64
+    /**
+     * What it says, in short: without marks, and "Photo" for only a photo.
+     */
+    public var text: String
+    /**
+     * When it disappears, if it does. Take it off the screen then.
+     */
+    public var disappearsAtMs: Int64?
+    /**
+     * Someone we blocked wrote it: show "Someone you blocked". Nothing else
+     * is said about it here.
+     */
+    public var blocked: Bool
+    /**
+     * The message itself. Nil for one from before we came, and once the chat
+     * was cleared on this device: `text` is how it begins, and there's
+     * nothing to go to.
+     */
+    public var message: MessageView?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(messageId: String, 
+        /**
+         * Who wrote it, by username.
+         */sender: String, sentAtMs: Int64, 
+        /**
+         * What it says, in short: without marks, and "Photo" for only a photo.
+         */text: String, 
+        /**
+         * When it disappears, if it does. Take it off the screen then.
+         */disappearsAtMs: Int64?, 
+        /**
+         * Someone we blocked wrote it: show "Someone you blocked". Nothing else
+         * is said about it here.
+         */blocked: Bool, 
+        /**
+         * The message itself. Nil for one from before we came, and once the chat
+         * was cleared on this device: `text` is how it begins, and there's
+         * nothing to go to.
+         */message: MessageView?) {
+        self.messageId = messageId
+        self.sender = sender
+        self.sentAtMs = sentAtMs
+        self.text = text
+        self.disappearsAtMs = disappearsAtMs
+        self.blocked = blocked
+        self.message = message
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PinnedMessage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePinnedMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PinnedMessage {
+        return
+            try PinnedMessage(
+                messageId: FfiConverterString.read(from: &buf), 
+                sender: FfiConverterString.read(from: &buf), 
+                sentAtMs: FfiConverterInt64.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                disappearsAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                blocked: FfiConverterBool.read(from: &buf), 
+                message: FfiConverterOptionTypeMessageView.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PinnedMessage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.messageId, into: &buf)
+        FfiConverterString.write(value.sender, into: &buf)
+        FfiConverterInt64.write(value.sentAtMs, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterOptionInt64.write(value.disappearsAtMs, into: &buf)
+        FfiConverterBool.write(value.blocked, into: &buf)
+        FfiConverterOptionTypeMessageView.write(value.message, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePinnedMessage_lift(_ buf: RustBuffer) throws -> PinnedMessage {
+    return try FfiConverterTypePinnedMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePinnedMessage_lower(_ value: PinnedMessage) -> RustBuffer {
+    return FfiConverterTypePinnedMessage.lower(value)
 }
 
 
@@ -7235,7 +7438,7 @@ public struct RulesView: Equatable, Hashable {
     public var onlyAdminsAdd: Bool
     public var mayAdd: Bool
     /**
-     * Its name, colour and picture.
+     * Its name, colour, picture, pins and description.
      */
     public var onlyAdminsEdit: Bool
     public var mayEdit: Bool
@@ -7275,9 +7478,18 @@ public struct RulesView: Equatable, Hashable {
     public var quietCalls: Bool
     /**
      * What's written disappears this many seconds after it arrived; 0: it
-     * stays. The only rule a 1:1 chat can have.
+     * stays. A 1:1 chat can have this too.
      */
     public var disappearAfterS: UInt32
+    /**
+     * What the group is about, or empty.
+     */
+    public var description: String
+    /**
+     * The same, cut into the parts it's drawn in, as a message's `blocks`
+     * are. Empty when it's only text.
+     */
+    public var descriptionBlocks: [TextBlock]
     /**
      * A group without rules: these have to update before it can have any.
      */
@@ -7305,7 +7517,7 @@ public struct RulesView: Equatable, Hashable {
          * We may change its rules and take people out.
          */mayLead: Bool, onlyAdminsAdd: Bool, mayAdd: Bool, 
         /**
-         * Its name, colour and picture.
+         * Its name, colour, picture, pins and description.
          */onlyAdminsEdit: Bool, mayEdit: Bool, 
         /**
          * Only admins write in the group itself: it's an announcement channel.
@@ -7333,8 +7545,15 @@ public struct RulesView: Equatable, Hashable {
          */quietCalls: Bool, 
         /**
          * What's written disappears this many seconds after it arrived; 0: it
-         * stays. The only rule a 1:1 chat can have.
+         * stays. A 1:1 chat can have this too.
          */disappearAfterS: UInt32, 
+        /**
+         * What the group is about, or empty.
+         */description: String, 
+        /**
+         * The same, cut into the parts it's drawn in, as a message's `blocks`
+         * are. Empty when it's only text.
+         */descriptionBlocks: [TextBlock], 
         /**
          * A group without rules: these have to update before it can have any.
          */mustUpdate: [MustUpdate], 
@@ -7364,6 +7583,8 @@ public struct RulesView: Equatable, Hashable {
         self.quiet = quiet
         self.quietCalls = quietCalls
         self.disappearAfterS = disappearAfterS
+        self.description = description
+        self.descriptionBlocks = descriptionBlocks
         self.mustUpdate = mustUpdate
         self.mustRejoin = mustRejoin
         self.needsAnotherAdmin = needsAnotherAdmin
@@ -7402,6 +7623,8 @@ public struct FfiConverterTypeRulesView: FfiConverterRustBuffer {
                 quiet: FfiConverterBool.read(from: &buf), 
                 quietCalls: FfiConverterBool.read(from: &buf), 
                 disappearAfterS: FfiConverterUInt32.read(from: &buf), 
+                description: FfiConverterString.read(from: &buf), 
+                descriptionBlocks: FfiConverterSequenceTypeTextBlock.read(from: &buf), 
                 mustUpdate: FfiConverterSequenceTypeMustUpdate.read(from: &buf), 
                 mustRejoin: FfiConverterSequenceString.read(from: &buf), 
                 needsAnotherAdmin: FfiConverterBool.read(from: &buf)
@@ -7426,6 +7649,8 @@ public struct FfiConverterTypeRulesView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.quiet, into: &buf)
         FfiConverterBool.write(value.quietCalls, into: &buf)
         FfiConverterUInt32.write(value.disappearAfterS, into: &buf)
+        FfiConverterString.write(value.description, into: &buf)
+        FfiConverterSequenceTypeTextBlock.write(value.descriptionBlocks, into: &buf)
         FfiConverterSequenceTypeMustUpdate.write(value.mustUpdate, into: &buf)
         FfiConverterSequenceString.write(value.mustRejoin, into: &buf)
         FfiConverterBool.write(value.needsAnotherAdmin, into: &buf)
@@ -10248,7 +10473,7 @@ public enum Permission: Equatable, Hashable {
      */
     case add
     /**
-     * Changing its name, colour and picture.
+     * Changing its name, colour, picture, pins and description.
      */
     case edit
     /**
@@ -11053,6 +11278,30 @@ fileprivate struct FfiConverterOptionTypeLinkPreview: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMessageView: FfiConverterRustBuffer {
+    typealias SwiftType = MessageView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMessageView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMessageView.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNewPreview: FfiConverterRustBuffer {
     typealias SwiftType = NewPreview?
 
@@ -11717,6 +11966,31 @@ fileprivate struct FfiConverterSequenceTypePersonProfile: FfiConverterRustBuffer
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePinnedMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [PinnedMessage]
+
+    public static func write(_ value: [PinnedMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePinnedMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PinnedMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PinnedMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePinnedMessage.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypePollOption: FfiConverterRustBuffer {
     typealias SwiftType = [PollOption]
 
@@ -12037,6 +12311,16 @@ public func maxConnectors() -> UInt32  {
 })
 }
 /**
+ * The longest a group's description can be, in characters.
+ */
+public func maxDescription() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_max_description(uniffiCallStatus
+    )
+})
+}
+/**
  * How many keywords someone can have.
  */
 public func maxKeywords() -> UInt32  {
@@ -12050,6 +12334,16 @@ public func maxPinned() -> UInt32  {
     return try!  FfiConverterUInt32.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_func_max_pinned(uniffiCallStatus
+    )
+})
+}
+/**
+ * Most messages pinned in a chat.
+ */
+public func maxPinnedMessages() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_max_pinned_messages(uniffiCallStatus
     )
 })
 }
@@ -12175,10 +12469,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_func_max_connectors() != 30349) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_func_max_description() != 9315) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_func_max_keywords() != 44829) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_max_pinned() != 17694) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_max_pinned_messages() != 26508) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_max_preview_picture() != 44494) {
@@ -12403,6 +12703,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_pending_recovery_key() != 39315) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_pin_message() != 1393) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages() != 37880) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture() != 35285) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12529,6 +12835,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_connector() != 13900) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_description() != 29381) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_draft() != 57028) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12626,6 +12935,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() != 37456) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_unpin_message() != 13149) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_unsave_message() != 2597) {

@@ -31,8 +31,8 @@ If your account isn't on `qchat.qwantarc.com`, add `--server https://…` at the
 
 | It can | It can't |
 |---|---|
-| list the chats you picked, who's in them, and what those say about themselves (name, title, status) | see any other chat, a locked one, or vanish messages |
-| read and search them, with their threads and reactions | open photos and files: it sees their names |
+| list the chats you picked, what they're about, who's in them, and what those say about themselves (name, title, status) | see any other chat, a locked one, or vanish messages |
+| read and search them, with their threads, reactions and what's pinned | open photos and files: it sees their names |
 | if you let it: send messages, reply in threads, react | edit or delete, call, or add and remove people |
 | | see what you've read, or mark anything as read |
 
@@ -52,7 +52,7 @@ On the computer, `messenger mcp status` says what it's connected to, and `messen
 
 ## What goes where
 
-- **On your computer:** a copy of the chats you picked, encrypted, with its key in the Mac's Keychain (elsewhere in a file only you can read). What's deleted or disappears in a chat goes from it too.
+- **On your computer:** a copy of the chats you picked, encrypted, with its key in the Mac's Keychain (elsewhere in a file only you can read). What's deleted or disappears in a chat goes from it too. If you kept the messages from before to yourself, it still has the first words of those that are pinned, as everyone who's added to a chat does, but Claude isn't told of them.
 - **To Anthropic, which makes Claude:** what Claude reads, like anything else in your conversations with it. Anthropic keeps it on [its own terms](https://www.anthropic.com/legal/privacy), so deleting a message in Messenger, or a chat's timer, doesn't take it back.
 - **To Messenger's server:** nothing it can read. It isn't told that Claude is there.
 - **To the others in your chats:** what Claude writes, marked "with Claude". Messenger doesn't tell them that Claude can read along. If they might mind, ask them.
