@@ -128,7 +128,18 @@ final class CallMediaSession {
         observer.session = self
         room.add(delegate: observer)
         AudioManager.shared.capturePostProcessingDelegate = gate
-        setSpeaker(false)
+        #if os(iOS)
+        // `Calls` lets go of the phone's sound: after the call's last note.
+        AudioManager.shared.audioSession.isAutomaticDeactivationEnabled = false
+        #endif
+    }
+
+    /// The first call would otherwise wait for LiveKit to get ready.
+    static func warmUp() {
+        Task.detached(priority: .utility) {
+            LiveKitSDK.prepare()
+            AudioManager.prepare()
+        }
     }
 
     /// What the core says about the call now.
@@ -184,15 +195,20 @@ final class CallMediaSession {
         #endif
     }
 
-    func close() {
-        guard !closed else { return }
+    /// Silent at once. What's returned is done when the room is left.
+    @discardableResult
+    func close() -> Task<Void, Never>? {
+        guard !closed else { return nil }
         closed = true
         gate.set(open: false)
+        for participant in room.remoteParticipants.values {
+            participant.audioTracks.forEach { ($0.track as? RemoteAudioTrack)?.volume = 0 }
+        }
         [switchTask, troubleTask, arrivalTask, encryptionTask].forEach { $0?.cancel() }
         let (room, gate, camera, cameraTask, lastChange) = (room, gate, camera, cameraTask, lastChange)
         camera?.set(open: false)
         self.camera = nil
-        Task {
+        return Task {
             // The light goes out first.
             await camera?.close()
             await cameraTask?.value

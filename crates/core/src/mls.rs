@@ -71,10 +71,22 @@ pub fn create_group(
     device: Option<&keys::DeviceCert>,
     meta: &GroupMeta,
 ) -> Result<MlsGroup> {
+    create_group_as(&keys::random_bytes::<16>()?, provider, signer, account_id, username, device, meta)
+}
+
+/// The same, under an id made before (16 random bytes too).
+pub fn create_group_as(
+    id: &[u8],
+    provider: &Provider<'_>,
+    signer: &SignatureKeyPair,
+    account_id: &[u8],
+    username: &str,
+    device: Option<&keys::DeviceCert>,
+    meta: &GroupMeta,
+) -> Result<MlsGroup> {
     let extensions = group_extensions(&Details::default().with(&GroupMeta::default(), meta), None)?;
-    let group_id = GroupId::from_slice(&keys::random_bytes::<16>()?);
     MlsGroup::builder()
-        .with_group_id(group_id)
+        .with_group_id(GroupId::from_slice(id))
         .ciphersuite(CIPHERSUITE)
         .with_wire_format_policy(PURE_CIPHERTEXT_WIRE_FORMAT_POLICY)
         .use_ratchet_tree_extension(true)

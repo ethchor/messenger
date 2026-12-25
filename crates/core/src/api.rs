@@ -1,8 +1,10 @@
 //! Blocking HTTP client for the mailbox server.
 
-use std::time::Duration;
-
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{PoisonError, RwLock},
+    time::Duration,
+};
 
 use messenger_protocol::{
     api::{
@@ -21,6 +23,10 @@ use crate::{Error, Result};
 
 /// Largest response body accepted (a full fetch page plus base64 overhead).
 const MAX_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
+const FETCH: &str = "/v1/fetch";
+/// Long enough for a long-poll (the server holds it up to 30 s) plus slow
+/// networks.
+const LONG_POLL: Duration = Duration::from_secs(75);
 
 pub enum PostResult {
     Accepted(u64),
@@ -39,31 +45,37 @@ pub struct RequestSigner<'a> {
 }
 
 pub struct Api {
-    agent: ureq::Agent,
+    /// Replaced when the device changes networks.
+    agent: RwLock<ureq::Agent>,
     /// For files: the same, but with time for big uploads and downloads.
     files: ureq::Agent,
     base: String,
 }
 
+fn new_agent() -> ureq::Agent {
+    // Timeouts per step rather than one for the whole call: with a timeout
+    // covering name lookup, ureq does every lookup on a thread of its own,
+    // which the apps' higher-priority threads then wait on (Xcode flags it as
+    // a hang risk). The system resolver has its own timeouts.
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_connect(Some(Duration::from_secs(15)))
+        .timeout_send_request(Some(Duration::from_secs(30)))
+        .timeout_send_body(Some(Duration::from_secs(30)))
+        .timeout_recv_body(Some(Duration::from_secs(60)))
+        // People do things more than 15 s apart (ureq's own limit), and
+        // connecting anew takes about as long as the request itself.
+        .max_idle_age(Duration::from_secs(60))
+        // A sync, a message and what a call needs, all at once.
+        .max_idle_connections_per_host(6)
+        .proxy(None)
+        .user_agent(concat!("messenger-core/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into()
+}
+
 impl Api {
     pub fn new(base_url: &str) -> Self {
-        // Timeouts per step rather than one for the whole call: with a
-        // timeout covering name lookup, ureq does every lookup on a thread
-        // of its own, which the apps' higher-priority threads then wait on
-        // (Xcode flags it as a hang risk). The system resolver has its own
-        // timeouts.
-        let config = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .timeout_send_request(Some(Duration::from_secs(30)))
-            .timeout_send_body(Some(Duration::from_secs(30)))
-            // Long enough for a long-poll (the server holds it up to 30 s)
-            // plus slow networks.
-            .timeout_recv_response(Some(Duration::from_secs(75)))
-            .timeout_recv_body(Some(Duration::from_secs(60)))
-            .proxy(None)
-            .user_agent(concat!("messenger-core/", env!("CARGO_PKG_VERSION")))
-            .build();
         let files = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(15)))
@@ -74,7 +86,18 @@ impl Api {
             .proxy(None)
             .user_agent(concat!("messenger-core/", env!("CARGO_PKG_VERSION")))
             .build();
-        Self { agent: config.into(), files: files.into(), base: base_url.trim_end_matches('/').to_string() }
+        let base = base_url.trim_end_matches('/').to_string();
+        Self { agent: RwLock::new(new_agent()), files: files.into(), base }
+    }
+
+    /// Starts over with new connections. Those kept open were over the
+    /// network the device was on before, and would only time out.
+    pub fn forget_connections(&self) {
+        *self.agent.write().unwrap_or_else(PoisonError::into_inner) = new_agent();
+    }
+
+    fn agent(&self) -> ureq::Agent {
+        self.agent.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     pub fn base_url(&self) -> &str {
@@ -90,30 +113,35 @@ impl Api {
         headers: &[(&str, String)],
     ) -> Result<(u16, Vec<u8>)> {
         let url = format!("{}{}", self.base, path);
+        // Nothing else is worth waiting that long for: it's sooner sent again.
+        let patience = Some(if path == FETCH { LONG_POLL } else { Duration::from_secs(30) });
+        let agent = self.agent();
         let result = match method {
             "GET" => {
-                let mut req = self.agent.get(&url);
+                let mut req = agent.get(&url).config().timeout_recv_response(patience).build();
                 for (k, v) in headers {
                     req = req.header(*k, v);
                 }
                 req.call()
             }
             "DELETE" => {
-                let mut req = self.agent.delete(&url);
+                let mut req = agent.delete(&url).config().timeout_recv_response(patience).build();
                 for (k, v) in headers {
                     req = req.header(*k, v);
                 }
                 req.call()
             }
             "PUT" => {
-                let mut req = self.agent.put(&url).header("content-type", "application/json");
+                let mut req = agent.put(&url).config().timeout_recv_response(patience).build();
+                req = req.header("content-type", "application/json");
                 for (k, v) in headers {
                     req = req.header(*k, v);
                 }
                 req.send(body.unwrap_or_default())
             }
             _ => {
-                let mut req = self.agent.post(&url).header("content-type", "application/json");
+                let mut req = agent.post(&url).config().timeout_recv_response(patience).build();
+                req = req.header("content-type", "application/json");
                 for (k, v) in headers {
                     req = req.header(*k, v);
                 }
@@ -319,7 +347,7 @@ impl Api {
     }
 
     pub fn fetch(&self, req: &FetchRequest) -> Result<FetchResponse> {
-        self.json("POST", "/v1/fetch", Some(req))
+        self.json("POST", FETCH, Some(req))
     }
 
     /// Opens a room for a call.
@@ -371,7 +399,7 @@ impl Api {
             });
         }
         let mut response = self
-            .agent
+            .agent()
             .post(&format!("{}/v1/blobs/{id}/done", self.base))
             .send_empty()
             .map_err(|e| Error::Network(e.to_string()))?;

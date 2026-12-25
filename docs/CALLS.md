@@ -125,7 +125,7 @@ A call isn't one or the other for good:
 
 Written, in `crates/core/src/calls.rs`, with its tests in `crates/core/tests/calls.rs`.
 
-- **What apps call:** `start_call(chat, video)`, `answer_call`, `decline_call`, `join_call`, `end_call`, `can_call` and `call_check`; `set_calls_enabled(true)` at every start, without which calls are ignored; and `end_interrupted_calls` at start, for a call the app was in when it crashed.
+- **What apps call:** `begin_call(chat, video)`, which only touches this device, so the page is up and the calling sound to hear at once, and then `place_call(id)`, which takes it through the network (`start_call` is both); `answer_call`, `decline_call`, `join_call`, `end_call`, `can_call` and `call_check`; `set_calls_enabled(true)` at every start, without which calls are ignored; and `end_interrupted_calls` at start, for a call the app was in when it crashed.
 - **What apps tell it:** `set_call_person_present`, when LiveKit reports someone's device gone or back (30 s away takes it out); `set_call_sending`, when we're muted or our camera goes on or off; and `call_room_lost`, when LiveKit gives up reconnecting. The core then gets a new token for the same room, or if it has closed, the lowest member moves the call to a new one.
 - **What apps read:** the report from `sync()` lists the calls that changed (`calls_changed`), and `call(id)` says everything about one: its state (calling, ringing, joining, active, elsewhere, open, ended and why) and its `media`: the room's address and token, this device's identity, the key index, and each person's identity and key, whether they're muted, and whether their camera is on. The core fetches the token itself, so the server's API stays in Rust. The app installs new keys at once and starts sending with its own a second later; the core doesn't time that.
 - **The clock:** a call needs things done at certain times (giving up after 45 s, new keys every 10 minutes), so during a call `sync()` returns early when one is due. The app keeps calling it, as it does anyway.
@@ -206,6 +206,16 @@ Tokens are JWTs signed with HMAC-SHA256, which the server makes with the crates 
 - The SDK's `setKey` takes only a string, so the app installs the raw key bytes through the SDK's native key provider, byte for byte the same as on Apple devices.
 
 **CLI:** can place, answer and end calls without media, as the core's end-to-end tests do. LiveKit's Rust SDK has no 256-bit key option yet, so media in the CLI waits for that.
+
+### What there is to hear
+
+The apps make these themselves (`Ringer.swift`, `Ringer.kt`), the same on both.
+
+- **While it rings at the others':** what a phone line sounds like in Europe and India, 425 Hz for 1.2 s of every 4, with overtones, which a phone's small speaker carries better. It comes from the loudspeaker, or from the earpiece while something is right at the screen, and is heard on a phone that's on silent, as with any call. It begins with the page and stops when someone answers; in a group, when the first one joins, or after 45 s.
+- **When a call is over:** two falling notes, where the call was, or out loud when the phone isn't at an ear. None for one that only rang here.
+- **When a message goes:** a short soft pop. Not on silent, and not during a call.
+
+On an iPhone, LiveKit doesn't give the phone's sound back when a call ends (`isAutomaticDeactivationEnabled`): `Ringer` does, after the last note.
 
 ### Quality and battery
 

@@ -242,6 +242,14 @@ OpenMLS writes group state through a storage provider. The core builds that prov
 
 A client killed between any two steps resumes from disk. `cargo test` covers this in process, and `scripts/kill-test.sh` covers it with real processes exiting abruptly.
 
+## Shown first, sent right after
+
+One trip to the server takes from a third of a second to a whole one, and what people do has to show at once. So the apps tell the core that they send by themselves (`leave_sending(true)`). Whatever only has to be queued, such as a message, a reaction, vanish mode or something done to a call, then comes back as soon as it's saved here. The app shows it and calls `send_queued()`, one round at a time, again after a while if it fails; what still didn't go goes with the next sync, also after a restart. `catch_up()` sends and fetches, for what others may have done meanwhile. What needs the server's answer first (a new chat, new members, a group's name) still waits for it. The CLI and the connector don't ask for this, and every call returns once it's sent.
+
+Whatever runs without the screens and then stops, such as a job after a push, has to call `send_queued()` itself before it ends.
+
+When the phone changes networks, whatever was open over the last one only times out. The apps notice, call `network_changed()`, which makes the core start over with new connections, and begin a new round of syncing and sending beside the one that hangs. A round that does come back late is still shown: what it brought, no other says again.
+
 ## Location sharing
 
 - A position is an MLS application message in the chat it's shared with: latitude, longitude, accuracy, time of the fix, and optionally speed, direction and battery. The server relays it like any message and learns nothing about where anyone is.

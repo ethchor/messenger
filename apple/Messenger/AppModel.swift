@@ -20,6 +20,7 @@ final class AppModel {
     /// The simulator and the Mac app reach a server running on this Mac here.
     static let defaultServerURL = "https://qchat.qwantarc.com"
     private static let serverURLKey = "serverURL"
+    private static let takesCallsKey = "serverTakesCalls"
 
     var phase: Phase = .starting
     var account: AccountInfo?
@@ -90,6 +91,16 @@ final class AppModel {
     /// Files waiting for one of the few fetches that run at once.
     @ObservationIgnored private var fetchQueue: [AttachmentRef] = []
     @ObservationIgnored private var fetchesRunning = 0
+    /// What people do goes out one round at a time; asking during one asks
+    /// for another.
+    @ObservationIgnored private var sending = false
+    @ObservationIgnored private var sendAgain = false
+    @ObservationIgnored private var sendingPause: Task<Void, Never>?
+    /// Goes up with every new network: a round from before may hang.
+    @ObservationIgnored private var sendingOver = 0
+    @ObservationIgnored private var network: NetworkWatch?
+    @ObservationIgnored private let readChats = Rereading()
+    @ObservationIgnored private var readMessages: [String: Rereading] = [:]
     /// Uploads go one round at a time; asking during one asks for another.
     @ObservationIgnored private var uploading = false
     @ObservationIgnored private var uploadAgain = false
@@ -107,6 +118,8 @@ final class AppModel {
         notifications.onPush = { [weak self] in Task { await self?.syncNow() } }
         notifications.onCall = { [weak self] id, answer in Task { await self?.calls.respond(to: id, answer: answer) } }
         calls.onError = { [weak self] message in self?.errorMessage = message }
+        calls.nameOfChat = { [weak self] id in self?.conversations.first { $0.id == id }?.title }
+        network = NetworkWatch { [weak self] isOnline in self?.networkChanged(isOnline) }
         notifications.onToken = { [weak self] token in self?.sendPushToken(token) }
         // iOS can launch the app in the background for a location update,
         // without any window: start here rather than from a view.
@@ -144,7 +157,12 @@ final class AppModel {
         // The database is encrypted with a key that never leaves the Keychain.
         let key = try DatabaseKey.load()
         client = nil
-        client = try await core.run { try MessengerClient(dataDir: directory, serverUrl: serverURL, dbKey: key) }
+        client = try await core.run {
+            let client = try MessengerClient(dataDir: directory, serverUrl: serverURL, dbKey: key)
+            // The screen shows what was done at once; `sendNow` sends it.
+            client.leaveSending(on: true)
+            return client
+        }
         openedURL = serverURL
     }
 
@@ -172,6 +190,8 @@ final class AppModel {
 
     private func enterApp() {
         phase = .ready
+        // As the server said last time: the call buttons don't wait for it.
+        calls.offered = UserDefaults.standard.bool(forKey: Self.takesCallsKey)
         Task {
             await refreshConversations()
             if let open = pendingOpen {
@@ -207,6 +227,7 @@ final class AppModel {
         guard server == nil, let client, let info = try? await core.run({ try client.serverInfo() }) else { return }
         server = info
         calls.offered = info.calls
+        UserDefaults.standard.set(info.calls, forKey: Self.takesCallsKey)
     }
 
     /// It has terms and a privacy policy, as pages of its own.
@@ -559,26 +580,32 @@ final class AppModel {
     private func startSyncLoop() {
         guard syncTask == nil, let client else { return }
         syncTask = Task { [weak self] in
-            var delay: UInt64 = 1
+            var failures = 0
             await self?.calls.prepare(client)
             while !Task.isCancelled {
                 guard let core = self?.core else { return }
+                // After trouble one that doesn't wait: it says we're back.
+                let wait: UInt32 = failures == 0 && self?.isOnline == true ? 25_000 : 0
                 do {
-                    let report = try await core.poll { try client.sync(waitMs: 25_000) }
-                    guard let self, !Task.isCancelled else { return }
+                    let report = try await core.poll { try client.sync(waitMs: wait) }
+                    // Also when another round took over meanwhile: what this
+                    // one brought, such as a call, no other says again.
+                    guard let self else { return }
                     self.isOnline = true
-                    delay = 1
+                    failures = 0
                     await self.apply(report)
                     await self.askServer()
                 } catch {
                     guard let self, !Task.isCancelled else { return }
-                    if error.isNetworkError {
-                        self.isOnline = false
-                    } else {
+                    if !error.isNetworkError {
                         self.errorMessage = error.userMessage
+                    } else if failures > 0 {
+                        // The first may only be a connection that went stale
+                        // while the phone slept.
+                        self.isOnline = false
                     }
-                    try? await Task.sleep(nanoseconds: delay * 1_000_000_000)
-                    delay = min(delay * 2, 30)
+                    try? await Task.sleep(for: .seconds(failures == 0 ? 0.3 : Double(min(1 << failures, 30))))
+                    failures += 1
                 }
             }
         }
@@ -587,6 +614,64 @@ final class AppModel {
     private func stopSyncLoop() {
         syncTask?.cancel()
         syncTask = nil
+    }
+
+    /// The connection went, came back or is another one. What's still open
+    /// over the last one would only time out, and what waits can go now.
+    private func networkChanged(_ isOnline: Bool) {
+        guard phase == .ready, let client else { return }
+        client.networkChanged()
+        sendingOver += 1
+        sending = false
+        guard isOnline else {
+            self.isOnline = false
+            return
+        }
+        stopSyncLoop()
+        startSyncLoop()
+        sendNow()
+    }
+
+    /// Sends what was just done here. The core keeps it and comes back at
+    /// once, so the screen shows it already. Offline, this tries again for a
+    /// while; after that it goes with the next sync that gets through.
+    func sendNow() {
+        guard let client else { return }
+        sendAgain = true
+        sendingPause?.cancel()
+        guard !sending else { return }
+        sending = true
+        let over = sendingOver
+        Task {
+            #if os(iOS)
+            // Long enough, usually, to finish if the app is sent away meanwhile.
+            let background = BackgroundTime("Sending")
+            defer { background.end() }
+            #endif
+            var failures = 0
+            while sendAgain, over == sendingOver {
+                sendAgain = false
+                do {
+                    if try await core.run({ try client.sendQueued() }) { await showSent() }
+                    failures = 0
+                } catch {
+                    // Anything else, the sync runs into as well, and says so.
+                    guard error.isNetworkError, failures < 4, over == sendingOver else { continue }
+                    let pause = Task { [failures] in _ = try? await Task.sleep(for: .seconds(1 << failures)) }
+                    sendingPause = pause
+                    await pause.value
+                    failures += 1
+                    sendAgain = true
+                }
+            }
+            if over == sendingOver { sending = false }
+        }
+    }
+
+    /// Messages that were on their way have arrived.
+    private func showSent() async {
+        if let id = selectedConversationId { await reload(id) }
+        await refreshConversations()
     }
 
     /// One round now, without waiting (pull to refresh, back from background).
@@ -636,9 +721,14 @@ final class AppModel {
     }
 
     func refreshConversations() async {
+        await readChats { [weak self] in await self?.rereadConversations() }
+    }
+
+    private func rereadConversations() async {
         guard let client else { return }
         if let list = try? await core.run({ try client.conversations() }) {
-            conversations = list
+            // Setting it draws everything again that shows a chat.
+            if list != conversations { conversations = list }
             notifications.setBadge(Self.badge(list))
             fetchGroupPhotos()
             // A chat open on screen that was merged into another with the same
@@ -652,10 +742,16 @@ final class AppModel {
     }
 
     func loadMessages(_ conversationId: String) async {
+        let read = readMessages[conversationId] ?? Rereading()
+        readMessages[conversationId] = read
+        await read { [weak self] in await self?.rereadMessages(conversationId) }
+    }
+
+    private func rereadMessages(_ conversationId: String) async {
         guard let client else { return }
         do {
             let list = try await core.run { try client.messages(conversationId: conversationId, limit: 500) }
-            messages[conversationId] = list
+            if list != messages[conversationId] { messages[conversationId] = list }
             fetchAutomatically(list, in: conversationId)
         } catch {
             errorMessage = error.userMessage
@@ -663,12 +759,18 @@ final class AppModel {
     }
 
     func loadThread(_ ref: ThreadRef) async {
+        let read = readMessages[ref.rootId] ?? Rereading()
+        readMessages[ref.rootId] = read
+        await read { [weak self] in await self?.rereadThread(ref) }
+    }
+
+    private func rereadThread(_ ref: ThreadRef) async {
         guard let client else { return }
         do {
             let list = try await core.run {
                 try client.threadMessages(conversationId: ref.conversationId, messageId: ref.rootId, limit: 500)
             }
-            threads[ref.rootId] = list
+            if list != threads[ref.rootId] { threads[ref.rootId] = list }
             fetchAutomatically(list, in: ref.conversationId)
         } catch {
             errorMessage = error.userMessage
@@ -688,6 +790,7 @@ final class AppModel {
         guard isVisible, let client else { return }
         let unread = messages[ref.conversationId]?.first { $0.id == ref.rootId }?.thread?.unreadCount ?? 0
         _ = try? await core.run { try client.markThreadRead(conversationId: ref.conversationId, messageId: ref.rootId) }
+        sendNow()
         if unread > 0 {
             // The "new" under the message goes, and so may the chat's count.
             await loadMessages(ref.conversationId)
@@ -722,6 +825,7 @@ final class AppModel {
         guard isVisible, let client else { return }
         notifications.clear(conversationId: conversationId)
         _ = try? await core.run { try client.markRead(conversationId: conversationId) }
+        sendNow()
         // What's left to read: replies in threads that aren't open.
         await refreshConversations()
     }
@@ -958,9 +1062,16 @@ final class AppModel {
 
     func send(_ text: String, to conversationId: String, replyTo: String?, preview: NewPreview? = nil) async {
         let how = SendOptions(replyTo: replyTo)
-        await perform { _ = try $0.sendText(conversationId: conversationId, text: text, options: how, preview: preview) }
+        let sent = await perform { _ = try $0.sendText(conversationId: conversationId, text: text, options: how, preview: preview) }
         await loadMessages(conversationId)
+        if sent { soundSent() }
+        sendNow()
         await refreshConversations()
+    }
+
+    /// Not over a call, where the others would hear it too.
+    private func soundSent() {
+        if calls.ongoing == nil { SentSound.play() }
     }
 
     /// Whom a message in a group can mention, for picking after "@". In a
@@ -983,8 +1094,10 @@ final class AppModel {
     /// Replies in a thread; the reply shows there, not in the chat.
     func replyInThread(_ text: String, to ref: ThreadRef, preview: NewPreview? = nil) async {
         let how = SendOptions(replyTo: ref.rootId, inThread: true)
-        await perform { _ = try $0.sendText(conversationId: ref.conversationId, text: text, options: how, preview: preview) }
+        let sent = await perform { _ = try $0.sendText(conversationId: ref.conversationId, text: text, options: how, preview: preview) }
         await loadThread(ref)
+        if sent { soundSent() }
+        sendNow()
         await loadMessages(ref.conversationId)
         await refreshConversations()
     }
@@ -992,23 +1105,29 @@ final class AppModel {
     func react(to message: MessageView, in conversationId: String, emoji: String?) async {
         let messageId = message.id
         await perform { try $0.react(conversationId: conversationId, messageId: messageId, emoji: emoji) }
-        await reload(conversationId)
+        await show(conversationId)
     }
 
     func edit(_ message: MessageView, in conversationId: String, text: String) async {
         let messageId = message.id
         await perform { try $0.editMessage(conversationId: conversationId, messageId: messageId, text: text) }
-        await reload(conversationId)
+        await show(conversationId)
     }
 
     func delete(_ message: MessageView, in conversationId: String) async {
         let messageId = message.id
         await perform { try $0.deleteMessage(conversationId: conversationId, messageId: messageId) }
-        await reload(conversationId)
+        await show(conversationId)
         await refreshConversations()
     }
 
-    /// After a change to a message: the chat, and the thread open over it.
+    /// After something was done to a message: the chat shows it, then it goes.
+    private func show(_ conversationId: String) async {
+        await reload(conversationId)
+        sendNow()
+    }
+
+    /// The chat, and the thread open over it.
     private func reload(_ conversationId: String) async {
         await loadMessages(conversationId)
         if let ref = openThread, ref.conversationId == conversationId {
@@ -1039,8 +1158,11 @@ final class AppModel {
         }
         AppFiles.remove(attachments)
         await reload(conversationId)
+        if sent {
+            soundSent()
+            sendPendingMedia()
+        }
         await refreshConversations()
-        if sent { sendPendingMedia() }
     }
 
     /// Uploads files waiting to go and sends their messages. Network errors
@@ -1174,6 +1296,7 @@ final class AppModel {
     func startDirectChat(with username: String) async throws {
         let client = try requireClient()
         let id = try await core.run { try client.startDirectChat(username: username) }
+        sendNow()
         await refreshConversations()
         selectedConversationId = id
     }
@@ -1183,6 +1306,7 @@ final class AppModel {
     func startOver(_ conversationId: String) async throws {
         let client = try requireClient()
         let id = try await core.run { try client.startOver(conversationId: conversationId) }
+        sendNow()
         await refreshConversations()
         selectedConversationId = id
     }
@@ -1193,6 +1317,7 @@ final class AppModel {
         let id = try await core.run {
             try client.createGroup(title: title, usernames: usernames, colour: colour, picture: picture)
         }
+        sendNow()
         await refreshConversations()
         selectedConversationId = id
     }
@@ -1222,6 +1347,8 @@ final class AppModel {
     func forward(_ messageId: String, from conversationId: String, to chats: [String]) async throws {
         let client = try requireClient()
         _ = try await core.run { try client.forwardMessage(conversationId: conversationId, messageId: messageId, to: chats) }
+        soundSent()
+        sendNow()
         await refreshConversations()
         for chat in chats { await loadMessages(chat) }
     }
@@ -1278,6 +1405,7 @@ final class AppModel {
     func leave(_ conversationId: String) async throws {
         let client = try requireClient()
         try await core.run { try client.leaveConversation(conversationId: conversationId) }
+        sendNow()
         await refreshConversations()
         await loadMessages(conversationId)
     }
@@ -1304,6 +1432,7 @@ final class AppModel {
         let client = try requireClient()
         let untilMs = until.map { Int64($0.timeIntervalSince1970 * 1000) }
         try await core.run { try client.startSharingLocation(conversationId: conversationId, untilMs: untilMs) }
+        sendNow()
         location.requestAccess()
         await refreshLocations()
         location.sendNow()
@@ -1312,6 +1441,7 @@ final class AppModel {
     func stopSharingLocation(in conversationId: String) async throws {
         let client = try requireClient()
         try await core.run { try client.stopSharingLocation(conversationId: conversationId) }
+        sendNow()
         await refreshLocations()
     }
 
@@ -1372,6 +1502,7 @@ extension AppModel {
             ok = false
         }
         await refreshConversations()
+        sendNow()
         return ok
     }
 
@@ -1458,6 +1589,7 @@ extension AppModel {
         do {
             let client = try requireClient()
             try await core.run { try action(client) }
+            sendNow()
             return nil
         } catch {
             return error.userMessage
@@ -1500,6 +1632,7 @@ extension AppModel {
             )
             if block { try client.setBlocked(username: target.username, blocked: true) }
         }
+        sendNow()
         await refreshConversations()
         showToast("Reported to @\(reportsTo ?? "")")
     }
@@ -1529,6 +1662,7 @@ extension AppModel {
         }
         await refreshConversations()
         await loadMessages(id)
+        sendNow()
     }
 
     /// The chat left the screen: seen vanish-mode messages go.
@@ -1544,5 +1678,6 @@ extension AppModel {
         guard let client else { return }
         _ = try? await core.run { try client.reportScreenshot(conversationId: id) }
         await loadMessages(id)
+        sendNow()
     }
 }

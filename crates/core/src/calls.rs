@@ -35,7 +35,9 @@ use tls_codec::Serialize as _;
 
 use crate::{
     api::RequestSigner,
-    client::{active_conversation, leaving, meta_key, parse_id, queue_content, queue_leave, Client, Ctx, Invitee, Op},
+    client::{
+        active_conversation, leaving, meta_key, parse_id, queue_content, queue_leave, twice, Client, Ctx, Invitee, Op,
+    },
     engine::{savepoint, system_message},
     error::mls,
     keys,
@@ -265,6 +267,14 @@ struct CallRow {
     camera: bool,
 }
 
+impl CallRow {
+    /// It has a room, so others may know of it. One that was only begun (see
+    /// [`Client::begin_call`]) is still ours alone.
+    fn placed(&self) -> bool {
+        !self.room.is_empty()
+    }
+}
+
 const COLUMNS: &str = "id, conversation_id, is_group, video, started_by, ours, state, silent, answered, end_reason, \
      room, ticket, url, token, identity, created_at, since, answered_at, epoch_at, asked_at, room_lost_at, retry_at, \
      muted, camera";
@@ -351,6 +361,11 @@ fn going(conn: &Connection) -> Result<Vec<CallRow>> {
         conn.prepare_cached(&format!("SELECT {COLUMNS} FROM calls WHERE state != 7 ORDER BY created_at, id"))?;
     let rows = stmt.query_map([], call_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A call of ours that nobody else has heard of yet, if it's still wanted.
+fn still_begun(conn: &Connection, id: &[u8]) -> Result<Option<CallRow>> {
+    Ok(call(conn, id)?.filter(|c| c.state == CallState::Calling && !c.placed()))
 }
 
 /// A device that said it's in a call's room.
@@ -705,17 +720,18 @@ fn apply_offer(
 
     // Another call in this chat: if the two crossed, every device keeps the
     // one with the smaller id. Otherwise whoever started this one found the
-    // other over, unless we're in it.
+    // other over, unless we're in it. One we only began gives way: nobody
+    // else has heard of it.
     let (mut calling, mut joined) = (false, false);
     for mut other in going(ctx.conn)?.into_iter().filter(|c| c.conversation_id == conv.id) {
         let crossed = !other.answered && (other.created_at - new.created_at).abs() < CROSSED_WITHIN;
         let in_it = group && other.state == CallState::Active;
-        if (crossed && other.id < new.id) || (in_it && !crossed) {
+        if other.placed() && ((crossed && other.id < new.id) || (in_it && !crossed)) {
             finish(ctx, &mut new, EndReason::Replaced)?;
             return Ok(false);
         }
         calling |= other.state == CallState::Calling;
-        joined |= group && matches!(other.state, CallState::Active | CallState::Joining);
+        joined |= group && matches!(other.state, CallState::Calling | CallState::Active | CallState::Joining);
         let reason = if crossed { EndReason::Replaced } else { EndReason::HungUp };
         finish(ctx, &mut other, reason)?;
     }
@@ -1105,6 +1121,9 @@ fn finish(ctx: &Ctx<'_>, call: &mut CallRow, reason: EndReason) -> Result<bool> 
     call.end_reason = Some(reason);
     call.ticket = Vec::new();
     enter(ctx, call, CallState::Ended)?;
+    if !call.placed() {
+        return Ok(false);
+    }
     let kind = if call.video { "Video call" } else { "Call" };
     let lasted = |from: i64| {
         let minutes = (ctx.now - from).max(0) / 60_000;
@@ -1197,7 +1216,7 @@ fn tend(ctx: &Ctx<'_>) -> Result<Vec<Ask>> {
             }
             _ => {}
         }
-        if ctx.now < call.retry_at {
+        if !call.placed() || ctx.now < call.retry_at {
             continue;
         }
         let (id, room, ticket) = (call.id.clone(), call.room.clone(), call.ticket.clone());
@@ -1218,6 +1237,9 @@ fn tend(ctx: &Ctx<'_>) -> Result<Vec<Ask>> {
 
 /// Our call rang out, or we gave up on it.
 fn give_up(ctx: &Ctx<'_>, call: &mut CallRow) -> Result<()> {
+    if !call.placed() {
+        return finish(ctx, call, EndReason::HungUp).map(|_| ());
+    }
     // An offer that never left would ring later, for nothing.
     let unsent = ctx.conn.execute(
         "DELETE FROM outbox WHERE conversation_id = ?1 AND content_id = ?2 AND state IN (?3, ?4)",
@@ -1396,7 +1418,7 @@ impl Client {
                 CallState::Active => now + TURN,
                 _ => i64::MAX,
             });
-            if call.state.busy() && call.token.is_none() {
+            if call.state.busy() && call.token.is_none() && call.placed() {
                 due = due.min(call.retry_at);
             }
             if call.state == CallState::Active {
@@ -1464,7 +1486,7 @@ impl Client {
             Ok(true)
         })?;
         if told {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }
@@ -1489,10 +1511,29 @@ impl Client {
     /// Calls the other person in a 1:1 chat, or starts a call in a group and
     /// rings everyone in it. If the chat has a call going, answers or joins
     /// that one. Returns the call's id.
+    ///
+    /// All in one go, which takes a few trips to the server. An app shows
+    /// the call before those: [`Self::begin_call`], then [`Self::place_call`].
     pub fn start_call(&self, conversation_id: &str, video: bool) -> Result<String> {
-        let chat_id = self.chat_id(conversation_id)?;
+        self.chat_id(conversation_id)?;
         // Something may have come in that we haven't seen.
         self.settle();
+        let id = self.begin(conversation_id, video, true)?;
+        self.place_call(&id)
+    }
+
+    /// The first half of starting a call: what can be done on this device,
+    /// so in no time. The call shows as `Calling`, and nobody else knows of
+    /// it until [`Self::place_call`]; ended before that, it leaves no trace.
+    /// If the chat has a call going, answers or joins that one instead.
+    /// Returns the call's id.
+    pub fn begin_call(&self, conversation_id: &str, video: bool) -> Result<String> {
+        self.begin(conversation_id, video, false)
+    }
+
+    /// With `look`, one that others are in is first seen to be still going.
+    fn begin(&self, conversation_id: &str, video: bool, look: bool) -> Result<String> {
+        let chat_id = self.chat_id(conversation_id)?;
         let (chat, existing, busy) = {
             let state = self.lock()?;
             let chat = active_conversation(&state.conn, &chat_id)?;
@@ -1509,12 +1550,13 @@ impl Client {
             match call.state {
                 CallState::Ringing if !call.is_group => self.answer_call(&id)?,
                 CallState::Ringing => self.join_call(&id)?,
+                CallState::Open if !look => self.join_call(&id)?,
                 CallState::Open | CallState::Elsewhere => {
                     // Unless it's over and nobody was left to say so.
                     self.with_tx(|ctx| set_retry(ctx.conn, &call.id, 0))?;
                     self.settle();
                     match self.call(&id)?.state {
-                        CallState::Ended => return self.place_call(&chat, video),
+                        CallState::Ended => return self.begin_new(&chat, video),
                         CallState::Elsewhere => {
                             return Err(Error::InvalidInput("you're on this call on another device".into()));
                         }
@@ -1525,23 +1567,115 @@ impl Client {
             }
             return Ok(id);
         }
-        self.place_call(&chat, video)
+        self.begin_new(&chat, video)
     }
 
-    fn place_call(&self, chat: &ConversationRow, video: bool) -> Result<String> {
+    fn begin_new(&self, chat: &ConversationRow, video: bool) -> Result<String> {
         if !self.can_call(&hex::encode(&chat.id))? {
             let who = chat.peer_username.as_deref().unwrap_or("Nobody here");
             return Err(Error::InvalidInput(format!("{who} can't take calls until their app is updated")));
         }
-        let group = chat.kind == conversation_kind::GROUP;
-        let invitees = match &chat.peer_username {
-            Some(peer) if !group => self.invitees(peer).map_err(|e| match e {
-                Error::NoKeyPackages(who) => Error::InvalidInput(cant_be_called(&who)),
-                e => e,
-            })?,
-            _ => Vec::new(),
+        self.with_tx(|ctx| {
+            // Two taps at once, or one of theirs came in this very moment.
+            if let Some(other) = going(ctx.conn)?.into_iter().find(|c| c.state.busy()) {
+                if other.conversation_id == chat.id {
+                    return Ok(hex::encode(other.id));
+                }
+                return Err(Error::InvalidInput("you're already on a call".into()));
+            }
+            let call = CallRow {
+                // Its group will go by this too.
+                id: keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec(),
+                conversation_id: chat.id.clone(),
+                is_group: chat.kind == conversation_kind::GROUP,
+                video,
+                started_by: ctx.account.username.clone(),
+                ours: true,
+                state: CallState::Calling,
+                silent: false,
+                answered: false,
+                end_reason: None,
+                room: Vec::new(),
+                ticket: Vec::new(),
+                url: None,
+                token: None,
+                identity: None,
+                created_at: ctx.now,
+                since: ctx.now,
+                answered_at: None,
+                epoch_at: ctx.now,
+                asked_at: None,
+                room_lost_at: None,
+                retry_at: 0,
+                muted: false,
+                camera: false,
+            };
+            save(ctx.conn, &call)?;
+            Ok(hex::encode(call.id))
+        })
+    }
+
+    /// The second half: puts a call through that [`Self::begin_call`] began.
+    /// Returns the id of the call we're on, which is another one if the chat
+    /// turned out to have one going. One that can't be put through is gone.
+    /// If there was nothing left to put through, this only sends and fetches
+    /// what's waiting.
+    pub fn place_call(&self, call_id: &str) -> Result<String> {
+        let id = parse_id(call_id)?;
+        let begun = still_begun(&self.lock()?.conn, &id)?;
+        if let Some(begun) = begun {
+            if let Err(e) = self.put_through(&begun) {
+                let wanted = self.with_tx(|ctx| match still_begun(ctx.conn, &id)? {
+                    Some(mut call) => finish(ctx, &mut call, EndReason::Failed).map(|_| true),
+                    None => Ok(false),
+                })?;
+                // Nobody waits for one we hung up on.
+                if wanted {
+                    return Err(e);
+                }
+            }
+            // What rings them goes out before anything else.
+            self.flush_quietly();
+        }
+        self.settle();
+        let state = self.lock()?;
+        let ours = call(&state.conn, &id)?;
+        // Theirs crossed ours, or was there before it.
+        let replaced = ours.filter(|c| c.end_reason == Some(EndReason::Replaced));
+        let kept = match replaced {
+            Some(ours) => going(&state.conn)?
+                .into_iter()
+                .find(|c| c.conversation_id == ours.conversation_id && c.state.busy())
+                .map(|c| hex::encode(&c.id)),
+            None => None,
         };
-        let room = self.open_room().map_err(|e| match e {
+        Ok(kept.unwrap_or_else(|| call_id.to_string()))
+    }
+
+    fn put_through(&self, begun: &CallRow) -> Result<()> {
+        let peer = {
+            let state = self.lock()?;
+            let chat = store::resolve_merged(&state.conn, &begun.conversation_id)?;
+            active_conversation(&state.conn, &chat)?.peer_username.filter(|_| !begun.is_group)
+        };
+        // Each of these is a trip to the server, and none needs another's
+        // answer. The last is for a call in this chat we haven't heard of.
+        let (invitees, room) = std::thread::scope(|s| {
+            let invitees = s.spawn(|| match &peer {
+                Some(peer) => twice(|| self.invitees(peer)).map_err(|e| match e {
+                    Error::NoKeyPackages(who) => Error::InvalidInput(cant_be_called(&who)),
+                    e => e,
+                }),
+                None => Ok(Vec::new()),
+            });
+            let news = s.spawn(|| self.settle());
+            let room = twice(|| self.open_room());
+            // Whatever it was, it's no reason not to call.
+            let _ = news.join();
+            (invitees.join(), room)
+        });
+        let invitees = invitees.map_err(|_| Error::Internal("looking someone up stopped".into()))??;
+        let room = room.map_err(|e| match e {
             Error::Server { code, message, .. }
                 if [
                     messenger_protocol::api::error_code::CALLS_OFF,
@@ -1554,9 +1688,12 @@ impl Client {
             }
             e => e,
         })?;
-        let id = self.with_tx(|ctx| {
-            let chat = active_conversation(ctx.conn, &chat.id)?;
-            let mut group_state = group_ops::create_group(
+        self.with_tx(|ctx| {
+            // We hung up meanwhile, or theirs came in.
+            let Some(mut call) = still_begun(ctx.conn, &begun.id)? else { return Ok(()) };
+            let chat = active_conversation(ctx.conn, &store::resolve_merged(ctx.conn, &call.conversation_id)?)?;
+            let mut group_state = group_ops::create_group_as(
+                &call.id,
                 ctx.provider,
                 ctx.signer,
                 &ctx.account.account_id,
@@ -1565,7 +1702,7 @@ impl Client {
                 &GroupMeta { kind: Kind::Call as i32, chat: chat.id.clone(), ..GroupMeta::default() },
             )?;
             let mut welcome = Vec::new();
-            if !group {
+            if !call.is_group {
                 // Only devices that are in the chat, with the account key we
                 // know: the server can't slip one of its own in.
                 let members = chat_members(ctx.provider, &chat.id)?;
@@ -1599,45 +1736,29 @@ impl Client {
                 welcome = message.tls_serialize_detached().map_err(mls)?;
             }
             keep_group(ctx, &group_state)?;
-            let id = group_state.group_id().as_slice().to_vec();
-            let call = CallRow {
-                id: id.clone(),
-                conversation_id: chat.id.clone(),
-                is_group: group,
-                video,
-                started_by: ctx.account.username.clone(),
-                ours: true,
-                state: if group { CallState::Active } else { CallState::Calling },
-                silent: false,
-                answered: false,
-                end_reason: None,
-                room: room.room.clone(),
-                ticket: room.ticket.clone(),
-                url: None,
-                token: None,
-                identity: None,
-                created_at: ctx.now,
-                since: ctx.now,
-                answered_at: group.then_some(ctx.now),
-                epoch_at: ctx.now,
-                asked_at: None,
-                room_lost_at: None,
-                retry_at: 0,
-                muted: false,
-                camera: false,
-            };
-            save(ctx.conn, &call)?;
-            if group {
-                note(ctx, &call, if video { "You started a video call" } else { "You started a call" }, 0)?;
+            // It rings from now on.
+            call.conversation_id = chat.id.clone();
+            (call.room, call.ticket) = (room.room.clone(), room.ticket.clone());
+            (call.created_at, call.epoch_at) = (ctx.now, ctx.now);
+            if call.is_group {
+                call.answered_at = Some(ctx.now);
             }
-            let offer = CallOffer { call_id: id.clone(), video, room: room.room, ticket: room.ticket, welcome };
-            let offer = Content { id: id.clone(), ..content(ctx, Body::CallOffer(offer))? };
+            let state = if call.is_group { CallState::Active } else { CallState::Calling };
+            enter(ctx, &mut call, state)?;
+            if call.is_group {
+                note(ctx, &call, if call.video { "You started a video call" } else { "You started a call" }, 0)?;
+            }
+            let offer = CallOffer {
+                call_id: call.id.clone(),
+                video: call.video,
+                room: room.room,
+                ticket: room.ticket,
+                welcome,
+            };
+            let offer = Content { id: call.id.clone(), ..content(ctx, Body::CallOffer(offer))? };
             let row = queue_content(ctx, &chat, &offer, false)?;
-            store::set_outbox_ring(ctx.conn, row)?;
-            Ok(id)
-        })?;
-        self.settle();
-        Ok(hex::encode(id))
+            store::set_outbox_ring(ctx.conn, row)
+        })
     }
 
     /// Runs `act` on a call that isn't over, then sends what that queued.
@@ -1649,7 +1770,7 @@ impl Client {
                 .ok_or_else(|| Error::InvalidInput("that call is over".into()))?;
             act(ctx, &mut call)
         })?;
-        self.settle();
+        self.settle_unless_left();
         Ok(())
     }
 
