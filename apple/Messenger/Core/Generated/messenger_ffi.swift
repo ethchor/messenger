@@ -5467,17 +5467,29 @@ public struct MemberView: Equatable, Hashable {
      * They lead the group (`chat_rules`).
      */
     public var isAdmin: Bool
+    /**
+     * Their devices here have other keys than in our 1:1 chat with them: one
+     * of the two is from before they used their recovery key. Adding them
+     * again brings in the devices they have now, and takes any others out.
+     */
+    public var otherKeys: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(username: String, accountId: String, isMe: Bool, 
         /**
          * They lead the group (`chat_rules`).
-         */isAdmin: Bool) {
+         */isAdmin: Bool, 
+        /**
+         * Their devices here have other keys than in our 1:1 chat with them: one
+         * of the two is from before they used their recovery key. Adding them
+         * again brings in the devices they have now, and takes any others out.
+         */otherKeys: Bool) {
         self.username = username
         self.accountId = accountId
         self.isMe = isMe
         self.isAdmin = isAdmin
+        self.otherKeys = otherKeys
     }
 
     
@@ -5499,7 +5511,8 @@ public struct FfiConverterTypeMemberView: FfiConverterRustBuffer {
                 username: FfiConverterString.read(from: &buf), 
                 accountId: FfiConverterString.read(from: &buf), 
                 isMe: FfiConverterBool.read(from: &buf), 
-                isAdmin: FfiConverterBool.read(from: &buf)
+                isAdmin: FfiConverterBool.read(from: &buf), 
+                otherKeys: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5508,6 +5521,7 @@ public struct FfiConverterTypeMemberView: FfiConverterRustBuffer {
         FfiConverterString.write(value.accountId, into: &buf)
         FfiConverterBool.write(value.isMe, into: &buf)
         FfiConverterBool.write(value.isAdmin, into: &buf)
+        FfiConverterBool.write(value.otherKeys, into: &buf)
     }
 }
 

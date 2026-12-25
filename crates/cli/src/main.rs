@@ -1029,7 +1029,11 @@ fn main() -> Result<()> {
         Command::Members { conversation } => {
             let id = resolve(&client, &conversation)?;
             for m in client.members(&id)? {
-                let about = [(m.is_me, " (you)"), (m.is_admin, " · admin")];
+                let about = [
+                    (m.is_me, " (you)"),
+                    (m.is_admin, " · admin"),
+                    (m.other_keys, " · other keys here than in your chat with them"),
+                ];
                 let about: String = about.iter().filter(|(so, _)| *so).map(|(_, what)| *what).collect();
                 println!("{}{about}", m.username);
             }

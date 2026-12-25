@@ -1359,6 +1359,10 @@ pub struct MemberView {
     pub is_me: bool,
     /// They lead the group (`chat_rules`).
     pub is_admin: bool,
+    /// Their devices here have other keys than in our 1:1 chat with them: one
+    /// of the two is from before they used their recovery key. Adding them
+    /// again brings in the devices they have now, and takes any others out.
+    pub other_keys: bool,
 }
 
 /// A group's rules, and what they mean for us (docs/TEAMS.md).
@@ -2907,6 +2911,7 @@ impl MessengerClient {
                 account_id: m.account_id,
                 is_me: m.is_me,
                 is_admin: m.is_admin,
+                other_keys: m.other_keys,
             })
             .collect())
     }

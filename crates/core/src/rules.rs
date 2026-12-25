@@ -352,8 +352,15 @@ pub(crate) fn can_come(ctx: &Ctx<'_>, conversation_id: &[u8], asked: &[Invitee])
     if !judge::has_rules(group.extensions()) {
         return Ok(());
     }
+    let (old, stay): (Vec<_>, Vec<_>) =
+        group_ops::members(&group).into_iter().partition(|m| asked.iter().any(|w| w.has_new_keys_since(m)));
+    // They take the place of who they were, and that's for admins to do.
+    if let (Some(old), Err(_)) = (old.first(), check(ctx, conversation_id, Act::Remove)) {
+        let name = &old.identity.username;
+        return Err(Error::NotAllowed(format!("{name} has new keys, so only admins can add them again")));
+    }
     let mut coming = asked.to_vec();
-    leave_out(ctx.provider.crypto_ref(), &group_ops::members(&group), &mut coming);
+    leave_out(ctx.provider.crypto_ref(), &stay, &mut coming);
     match coming.iter().find(|w| !knows_rules(ctx.provider.crypto_ref(), w)) {
         Some(outdated) => Err(Error::NotAllowed(needs_newer_app(&outdated.username))),
         None => Ok(()),

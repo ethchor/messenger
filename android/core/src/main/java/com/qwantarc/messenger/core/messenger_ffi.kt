@@ -7674,6 +7674,13 @@ data class MemberView (
      * They lead the group (`chat_rules`).
      */
     var `isAdmin`: kotlin.Boolean
+    , 
+    /**
+     * Their devices here have other keys than in our 1:1 chat with them: one
+     * of the two is from before they used their recovery key. Adding them
+     * again brings in the devices they have now, and takes any others out.
+     */
+    var `otherKeys`: kotlin.Boolean
     
 ){
     
@@ -7694,6 +7701,7 @@ public object FfiConverterTypeMemberView: FfiConverterRustBuffer<MemberView> {
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7701,7 +7709,8 @@ public object FfiConverterTypeMemberView: FfiConverterRustBuffer<MemberView> {
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterString.allocationSize(value.`accountId`) +
             FfiConverterBoolean.allocationSize(value.`isMe`) +
-            FfiConverterBoolean.allocationSize(value.`isAdmin`)
+            FfiConverterBoolean.allocationSize(value.`isAdmin`) +
+            FfiConverterBoolean.allocationSize(value.`otherKeys`)
     )
 
     override fun write(value: MemberView, buf: ByteBuffer) {
@@ -7709,6 +7718,7 @@ public object FfiConverterTypeMemberView: FfiConverterRustBuffer<MemberView> {
             FfiConverterString.write(value.`accountId`, buf)
             FfiConverterBoolean.write(value.`isMe`, buf)
             FfiConverterBoolean.write(value.`isAdmin`, buf)
+            FfiConverterBoolean.write(value.`otherKeys`, buf)
     }
 }
 
