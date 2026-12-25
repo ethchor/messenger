@@ -4,10 +4,10 @@ import SwiftUI
 // and https, and only where the text shows the address they go to. They open
 // in the site's own app if it's here, or in the browser.
 
-extension MessageView {
+extension [TextBlock] {
     /// Where the text's links go, in order.
     var links: [URL] {
-        blocks.flatMap(\.runs).compactMap { $0.link.flatMap { URL(string: $0) } }
+        flatMap(\.runs).compactMap { $0.link.flatMap { URL(string: $0) } }
     }
 }
 
@@ -30,19 +30,26 @@ enum ServerPage: String {
 struct MessageWords: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
-    let message: MessageView
+    let text: String
+    let blocks: [TextBlock]
     /// The bubble's: a link is underlined, and as easy to read as the rest.
     let color: Color
+    let font: Font
+
+    init(_ text: String, _ blocks: [TextBlock], color: Color, font: Font = .body) {
+        (self.text, self.blocks, self.color, self.font) = (text, blocks, color, font)
+    }
 
     var body: some View {
-        MessageParts(message: message, color: color)
-            .modifier(HoldsLinks(any: !message.links.isEmpty))
+        MessageParts(text: text, blocks: blocks, color: color, font: font)
+            .font(font)
+            .modifier(HoldsLinks(any: !blocks.links.isEmpty))
             .tint(color)
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isStaticText)
-            .accessibilityLabel(message.spokenWords(model))
+            .accessibilityLabel(blocks.isEmpty ? text : blocks.spoken(model))
             .accessibilityActions {
-                ForEach(Array(message.links.enumerated()), id: \.offset) { _, link in
+                ForEach(Array(blocks.links.enumerated()), id: \.offset) { _, link in
                     Button("Open \(link.host() ?? "the link")") { openURL(link) }
                 }
             }

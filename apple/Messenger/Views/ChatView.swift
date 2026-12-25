@@ -28,6 +28,7 @@ struct ChatView: View {
     @State private var draft = ""
     @State private var replyTo: MessageView?
     @State private var editing: MessageView?
+    @State private var closingPoll: MessageView?
     @State private var showInfo = false
     @State private var reactingTo: MessageView?
     @State private var tray = AttachmentTray()
@@ -129,6 +130,7 @@ struct ChatView: View {
             onReact: { emoji in Task { await model.react(to: message, in: conversationId, emoji: emoji) } },
             onMoreReactions: { reactingTo = message },
             onEdit: { editing = message },
+            onClosePoll: { closingPoll = message },
             onDelete: { Task { await model.delete(message, in: conversationId) } },
             onHold: { held = message },
             onOpenAttachment: { opened.open($0, of: message, in: conversationId) }
@@ -223,6 +225,7 @@ struct ChatView: View {
         // Letting go of a link after holding its message doesn't open it: the
         // message's own menu is there.
         .asksBeforeLinks(active: held == nil)
+        .modifier(ClosesPoll(message: $closingPoll, conversationId: conversationId))
         .underBar {
             if inVanish {
                 VanishBanner { Task { await model.setVanishMode(conversationId, false) } }
@@ -309,6 +312,7 @@ struct ChatView: View {
                     thread: { openThread(message) },
                     forward: { forwardingHeld = message },
                     edit: { editing = message },
+                    closePoll: { closingPoll = message },
                     delete: { Task { await model.delete(message, in: conversationId) } },
                     report: model.canReport ? { reporting = ReportTarget(username: message.sender, conversationId: conversationId, message: message) } : nil,
                     close: { withAnimation(.easeOut(duration: 0.2)) { held = nil } }
@@ -461,7 +465,7 @@ struct ChatView: View {
     }
 
     private func openThread(_ message: MessageView) {
-        model.openThread = ThreadRef(conversationId: conversationId, rootId: message.id)
+        model.openThread = ThreadRef(conversationId: conversationId, rootId: message.threadRoot ?? message.id)
     }
 
     /// The thread open over this chat, if any (a notification can open one too).
@@ -543,7 +547,8 @@ struct ChatView: View {
                 mentionable: conversation?.kind == .group ? { await model.mentionable(in: conversationId) } : nil,
                 links: links,
                 onSend: askThenSend,
-                onVoiceNote: sendVoiceNote
+                onVoiceNote: sendVoiceNote,
+                onPoll: sendPoll
             )
             .confirmationDialog(
                 "Notify all \(everyoneCount)?",
@@ -598,6 +603,12 @@ struct ChatView: View {
         let reply = replyTo?.id
         replyTo = nil
         Task { await model.sendMedia([MediaPreparation.voiceNote(note)], caption: "", to: conversationId, replyTo: reply) }
+    }
+
+    private func sendPoll(_ poll: NewPoll) {
+        let reply = replyTo?.id
+        replyTo = nil
+        Task { await model.sendPoll(poll, to: conversationId, replyTo: reply) }
     }
 }
 
@@ -719,6 +730,7 @@ struct MessageRow: View {
     /// Choose any emoji.
     var onMoreReactions: () -> Void
     var onEdit: () -> Void
+    var onClosePoll: () -> Void
     var onDelete: () -> Void
     /// Holding the bubble, where the chat shows its own actions.
     var onHold: (() -> Void)? = nil
@@ -751,7 +763,7 @@ struct MessageRow: View {
         } else {
             HStack(alignment: .bottom, spacing: 6) {
                 if message.outgoing {
-                    Spacer(minLength: 48)
+                    Spacer(minLength: gap)
                     #if os(macOS)
                     hoverActions
                     #endif
@@ -775,8 +787,9 @@ struct MessageRow: View {
                     }
                     bubble
                         // Double-tap: a heart, with a little burst of them.
+                        // On a poll, it's someone choosing two answers.
                         .simultaneousGesture(TapGesture(count: 2).onEnded {
-                            guard !message.deleted else { return }
+                            guard !message.deleted, message.poll == nil else { return }
                             if myReaction != "❤️" { onReact("❤️") }
                             heartBurst += 1
                         })
@@ -802,7 +815,7 @@ struct MessageRow: View {
                     #if os(macOS)
                     hoverActions
                     #endif
-                    Spacer(minLength: 48)
+                    Spacer(minLength: gap)
                 }
             }
             .padding(.top, run.first ? 8 : 2)
@@ -886,6 +899,12 @@ struct MessageRow: View {
         timeOnPictures && !message.forwarded && message.replyTo == nil
     }
 
+    /// Its poll, which has the time beside the votes.
+    private var poll: PollView? { message.deleted ? nil : message.poll }
+
+    /// What stays free beside a bubble. A poll is wider than words.
+    private var gap: CGFloat { poll == nil ? 48 : 12 }
+
     /// A link's card is as wide as a picture; the words keep to it.
     private var hasCard: Bool { message.preview?.fromPage == true && !message.deleted }
 
@@ -902,15 +921,7 @@ struct MessageRow: View {
                     .font(.system(size: 12, weight: .semibold))
                     .opacity(0.7)
             }
-            if let reply = message.replyTo {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.name(reply.sender)).font(.caption.bold())
-                    Text(reply.text).font(.caption).lineLimit(2)
-                }
-                .padding(6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-            }
+            Quote(message: message, openThread: onOpenThread)
             if !visual.isEmpty {
                 // Nearly to the bubble's edge.
                 MediaGrid(items: visual, conversationId: conversationId, messageId: message.id, onOpen: onOpenAttachment)
@@ -951,11 +962,15 @@ struct MessageRow: View {
                 // The menu has Copy.
                 if message.deleted {
                     Text("Message deleted").italic()
+                } else if let poll {
+                    PollCard(poll: poll, message: message, conversationId: conversationId, colors: PollColors(message: message, ink: appearance.ink)) {
+                        footer
+                    }
                 } else {
-                    MessageWords(message: message, color: textColor)
+                    MessageWords(message.text, message.blocks, color: textColor)
                 }
             }
-            if !timeOnPictures {
+            if !timeOnPictures && poll == nil {
                 footer
             }
         }
@@ -1006,6 +1021,8 @@ struct MessageRow: View {
             if message.edited && !message.deleted { Text("edited") }
             // Written by Claude for its sender (docs/TEAMS.md).
             if let via = message.via, !message.deleted { Text("with \(via)") }
+            // In its thread: it's in the chat as well.
+            if message.alsoInChat && onOpenThread == nil { Text("also in the chat") }
             if message.outgoing && message.status == .failed {
                 Text("Couldn't send. Tap to retry").foregroundStyle(Color(rgb: 0xFF8A7A)).fontWeight(.semibold)
             } else if message.outgoing && message.status == .sending && !model.isOnline {
@@ -1073,7 +1090,13 @@ struct MessageRow: View {
                 Text("Read by \(message.readBy.map { model.name($0) }.joined(separator: ", "))")
             }
             if message.outgoing {
-                Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
+                if message.canClosePoll {
+                    Button { onClosePoll() } label: { Label("Close poll", systemImage: "lock") }
+                }
+                // People voted on what a poll says.
+                if message.poll == nil {
+                    Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
+                }
                 Button(role: .destructive) { onDelete() } label: { Label("Delete for everyone", systemImage: "trash") }
             } else if model.canReport && !message.system {
                 Button(role: .destructive) {
@@ -1735,6 +1758,7 @@ struct HoldOrMenu<Menu: View>: ViewModifier {
 /// the bubble lifted, and a card of actions, on the bubble's side.
 struct MessageHoldOverlay: View {
     @Environment(AppModel.self) private var model
+    @Environment(Appearance.self) private var appearance
     @Environment(\.colorScheme) private var scheme
     let message: MessageView
     let isGroup: Bool
@@ -1746,6 +1770,7 @@ struct MessageHoldOverlay: View {
     let thread: () -> Void
     let forward: () -> Void
     let edit: () -> Void
+    let closePoll: () -> Void
     let delete: () -> Void
     /// Nil where nobody takes reports.
     var report: (() -> Void)?
@@ -1814,11 +1839,16 @@ struct MessageHoldOverlay: View {
         #endif
     }
 
-    private var shortWords: some View {
-        (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16), color: onBubble))
-            .font(.system(size: 16))
-            .lineSpacing(2)
-            .lineLimit(8)
+    @ViewBuilder private var shortWords: some View {
+        if let poll = message.poll {
+            PollCard(poll: poll, message: message, conversationId: "", colors: PollColors(message: message, ink: appearance.ink), most: 3) {}
+                .allowsHitTesting(false)
+        } else {
+            (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16), color: onBubble))
+                .font(.system(size: 16))
+                .lineSpacing(2)
+                .lineLimit(8)
+        }
     }
 
     private var reactionPill: some View {
@@ -1885,7 +1915,10 @@ struct MessageHoldOverlay: View {
             if !message.vanish && !message.system {
                 row("Forward", "arrowshape.turn.up.right") { forward() }
             }
-            if message.outgoing && !message.text.isEmpty {
+            if message.canClosePoll {
+                row("Close poll", "lock") { closePoll() }
+            }
+            if message.outgoing && !message.text.isEmpty && message.poll == nil {
                 row("Edit", "pencil") { edit() }
             }
             if message.outgoing {

@@ -1121,6 +1121,37 @@ final class AppModel {
         await refreshConversations()
     }
 
+    func sendPoll(_ poll: NewPoll, to conversationId: String, replyTo: String?, inThread: Bool = false) async {
+        let how = SendOptions(replyTo: replyTo, inThread: inThread)
+        let sent = await perform {
+            _ = try $0.sendPoll(
+                conversationId: conversationId,
+                question: poll.question,
+                answers: poll.filled,
+                multiple: poll.multiple,
+                options: how
+            )
+        }
+        await reload(conversationId)
+        if sent { soundSent() }
+        sendNow()
+        await refreshConversations()
+    }
+
+    /// Votes in a poll, for the answers at these places. None takes our vote
+    /// back.
+    func vote(_ choices: [Int], on message: MessageView, in conversationId: String) async {
+        let messageId = message.id
+        await perform { try $0.vote(conversationId: conversationId, messageId: messageId, choices: choices.map(UInt32.init)) }
+        await show(conversationId)
+    }
+
+    func closePoll(_ message: MessageView, in conversationId: String) async {
+        let messageId = message.id
+        await perform { try $0.closePoll(conversationId: conversationId, messageId: messageId) }
+        await show(conversationId)
+    }
+
     /// After something was done to a message: the chat shows it, then it goes.
     private func show(_ conversationId: String) async {
         await reload(conversationId)

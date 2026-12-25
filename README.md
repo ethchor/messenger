@@ -20,6 +20,7 @@ This is Phase 0 plus the v0.1 apps. Working today:
 - one account on up to five devices: a new phone, Mac or tablet shows a QR code, one you have approves it, and the chats and their history come across; Settings lists and removes them, and Reset identity signs out every other device;
 - 1:1 and group chats, with replies, threads, reactions with any emoji, edits and delete-for-everyone;
 - bold, italic, lists, quotes and code in messages, typed as in WhatsApp;
+- polls, where everyone sees who chose what;
 - links that ask before they open, with a warning about odd ones; and, once turned on, previews with a title and a picture, videos included;
 - adding and removing members, leaving a group or ending a 1:1 chat, with concurrent changes resolved by the server's ordering rule;
 - one chat per person: a 1:1 chat that was ended and started again carries on with its history, and two people starting one with each other at the same moment end up in one;

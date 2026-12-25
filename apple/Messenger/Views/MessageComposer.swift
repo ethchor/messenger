@@ -18,6 +18,8 @@ struct MessageComposer: View {
     let onSend: () -> Void
     /// A voice message was recorded: send it.
     var onVoiceNote: ((VoiceNote) -> Void)?
+    /// A poll was made: send it.
+    var onPoll: ((NewPoll) -> Void)?
 
     @Environment(AppModel.self) private var model
     @State private var recorder = VoiceRecorder()
@@ -79,7 +81,7 @@ struct MessageComposer: View {
                     FormatMenu()
                         .frame(height: lineHeight)
                 } else if let tray, !recorder.isRecording {
-                    AttachMenu(tray: tray, conversationId: conversationId, type: type)
+                    AttachMenu(tray: tray, conversationId: conversationId, onPoll: onPoll, type: type)
                         .frame(height: lineHeight)
                 }
                 if recorder.isRecording {
@@ -162,7 +164,7 @@ struct MessageComposer: View {
         }
         .onChange(of: tray?.panel == nil) { _, closed in if !closed { typing = false } }
         #if os(iOS)
-        .modifier(OnMediaSheet(tray: tray, conversationId: conversationId, type: type))
+        .modifier(OnMediaSheet(tray: tray, conversationId: conversationId, onPoll: onPoll, type: type))
         #endif
         .onDisappear {
             if recorder.isRecording { recorder.cancel() }
@@ -480,6 +482,7 @@ private struct AttachMenu: View {
     let tray: AttachmentTray
     /// The chat, for sharing a live location from here. Nil in a thread.
     var conversationId: String?
+    let onPoll: ((NewPoll) -> Void)?
     /// Back to the text, with the keyboard.
     let type: () -> Void
     #if os(macOS)
@@ -487,6 +490,7 @@ private struct AttachMenu: View {
     @State private var open = false
     /// Picked on the sheet, for once that has gone.
     @State private var chosen: AttachSheet.Choice?
+    @State private var makingPoll = false
     @State private var choosingFiles = false
     @State private var choosingPhotos = false
     @State private var picked: [PhotosPickerItem] = []
@@ -503,11 +507,14 @@ private struct AttachMenu: View {
         #if os(macOS)
         .disabled(tray.room == 0)
         .sheet(isPresented: $open, onDismiss: goOn) {
-            AttachSheet(conversationId: conversationId) { choice in
+            AttachSheet(conversationId: conversationId, polls: onPoll != nil) { choice in
                 chosen = choice
                 open = false
             }
             .environment(model)
+        }
+        .sheet(isPresented: $makingPoll) {
+            NewPollSheet { onPoll?($0) }
         }
         .photosPicker(
             isPresented: $choosingPhotos,
@@ -543,17 +550,20 @@ private struct AttachMenu: View {
         switch choice {
         case .files: choosingFiles = true
         case .photos: choosingPhotos = true
+        case .poll: makingPoll = true
         case .camera, nil: break
         }
     }
     #endif
 }
 
-/// The attach sheet: Photos, Camera, File and Location as coloured tiles,
-/// and live location's durations one step in.
+/// The attach sheet: Photos, Camera, File, Location and Poll as coloured
+/// tiles, and live location's durations one step in.
 struct AttachSheet: View {
-    enum Choice { case photos, camera, files }
+    enum Choice { case photos, camera, files, poll }
     let conversationId: String?
+    /// Polls can be made here.
+    let polls: Bool
     /// It needs more room, for how long to share a location.
     var onTime: () -> Void = {}
     let pick: (Choice) -> Void
@@ -587,6 +597,7 @@ struct AttachSheet: View {
                             onTime()
                         }
                     }
+                    if polls { tile("Poll", "chart.bar.xaxis", 0xB9D3FF, delay: 0.16) { pick(.poll) } }
                 }
                 .padding(.top, 6)
                 Text("Up to 10 at once. Photos and videos lose where, when and on what they were taken.")
@@ -611,7 +622,8 @@ struct AttachSheet: View {
                 Image(systemName: symbol)
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(Palette.ink)
-                    .frame(width: 58, height: 58)
+                    // Narrower where five don't fit.
+                    .frame(maxWidth: 58, minHeight: 58, maxHeight: 58)
                     .background(Color(rgb: color), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                 Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
             }

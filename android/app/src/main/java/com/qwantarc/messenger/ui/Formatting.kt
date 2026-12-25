@@ -71,21 +71,21 @@ import com.qwantarc.messenger.core.markSelection
 // says. The iPhone app has the same (Formatting.swift).
 
 /**
- * The parts of a message's text, one below the other. [color] is the
- * bubble's: the bar beside a quote and the ground under code are a lighter
- * shade of it.
+ * The parts of a [text], one below the other: a message's, or what a poll
+ * asks. [color] is the bubble's: the bar beside a quote and the ground under
+ * code are a lighter shade of it.
  */
 @Composable
-internal fun MessageParts(message: MessageView, color: Color, pressed: PressedLink, modifier: Modifier = Modifier) {
-    if (message.blocks.isEmpty()) {
-        Text(message.text, color = color, modifier = modifier)
+internal fun MessageParts(text: String, blocks: List<TextBlock>, color: Color, pressed: PressedLink, modifier: Modifier = Modifier) {
+    if (blocks.isEmpty()) {
+        Text(text, color = color, modifier = modifier)
         return
     }
     val profiles = LocalProfiles.current
     // As wide as the widest, so "9." stands above "10.".
-    val widestMarker = remember(message) { message.blocks.map { it.marker }.maxByOrNull { it.length }.orEmpty() }
-    Column(modifier.spokenWords(message, profiles), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        message.blocks.forEach { block ->
+    val widestMarker = remember(blocks) { blocks.map { it.marker }.maxByOrNull { it.length }.orEmpty() }
+    Column(modifier.spokenWords(blocks, profiles), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        blocks.forEach { block ->
             val words = remember(block, profiles, color) { buildAnnotatedString { appendWords(block, profiles, color) } }
             val above = Modifier.padding(top = if (block.gap) 8.dp else 0.dp)
             when (block.kind) {
@@ -229,8 +229,8 @@ private fun AnnotatedString.spanned(): Spanned = SpannableString(text).also { sp
  * For TalkBack: a mention is read as the person's name, a link as the site it
  * goes to, and what only shows is said.
  */
-private fun Modifier.spokenWords(message: MessageView, profiles: Profiles): Modifier {
-    val spoken = message.blocks.joinToString("\n") { block ->
+private fun Modifier.spokenWords(blocks: List<TextBlock>, profiles: Profiles): Modifier {
+    val spoken = blocks.joinToString("\n") { block ->
         val says = block.runs.joinToString("") { piece ->
             val words = piece.mention?.let { profiles.nameOf(it) } ?: piece.text
             piece.link?.let { "link to ${siteOf(it)}" } ?: if (piece.strike) "$words, crossed out," else words

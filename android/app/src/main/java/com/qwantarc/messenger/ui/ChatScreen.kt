@@ -251,6 +251,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val onCall: ((Boolean) -> Unit)? = if (!canCall || callActions == null) null else { video ->
         if (conversation?.kind == ConversationKind.GROUP && goingOn == null) ringEveryone = video else callActions.call(conversationId, video)
     }
+    val polls = remember(conversationId) { model.pollActions(conversationId) }
     // `@everyone` is a lot of people here: how many, while we ask.
     var notifyingAll by remember { mutableStateOf<Int?>(null) }
     var countingEveryone by remember { mutableStateOf(false) }
@@ -458,10 +459,12 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             },
                             onDownload = { ref -> model.download(ref, first = true) },
                             onReply = { replyTo = message },
-                            onReplyInThread = { model.openThread(message.id) },
-                            onOpenThread = { model.openThread(message.id) },
+                            // Of a reply that shows here too, the thread it's in.
+                            onReplyInThread = { model.openThread(message.threadRoot ?: message.id) },
+                            onOpenThread = { model.openThread(message.threadRoot ?: message.id) },
                             onForward = { forwarding = message },
                             onRetry = { model.retrySending(); model.showToast(if (state.online) "Sending" else "It’ll go as soon as you’re online") },
+                            polls = polls,
                         )
                     }
                 }
@@ -534,7 +537,16 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         }
         }
         }
-        ComposerMediaSheet(tray, onLocation = if (conversation?.active == true && conversation.leaving == false) ({ sharingSheet = true }) else null)
+        val open = conversation?.active == true && !conversation.leaving
+        ComposerMediaSheet(
+            tray,
+            onLocation = if (open) ({ sharingSheet = true }) else null,
+            onPoll = if (open) ({ poll ->
+                val reply = replyTo?.id
+                replyTo = null
+                model.sendPoll(conversationId, poll, reply, inThread = false)
+            }) else null,
+        )
     }
 
     notifyingAll?.let { people -> NotifyAllDialog(people, onSend = ::send) { notifyingAll = null } }
@@ -622,12 +634,16 @@ internal fun MessageRow(
     onOpenThread: (() -> Unit)? = null,
     onForward: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
+    polls: PollActions? = null,
 ) {
     if (message.system) {
         NotePill(message.text)
         return
     }
+    val poll = message.poll
     var menuOpen by remember { mutableStateOf(false) }
+    var closingPoll by remember { mutableStateOf(false) }
+    if (closingPoll) ClosePollDialog(onClose = { polls?.close?.invoke(message) }) { closingPoll = false }
     var retrying by remember { mutableStateOf(false) }
     if (retrying) {
         RetrySheet(
@@ -736,7 +752,7 @@ internal fun MessageRow(
                     shape = shape,
                     border = if (message.deleted) androidx.compose.foundation.BorderStroke(1.dp, tones().secondary.copy(alpha = 0.6f)) else null,
                     modifier = Modifier
-                        .widthIn(max = 300.dp)
+                        .then(if (poll == null) Modifier.widthIn(max = 300.dp) else Modifier.widthIn(max = PollWidth).fillMaxWidth())
                         .linkActions(message, openLink)
                         .then(with(pressed) { Modifier.forgetsLink() })
                         .combinedClickable(
@@ -753,8 +769,9 @@ internal fun MessageRow(
                                 if (link != null) holdLink(link) else if (!message.deleted) menuOpen = true
                             },
                             // Double-tap: a heart, with a little burst of them.
+                            // On a poll, it's someone choosing two answers.
                             onDoubleClick = {
-                                if (!message.deleted) {
+                                if (!message.deleted && poll == null) {
                                     if (mine != "❤️") onReact("❤️")
                                     hearts++
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -787,17 +804,8 @@ internal fun MessageRow(
                                 Text("Forwarded", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
-                        message.replyTo?.let { reply ->
-                            Column(
-                                Modifier
-                                    .padding(horizontal = 12.dp)
-                                    .fillMaxWidth()
-                                    .background(Color.Black.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
-                                    .padding(6.dp),
-                            ) {
-                                Text(profiles.nameOf(reply.sender), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = textColor)
-                                Text(reply.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = textColor)
-                            }
+                        if (message.replyTo != null || (message.alsoInChat && onOpenThread != null)) {
+                            Quote(message, textColor, onOpenThread, onLongPress = openMenu, Modifier.padding(horizontal = 12.dp))
                             Spacer(Modifier.size(4.dp))
                         }
                         if (visual.isNotEmpty()) {
@@ -859,12 +867,24 @@ internal fun MessageRow(
                             Spacer(Modifier.size(6.dp))
                         }
                         val inBubble = Modifier.padding(start = 14.dp, end = 12.dp)
+                        // In its thread: whether it's in the chat as well.
+                        val inThread = onOpenThread == null
                         if (message.deleted) {
                             Text("Message deleted", color = textColor, fontStyle = FontStyle.Italic, modifier = inBubble)
+                        } else if (poll != null) {
+                            PollCard(
+                                poll,
+                                message,
+                                PollColors(bubbleColor, textColor, message.outgoing),
+                                pressed,
+                                polls,
+                                onLongPress = openMenu,
+                                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 1.dp),
+                            ) { MessageFooter(message, textColor, inThread = inThread) }
                         } else if (message.text.isNotEmpty()) {
-                            MessageParts(message, textColor, pressed, inBubble)
+                            MessageParts(message.text, message.blocks, textColor, pressed, inBubble)
                         }
-                        if (!timeOnPictures) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp))
+                        if (!timeOnPictures && poll == null) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp), inThread)
                     }
                 }
                 HeartBurst(hearts, Modifier.align(Alignment.Center))
@@ -872,6 +892,7 @@ internal fun MessageRow(
                     var selecting by remember { mutableStateOf(false) }
                     MessageMenu(
                         message = message,
+                        polls = polls,
                         bubbleColor = bubbleColor,
                         textColor = textColor,
                         shape = shape,
@@ -888,7 +909,11 @@ internal fun MessageRow(
                             MenuAction("Select text", Glyphs.SelectText) { selecting = true }
                         }
                         if (!message.vanish) onForward?.let { forward -> MenuAction("Forward", Glyphs.Share) { menuOpen = false; forward() } }
-                        if (message.outgoing && message.text.isNotEmpty()) {
+                        if (polls != null && message.canClosePoll) {
+                            MenuAction("Close poll", Glyphs.Lock) { menuOpen = false; closingPoll = true }
+                        }
+                        // Not a poll: people voted on what it says.
+                        if (message.outgoing && message.text.isNotEmpty() && poll == null) {
                             MenuAction("Edit", Glyphs.Pencil) { menuOpen = false; onEdit() }
                         }
                         if (message.outgoing) {
@@ -978,12 +1003,13 @@ private fun RetrySheet(onRetry: () -> Unit, onDelete: () -> Unit, onDismiss: () 
 
 /** When it was sent, whether it was edited, and how far it got. */
 @Composable
-private fun MessageFooter(message: MessageView, color: Color, modifier: Modifier = Modifier) {
+private fun MessageFooter(message: MessageView, color: Color, modifier: Modifier = Modifier, inThread: Boolean = false) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (message.edited && !message.deleted) Text("edited", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
         // Written by Claude for its sender (docs/TEAMS.md).
         val via = message.via
         if (via != null && !message.deleted) Text("with $via", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
+        if (message.alsoInChat && inThread) Text("also in the chat", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
         when {
             message.outgoing && message.status == MessageStatus.FAILED ->
                 Text("Couldn't send. Tap to retry", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF8A7A))
@@ -1906,6 +1932,7 @@ private fun ShareLocationSheet(conversationId: String, title: String, model: App
 @Composable
 private fun MessageMenu(
     message: MessageView,
+    polls: PollActions?,
     bubbleColor: Color,
     textColor: Color,
     shape: androidx.compose.ui.graphics.Shape,
@@ -1963,12 +1990,22 @@ private fun MessageMenu(
                     ) { Icon(Glyphs.Plus, contentDescription = null, tint = t.text, modifier = Modifier.size(18.dp)) }
                 }
                 // The bubble, lifted.
+                val poll = message.poll
                 Box(
-                    Modifier.widthIn(max = 300.dp).graphicsLayer { scaleX = lift.value; scaleY = lift.value }
+                    Modifier.widthIn(max = if (poll == null) 300.dp else PollWidth).graphicsLayer { scaleX = lift.value; scaleY = lift.value }
                         .shadow(16.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(bubbleColor)
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
                     if (selecting) SelectableWords(message.words(LocalProfiles.current, textColor), textColor)
+                    else if (poll != null) PollCard(
+                        poll,
+                        message,
+                        PollColors(bubbleColor, textColor, message.outgoing),
+                        remember { PressedLink() },
+                        polls,
+                        onLongPress = {},
+                        most = 3,
+                    ) {}
                     else Text(
                         if (message.text.isNotEmpty()) {
                             message.words(LocalProfiles.current, textColor)

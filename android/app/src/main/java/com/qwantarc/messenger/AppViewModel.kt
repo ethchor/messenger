@@ -54,6 +54,8 @@ import com.qwantarc.messenger.ui.EmojiCatalog
 import com.qwantarc.messenger.ui.GroupLook
 import com.qwantarc.messenger.ui.Ink
 import com.qwantarc.messenger.ui.Mentionable
+import com.qwantarc.messenger.ui.NewPoll
+import com.qwantarc.messenger.ui.PollActions
 import com.qwantarc.messenger.ui.ReportTarget
 import com.qwantarc.messenger.ui.nameOf
 import java.io.File
@@ -1119,6 +1121,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.deleteMessage(conversationId, messageId)
     }
 
+    fun sendPoll(conversationId: String, poll: NewPoll, replyTo: String?, inThread: Boolean) = perform(conversationId, isMessage = true) {
+        it.sendPoll(conversationId, poll.question, poll.answers, poll.multiple, SendOptions(replyTo = replyTo, inThread = inThread))
+    }
+
+    /** What one can do with the polls in a chat. */
+    internal fun pollActions(conversationId: String) = PollActions(
+        me = _state.value.account?.username.orEmpty(),
+        vote = { message, choices -> perform(conversationId) { it.vote(conversationId, message.id, choices.map(Int::toUInt)) }.join() },
+        close = { message -> perform(conversationId) { it.closePoll(conversationId, message.id) } },
+    )
+
     // ---- files ----
 
     fun trayKey(conversationId: String, thread: String?): String = if (thread == null) conversationId else "$conversationId/$thread"
@@ -1312,19 +1325,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Does something to a chat and shows it, then sends it. */
-    private fun perform(conversationId: String, isMessage: Boolean = false, action: (MessengerClient) -> Unit) {
-        viewModelScope.launch {
-            try {
-                core(action)
-                if (isMessage) SentSound.play(getApplication<Application>())
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.userMessage) }
-            }
-            readMessages(conversationId)
-            if (_state.value.openThread != null) readingThread()
-            Sending.now()
-            refreshConversations()
+    private fun perform(conversationId: String, isMessage: Boolean = false, action: (MessengerClient) -> Unit): Job = viewModelScope.launch {
+        try {
+            core(action)
+            if (isMessage) SentSound.play(getApplication<Application>())
+        } catch (e: Exception) {
+            _state.update { it.copy(error = e.userMessage) }
         }
+        readMessages(conversationId)
+        if (_state.value.openThread != null) readingThread()
+        Sending.now()
+        refreshConversations()
     }
 
     // ---- conversations (these throw so dialogs can show the error inline) ----

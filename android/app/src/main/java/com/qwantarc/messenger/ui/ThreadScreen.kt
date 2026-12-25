@@ -7,9 +7,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +55,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.ConversationKind
@@ -61,7 +64,8 @@ import com.qwantarc.messenger.core.ThreadSummary
 
 /**
  * A thread on its own: the message it hangs off, the replies under it, and a
- * box to reply in. Replies here stay out of the chat.
+ * box to reply in. Replies here stay out of the chat, unless they're sent to
+ * it too.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,6 +78,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     val root = state.threadMessages.firstOrNull { it.id == rootId }
     val replies = state.threadMessages.filter { it.id != rootId }
     var draft by remember(rootId) { mutableStateOf("") }
+    val polls = remember(conversationId) { model.pollActions(conversationId) }
     var editing by remember { mutableStateOf<MessageView?>(null) }
     var reactingTo by remember { mutableStateOf<MessageView?>(null) }
     var viewing by remember { mutableStateOf<MediaSelection?>(null) }
@@ -152,6 +157,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                                     openAttachment(context, attachment, root, conversationId) { viewing = it }
                                 },
                                 onDownload = { ref -> model.download(ref, first = true) },
+                                polls = polls,
                             )
                         }
                         item(key = "replies") {
@@ -185,6 +191,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                                 openAttachment(context, attachment, reply, conversationId) { viewing = it }
                             },
                             onDownload = { ref -> model.download(ref, first = true) },
+                            polls = polls,
                         )
                     }
                 }
@@ -216,7 +223,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
         }
         }
     }
-    ComposerMediaSheet(tray)
+    ComposerMediaSheet(tray, onPoll = if (canSend) ({ poll -> model.sendPoll(conversationId, poll, rootId, inThread = true) }) else null)
     }
 
     editing?.let { message ->
@@ -239,6 +246,37 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     }
     viewing?.let { selection ->
         MediaViewer(selection, state, onDownload = { model.download(it, first = true) }, onDismiss = { viewing = null })
+    }
+}
+
+/**
+ * What a message answers, quoted over it. Of a reply that shows in the chat
+ * too, it says so, and a tap opens the thread ([openThread], null in the
+ * thread itself).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun Quote(message: MessageView, color: Color, openThread: (() -> Unit)?, onLongPress: () -> Unit, modifier: Modifier = Modifier) {
+    val reply = message.replyTo
+    val open = openThread.takeIf { message.alsoInChat }
+    if (reply == null && open == null) return
+    Column(
+        modifier.fillMaxWidth()
+            .then(if (open == null) Modifier else Modifier.combinedClickable(onClickLabel = "Open the thread", onLongClick = onLongPress, onClick = open)),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (open != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Glyphs.Thread, contentDescription = null, tint = color.copy(alpha = 0.8f), modifier = Modifier.size(13.dp))
+                Text("Replied in a thread", color = color.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (reply != null) {
+            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(6.dp)) {
+                Text(LocalProfiles.current.nameOf(reply.sender), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = color)
+                Text(reply.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = color)
+            }
+        }
     }
 }
 
