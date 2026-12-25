@@ -59,6 +59,10 @@ struct LinkCode {
     #[serde(with = "b64")]
     intro_inbox: Vec<u8>,
     name: String,
+    /// Whether its app knows chat rules, and so that messages can disappear.
+    /// Apps from before don't say.
+    #[serde(default)]
+    knows_rules: bool,
 }
 
 /// A link the new device is waiting on, kept until it's done.
@@ -157,6 +161,7 @@ impl Client {
             device_key: signer.public().to_vec(),
             intro_inbox: keys::random_bytes::<32>()?.to_vec(),
             name,
+            knows_rules: self.knows_rules(),
         };
         let pending = PendingLink { code: code.clone(), hpke_private: hpke.private.to_vec(), bundle: None };
         store::meta_set(conn, meta_key::IDENTITY_KEY, signer.public())?;
@@ -308,7 +313,7 @@ impl Client {
             account_key: key_pair_bytes(&account_key)?,
             account_public: account_key.public().to_vec(),
             certificate: keys::sign(&account_key, &payload)?,
-            history: if with_history { Some(self.upload_history()?) } else { None },
+            history: if with_history { Some(self.upload_history(code.knows_rules)?) } else { None },
         };
         let ciphertext = self
             .crypto
@@ -559,9 +564,15 @@ mod tests {
             device_key: vec![4; 32],
             intro_inbox: vec![5; 32],
             name: "Mac".into(),
+            knows_rules: true,
         };
-        let text = format!("{LINK_PREFIX}{}", b64::encode(serde_json::to_vec(&code).unwrap()));
-        assert_eq!(parse_code(&text).unwrap().name, "Mac");
+        let shown = |code: &serde_json::Value| format!("{LINK_PREFIX}{}", b64::encode(code.to_string()));
+        let mut json = serde_json::to_value(&code).unwrap();
+        let read = parse_code(&shown(&json)).unwrap();
+        assert_eq!((read.name.as_str(), read.knows_rules), ("Mac", true));
+        // An app from before chat rules doesn't say.
+        json.as_object_mut().unwrap().remove("knows_rules");
+        assert!(!parse_code(&shown(&json)).unwrap().knows_rules);
         assert!(parse_code("hello").is_err());
         assert!(parse_code(&format!("{LINK_PREFIX}bm9wZQ")).is_err());
         assert!(same_server("https://Example.org/", "https://example.org"));

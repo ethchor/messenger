@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     api::RequestSigner,
     client::{queue_content, Client, Ctx},
-    keys,
+    disappearing, keys,
     media::{decrypt_to_vec, encrypt_bytes, encrypted_len},
     mls::{self as group_ops},
     profile, settings,
@@ -152,14 +152,19 @@ impl Client {
     // ---- history ----
 
     /// Writes this device's chats into an encrypted archive and uploads it.
-    pub(crate) fn upload_history(&self) -> Result<HistoryRef> {
-        let archive = export(&self.lock()?.conn, archived_tables())?;
+    /// `lets_go`: the app it's for knows that messages can disappear.
+    pub(crate) fn upload_history(&self, lets_go: bool) -> Result<HistoryRef> {
+        let tables = archived_tables();
+        let tables = if lets_go { tables } else { without_disappearing(tables) };
+        let archive = export(&self.lock()?.conn, tables)?;
         self.upload_archive(&archive)
     }
 
     /// The same for a connector, with only the chats it was given.
-    pub(crate) fn upload_history_of(&self, chats: &[Vec<u8>]) -> Result<HistoryRef> {
-        let archive = export(&self.lock()?.conn, connector_tables(chats))?;
+    pub(crate) fn upload_history_of(&self, chats: &[Vec<u8>], lets_go: bool) -> Result<HistoryRef> {
+        let tables = connector_tables(chats);
+        let tables = if lets_go { tables } else { without_disappearing(tables) };
+        let archive = export(&self.lock()?.conn, tables)?;
         self.upload_archive(&archive)
     }
 
@@ -202,6 +207,7 @@ impl Client {
             let archive: Archive = serde_json::from_slice(&bytes)?;
             self.with_tx(|ctx| {
                 import(ctx.conn, &archive)?;
+                disappearing::taken_over(ctx)?;
                 profile::adopt_old(ctx.conn, &self.data_dir)
             })
         })();
@@ -343,9 +349,30 @@ fn archived_tables() -> Vec<Table> {
         ),
         ("settings", "kind, item, value, changed_at", "1".into()),
         ("people", "space, username, account_id, account_key, profile, sent_at", "1".into()),
+        // They go there when they'd go here.
+        ("disappearing", GOING, IN_CHATS.into()),
     ]
 }
 
+/// An app that doesn't know messages can disappear would skip the table that
+/// says when, and keep them for good. So it doesn't get them, nor anything
+/// that's about them.
+fn without_disappearing(tables: Vec<Table>) -> Vec<Table> {
+    let message = |table: &str| match table {
+        "messages" => Some("content_id"),
+        _ => store::ABOUT_MESSAGES.into_iter().find(|(about, _)| *about == table).map(|(_, message)| message),
+    };
+    let stays = |(table, columns, filter): Table| match message(table) {
+        Some(id) => {
+            let going = "SELECT conversation_id, content_id FROM disappearing";
+            (table, columns, format!("({filter}) AND (conversation_id, {id}) NOT IN ({going})"))
+        }
+        None => (table, columns, filter),
+    };
+    tables.into_iter().map(stays).collect()
+}
+
+const GOING: &str = "conversation_id, content_id, state, after_ms, at_ms";
 const VOTE: &str = "conversation_id, content_id, target, account_id, username, choices, closes, epoch, seq";
 
 /// Most earlier messages of a chat a connector gets.
@@ -394,6 +421,7 @@ fn connector_tables(chats: &[Vec<u8>]) -> Vec<Table> {
         ("in_chat", "conversation_id, content_id", of("content_id")),
         ("polls", "conversation_id, content_id, poll", of("content_id")),
         ("votes", VOTE, format!("{CAST} AND {}", of("target"))),
+        ("disappearing", GOING, of("content_id")),
     ]
 }
 
@@ -422,7 +450,7 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "attachments" => Some(("state", "2")),
         "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
         | "for_us" | "via" | "in_chat" | "silent" | "carried_on" | "polls" | "votes" | "link_previews" | "settings"
-        | "people" => Some(("", "")),
+        | "people" | "disappearing" => Some(("", "")),
         _ => None,
     }
 }

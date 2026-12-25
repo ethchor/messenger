@@ -32,6 +32,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     client::{meta_key, Client, Ctx, Invitee, Op, REFRESH_OP},
+    disappearing::{timer_of, timer_words},
     judge::{self, Chat, Leaf, Rules},
     keys,
     mls::{self as group_ops, MemberInfo},
@@ -109,6 +110,13 @@ pub(crate) enum RuleChange {
     Quiet { on: bool },
     /// A call shows in the chat, and rings nobody.
     QuietCalls { on: bool },
+    /// What's written from now on disappears this long after it arrived; 0:
+    /// it stays. `instead_of` is the timer it's to replace. If someone else has
+    /// changed that by the time this gets its turn, the shorter one stays, so
+    /// it doesn't matter which of two set at once comes first. It's `None` for
+    /// the timer of a 1:1 chat that carries on as another (see
+    /// disappearing.rs): there, too, a shorter one stays.
+    Timer { after_s: u32, instead_of: Option<u32> },
 }
 
 impl RuleChange {
@@ -146,6 +154,13 @@ impl RuleChange {
             }
             Self::Quiet { on } => rules.quiet = *on,
             Self::QuietCalls { on } => rules.quiet_calls = *on,
+            Self::Timer { after_s, instead_of } => {
+                let now = timer_of(rules);
+                let shorter = *after_s != 0 && (now == 0 || *after_s < now);
+                if shorter || *instead_of == Some(now) {
+                    rules.disappear_after_s = *after_s;
+                }
+            }
         }
     }
 }
@@ -313,7 +328,7 @@ pub(crate) fn can_come(ctx: &Ctx<'_>, conversation_id: &[u8], asked: &[Invitee])
 }
 
 /// Whether the app of a device that's asked in knows chat rules.
-fn knows_rules(crypto: &CryptoProvider, invitee: &Invitee) -> bool {
+pub(crate) fn knows_rules(crypto: &CryptoProvider, invitee: &Invitee) -> bool {
     invitee.checked(crypto).is_ok_and(|package| Leaf::of(package.leaf_node()).knows_rules)
 }
 
@@ -362,6 +377,12 @@ pub(crate) fn news(
         None => None,
     };
     let mut news = Vec::new();
+    if timer_of(&after) != timer_of(before) {
+        news.push(match timer_of(&after) {
+            0 => format!("{who} turned off disappearing messages"),
+            after_s => format!("{who} set messages to disappear after {}", timer_words(after_s)),
+        });
+    }
     for new in after.admins.iter().filter(|a| !before.admins.contains(a)) {
         match name(new) {
             _ if themselves(new) => news.push(format!("{who} became an admin")),
@@ -458,7 +479,7 @@ impl MustUpdate {
             (true, false) => {
                 format!("the program {}’s Claude is connected with needs its newest version first", self.username)
             }
-            (false, true) => "your other devices need the newest version of the app first".into(),
+            (false, true) => OURS_NEED_NEWER_APP.into(),
             (false, false) => format!("{}, on every device", needs_newer_app(&self.username)),
         }
     }
@@ -492,6 +513,9 @@ pub struct RulesView {
     pub quiet: bool,
     /// A call shows in the chat, and rings nobody.
     pub quiet_calls: bool,
+    /// What's written disappears this many seconds after it arrived; 0: it
+    /// stays (see disappearing.rs).
+    pub disappear_after_s: u32,
     /// A chat without rules: these have to update before it can have any.
     pub must_update: Vec<MustUpdate>,
     /// And these have to be taken out first, and can then be added again: it
@@ -580,8 +604,8 @@ impl Client {
         Ok(ids)
     }
 
-    /// Queues a change to a group's rules.
-    fn change_rules(
+    /// Queues a change to a chat's rules.
+    pub(crate) fn change_rules(
         &self,
         conversation_id: &str,
         change: impl FnOnce(&Ctx<'_>, &MlsGroup) -> Result<RuleChange>,
@@ -592,11 +616,19 @@ impl Client {
             if !conv.active {
                 return Err(Error::NotAMember);
             }
-            if conv.kind != conversation_kind::GROUP {
+            let group = group_ops::load_group(ctx.provider, &id)?;
+            let change = change(ctx, &group)?;
+            // Nobody leads a 1:1 chat, so there's nothing in it to leave to
+            // anyone.
+            let fits = match conv.kind {
+                conversation_kind::GROUP => true,
+                conversation_kind::DIRECT => matches!(change, RuleChange::Timer { .. }),
+                _ => false,
+            };
+            if !fits {
                 return Err(Error::InvalidInput("that’s only for groups".into()));
             }
             check(ctx, &id, Act::SetRules)?;
-            let group = group_ops::load_group(ctx.provider, &id)?;
             let chat = Chat::of(&group).map_err(|why| Error::Mls(why.into()))?;
             if chat.rules.is_none() {
                 let (must_update, must_rejoin) = in_the_way(&chat, group.own_leaf_index().u32());
@@ -607,7 +639,6 @@ impl Client {
                     return Err(Error::NotAllowed(format!("{first} has to be taken out first, and added again")));
                 }
             }
-            let change = change(ctx, &group)?;
             store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Rules { change })?)
         })?;
         self.settle();
@@ -631,6 +662,8 @@ impl Client {
     }
 }
 
+pub(crate) const OURS_NEED_NEWER_APP: &str = "your other devices need the newest version of the app first";
+
 /// What someone has to do before they can come into a chat with rules.
 pub(crate) fn needs_newer_app(name: &str) -> String {
     format!("{name} needs the newest version of the app first")
@@ -653,6 +686,7 @@ fn view(rules: &Rules, me: &[u8]) -> RulesView {
         may_delete: rules.may_delete(me),
         quiet: rules.known.quiet,
         quiet_calls: rules.known.quiet_calls,
+        disappear_after_s: timer_of(&rules.known),
         ..RulesView::default()
     }
 }

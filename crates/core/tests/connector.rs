@@ -852,6 +852,95 @@ fn claude_writes_where_its_person_may() {
     assert_eq!(thread[0].reactions.len(), 1);
 }
 
+/// Claude's computer keeps what disappears no longer than a phone does.
+#[test]
+fn messages_disappear_from_claudes_computer_too() {
+    let net = Net { knows_rules: true, ..Net::new() };
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let design = bob.create_group("Design", &names(&["alice"]), "").unwrap();
+    settle(&[&alice, &bob]);
+    bob.send_text(&design, "Since forever", None).unwrap();
+    bob.set_message_timer(&design, 7 * 24 * 60 * 60).unwrap();
+    settle(&[&alice, &bob]);
+    let question = bob.send_text(&design, "The aquarium on Friday?", None).unwrap();
+    let other = bob.send_text(&design, "Or the planetarium?", None).unwrap();
+    settle(&[&alice, &bob]);
+    let (claude, _) = net.connect(&alice, "claude", &[&design], true, true);
+    let everyone = [&alice, &bob, &claude];
+    settle(&everyone);
+    // It's told, and has the messages for as long as alice does.
+    let chats = tool(&claude, "list_chats", json!({})).unwrap();
+    assert_eq!(chats["chats"][0]["messages_disappear_after"], json!("1 week"));
+    let goes = |client: &Client| said(client, &design).into_iter().map(|m| m.disappears_at_ms).collect::<Vec<_>>();
+    assert_eq!(goes(&claude), goes(&alice));
+    assert!(goes(&claude)[0].is_none() && goes(&claude)[1].is_some());
+
+    let pass = |ms| {
+        everyone.iter().for_each(|c| c.skip_time(ms));
+        settle(&everyone);
+    };
+    pass(3 * DAY_MS);
+    let answer = json!({ "chat": design, "message": question, "text": "Aquarium tickets are 12 each" });
+    tool(&claude, "reply_in_thread", answer).unwrap();
+    settle(&everyone);
+    pass(4 * DAY_MS);
+    let seen = tool(&claude, "read_chat", json!({ "chat": design })).unwrap();
+    let place = seen["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!((&place["id"], &place["disappeared"]), (&json!(question), &json!(true)));
+    assert_eq!(place["thread"]["replies"], json!(1), "what's said under it is still there");
+    let thread = tool(&claude, "read_thread", json!({ "chat": design, "message": question })).unwrap();
+    assert_eq!(thread["first"]["disappeared"], json!(true));
+    assert_eq!(thread["replies"][0]["text"], json!("Aquarium tickets are 12 each"));
+    for id in [&question, &other] {
+        let refused = tool(&claude, "react", json!({ "chat": design, "message": id, "emoji": "🐟" })).unwrap_err();
+        assert_eq!(refused, "That message has disappeared.");
+    }
+    pass(3 * DAY_MS);
+    assert_eq!(texts(&claude, &design), ["Since forever"]);
+    let disk = net.disk("claude");
+    assert!(contains(&disk, b"Since forever"));
+    for word in ["aquarium", "Aquarium", "planetarium"] {
+        assert!(!contains(&disk, word.as_bytes()), "{word} is still on the computer");
+    }
+}
+
+/// A program from before messages could disappear would keep them, so it isn't
+/// given any. Once it's updated it is.
+#[test]
+fn an_older_program_isnt_given_what_disappears() {
+    let net = Net { knows_rules: true, ..Net::new() };
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let design = bob.create_group("Design", &names(&["alice"]), "").unwrap();
+    settle(&[&alice, &bob]);
+    bob.send_text(&design, "Since forever", None).unwrap();
+    bob.set_message_timer(&design, 7 * 24 * 60 * 60).unwrap();
+    settle(&[&alice, &bob]);
+    let question = bob.send_text(&design, "The aquarium on Friday?", None).unwrap();
+    settle(&[&alice, &bob]);
+    alice.react(&design, &question, Some("🐟")).unwrap();
+    settle(&[&alice, &bob]);
+
+    let claude = net.open("claude");
+    claude.play_knowing_rules(false);
+    let code = claude.begin_connect("Claude on a Mac").unwrap();
+    alice.approve_connector(&code, std::slice::from_ref(&design), true, true).unwrap();
+    assert!(claude.finish_connect().unwrap());
+    let everyone = [&alice, &bob, &claude];
+    settle(&everyone);
+    assert_eq!(texts(&claude, &design), ["Since forever"]);
+    let disk = net.disk("claude");
+    assert!(contains(&disk, b"Since forever") && !contains(&disk, b"aquarium"));
+    assert!(!contains(&disk, &hex::decode(&question).unwrap()), "nor anything about it");
+
+    claude.play_knowing_rules(true);
+    for _ in 0..6 {
+        everyone.iter().for_each(|c| c.skip_time(HOUR_MS / 2));
+        settle(&everyone);
+    }
+    assert_eq!(texts(&claude, &design), ["Since forever", "The aquarium on Friday?"]);
+    assert_eq!(said(&claude, &design)[1].disappears_at_ms, said(&alice, &design)[1].disappears_at_ms);
+}
+
 /// A group can have its first rules once every program in it knows them, and
 /// that's the one Claude runs in too.
 #[test]

@@ -5,11 +5,11 @@ use super::*;
 const ADD: &str = "only admins can add people to this chat";
 const REMOVE: &str = "only admins can take people out of this chat";
 const EDIT: &str = "only admins can change this chat’s name, picture, pins and description";
-const RULES: &str = "only admins can change this chat’s rules";
+pub(crate) const RULES: &str = "only admins can change this chat’s rules";
 const POST: &str = "only admins can send messages in this chat";
 
 /// What the rules say in a group that leaves nothing to admins.
-fn open() -> RulesView {
+pub(crate) fn open() -> RulesView {
     RulesView {
         may_lead: true,
         may_add: true,
@@ -22,7 +22,7 @@ fn open() -> RulesView {
 }
 
 /// What a change of ours was refused with.
-fn not_allowed<T: std::fmt::Debug>(result: messenger_core::Result<T>) -> String {
+pub(crate) fn not_allowed<T: std::fmt::Debug>(result: messenger_core::Result<T>) -> String {
     match result.unwrap_err() {
         Error::NotAllowed(why) => why,
         other => panic!("{other:?}"),
@@ -31,14 +31,14 @@ fn not_allowed<T: std::fmt::Debug>(result: messenger_core::Result<T>) -> String 
 
 /// Runs `f` while nobody gets through to the server, so everything done in it
 /// happens at the same time.
-fn at_once(net: &Net, f: impl FnOnce()) {
+pub(crate) fn at_once(net: &Net, f: impl FnOnce()) {
     net.relay.down.store(true, Ordering::Relaxed);
     f();
     net.relay.down.store(false, Ordering::Relaxed);
 }
 
 /// The last notices in a group, without the marks around names.
-fn last_notices(client: &Client, group: &str, count: usize) -> Vec<String> {
+pub(crate) fn last_notices(client: &Client, group: &str, count: usize) -> Vec<String> {
     let mut all = system_lines(client, group);
     all.split_off(all.len() - count)
 }
@@ -55,7 +55,7 @@ fn led_group<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], Strin
 }
 
 /// A group in which only its admin, the first of them, writes.
-fn channel<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], String) {
+pub(crate) fn channel<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], String) {
     let (people, group) = net.group(names);
     people[0].set_permission(&group, Permission::Post, true).unwrap();
     settle(&people.each_ref());
@@ -76,12 +76,12 @@ fn here() -> LocationFix {
 }
 
 /// What a thread shows, its first message included.
-fn thread(client: &Client, group: &str, root: &str) -> Vec<String> {
+pub(crate) fn thread(client: &Client, group: &str, root: &str) -> Vec<String> {
     client.thread_messages(group, root, 100).unwrap().into_iter().map(|m| m.text).collect()
 }
 
 /// A reply in the thread under `root`.
-fn under(root: &str) -> SendOptions<'_> {
+pub(crate) fn under(root: &str) -> SendOptions<'_> {
     SendOptions::in_thread(root)
 }
 

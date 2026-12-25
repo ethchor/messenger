@@ -589,6 +589,18 @@ const MIGRATIONS: &[&str] = &[
         rules           BLOB NOT NULL          -- the protocol's ChatRules
     ) WITHOUT ROWID;
     "#,
+    // 28: messages that disappear, and when (see disappearing.rs).
+    r#"
+    CREATE TABLE disappearing (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        state           INTEGER NOT NULL DEFAULT 0, -- 1: it went; 2: it went, and its place is still here
+        after_ms        INTEGER NOT NULL,      -- how long it stays
+        at_ms           INTEGER,               -- when it goes, or went; NULL until ours has gone out
+        PRIMARY KEY (conversation_id, content_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX disappearing_next ON disappearing (state, at_ms);
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -596,7 +608,7 @@ const MIGRATIONS: &[&str] = &[
 ///
 /// Something new about messages gets a table here rather than a column (see
 /// `archived_tables` in sync.rs, where it may need a line too).
-const ABOUT_MESSAGES: [(&str, &str); 11] = [
+pub(crate) const ABOUT_MESSAGES: [(&str, &str); 12] = [
     ("reactions", "target"),
     ("read_receipts", "target"),
     ("attachments", "content_id"),
@@ -608,6 +620,7 @@ const ABOUT_MESSAGES: [(&str, &str); 11] = [
     ("silent", "content_id"),
     ("polls", "content_id"),
     ("votes", "target"),
+    ("disappearing", "content_id"),
 ];
 
 /// Messages moved from chat `from` to chat `into`, `epochs` further on: what's
@@ -628,6 +641,11 @@ fn follow_messages(conn: &Connection, from: &[u8], into: &[u8], epochs: i64) -> 
             params![from, into],
         )?;
     }
+    // So do the ids of those that disappeared, which are here no more.
+    conn.execute(
+        "UPDATE OR IGNORE disappearing SET conversation_id = ?2 WHERE conversation_id = ?1 AND state = 1",
+        params![from, into],
+    )?;
     Ok(())
 }
 
@@ -742,6 +760,8 @@ pub fn open_with_key(path: &std::path::Path, key: Option<&[u8]>) -> Result<Conne
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // FULL: a commit acknowledged to the server must survive power loss.
     conn.pragma_update(None, "synchronous", "FULL")?;
+    // What's deleted, messages and old keys alike, is overwritten too.
+    conn.pragma_update(None, "secure_delete", "ON")?;
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     crate::provider::migrate(&mut conn)?;
     conn.execute_batch(SCHEMA)?;
@@ -1117,6 +1137,18 @@ pub fn hidden_ended(conn: &Connection) -> Result<Vec<Vec<u8>>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The ended 1:1 chats with `peer` that `into`, a new one, carries on from,
+/// the latest first.
+pub fn ended_directs(conn: &Connection, peer: &str, into: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM conversations WHERE kind = 1 AND active = 0 AND peer_username = ?1 AND id != ?2 \
+         AND merged_into IS NULL \
+         AND id NOT IN (SELECT conversation_id FROM conversation_prefs WHERE hidden = 1) ORDER BY created_at DESC",
+    )?;
+    let rows = stmt.query_map(params![peer, into], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Folds every ended 1:1 chat with `peer` into `into`, its new chat, so a
 /// person has one chat that carries on where it stopped: the old messages,
 /// reactions, receipts and files move over, then the old chat goes.
@@ -1125,15 +1157,7 @@ pub fn hidden_ended(conn: &Connection) -> Result<Vec<Vec<u8>>> {
 /// zero, so the old ones are shifted below zero to stay first. Returns how
 /// many chats were folded in.
 pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result<usize> {
-    let old: Vec<Vec<u8>> = {
-        let mut stmt = conn.prepare(
-            "SELECT id FROM conversations WHERE kind = 1 AND active = 0 AND peer_username = ?1 AND id != ?2 \
-             AND merged_into IS NULL \
-             AND id NOT IN (SELECT conversation_id FROM conversation_prefs WHERE hidden = 1) ORDER BY created_at DESC",
-        )?;
-        let rows = stmt.query_map(params![peer, into], |r| r.get(0))?;
-        rows.collect::<rusqlite::Result<_>>()?
-    };
+    let old = ended_directs(conn, peer, into)?;
     for id in &old {
         // Their account key as last seen, so a changed one is noticed.
         conn.execute(
@@ -1173,6 +1197,7 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             "wake_tokens",
             "conversation_prefs",
             "vanish_mode",
+            "chat_rules",
         ]) {
             conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
         }
@@ -1433,7 +1458,7 @@ pub fn touch_conversation(conn: &Connection, id: &[u8], unread: i64) -> Result<(
 }
 
 /// Counts a chat's unread messages, after that changed for any of them.
-fn count_unread(conn: &Connection, id: &[u8]) -> Result<()> {
+pub(crate) fn count_unread(conn: &Connection, id: &[u8]) -> Result<()> {
     conn.prepare_cached(
         "UPDATE conversations SET unread = \
              (SELECT COUNT(*) FROM messages WHERE conversation_id = ?1 AND unread = 1) WHERE id = ?1",
@@ -1740,6 +1765,9 @@ pub fn edit_message(
 pub mod deleted_by {
     pub const AUTHOR: i64 = 1;
     pub const ADMIN: i64 = 2;
+    /// Nobody: its time was up, and only its place is left, for the thread
+    /// under it (see disappearing.rs).
+    pub const TIME: i64 = 3;
 }
 
 /// Who deleted a message (see [`deleted_by`]). 0 for one we don't have, too.
@@ -2387,6 +2415,14 @@ pub fn pending_ops(conn: &Connection, now: i64) -> Result<Vec<OpRow>> {
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
+}
+
+/// A conversation's unfinished ops, the oldest first, as JSON.
+pub fn open_ops(conn: &Connection, conversation_id: &[u8]) -> Result<Vec<String>> {
+    let mut stmt =
+        conn.prepare_cached("SELECT op FROM ops WHERE conversation_id = ?1 AND state IN (?2, ?3) ORDER BY id")?;
+    let rows = stmt.query_map(params![conversation_id, op_state::PENDING, op_state::COMMITTED], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Whether a conversation has an unfinished op with exactly this JSON.

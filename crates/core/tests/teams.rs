@@ -19,9 +19,9 @@ use axum::{
 };
 use messenger_core::{
     AttachmentKind, BlockKind, Client, Error, GroupPicture, LaterProblem, LocationFix, MessageStatus, MessageView,
-    MustUpdate, NewAttachment, NewGroupPicture, NotificationLevel, Permission, Profile, PushTarget, ReminderChanges,
-    ReminderKind, RulesView, SearchPage, SendOptions, SharedKind, Status, TextBlock, TextRun, MAX_LATER, MAX_LATER_MS,
-    MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
+    MustUpdate, NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission, Profile, PushTarget,
+    ReminderChanges, ReminderKind, RulesView, SearchPage, SendOptions, SharedKind, Status, TextBlock, TextRun,
+    MAX_LATER, MAX_LATER_MS, MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
 };
 use messenger_protocol::{
     api::PostMessage,
@@ -31,6 +31,8 @@ use prost::Message as _;
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
 
+#[path = "teams/disappearing.rs"]
+mod disappearing;
 #[path = "teams/rules.rs"]
 mod rules;
 

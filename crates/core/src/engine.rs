@@ -33,7 +33,7 @@ use crate::{
         is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Op,
         COMMIT_PROPOSALS_OP, LEAVE_OP, TYPING_TTL_MS,
     },
-    connector,
+    connector, disappearing,
     error::mls,
     group_pictures, judge, keys, later,
     location::apply_location,
@@ -44,7 +44,7 @@ use crate::{
     polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
-    rules::{self, LastWord},
+    rules::{self, LastWord, RuleChange},
     saved,
     store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
     views::SyncReport,
@@ -113,13 +113,19 @@ impl Client {
     /// keep calling it.
     pub fn sync(&self, wait_ms: u32) -> Result<SyncReport> {
         let mut report = self.sync_once(wait_ms)?;
+        report.updated_conversations.extend(self.take_lost_messages());
+        report.updated_conversations.sort();
+        report.updated_conversations.dedup();
         report.calls_changed = self.take_changed_calls()?;
         Ok(report)
     }
 
-    /// A sync whose report the app won't see: changed calls wait for one
-    /// it will.
+    /// A sync whose report the app won't see: changed calls, and chats that
+    /// lost messages, wait for one it will.
     pub(crate) fn sync_once(&self, wait_ms: u32) -> Result<SyncReport> {
+        self.let_due_messages_go();
+        // The app hears of those right away.
+        let wait_ms = if self.has_lost_messages() { 0 } else { wait_ms };
         if self.lock()?.is_connector() {
             return self.sync_connector(wait_ms);
         }
@@ -356,6 +362,7 @@ impl Client {
                 if let Some(content_id) = &row.content_id {
                     let others = group_ops::people(&group).len().saturating_sub(1) as u32;
                     store::set_message_recipients(ctx.conn, &conv.id, content_id, others)?;
+                    disappearing::sealed(ctx, &conv.id, content_id)?;
                 }
             }
             for (chat, notice) in notices {
@@ -754,6 +761,7 @@ fn on_accepted(ctx: &Ctx<'_>, row_id: i64, seq: u64) -> Result<()> {
                 if let Some(epoch) = row.epoch {
                     store::set_message_position(ctx.conn, &row.conversation_id, content_id, epoch, seq)?;
                 }
+                disappearing::sent(ctx, &row.conversation_id, content_id)?;
                 later::sent(ctx, content_id)?;
             }
         }
@@ -872,6 +880,12 @@ fn turned_down(ctx: &Ctx<'_>, op: &store::OpRow, why: &str) -> Result<()> {
     let by_us = match serde_json::from_str(&op.op)? {
         // Our own new device, or Claude, comes in by itself.
         Op::Add { members } => members.iter().any(|m| m.account_id != ctx.account.account_id),
+        // A chat that carries on without the timer it had. Nobody asked for
+        // that, so all the more reason to say it.
+        Op::Rules { change: RuleChange::Timer { instead_of: None, .. } } => {
+            let text = format!("Messages don’t disappear here any more: {why}");
+            return system_message(ctx, &op.conversation_id, None, &text, None);
+        }
         Op::Remove { .. } | Op::Rename { .. } | Op::Look { .. } | Op::Rules { .. } => true,
         _ => false,
     };
@@ -928,6 +942,7 @@ fn merge_replaced(ctx: &Ctx<'_>, peer: &str, replaced: &[u8], into: &[u8]) -> Re
     }
     let same_key = store::conversation_extras(ctx.conn, into)?.1.is_none();
     connector::chat_moved(ctx, &old.id, into, same_key)?;
+    disappearing::go_along(ctx, &old.id, into, false)?;
     store::set_merged_into(ctx.conn, &old.id, into)?;
     store::move_unsent(ctx.conn, &old.id, into)?;
     // Nobody could finish taking us out of it, with their device gone from
@@ -977,6 +992,7 @@ fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str, joined: &[u8]) -> Result<(
     for old in &before {
         // Nor does Claude go along to someone who may be another.
         connector::chat_moved(ctx, &old.id, &keep.id, false)?;
+        disappearing::go_along(ctx, &old.id, &keep.id, false)?;
         store::set_merged_into(ctx.conn, &old.id, &keep.id)?;
         // What wasn't sent yet was written for the old keys, so it doesn't go
         // to the new ones by itself: it shows as not sent.
@@ -984,6 +1000,7 @@ fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str, joined: &[u8]) -> Result<(
     }
     for other in with_it {
         connector::chat_moved(ctx, &other.id, &keep.id, true)?;
+        disappearing::go_along(ctx, &other.id, &keep.id, false)?;
         store::set_merged_into(ctx.conn, &other.id, &keep.id)?;
         store::move_unsent(ctx.conn, &other.id, &keep.id)?;
         queue_leave(ctx, &other)?;
@@ -1100,7 +1117,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     // Someone we had a chat with that ended starts a new one: it carries on
     // from the old one.
     if let (true, Some(peer)) = (direct, conv.peer_username.as_deref()) {
-        store::absorb_ended_direct(conn, peer, &id)?;
+        disappearing::carry_on(ctx, peer, &id, false)?;
         if !meta.replaces.is_empty() {
             merge_replaced(ctx, peer, &meta.replaces, &id)?;
         }
@@ -1126,7 +1143,14 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
         (false, false) if rejoining => format!("{who} added you again"),
         (false, false) => format!("{who} added you"),
     };
-    system_message(ctx, &id, inviter.as_ref(), &text, Some((group.epoch().as_u64(), 0)))?;
+    let place = Some((group.epoch().as_u64(), 0));
+    system_message(ctx, &id, inviter.as_ref(), &text, place)?;
+    // Good to know before writing the first word.
+    let timer = disappearing::timer_of(&rules::of(conn, &id)?.known);
+    if timer != 0 {
+        let text = format!("Messages here disappear after {}", disappearing::timer_words(timer));
+        system_message(ctx, &id, None, &text, place)?;
+    }
     // Being added to a group counts as unread; a new 1:1 chat only once its
     // first message arrives.
     store::touch_conversation(conn, &id, if direct { 0 } else { 1 })?;
@@ -1166,6 +1190,7 @@ fn process_envelope(
         if let Some(content_id) = &own.content_id {
             store::set_message_status(ctx.conn, &conv.id, content_id, message_status::SENT)?;
             store::set_message_position(ctx.conn, &conv.id, content_id, conv.epoch, envelope.seq)?;
+            disappearing::sent(ctx, &conv.id, content_id)?;
             later::sent(ctx, content_id)?;
         }
         conv.cursor = envelope.seq;
@@ -1549,6 +1574,16 @@ fn apply_content(
         return Ok(Effects::default());
     }
     let valid_target = |target: &[u8]| target.len() == CONTENT_ID_LEN;
+    // What's said about a message that disappeared here comes to nothing.
+    let about = match &content.body {
+        Some(Body::Reaction(reaction)) => &reaction.target,
+        Some(Body::Vote(vote)) => &vote.target,
+        _ => &content.id,
+    };
+    if disappearing::has_gone(ctx.conn, &conv.id, about)? {
+        return Ok(Effects::default());
+    }
+    let sent_at = content.sent_at_ms.min(i64::MAX as u64) as i64;
     match content.body {
         Some(Body::Text(mut text)) => {
             if text.text.len() > MAX_TEXT_BYTES {
@@ -1564,7 +1599,12 @@ fn apply_content(
             let (thread_root, root_known) = match reply_to.filter(|_| text.in_thread) {
                 Some(target) => match store::thread_root_of(ctx.conn, &conv.id, target)? {
                     Some(root) => (Some(root), true),
-                    None => (Some(target.to_vec()), false),
+                    // It may have disappeared here before this came.
+                    None => {
+                        let place = Some((conv.epoch, seq));
+                        let placed = disappearing::make_place(ctx, &conv.id, target, sent_at, place)?;
+                        (Some(target.to_vec()), placed)
+                    }
                 },
                 None => (None, false),
             };
@@ -1586,7 +1626,7 @@ fn apply_content(
                     sender_username: &sender.username,
                     outgoing: ours,
                     system: false,
-                    sent_at: content.sent_at_ms.min(i64::MAX as u64) as i64,
+                    sent_at,
                     text: &text.text,
                     reply_to,
                     thread_root: thread_root.as_deref(),
@@ -1646,6 +1686,9 @@ fn apply_content(
                 // sent it as well: the other one was first.
                 store::sent_elsewhere(ctx.conn, &conv.id, &content.id, (conv.epoch, seq))?;
             }
+            if inserted || ours {
+                disappearing::arrived(ctx, &rules, &conv.id, &content.id)?;
+            }
             if ours {
                 later::came(ctx, &content.id)?;
             }
@@ -1703,8 +1746,7 @@ fn apply_content(
             Ok(Effects { changed, ..Effects::default() })
         }
         Some(Body::Typing(typing)) => {
-            let fresh =
-                store::now_ms().saturating_sub(content.sent_at_ms.min(i64::MAX as u64) as i64) < TYPING_MAX_AGE_MS;
+            let fresh = store::now_ms().saturating_sub(sent_at) < TYPING_MAX_AGE_MS;
             if !fresh || !rules.may_post(by) || !privacy_settings(ctx.conn)?.typing_indicators {
                 return Ok(Effects::default());
             }

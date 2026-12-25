@@ -14,8 +14,9 @@ use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Map, Value};
 
 use crate::{
-    client::Client,
+    client::{parse_id, Client},
     connector,
+    disappearing::{self, timer_words},
     media::AttachmentKind,
     mls as group_ops,
     names::visible,
@@ -202,9 +203,14 @@ fn message_json(conn: &Db, m: &MessageView, most: usize) -> Value {
         return Value::Object(out);
     }
     put("id", json!(m.id));
-    put("from", json!(m.sender));
+    if !m.sender.is_empty() {
+        put("from", json!(m.sender));
+    }
+    if let Some(thread) = &m.thread {
+        put("thread", json!({ "replies": thread.reply_count, "last": written(conn, thread.last_reply_at_ms) }));
+    }
     if m.deleted {
-        put("deleted", json!(true));
+        put(if m.disappeared { "disappeared" } else { "deleted" }, json!(true));
         return Value::Object(out);
     }
     if let Some(poll) = &m.poll {
@@ -246,9 +252,6 @@ fn message_json(conn: &Db, m: &MessageView, most: usize) -> Value {
     }
     if m.also_in_chat {
         put("in_thread_and_chat", json!(true));
-    }
-    if let Some(thread) = &m.thread {
-        put("thread", json!({ "replies": thread.reply_count, "last": written(conn, thread.last_reply_at_ms) }));
     }
     if m.for_us() {
         put("mentions_owner", json!(true));
@@ -317,10 +320,6 @@ fn texts_in<'a>(value: &'a Value, found: &mut HashSet<&'a str>) {
         Value::Object(all) => all.values().for_each(|v| texts_in(v, found)),
         _ => {}
     }
-}
-
-fn no_such_message(id: &str) -> String {
-    format!("There's no message {id:?} in that chat. Use an id from read_chat.")
 }
 
 impl Client {
@@ -453,7 +452,19 @@ impl Client {
 
     fn message_for_claude(&self, chat: &Chat, id: &str) -> Outcome<MessageView> {
         let found = self.message(&chat.id, id.trim()).ok().flatten().filter(|m| !m.system);
-        found.ok_or_else(|| no_such_message(id))
+        found.ok_or_else(|| self.no_such_message(chat, id))
+    }
+
+    /// Why a message can't be had.
+    fn no_such_message(&self, chat: &Chat, id: &str) -> String {
+        let gone = || {
+            let (chat, id) = (parse_id(&chat.id)?, parse_id(id.trim())?);
+            disappearing::has_gone(&self.lock()?.conn, &chat, &id)
+        };
+        if gone().unwrap_or(false) {
+            return "That message has disappeared.".into();
+        }
+        format!("There's no message {id:?} in that chat. Use an id from read_chat.")
     }
 
     /// Where to go on reading further back.
@@ -461,7 +472,7 @@ impl Client {
         let Some(id) = before.as_deref().map(str::trim) else { return Ok(None) };
         match self.message(&chat.id, id) {
             Ok(Some(message)) => Ok(Some(message.id)),
-            _ => Err(no_such_message(id)),
+            _ => Err(self.no_such_message(chat, id)),
         }
     }
 
@@ -513,6 +524,9 @@ impl Client {
                 if !chat.may_post {
                     entry["announcements"] =
                         json!("only admins can send messages in the chat itself; the others answer in threads");
+                }
+                if chat.disappear_after_s != 0 {
+                    entry["messages_disappear_after"] = json!(timer_words(chat.disappear_after_s));
                 }
                 if chat.vanish_mode {
                     entry["vanish_mode"] = json!("on: new messages don't reach Claude, and it can't write here");
@@ -588,7 +602,7 @@ impl Client {
         let others = limit as usize - 1;
         let part = self.messages_around(&chat.id, &target.id, limit - 1, limit - 1).map_err(say)?;
         let messages = &part.messages;
-        let at = messages.iter().position(|m| m.id == target.id).ok_or_else(|| no_such_message(id))?;
+        let at = messages.iter().position(|m| m.id == target.id).ok_or_else(|| self.no_such_message(chat, id))?;
         // Half of them from before it, or more where there's little after.
         let earlier = at.min(others.div_ceil(2).max(others.saturating_sub(messages.len() - 1 - at)));
         let wanted = at - earlier..messages.len().min(at + 1 + others - earlier);
@@ -717,7 +731,8 @@ impl Client {
         let chat = self.chat_for_claude(&wanted.chat)?;
         let target = self.message_for_claude(&chat, &wanted.message)?;
         if target.deleted {
-            return Err("That message was deleted.".into());
+            let what = if target.disappeared { "has disappeared" } else { "was deleted" };
+            return Err(format!("That message {what}."));
         }
         self.react(&chat.id, &target.id, wanted.emoji.as_deref().map(str::trim)).map_err(say)?;
         self.how_it_went(&chat, None)
