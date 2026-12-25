@@ -982,6 +982,11 @@ fn merge_replaced(ctx: &Ctx<'_>, peer: &str, replaced: &[u8], into: &[u8]) -> Re
     if !same_person || old.id == into || store::resolve_merged(ctx.conn, &old.id)? != old.id {
         return Ok(());
     }
+    if store::conversation_prefs(ctx.conn, &old.id)?.hidden {
+        // Deleted here, and only waiting for someone to take us out: nothing
+        // in it comes back.
+        return store::end_conversation_locally(ctx.conn, &old.id);
+    }
     let same_key = store::conversation_extras(ctx.conn, into)?.1.is_none();
     connector::chat_moved(ctx, &old.id, into, same_key)?;
     disappearing::go_along(ctx, &old.id, into, false)?;
@@ -997,11 +1002,23 @@ fn merge_replaced(ctx: &Ctx<'_>, peer: &str, replaced: &[u8], into: &[u8]) -> Re
     Ok(())
 }
 
-/// Two 1:1 chats going with one person: both started one at the same moment,
-/// before either saw the other's (or two of one person's devices did). Every
-/// device keeps the one with the smaller id, so they all agree without
-/// asking anyone. The others are merged into it, what's in them moving over
-/// now and as it arrives, and left; they go once they've ended.
+/// How far apart two 1:1 chats can have been made by people who started one at
+/// once, with clocks that aren't quite right.
+const AT_ONCE_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Two 1:1 chats going with one person. The newer one goes on: whoever made
+/// it had none they could use. They may never have heard of the older one,
+/// when the invitation was gone by the time they opened the app, and would
+/// see nothing of what's said there.
+///
+/// Or both started one at the same moment, before either saw the other's (or
+/// two of one person's devices did): then every device keeps the one with the
+/// smaller id. Either way they all agree without asking anyone.
+///
+/// The others are merged into it, what's in them moving over now and as it
+/// arrives, and left; they go once they've ended. One that this device can't
+/// follow any more isn't kept: most likely that has ended, or was started
+/// again.
 ///
 /// Unless the other person has new keys, as on a new phone after losing the
 /// old one. Only the chats made with those reach them, `joined` first of all,
@@ -1020,20 +1037,32 @@ fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str, joined: &[u8]) -> Result<(
     if chats.len() < 2 {
         return Ok(());
     }
-    let their_key = |chat: &[u8]| -> Result<Option<Vec<u8>>> {
-        let members = group_ops::members(&group_ops::load_group(ctx.provider, chat)?);
-        Ok(members.iter().find(|m| m.identity.account_id != ctx.account.account_id).map(|m| m.account_key()))
+    let their_key = |group: &MlsGroup| {
+        let members = group_ops::members(group);
+        members.iter().find(|m| m.identity.account_id != ctx.account.account_id).map(|m| m.account_key())
     };
-    let current = their_key(joined)?;
-    let (mut with_it, mut before) = (Vec::new(), Vec::new());
+    let current = their_key(&group_ops::load_group(ctx.provider, joined)?);
+    let behind = store::fell_behind_ids(ctx.conn)?;
+    let (mut with_it, mut before, mut made_at) = (Vec::new(), Vec::new(), Vec::new());
     for chat in chats {
+        let group = group_ops::load_group(ctx.provider, &chat.id)?;
         // They aren't in one we're only just starting, which is for the keys
         // they have now.
-        let same = their_key(&chat.id)?.is_none_or(|key| Some(key) == current);
-        if same { &mut with_it } else { &mut before }.push(chat);
+        if their_key(&group).is_some_and(|key| Some(key) != current) {
+            before.push(chat);
+            continue;
+        }
+        if !behind.contains(&chat.id) {
+            let said = group_ops::group_meta(&group).made_at_ms;
+            made_at.push((with_it.len(), if said > 0 { said } else { chat.created_at }));
+        }
+        with_it.push(chat);
     }
-    let mut with_it = with_it.into_iter();
-    let Some(keep) = with_it.next() else { return Ok(()) };
+    let Some(newest) = made_at.iter().map(|(_, at)| *at).max() else { return Ok(()) };
+    let Some((keep, _)) = made_at.into_iter().find(|(_, at)| newest.saturating_sub(*at) <= AT_ONCE_MS) else {
+        return Ok(());
+    };
+    let keep = with_it.remove(keep);
     for old in &before {
         // Nor does Claude go along to someone who may be another.
         connector::chat_moved(ctx, &old.id, &keep.id, false)?;
@@ -1049,7 +1078,13 @@ fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str, joined: &[u8]) -> Result<(
         pins::go_along(ctx, &other.id, &keep.id)?;
         store::set_merged_into(ctx.conn, &other.id, &keep.id)?;
         store::move_unsent(ctx.conn, &other.id, &keep.id)?;
-        queue_leave(ctx, &other)?;
+        if behind.contains(&other.id) {
+            // It can't be left from here. The others of our devices, if there
+            // are any, leave it for all of us.
+            store::end_conversation_locally(ctx.conn, &other.id)?;
+        } else {
+            queue_leave(ctx, &other)?;
+        }
     }
     store::fold_merged(ctx.conn)?;
     Ok(())
@@ -2055,11 +2090,14 @@ pub(crate) mod tests {
 
         /// Makes a group, and an invitation to it for `other`.
         fn invite(&self, kind: Kind, other: &Device) -> (MlsGroup, Vec<u8>) {
+            self.invite_to(&GroupMeta { kind: kind as i32, title: "Trip".into(), ..GroupMeta::default() }, other)
+        }
+
+        fn invite_to(&self, meta: &GroupMeta, other: &Device) -> (MlsGroup, Vec<u8>) {
             let mut group = self
                 .with(|ctx| {
                     let Account { account_id, username, device, .. } = ctx.account;
-                    let meta = GroupMeta { kind: kind as i32, title: "Trip".into(), ..GroupMeta::default() };
-                    group_ops::create_group(ctx.provider, ctx.signer, account_id, username, device.as_ref(), &meta)
+                    group_ops::create_group(ctx.provider, ctx.signer, account_id, username, device.as_ref(), meta)
                 })
                 .unwrap();
             let (_, welcome) = self.add(&mut group, other);
@@ -2287,6 +2325,63 @@ pub(crate) mod tests {
         let (group, welcome) = mac.invite(Kind::Devices, &phone);
         assert_eq!(phone.join(&welcome).unwrap(), group.group_id().as_slice());
         assert_eq!(phone.with(device_group).unwrap().unwrap().id, group.group_id().as_slice());
+    }
+
+    /// Of two 1:1 chats, the newer one goes on, or the one with the smaller id
+    /// if they were made at once. Never one this device can't follow.
+    #[test]
+    fn the_newer_of_two_1_to_1_chats_goes_on() {
+        const DAY: i64 = AT_ONCE_MS;
+        let now = store::now_ms();
+        let made = |at: i64| GroupMeta { kind: Kind::Direct as i32, made_at_ms: at, ..GroupMeta::default() };
+        // When each was made, if the app that made it says so, how long we've
+        // had the first, whether we fell behind in it, and which goes on: the
+        // first, the second, or whichever has the smaller id.
+        let cases = [
+            ((now - 40 * DAY, now), 40 * DAY, false, Some(1)),
+            ((now - 2 * DAY, now), 0, false, Some(1)),
+            ((now, now - 2 * DAY), 0, false, Some(0)),
+            ((now, now - 2 * DAY), 0, true, Some(1)),
+            ((now, now), 0, false, None),
+            ((now, now), 0, true, Some(1)),
+            ((now - DAY / 2, now), DAY / 2, false, None),
+            ((0, now), 40 * DAY, false, Some(1)),
+            ((0, 0), 40 * DAY, false, Some(1)),
+            ((0, now), 0, false, None),
+            ((0, 0), 0, false, None),
+        ];
+        for ((first, second), had_for, behind, goes_on) in cases {
+            // The ids are random: both orders have to come up.
+            let mut seen = Vec::new();
+            while seen.len() < 2 {
+                let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+                let (_, welcome) = alice.invite_to(&made(first), &bob);
+                let ours = bob.join(&welcome).unwrap();
+                let had = "UPDATE conversations SET created_at = created_at - ?1, fell_behind = ?2";
+                bob.conn.execute(had, (had_for, behind)).unwrap();
+                let (_, welcome) = alice.invite_to(&made(second), &bob);
+                bob.join(&welcome).unwrap();
+                let all = |sql: &str| -> Vec<Vec<u8>> {
+                    let mut stmt = bob.conn.prepare(sql).unwrap();
+                    let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+                    rows.map(|id| id.unwrap()).collect()
+                };
+                let theirs = all("SELECT id FROM conversations ORDER BY created_at DESC, rowid DESC").remove(0);
+                let kept = all("SELECT id FROM conversations WHERE merged_into IS NULL");
+                let wanted = match goes_on {
+                    Some(0) => &ours,
+                    Some(_) => &theirs,
+                    None => (&ours).min(&theirs),
+                };
+                assert_eq!(kept, std::slice::from_ref(wanted), "{first} {second} {had_for} {behind}");
+                // One we fell behind in can't be left: it goes at once.
+                assert_eq!(all("SELECT id FROM conversations").len(), if behind { 1 } else { 2 });
+                let order = ours < theirs;
+                if !seen.contains(&order) {
+                    seen.push(order);
+                }
+            }
+        }
     }
 
     /// What the server has about someone: their account and key.

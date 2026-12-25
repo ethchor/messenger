@@ -1183,10 +1183,6 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
         )?;
         follow_messages(conn, id, into, -shift)?;
         carry_on(conn, id, into)?;
-        conn.execute(
-            "UPDATE OR IGNORE conversation_prefs SET conversation_id = ?2 WHERE conversation_id = ?1",
-            params![id, into],
-        )?;
         for table in ABOUT_MESSAGES.into_iter().map(|(table, _)| table).chain([
             "drafts",
             "connector_leaves",
@@ -1240,9 +1236,21 @@ pub fn set_merged_into(conn: &Connection, from: &[u8], into: &[u8]) -> Result<()
 }
 
 /// The 1:1 chat `from` goes on as `into`: its drafts go there, and so does
-/// what's to be sent in it later (see [`gone_on_as`]).
+/// what's to be sent in it later (see [`gone_on_as`]). If it was locked or
+/// muted, so is the other from the start, and its card looks the same, unless
+/// that was changed there already.
 fn carry_on(conn: &Connection, from: &[u8], into: &[u8]) -> Result<()> {
-    conn.execute("UPDATE OR IGNORE drafts SET conversation_id = ?2 WHERE conversation_id = ?1", params![from, into])?;
+    for table in ["drafts", "conversation_prefs"] {
+        conn.execute(
+            &format!("UPDATE OR IGNORE {table} SET conversation_id = ?2 WHERE conversation_id = ?1"),
+            params![from, into],
+        )?;
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO settings (kind, item, value, changed_at) \
+         SELECT kind, ?2, value, changed_at FROM settings WHERE item = ?1 AND kind IN (?3, ?4)",
+        params![from, into, Kind::Icon as i32, Kind::CardColour as i32],
+    )?;
     conn.execute("UPDATE carried_on SET into_id = ?2 WHERE into_id = ?1", params![from, into])?;
     conn.execute("INSERT OR REPLACE INTO carried_on (conversation_id, into_id) VALUES (?1, ?2)", params![from, into])?;
     Ok(())
@@ -1414,10 +1422,6 @@ pub fn fold_merged(conn: &Connection) -> Result<(Vec<Vec<u8>>, Vec<String>)> {
             changed.push(into.clone());
         }
         if !active {
-            conn.execute(
-                "UPDATE OR IGNORE conversation_prefs SET conversation_id = ?2 WHERE conversation_id = ?1",
-                params![from, into],
-            )?;
             files.extend(purge_conversation(conn, &from)?);
         }
     }

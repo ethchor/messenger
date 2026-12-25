@@ -1071,7 +1071,7 @@ impl Client {
         }
         let mut invitees = self.invitees(&username)?;
         invitees.extend(self.own_other_devices()?);
-        let meta = GroupMeta { kind: Kind::Direct as i32, ..GroupMeta::default() };
+        let meta = GroupMeta { kind: Kind::Direct as i32, made_at_ms: self.now(), ..GroupMeta::default() };
         let id = self.create_conversation(meta, Some(&username), invitees)?;
         // A chat that ended before carries on in this one.
         self.with_tx(|ctx| disappearing::carry_on(ctx, &username, &id, true))?;
@@ -1102,7 +1102,8 @@ impl Client {
         let mut invitees = self.invitees(&peer)?;
         let their_key = invitees.first().map(|i| i.identity_key.clone());
         invitees.extend(self.own_other_devices()?);
-        let meta = GroupMeta { kind: Kind::Direct as i32, replaces: id.clone(), ..GroupMeta::default() };
+        let (kind, replaces, made_at_ms) = (Kind::Direct as i32, id.clone(), self.now());
+        let meta = GroupMeta { kind, replaces, made_at_ms, ..GroupMeta::default() };
         let new = self.create_conversation(meta, Some(&peer), invitees)?;
         self.with_tx(|ctx| {
             let same_person = store::peer_key(ctx.conn, &id)? == their_key;

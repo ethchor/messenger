@@ -527,6 +527,12 @@ message GroupMeta {
   // has none, and its initials show. Missing from apps older than pictures,
   // which drop it when they rename the group: then it has the one it had.
   GroupPicture picture = 6;
+  // 1:1 chats: when it was made, by the clock of the device that made it. Of
+  // two with the same person, the newer one goes on: whoever made it couldn't
+  // use the other. If they were made on the same day, each of the two people
+  // may have made one at once, and the one with the smaller group id goes on.
+  // Missing from older apps, which always go by the id.
+  int64 made_at_ms = 7;
 }
 
 // What a group shows for a face, the same to everyone in it.

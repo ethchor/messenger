@@ -236,7 +236,7 @@ fn a_device_that_missed_an_edit_leaves_the_pin_alone() {
 fn a_pin_goes_when_its_message_disappears() {
     let net = Net::with_rules();
     let ([alice, bob], group) = timed(&net, ["alice", "bob"]);
-    let id = alice.send_text(&group, "the code is 4711", None).unwrap();
+    let id = alice.send_text(&group, "the code is marmalade", None).unwrap();
     settle(&[&alice, &bob]);
     pass(&[&alice, &bob], DAY);
     bob.pin_message(&group, &id).unwrap();
@@ -252,7 +252,7 @@ fn a_pin_goes_when_its_message_disappears() {
         assert_eq!(pin.message.is_some(), !std::ptr::eq(client, &carol));
     }
     for name in ["alice", "bob", "carol"] {
-        assert!(!holding(&net, name, "4711").is_empty(), "{name}");
+        assert!(!holding(&net, name, "marmalade").is_empty(), "{name}");
     }
 
     // At its time nobody shows it any more, with or without a connection.
@@ -269,7 +269,7 @@ fn a_pin_goes_when_its_message_disappears() {
     for (client, name) in [(&alice, "alice"), (&bob, "bob"), (&carol, "carol")] {
         assert!(said(client, &group).is_empty());
         client.let_messages_go().unwrap();
-        assert_eq!(holding(&net, name, "4711"), [""; 0], "{name}");
+        assert_eq!(holding(&net, name, "marmalade"), [""; 0], "{name}");
     }
     let dave = add(&net, &alice, &group, "dave");
     assert!(dave.pinned_messages(&group).unwrap().is_empty());
@@ -280,7 +280,7 @@ fn a_pin_goes_when_its_message_disappears() {
 fn a_pin_goes_with_the_first_copy_that_does() {
     let net = Net::with_rules();
     let ([alice, bob], group) = timed(&net, ["alice", "bob"]);
-    let id = alice.send_text(&group, "the code is 4711", None).unwrap();
+    let id = alice.send_text(&group, "the code is marmalade", None).unwrap();
     alice.sync(0).unwrap();
     // Bob's phone was off for two days, so his copy stays that much longer.
     pass(&[&alice, &bob], 2 * DAY);
@@ -301,7 +301,7 @@ fn a_pin_goes_with_the_first_copy_that_does() {
 fn a_device_that_may_not_tidy_up_any_more_keeps_quiet() {
     let net = Net::with_rules();
     let ([alice, bob, carol], group) = timed(&net, ["alice", "bob", "carol"]);
-    let id = alice.send_text(&group, "the code is 4711", None).unwrap();
+    let id = alice.send_text(&group, "the code is marmalade", None).unwrap();
     settle(&[&alice, &bob, &carol]);
     alice.pin_message(&group, &id).unwrap();
     settle(&[&alice, &bob, &carol]);
@@ -321,14 +321,14 @@ fn a_device_that_may_not_tidy_up_any_more_keeps_quiet() {
         );
     }
     settle(&[&alice]);
-    assert_eq!(pinned(&alice, &group), ["the code is 4711"]);
+    assert_eq!(pinned(&alice, &group), ["the code is marmalade"]);
 }
 
 #[test]
 fn someone_new_takes_out_a_pin_nobody_else_can() {
     let net = Net::with_rules();
     let ([alice, bob], group) = timed(&net, ["alice", "bob"]);
-    let id = alice.send_text(&group, "the code is 4711", None).unwrap();
+    let id = alice.send_text(&group, "the code is marmalade", None).unwrap();
     settle(&[&alice, &bob]);
     alice.pin_message(&group, &id).unwrap();
     settle(&[&alice, &bob]);
@@ -338,14 +338,14 @@ fn someone_new_takes_out_a_pin_nobody_else_can() {
         client.leave_conversation(&group).unwrap();
         settle(&[client, &carol]);
     }
-    assert_eq!(pinned(&carol, &group), ["the code is 4711"]);
+    assert_eq!(pinned(&carol, &group), ["the code is marmalade"]);
     carol.skip_time(WEEK + HOUR);
     assert!(carol.pinned_messages(&group).unwrap().is_empty());
     // It goes with the next change to the chat.
     let dave = add(&net, &carol, &group, "dave");
     pass(&[&carol, &dave], 10_000);
     for name in ["carol", "dave"] {
-        assert_eq!(holding(&net, name, "4711"), [""; 0], "{name}");
+        assert_eq!(holding(&net, name, "marmalade"), [""; 0], "{name}");
     }
 }
 
@@ -599,7 +599,7 @@ fn someone_with_new_keys_gets_nothing_that_was_pinned() {
         let recovery = bob.register("bob").unwrap().recovery_key;
         let old = alice.start_direct_chat("bob").unwrap();
         settle(&[&alice, &bob]);
-        let id = alice.send_text(&old, "the code is 4711", None).unwrap();
+        let id = alice.send_text(&old, "the code is marmalade", None).unwrap();
         settle(&[&alice, &bob]);
         alice.pin_message(&old, &id).unwrap();
         settle(&[&alice, &bob]);
@@ -622,12 +622,12 @@ fn someone_with_new_keys_gets_nothing_that_was_pinned() {
         for _ in 0..3 {
             pass(&[&alice, &new], 10_000);
         }
-        assert!(said(&alice, &chat).contains(&"the code is 4711".to_string()));
+        assert!(said(&alice, &chat).contains(&"the code is marmalade".to_string()));
         assert!(system_lines(&alice, &chat).contains(&"Your safety number with bob changed".to_string()));
         for client in [&alice, &new] {
             assert!(client.pinned_messages(&chat).unwrap().is_empty());
         }
-        assert_eq!(holding(&net, "bob-new", "4711"), [""; 0]);
+        assert_eq!(holding(&net, "bob-new", "marmalade"), [""; 0]);
     }
 }
 
