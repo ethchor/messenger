@@ -907,6 +907,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func leaveConversation(conversationId: String) throws 
     
     /**
+     * Lets go of the messages whose time has come. Opening the app does that,
+     * and every sync; call it when one on the screen goes. Returns the chats
+     * to load again.
+     */
+    func letMessagesGo() throws  -> [String]
+    
+    /**
      * Whether this device shows and makes previews of links. Off until the
      * user turns it on: making one tells the site their internet address.
      */
@@ -1241,6 +1248,15 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func setLinkPreviews(on: Bool) throws 
     
     func setLocked(conversationId: String, locked: Bool) throws 
+    
+    /**
+     * Has what's written in a chat from now on disappear, `after_s` seconds
+     * after it arrives, on everyone's devices; 0 keeps it (offer
+     * `message_timers`). In a group with admins that's up to them, in a 1:1
+     * chat to either person. When two people set it at once, the shorter one
+     * stays.
+     */
+    func setMessageTimer(conversationId: String, afterS: UInt32) throws 
     
     /**
      * Sets what a group notifies for, here and on our other devices.
@@ -2127,6 +2143,20 @@ open func leaveConversation(conversationId: String)throws   {try rustCallWithErr
 }
     
     /**
+     * Lets go of the messages whose time has come. Opening the app does that,
+     * and every sync; call it when one on the screen goes. Returns the chats
+     * to load again.
+     */
+open func letMessagesGo()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_let_messages_go(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Whether this device shows and makes previews of links. Off until the
      * user turns it on: making one tells the site their internet address.
      */
@@ -2964,6 +2994,23 @@ open func setLocked(conversationId: String, locked: Bool)throws   {try rustCallW
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),
         FfiConverterBool.lower(locked),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Has what's written in a chat from now on disappear, `after_s` seconds
+     * after it arrives, on everyone's devices; 0 keeps it (offer
+     * `message_timers`). In a group with admins that's up to them, in a 1:1
+     * chat to either person. When two people set it at once, the shorter one
+     * stays.
+     */
+open func setMessageTimer(conversationId: String, afterS: UInt32)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_message_timer(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterUInt32.lower(afterS),uniffiCallStatus
     )
 }
 }
@@ -4249,6 +4296,11 @@ public struct ConversationSummary: Equatable, Hashable {
      */
     public var mayPost: Bool
     /**
+     * What's written disappears this many seconds after it arrived; 0: it
+     * stays.
+     */
+    public var disappearAfterS: UInt32
+    /**
      * In vanish mode: messages go once seen and the chat is closed.
      */
     public var vanishMode: Bool
@@ -4336,6 +4388,10 @@ public struct ConversationSummary: Equatable, Hashable {
          * in place of the text box. They can still answer in threads.
          */mayPost: Bool, 
         /**
+         * What's written disappears this many seconds after it arrived; 0: it
+         * stays.
+         */disappearAfterS: UInt32, 
+        /**
          * In vanish mode: messages go once seen and the chat is closed.
          */vanishMode: Bool, 
         /**
@@ -4381,6 +4437,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.markedUnread = markedUnread
         self.blocked = blocked
         self.mayPost = mayPost
+        self.disappearAfterS = disappearAfterS
         self.vanishMode = vanishMode
         self.colour = colour
         self.picture = picture
@@ -4430,6 +4487,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 markedUnread: FfiConverterBool.read(from: &buf), 
                 blocked: FfiConverterBool.read(from: &buf), 
                 mayPost: FfiConverterBool.read(from: &buf), 
+                disappearAfterS: FfiConverterUInt32.read(from: &buf), 
                 vanishMode: FfiConverterBool.read(from: &buf), 
                 colour: FfiConverterString.read(from: &buf), 
                 picture: FfiConverterOptionTypeGroupPicture.read(from: &buf), 
@@ -4465,6 +4523,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterBool.write(value.markedUnread, into: &buf)
         FfiConverterBool.write(value.blocked, into: &buf)
         FfiConverterBool.write(value.mayPost, into: &buf)
+        FfiConverterUInt32.write(value.disappearAfterS, into: &buf)
         FfiConverterBool.write(value.vanishMode, into: &buf)
         FfiConverterString.write(value.colour, into: &buf)
         FfiConverterOptionTypeGroupPicture.write(value.picture, into: &buf)
@@ -5504,6 +5563,16 @@ public struct MessageView: Equatable, Hashable {
      * An admin deleted it, not whoever wrote it.
      */
     public var deletedByAdmin: Bool
+    /**
+     * Nobody deleted it: its time was up, and only its place is left, for
+     * the thread under it. `sender` may be empty then.
+     */
+    public var disappeared: Bool
+    /**
+     * When it disappears here. Take it off the screen then, with
+     * `let_messages_go`. Nil: it stays, or it's ours and not sent yet.
+     */
+    public var disappearsAtMs: Int64?
     public var reactions: [ReactionSummary]
     /**
      * Our own messages: who has read them.
@@ -5569,7 +5638,15 @@ public struct MessageView: Equatable, Hashable {
          */blocks: [TextBlock], sentAtMs: Int64, status: MessageStatus, replyTo: ReplyPreview?, edited: Bool, deleted: Bool, 
         /**
          * An admin deleted it, not whoever wrote it.
-         */deletedByAdmin: Bool, reactions: [ReactionSummary], 
+         */deletedByAdmin: Bool, 
+        /**
+         * Nobody deleted it: its time was up, and only its place is left, for
+         * the thread under it. `sender` may be empty then.
+         */disappeared: Bool, 
+        /**
+         * When it disappears here. Take it off the screen then, with
+         * `let_messages_go`. Nil: it stays, or it's ours and not sent yet.
+         */disappearsAtMs: Int64?, reactions: [ReactionSummary], 
         /**
          * Our own messages: who has read them.
          */readBy: [String], 
@@ -5620,6 +5697,8 @@ public struct MessageView: Equatable, Hashable {
         self.edited = edited
         self.deleted = deleted
         self.deletedByAdmin = deletedByAdmin
+        self.disappeared = disappeared
+        self.disappearsAtMs = disappearsAtMs
         self.reactions = reactions
         self.readBy = readBy
         self.thread = thread
@@ -5664,6 +5743,8 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 edited: FfiConverterBool.read(from: &buf), 
                 deleted: FfiConverterBool.read(from: &buf), 
                 deletedByAdmin: FfiConverterBool.read(from: &buf), 
+                disappeared: FfiConverterBool.read(from: &buf), 
+                disappearsAtMs: FfiConverterOptionInt64.read(from: &buf), 
                 reactions: FfiConverterSequenceTypeReactionSummary.read(from: &buf), 
                 readBy: FfiConverterSequenceString.read(from: &buf), 
                 thread: FfiConverterOptionTypeThreadSummary.read(from: &buf), 
@@ -5694,6 +5775,8 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.edited, into: &buf)
         FfiConverterBool.write(value.deleted, into: &buf)
         FfiConverterBool.write(value.deletedByAdmin, into: &buf)
+        FfiConverterBool.write(value.disappeared, into: &buf)
+        FfiConverterOptionInt64.write(value.disappearsAtMs, into: &buf)
         FfiConverterSequenceTypeReactionSummary.write(value.reactions, into: &buf)
         FfiConverterSequenceString.write(value.readBy, into: &buf)
         FfiConverterOptionTypeThreadSummary.write(value.thread, into: &buf)
@@ -7191,6 +7274,11 @@ public struct RulesView: Equatable, Hashable {
      */
     public var quietCalls: Bool
     /**
+     * What's written disappears this many seconds after it arrived; 0: it
+     * stays. The only rule a 1:1 chat can have.
+     */
+    public var disappearAfterS: UInt32
+    /**
      * A group without rules: these have to update before it can have any.
      */
     public var mustUpdate: [MustUpdate]
@@ -7244,6 +7332,10 @@ public struct RulesView: Equatable, Hashable {
          * A call shows in the group, and rings nobody.
          */quietCalls: Bool, 
         /**
+         * What's written disappears this many seconds after it arrived; 0: it
+         * stays. The only rule a 1:1 chat can have.
+         */disappearAfterS: UInt32, 
+        /**
          * A group without rules: these have to update before it can have any.
          */mustUpdate: [MustUpdate], 
         /**
@@ -7271,6 +7363,7 @@ public struct RulesView: Equatable, Hashable {
         self.mayDelete = mayDelete
         self.quiet = quiet
         self.quietCalls = quietCalls
+        self.disappearAfterS = disappearAfterS
         self.mustUpdate = mustUpdate
         self.mustRejoin = mustRejoin
         self.needsAnotherAdmin = needsAnotherAdmin
@@ -7308,6 +7401,7 @@ public struct FfiConverterTypeRulesView: FfiConverterRustBuffer {
                 mayDelete: FfiConverterBool.read(from: &buf), 
                 quiet: FfiConverterBool.read(from: &buf), 
                 quietCalls: FfiConverterBool.read(from: &buf), 
+                disappearAfterS: FfiConverterUInt32.read(from: &buf), 
                 mustUpdate: FfiConverterSequenceTypeMustUpdate.read(from: &buf), 
                 mustRejoin: FfiConverterSequenceString.read(from: &buf), 
                 needsAnotherAdmin: FfiConverterBool.read(from: &buf)
@@ -7331,6 +7425,7 @@ public struct FfiConverterTypeRulesView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.mayDelete, into: &buf)
         FfiConverterBool.write(value.quiet, into: &buf)
         FfiConverterBool.write(value.quietCalls, into: &buf)
+        FfiConverterUInt32.write(value.disappearAfterS, into: &buf)
         FfiConverterSequenceTypeMustUpdate.write(value.mustUpdate, into: &buf)
         FfiConverterSequenceString.write(value.mustRejoin, into: &buf)
         FfiConverterBool.write(value.needsAnotherAdmin, into: &buf)
@@ -11982,6 +12077,17 @@ public func mentionBeingTyped(beforeCursor: String) -> String?  {
 })
 }
 /**
+ * How long messages can stay in a chat before they disappear, to pick from,
+ * in seconds. 0 keeps them.
+ */
+public func messageTimers() -> [UInt32]  {
+    return try!  FfiConverterSequenceUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_message_timers(uniffiCallStatus
+    )
+})
+}
+/**
  * "Always", for `mute_conversation`.
  */
 public func mutedForever() -> Int64  {
@@ -12018,6 +12124,17 @@ public func reportChoices() -> [ReportChoice]  {
     return try!  FfiConverterSequenceTypeReportChoice.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_func_report_choices(uniffiCallStatus
+    )
+})
+}
+/**
+ * A timer in words: "1 week".
+ */
+public func timerWords(afterS: UInt32) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_timer_words(
+        FfiConverterUInt32.lower(afterS),uniffiCallStatus
     )
 })
 }
@@ -12070,6 +12187,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_func_mention_being_typed() != 10319) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_func_message_timers() != 39288) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_func_muted_forever() != 32854) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12080,6 +12200,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_report_choices() != 65099) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_timer_words() != 6420) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_account() != 22644) {
@@ -12230,6 +12353,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() != 15632) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go() != 41877) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_link_previews() != 14073) {
@@ -12416,6 +12542,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() != 18702) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_message_timer() != 35645) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level() != 65332) {

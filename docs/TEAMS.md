@@ -293,7 +293,14 @@ message JoinLink {
 
 The calls themselves are in [CALLS.md](CALLS.md); these are two questions they ask the rules.
 
-**Disappearing messages** (`disappear_after_s`): off, 1 day, 1 week, 4 weeks or 90 days. Each device deletes a message, its files, its search entry and its saved copy that long after it arrived, or after it was sent for our own. The timer covers everything after the commit that set it, which every member reads at the same point, and the chat notes "Alex set messages to disappear after 7 days". Deleting happens when the app starts and at every sync, before anything is shown. In a 1:1 chat either person can set it. Vanish mode stays as it is.
+**Disappearing messages** (`disappear_after_s`): off, 1 day, 1 week, 4 weeks or 90 days. Each device deletes a message, its files, its search entry and its saved copy that long after it arrived, or after it was sent for our own. The timer covers everything after the commit that set it, which every member reads at the same point, and the chat notes "Alex set messages to disappear after 1 week". In a 1:1 chat either person can set it; it's the only rule there. If two people set it at once, the shorter one stays. Vanish mode stays as it is.
+
+- **When they go.** When the app starts and at every sync, before anything is shown, with a connection or without. One that's on the screen goes when its time comes.
+- **What stays.** Notices, and for 60 days a message's id and when it went, so that what someone still says about it, whose copy came later, is passed over. The database writes over what it deletes rather than only calling the space free. The server drops the sealed files when it always does, 30 days after they were sent.
+- **Threads.** The first message of a thread can go before the last reply does. It leaves its place then, "Message disappeared", and people can go on writing under it. With the last reply the place goes too.
+- **Not sent yet.** A message that couldn't go out stays until it does, or until you delete it. Its time starts then.
+- **Less than an hour counts as an hour.** Otherwise a changed app could have messages go before anyone sees them.
+- **Older apps** would keep what should go. So a chat can have a timer only once everyone's app knows the rules, and a device or a Claude with an older app that's given your chats doesn't get the messages that disappear.
 
 ### Invite links
 
@@ -511,7 +518,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | When | What happens |
 |---|---|
 | Two admins change different things at once | Both get through, one after the other. |
-| Two admins change the same thing at once | The later one counts, and the chat shows both. If each takes admin from the other, the first gets through; the other one isn't an admin by then, so theirs is dropped and they're told. |
+| Two admins change the same thing at once | The later one counts, and the chat shows both. Of two timers the shorter one stays, whichever is later. If each takes admin from the other, the first gets through; the other one isn't an admin by then, so theirs is dropped and they're told. |
 | The last admin leaves | The app asks them to choose another first. If they don't, the chat has no admins, says so, and everyone may change it. The next rule that needs an admin makes one. |
 | The last admin deletes their account, signs out for good or uses Reset identity | The same: before going on, the app lists the groups where they're the only admin and offers to choose someone in each. Once added back after a reset, they're a member like any other until someone makes them an admin. |
 | The last admin is removed | Can't happen: only an admin removes people. If they're taken out of a space, their own app leaves its channels. |
@@ -539,7 +546,8 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | You link a new device | It lists what you saved, as far as it has the messages, and rings only for what's still to come. |
 | You save one message on two devices at once, with different times | The later choice counts, as with every setting your devices share. |
 | You change a waiting message on one device while another sends it | It went as it was. |
-| A 1:1 chat is started again after a device fell behind | The new one starts with the old one's timer. |
+| A 1:1 chat is started again, after a device fell behind or someone left it | The new one starts with the old one's timer. If whoever starts it doesn't know that, having deleted the chat or missed the change, the other person's devices bring it along within seconds. |
+| One of their devices has an app too old for timers by then | The new chat can't have one, and says so: "Messages don’t disappear here any more: Maya needs the newest version of the app first". |
 
 **Vanish mode, locked, muted and archived chats**
 
@@ -581,6 +589,11 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | A timer ran out while a device was off | The device deletes when it next starts, before it shows anything. |
 | Messages arrive on a device that was off | They keep their full time from when they arrive, so nobody misses one. The last copy can outlive the sender's by as long as that device was off: at most the 30 days the server keeps messages. |
 | The timer is changed | It counts for what comes after. What's there already keeps the time it had. |
+| Someone answers in a thread whose first message has gone here, but not there | The reply shows, under "Message disappeared". |
+| Someone changes, deletes, votes on or reacts to a message that has gone here, but not there | Nothing comes of it here. |
+| You link a new device | It gets the messages with the time they have left, and lets go of them when your other devices do. |
+| Someone is added to a chat with a timer | The chat tells them: "Messages here disappear after 1 week". |
+| Someone forwards a message, saves its photo or copies it before it goes | That copy stays where they put it. A timer tidies up between people who want it to; it can't make anyone forget. |
 | A device's clock is wrong | It deletes early or late by as much. Nobody else is affected. |
 | A bot or a connector is in a chat with a timer | It deletes its own copy on the same timer. What it passed to a service before that is out of reach, and chat info says so when there's a bot. |
 | The rules change while a message is waiting to go out | It's checked again as it's sealed. If you may no longer post, it says "Not sent: only admins can send messages now", and stays with you. A reply in a thread still goes, in the thread only. |
@@ -653,7 +666,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Step 4 is there too, without its screens: search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts and sending later or without a sound ([#70](https://github.com/ethchor/messenger/pull/70)), saved messages and reminders ([#71](https://github.com/ethchor/messenger/pull/71)). The command line can do all of it, and Claude can search.
 
-Of step 5 the check every member makes is there, with admins, and who may add people and change how a chat looks ([#72](https://github.com/ethchor/messenger/pull/72)); and announcement channels, `@everyone`, quiet chats, who may start calls, and admins deleting what others wrote ([#73](https://github.com/ethchor/messenger/pull/73)). It's switched off. An app that tells others it knows the rules has to keep to every one of them, so that goes on with the last part.
+Of step 5 the check every member makes is there, with admins, and who may add people and change how a chat looks ([#72](https://github.com/ethchor/messenger/pull/72)); and announcement channels, `@everyone`, quiet chats, who may start calls, and admins deleting what others wrote ([#73](https://github.com/ethchor/messenger/pull/73)); and messages that disappear ([#74](https://github.com/ethchor/messenger/pull/74)). It's switched off. An app that tells others it knows the rules has to keep to every one of them, so that goes on with the last part.
 
 | Step | What |
 |---|---|

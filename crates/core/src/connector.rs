@@ -62,7 +62,7 @@ use crate::{
     mls::{self as group_ops, MemberInfo},
     names::one_line,
     provider::Provider,
-    settings,
+    rules, settings,
     store::{self, conversation_kind, op_state, AttachmentRow, ConversationRow},
     sync::HistoryRef,
     views::{ConversationSummary, SyncReport},
@@ -119,6 +119,10 @@ struct Request {
     #[serde(with = "b64")]
     hpke_public: Vec<u8>,
     made_at_ms: i64,
+    /// Whether its app knows chat rules, and so that messages can disappear.
+    /// Apps from before don't say.
+    #[serde(default)]
+    knows_rules: bool,
 }
 
 /// What it gets.
@@ -701,7 +705,7 @@ impl Client {
         let mut note =
             Note { v: VERSION, chats: chats.iter().map(hex::encode).collect(), may_send, ..Default::default() };
         if with_earlier && !chats.is_empty() {
-            note.history = Some(self.upload_history_of(&chats)?);
+            note.history = Some(self.upload_history_of(&chats, request.knows_rules)?);
         }
         let answer = Answer {
             v: VERSION,
@@ -959,7 +963,10 @@ impl Client {
             history = state.history.iter().filter(|c| note.chats.contains(c)).cloned().collect();
             let ids: Vec<Vec<u8>> = history.iter().filter_map(|c| hex::decode(c).ok()).collect();
             if !ids.is_empty() {
-                match self.upload_history_of(&ids) {
+                // Its newest invitation says what its app knows by now.
+                let (account, signer) = self.identity()?;
+                let invitee = invitee(&account, account.account_key(signer.public()), connector, &state);
+                match self.upload_history_of(&ids, rules::knows_rules(&self.crypto, &invitee)) {
                     Ok(reference) => note.history = Some(reference),
                     Err(e) => log::warn!("sending a connector the earlier messages failed, will retry: {e}"),
                 }
@@ -1022,6 +1029,18 @@ fn take_off_lists(ctx: &Ctx<'_>) -> Result<()> {
     settings::set_all(ctx, &changes).map(|_| ())
 }
 
+/// How a connector is brought into a chat, by its newest invitation.
+fn invitee(account: &Account, account_key: &[u8], connector: &Known, state: &State) -> Invitee {
+    Invitee {
+        username: account.username.clone(),
+        account_id: account.account_id.clone(),
+        identity_key: account_key.to_vec(),
+        intro_inbox: connector.info.intro_inbox.clone(),
+        key_package: state.key_package.clone(),
+        device_key: connector.info.device_key.clone(),
+    }
+}
+
 /// Queues bringing connectors into the chats on their lists (those `told`),
 /// and taking them out of the others.
 fn keep_to_lists(ctx: &Ctx<'_>, told: &BTreeSet<Vec<u8>>) -> Result<bool> {
@@ -1032,17 +1051,8 @@ fn keep_to_lists(ctx: &Ctx<'_>, told: &BTreeSet<Vec<u8>>) -> Result<bool> {
     for connector in &connectors {
         let state = state(ctx.conn, &connector.id)?;
         // One made for our account, by it, and not run out.
-        let invitable = told.contains(&connector.id)
-            && !state.key_package.is_empty()
-            && group_ops::check_key_package(
-                ctx.provider.crypto_ref(),
-                &state.key_package,
-                &ctx.account.account_id,
-                &ctx.account.username,
-                account_key,
-                &connector.info.device_key,
-            )
-            .is_ok();
+        let invitee = invitee(ctx.account, account_key, connector, &state);
+        let invitable = told.contains(&connector.id) && invitee.checked(ctx.provider.crypto_ref()).is_ok();
         states.push((state, invitable));
     }
     let mut queue = |chat: &[u8], op: Op| -> Result<()> {
@@ -1085,14 +1095,7 @@ fn keep_to_lists(ctx: &Ctx<'_>, told: &BTreeSet<Vec<u8>>) -> Result<bool> {
             if present {
                 queue(&conv.id, Op::RemoveDevices { device_keys: vec![key.clone()] })?;
             }
-            let invitee = Invitee {
-                username: ctx.account.username.clone(),
-                account_id: ctx.account.account_id.clone(),
-                identity_key: account_key.to_vec(),
-                intro_inbox: connector.info.intro_inbox.clone(),
-                key_package: state.key_package.clone(),
-                device_key: key.clone(),
-            };
+            let invitee = invitee(ctx.account, account_key, connector, state);
             queue(&conv.id, Op::Add { members: vec![invitee] })?;
             if state.behind.remove(&chat) {
                 // What was said while it was out.
@@ -1312,6 +1315,7 @@ impl Client {
             intro_inbox: keys::random_bytes::<32>()?.to_vec(),
             hpke_public: hpke.public,
             made_at_ms: self.now(),
+            knows_rules: self.knows_rules(),
         };
         let bytes = serde_json::to_vec(&request)?;
         let hash = Sha256::digest(&bytes).to_vec();

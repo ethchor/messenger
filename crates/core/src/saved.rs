@@ -13,6 +13,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{
     client::{parse_id, Client, Ctx},
+    disappearing,
     reminders::{self, Due, ReminderKind},
     settings, store,
     views::MessageView,
@@ -60,6 +61,7 @@ fn refusal(conn: &Connection, chat: &[u8], id: &[u8]) -> Result<Option<&'static 
         .query_row(params![chat, id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?;
     Ok(match found {
+        _ if disappearing::has_gone(conn, chat, id)? => Some(disappearing::GONE),
         None => Some("no such message"),
         Some((true, ..)) => Some("only what someone said can be saved"),
         Some((_, true, _)) => Some("that message was deleted"),
@@ -100,6 +102,18 @@ pub(crate) fn deleted(ctx: &Ctx<'_>, chat: &[u8], id: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Messages disappeared: those we saved leave the list. Each of our devices
+/// sees that for itself, as its own copy goes.
+pub(crate) fn went(ctx: &Ctx<'_>) -> Result<()> {
+    for (id, value) in settings::all(ctx.conn, Kind::Saved)? {
+        let Ok(saved) = Saved::decode(value.as_slice()) else { continue };
+        if disappearing::has_gone(ctx.conn, &store::gone_on_as(ctx.conn, &saved.conversation_id)?, &id)? {
+            settings::unset_here(ctx, Kind::Saved, &id)?;
+        }
+    }
+    Ok(())
+}
+
 /// The reminders there are, whether their time has come or not.
 pub(crate) fn reminders(conn: &Connection) -> Result<Vec<Due>> {
     let due = |note: Note| {
@@ -127,6 +141,9 @@ impl Client {
                 }
                 if at - ctx.now > MAX_REMINDER_MS {
                     return refuse("a reminder can be a year away at most");
+                }
+                if disappearing::goes_at(ctx.conn, &chat, &id)?.is_some_and(|goes| at >= goes) {
+                    return refuse("that message will have disappeared by then");
                 }
                 reminders::since(ctx)?;
             }

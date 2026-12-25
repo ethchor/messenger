@@ -10,7 +10,7 @@ use sha2::{Digest, Sha512};
 use crate::{
     chats,
     client::{leaving, parse_id, Client},
-    drafts,
+    disappearing, drafts,
     formatting::{self, TextBlock},
     group_pictures::{self, GroupPicture},
     later, links,
@@ -158,6 +158,9 @@ pub struct ConversationSummary {
     /// False in an announcement channel for everyone but its admins: they
     /// answer in threads (see `Client::chat_rules`).
     pub may_post: bool,
+    /// What's written disappears this many seconds after it arrived; 0: it
+    /// stays.
+    pub disappear_after_s: u32,
     /// In vanish mode: messages go once seen and the chat is closed.
     pub vanish_mode: bool,
     /// Groups: the colour picked for it ("rose", "blue"…); empty for none.
@@ -295,6 +298,12 @@ pub struct MessageView {
     pub deleted: bool,
     /// An admin deleted it, not whoever wrote it.
     pub deleted_by_admin: bool,
+    /// Nobody deleted it: its time was up, and only its place is left, for
+    /// the thread under it. `sender` may be empty then.
+    pub disappeared: bool,
+    /// When it disappears here, if the chat had a timer as it was sent (see
+    /// disappearing.rs). `None` for ours until it's sent, too.
+    pub disappears_at_ms: Option<i64>,
     pub reactions: Vec<ReactionSummary>,
     /// Our own messages: who has read them (needs read receipts on).
     pub read_by: Vec<String>,
@@ -400,13 +409,13 @@ impl Client {
             if prefs.hidden || merged.contains(&c.id) || c.kind == conversation_kind::DEVICES {
                 continue;
             }
-            let mut preview: Option<(String, String, bool, bool, bool)> = None;
-            if let Some((text, sender, deleted, system, in_thread, content_id)) = last
+            let mut preview: Option<(String, String, i64, bool, bool)> = None;
+            if let Some((text, sender, deleted_by, system, in_thread, content_id)) = last
                 .query_row(params![c.id], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
-                        r.get::<_, i64>(2)? != 0,
+                        r.get::<_, i64>(2)?,
                         r.get::<_, i64>(3)? != 0,
                         r.get::<_, bool>(4)?,
                         r.get::<_, Vec<u8>>(5)?,
@@ -416,18 +425,20 @@ impl Client {
             {
                 // A message that is only files is named by them: "Photo". Of a
                 // poll, what it asks.
-                let text = if text.is_empty() && !deleted {
+                let text = if text.is_empty() && deleted_by == 0 {
                     media::summary(&store::attachments(conn, &c.id, &content_id)?).unwrap_or(text)
                 } else if polls::is_poll(conn, &c.id, &content_id)? {
                     polls::asks(&text).to_string()
                 } else {
                     text
                 };
-                preview = Some((text, sender, deleted, system, in_thread));
+                preview = Some((text, sender, deleted_by, system, in_thread));
             }
             let last_in_thread = preview.as_ref().is_some_and(|p| p.4);
             let (last_message, last_sender) = match preview {
-                Some((_, sender, true, _, _)) => (Some("Message deleted".to_string()), Some(sender)),
+                Some((_, sender, by, _, _)) if by != 0 => {
+                    (Some(in_its_place(by)), (!sender.is_empty()).then_some(sender))
+                }
                 Some((text, _, _, true, _)) => (Some(names.fill(&text)), None),
                 Some((text, sender, _, _, _)) => (Some(formatting::plain(&text)), Some(sender)),
                 None => (None, None),
@@ -436,7 +447,8 @@ impl Client {
             let (colour, safety_changed_ms) = store::conversation_extras(conn, &c.id)?;
             let muted_until_ms = prefs.muted_until.filter(|until| *until > now);
             let level = mentions::level(conn, &c.id)?;
-            let may_post = rules::of(conn, &c.id)?.may_post(me);
+            let rules = rules::of(conn, &c.id)?;
+            let may_post = rules.may_post(me);
             let unread_for_us = if c.unread > 0 { mentions::unread_for_us(conn, &c.id)? } else { 0 };
             let badge = match level {
                 _ if muted_until_ms.is_some() || prefs.archived => 0,
@@ -475,6 +487,7 @@ impl Client {
                 blocked: direct
                     && c.peer_username.as_deref().map(|p| store::is_blocked(conn, p)).transpose()?.unwrap_or(false),
                 may_post,
+                disappear_after_s: disappearing::timer_of(&rules.known),
                 vanish_mode: store::is_vanish(conn, &c.id)?,
                 colour,
                 picture: group_pictures::picture_of(conn, &c.id)?,
@@ -542,8 +555,9 @@ impl Client {
         let mut args: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         let mut filter = match page.thread {
             Some(message) => {
-                let root = store::thread_root_of(&state.conn, &id, &parse_id(message)?)?;
-                args.push(Box::new(root.ok_or(Error::InvalidInput("no such message".into()))?));
+                let message = parse_id(message)?;
+                let root = store::thread_root_of(&state.conn, &id, &message)?;
+                args.push(Box::new(root.ok_or_else(|| disappearing::why_missing(&state.conn, &id, &message))?));
                 "m.thread_root = ?3".to_string()
             }
             None => {
@@ -601,7 +615,7 @@ impl Client {
             |r| r.get(0),
         )?;
         if !found {
-            return Err(Error::InvalidInput("no such message".into()));
+            return Err(disappearing::why_missing(&state.conn, &id, &target));
         }
         let mut after: Vec<Vec<u8>> = {
             let place = store::place_of("m");
@@ -716,8 +730,8 @@ impl Client {
         let target = parse_id(message_id)?;
         let state = self.lock()?;
         let me = state.account.as_ref().map(|a| a.account_id.clone()).unwrap_or_default();
-        let root =
-            store::thread_root_of(&state.conn, &id, &target)?.ok_or(Error::InvalidInput("no such message".into()))?;
+        let root = store::thread_root_of(&state.conn, &id, &target)?
+            .ok_or_else(|| disappearing::why_missing(&state.conn, &id, &target))?;
         let mut views = MessageViews::new(&state.conn, &me, &id)?;
         let mut out = views.query("m.thread_root = ?3", &[&root], limit)?;
         out.reverse();
@@ -847,9 +861,18 @@ fn in_short(conn: &Connection, conversation_id: &[u8], content_id: &[u8], text: 
     }
 }
 
+/// What shows where a message was, by who deleted it (see `store::deleted_by`).
+fn in_its_place(deleted_by: i64) -> String {
+    match deleted_by {
+        deleted_by::TIME => "Message disappeared",
+        _ => "Message deleted",
+    }
+    .into()
+}
+
 /// A message to quote over one that answers it but isn't sent yet.
 pub(crate) fn quoted(conn: &Connection, conversation_id: &[u8], content_id: &[u8]) -> Result<ReplyPreview> {
-    let found: Option<(String, String, bool)> = conn
+    let found: Option<(String, String, i64)> = conn
         .query_row(
             "SELECT sender_username, text, deleted FROM messages WHERE conversation_id = ?1 AND content_id = ?2",
             params![conversation_id, content_id],
@@ -857,10 +880,13 @@ pub(crate) fn quoted(conn: &Connection, conversation_id: &[u8], content_id: &[u8
         )
         .optional()?;
     let (sender, text) = match found {
-        Some((sender, _, true)) => (sender, "Message deleted".to_string()),
-        Some((sender, text, _)) => {
+        Some((sender, text, 0)) => {
             let poll = polls::is_poll(conn, conversation_id, content_id)?;
             (sender, in_short(conn, conversation_id, content_id, &text, poll))
+        }
+        Some((sender, _, by)) => (sender, in_its_place(by)),
+        None if disappearing::has_gone(conn, conversation_id, content_id)? => {
+            (String::new(), in_its_place(deleted_by::TIME))
         }
         None => (String::new(), "Message not available".to_string()),
     };
@@ -949,12 +975,16 @@ impl<'a> MessageViews<'a> {
     fn query(&mut self, filter: &str, args: &[&dyn rusqlite::ToSql], limit: u32) -> Result<Vec<MessageView>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT m.content_id, m.sender_username, m.outgoing, m.system, m.text, m.sent_at, m.status, m.reply_to, \
-                    m.edited_at, m.deleted, r.sender_username, r.text, r.deleted, m.recipients, m.sender_account, \
+                    m.edited_at, m.deleted, r.sender_username, r.text, m.recipients, m.sender_account, \
                     CASE WHEN {} THEN m.thread_root END, EXISTS (SELECT 1 FROM in_chat i \
-                        WHERE i.conversation_id = m.conversation_id AND i.content_id = m.content_id) \
+                        WHERE i.conversation_id = m.conversation_id AND i.content_id = m.content_id), \
+                    COALESCE(r.deleted, CASE WHEN {} THEN {} END), {} \
              FROM messages m LEFT JOIN messages r ON r.conversation_id = m.conversation_id AND r.content_id = m.reply_to \
              WHERE m.conversation_id = ?1 AND ({filter}) ORDER BY {} LIMIT ?2",
             store::IN_KNOWN_THREAD,
+            disappearing::ANSWERS_ONE_GONE,
+            deleted_by::TIME,
+            disappearing::GOES_AT,
             store::MESSAGE_ORDER_DESC
         ))?;
         let limit = limit.clamp(1, 10_000);
@@ -962,7 +992,7 @@ impl<'a> MessageViews<'a> {
             let reply_id: Option<Vec<u8>> = r.get(7)?;
             let reply_sender: Option<String> = r.get(10)?;
             let reply_text: Option<String> = r.get(11)?;
-            let reply_deleted: Option<i64> = r.get(12)?;
+            let reply_deleted: Option<i64> = r.get(16)?;
             Ok(Row {
                 content_id: r.get(0)?,
                 sender: r.get(1)?,
@@ -976,16 +1006,17 @@ impl<'a> MessageViews<'a> {
                     sender: reply_sender.unwrap_or_default(),
                     text: match reply_deleted {
                         Some(0) => reply_text.unwrap_or_default(),
-                        Some(_) => "Message deleted".to_string(),
+                        Some(by) => in_its_place(by),
                         None => "Message not available".to_string(),
                     },
                 }),
                 edited: r.get::<_, Option<i64>>(8)?.is_some(),
                 deleted_by: r.get(9)?,
-                recipients: r.get(13)?,
-                sender_account: r.get(14)?,
-                thread_root: r.get(15)?,
-                in_chat: r.get(16)?,
+                recipients: r.get(12)?,
+                sender_account: r.get(13)?,
+                thread_root: r.get(14)?,
+                in_chat: r.get(15)?,
+                goes_at: r.get(17)?,
             })
         };
         let mut all: Vec<&dyn rusqlite::ToSql> = vec![&self.conversation_id, &limit];
@@ -1068,6 +1099,8 @@ impl<'a> MessageViews<'a> {
             edited: row.edited,
             deleted: row.deleted_by != 0,
             deleted_by_admin: row.deleted_by == deleted_by::ADMIN,
+            disappeared: row.deleted_by == deleted_by::TIME,
+            disappears_at_ms: row.goes_at,
             reactions,
             read_by,
         }
@@ -1091,6 +1124,7 @@ struct Row {
     sender_account: Vec<u8>,
     thread_root: Option<Vec<u8>>,
     in_chat: bool,
+    goes_at: Option<i64>,
 }
 
 /// The threads in a conversation, by the content id of their first message.

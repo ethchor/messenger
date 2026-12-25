@@ -697,6 +697,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_mention_being_typed(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_message_timers(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_func_muted_forever(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_normalize_invite(
@@ -704,6 +706,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_func_poll_limits(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_report_choices(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_func_timer_words(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_account(
     ): Int
@@ -804,6 +808,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_later_messages(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_link_previews(
     ): Int
@@ -928,6 +934,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_link_previews(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_locked(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_message_timer(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level(
     ): Int
@@ -1119,6 +1127,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_leave_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_let_messages_go(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_link_previews(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_messenger_ffi_fn_method_messengerclient_link_request_name(`ptr`: Long,`code`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1243,6 +1253,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_locked(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`locked`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_set_message_timer(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`afterS`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_notification_level(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`level`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_set_permission(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`what`: RustBuffer.ByValue,`onlyAdmins`: Byte,uniffi_out_err: UniffiRustCallStatus, 
@@ -1327,6 +1339,8 @@ internal object UniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_fn_func_mention_being_typed(`beforeCursor`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_message_timers(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_muted_forever(uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_messenger_ffi_fn_func_normalize_invite(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1334,6 +1348,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_func_poll_limits(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_report_choices(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_timer_words(`afterS`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_messenger_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1487,6 +1503,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_func_mention_being_typed() and 0xFFFF) != 10319) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_func_message_timers() and 0xFFFF) != 39288) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_func_muted_forever() and 0xFFFF) != 32854) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1497,6 +1516,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_report_choices() and 0xFFFF) != 65099) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_timer_words() and 0xFFFF) != 6420) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_account() and 0xFFFF) != 22644) {
@@ -1647,6 +1669,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() and 0xFFFF) != 15632) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go() and 0xFFFF) != 41877) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_link_previews() and 0xFFFF) != 14073) {
@@ -1833,6 +1858,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_locked() and 0xFFFF) != 18702) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_message_timer() and 0xFFFF) != 35645) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_set_notification_level() and 0xFFFF) != 65332) {
@@ -2683,6 +2711,13 @@ public interface MessengerClientInterface {
     fun `leaveConversation`(`conversationId`: kotlin.String)
     
     /**
+     * Lets go of the messages whose time has come. Opening the app does that,
+     * and every sync; call it when one on the screen goes. Returns the chats
+     * to load again.
+     */
+    fun `letMessagesGo`(): List<kotlin.String>
+    
+    /**
      * Whether this device shows and makes previews of links. Off until the
      * user turns it on: making one tells the site their internet address.
      */
@@ -3017,6 +3052,15 @@ public interface MessengerClientInterface {
     fun `setLinkPreviews`(`on`: kotlin.Boolean)
     
     fun `setLocked`(`conversationId`: kotlin.String, `locked`: kotlin.Boolean)
+    
+    /**
+     * Has what's written in a chat from now on disappear, `after_s` seconds
+     * after it arrives, on everyone's devices; 0 keeps it (offer
+     * `message_timers`). In a group with admins that's up to them, in a 1:1
+     * chat to either person. When two people set it at once, the shorter one
+     * stays.
+     */
+    fun `setMessageTimer`(`conversationId`: kotlin.String, `afterS`: kotlin.UInt)
     
     /**
      * Sets what a group notifies for, here and on our other devices.
@@ -4204,6 +4248,25 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Lets go of the messages whose time has come. Opening the app does that,
+     * and every sync; call it when one on the screen goes. Returns the chats
+     * to load again.
+     */
+    @Throws(MessengerException::class)override fun `letMessagesGo`(): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_let_messages_go(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * Whether this device shows and makes previews of links. Off until the
      * user turns it on: making one tells the site their internet address.
      */
@@ -5349,6 +5412,28 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         
         FfiConverterString.lower(`conversationId`),
         FfiConverterBoolean.lower(`locked`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Has what's written in a chat from now on disappear, `after_s` seconds
+     * after it arrives, on everyone's devices; 0 keeps it (offer
+     * `message_timers`). In a group with admins that's up to them, in a 1:1
+     * chat to either person. When two people set it at once, the shorter one
+     * stays.
+     */
+    @Throws(MessengerException::class)override fun `setMessageTimer`(`conversationId`: kotlin.String, `afterS`: kotlin.UInt)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_set_message_timer(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterUInt.lower(`afterS`),_status)
 }
     }
     
@@ -6645,6 +6730,12 @@ data class ConversationSummary (
     var `mayPost`: kotlin.Boolean
     , 
     /**
+     * What's written disappears this many seconds after it arrived; 0: it
+     * stays.
+     */
+    var `disappearAfterS`: kotlin.UInt
+    , 
+    /**
      * In vanish mode: messages go once seen and the chat is closed.
      */
     var `vanishMode`: kotlin.Boolean
@@ -6715,6 +6806,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterString.read(buf),
             FfiConverterOptionalTypeGroupPicture.read(buf),
@@ -6750,6 +6842,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.allocationSize(value.`markedUnread`) +
             FfiConverterBoolean.allocationSize(value.`blocked`) +
             FfiConverterBoolean.allocationSize(value.`mayPost`) +
+            FfiConverterUInt.allocationSize(value.`disappearAfterS`) +
             FfiConverterBoolean.allocationSize(value.`vanishMode`) +
             FfiConverterString.allocationSize(value.`colour`) +
             FfiConverterOptionalTypeGroupPicture.allocationSize(value.`picture`) +
@@ -6784,6 +6877,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterBoolean.write(value.`markedUnread`, buf)
             FfiConverterBoolean.write(value.`blocked`, buf)
             FfiConverterBoolean.write(value.`mayPost`, buf)
+            FfiConverterUInt.write(value.`disappearAfterS`, buf)
             FfiConverterBoolean.write(value.`vanishMode`, buf)
             FfiConverterString.write(value.`colour`, buf)
             FfiConverterOptionalTypeGroupPicture.write(value.`picture`, buf)
@@ -7590,6 +7684,18 @@ data class MessageView (
      */
     var `deletedByAdmin`: kotlin.Boolean
     , 
+    /**
+     * Nobody deleted it: its time was up, and only its place is left, for
+     * the thread under it. `sender` may be empty then.
+     */
+    var `disappeared`: kotlin.Boolean
+    , 
+    /**
+     * When it disappears here. Take it off the screen then, with
+     * `let_messages_go`. Nil: it stays, or it's ours and not sent yet.
+     */
+    var `disappearsAtMs`: kotlin.Long?
+    , 
     var `reactions`: List<ReactionSummary>
     , 
     /**
@@ -7683,6 +7789,8 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
             FfiConverterSequenceTypeReactionSummary.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterOptionalTypeThreadSummary.read(buf),
@@ -7713,6 +7821,8 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.allocationSize(value.`edited`) +
             FfiConverterBoolean.allocationSize(value.`deleted`) +
             FfiConverterBoolean.allocationSize(value.`deletedByAdmin`) +
+            FfiConverterBoolean.allocationSize(value.`disappeared`) +
+            FfiConverterOptionalLong.allocationSize(value.`disappearsAtMs`) +
             FfiConverterSequenceTypeReactionSummary.allocationSize(value.`reactions`) +
             FfiConverterSequenceString.allocationSize(value.`readBy`) +
             FfiConverterOptionalTypeThreadSummary.allocationSize(value.`thread`) +
@@ -7742,6 +7852,8 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.write(value.`edited`, buf)
             FfiConverterBoolean.write(value.`deleted`, buf)
             FfiConverterBoolean.write(value.`deletedByAdmin`, buf)
+            FfiConverterBoolean.write(value.`disappeared`, buf)
+            FfiConverterOptionalLong.write(value.`disappearsAtMs`, buf)
             FfiConverterSequenceTypeReactionSummary.write(value.`reactions`, buf)
             FfiConverterSequenceString.write(value.`readBy`, buf)
             FfiConverterOptionalTypeThreadSummary.write(value.`thread`, buf)
@@ -8890,6 +9002,12 @@ data class RulesView (
     var `quietCalls`: kotlin.Boolean
     , 
     /**
+     * What's written disappears this many seconds after it arrived; 0: it
+     * stays. The only rule a 1:1 chat can have.
+     */
+    var `disappearAfterS`: kotlin.UInt
+    , 
+    /**
      * A group without rules: these have to update before it can have any.
      */
     var `mustUpdate`: List<MustUpdate>
@@ -8938,6 +9056,7 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterUInt.read(buf),
             FfiConverterSequenceTypeMustUpdate.read(buf),
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
@@ -8961,6 +9080,7 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.allocationSize(value.`mayDelete`) +
             FfiConverterBoolean.allocationSize(value.`quiet`) +
             FfiConverterBoolean.allocationSize(value.`quietCalls`) +
+            FfiConverterUInt.allocationSize(value.`disappearAfterS`) +
             FfiConverterSequenceTypeMustUpdate.allocationSize(value.`mustUpdate`) +
             FfiConverterSequenceString.allocationSize(value.`mustRejoin`) +
             FfiConverterBoolean.allocationSize(value.`needsAnotherAdmin`)
@@ -8983,6 +9103,7 @@ public object FfiConverterTypeRulesView: FfiConverterRustBuffer<RulesView> {
             FfiConverterBoolean.write(value.`mayDelete`, buf)
             FfiConverterBoolean.write(value.`quiet`, buf)
             FfiConverterBoolean.write(value.`quietCalls`, buf)
+            FfiConverterUInt.write(value.`disappearAfterS`, buf)
             FfiConverterSequenceTypeMustUpdate.write(value.`mustUpdate`, buf)
             FfiConverterSequenceString.write(value.`mustRejoin`, buf)
             FfiConverterBoolean.write(value.`needsAnotherAdmin`, buf)
@@ -12733,6 +12854,20 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
     
 
         /**
+         * How long messages can stay in a chat before they disappear, to pick from,
+         * in seconds. 0 keeps them.
+         */ fun `messageTimers`(): List<kotlin.UInt> {
+            return FfiConverterSequenceUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_message_timers(
+    
+        _status)
+}
+    )
+    }
+    
+
+        /**
          * "Always", for `mute_conversation`.
          */ fun `mutedForever`(): kotlin.Long {
             return FfiConverterLong.lift(
@@ -12779,6 +12914,20 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
     UniffiLib.uniffi_messenger_ffi_fn_func_report_choices(
     
         _status)
+}
+    )
+    }
+    
+
+        /**
+         * A timer in words: "1 week".
+         */ fun `timerWords`(`afterS`: kotlin.UInt): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_timer_words(
+    
+        
+        FfiConverterUInt.lower(`afterS`),_status)
 }
     )
     }

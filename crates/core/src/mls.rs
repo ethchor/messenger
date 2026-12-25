@@ -154,13 +154,17 @@ pub fn commit(
                 removes.push(LeafNodeIndex::new(*place));
             }
         }
+        let me = chat.leaves.get(&group.own_leaf_index().u32()).ok_or_else(|| Error::Internal("we're gone".into()))?;
         if let Some(old) = after.iter().find(|leaf| !leaf.knows_rules) {
-            return Err(Error::NotAllowed(rules::needs_newer_app(&mark(&old.identity.username))));
+            return Err(Error::NotAllowed(if old.account_id() == me.account_id() {
+                rules::OURS_NEED_NEWER_APP.into()
+            } else {
+                rules::needs_newer_app(&mark(&old.identity.username))
+            }));
         }
         let before = chat.rules.clone().unwrap_or_default();
         let due = before.once(&chat.leaves, &after);
         let mut known = due.known.clone();
-        let me = chat.leaves.get(&group.own_leaf_index().u32()).ok_or_else(|| Error::Internal("we're gone".into()))?;
         if !known.admins.is_empty() && due.led_by(me.account_id()) {
             let out = taken.iter().filter_map(|place| chat.leaves.get(place)).filter(|l| !judge::has_device(&after, l));
             rules::shut_out(&mut known, out.map(Leaf::account_id), coming.iter().map(Leaf::account_id));

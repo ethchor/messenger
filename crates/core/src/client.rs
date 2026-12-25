@@ -7,7 +7,7 @@
 //! in a state it can resume from.
 
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicI64, Ordering},
@@ -37,7 +37,7 @@ use crate::{
     api::{Api, RequestSigner},
     calls,
     chats::check_can_send,
-    connector, drafts,
+    connector, disappearing, drafts,
     error::mls,
     group_pictures::{self, NewGroupPicture},
     keys::{self, RecoveryKey, CIPHERSUITE},
@@ -326,12 +326,14 @@ pub struct Client {
     pub(crate) data_dir: PathBuf,
     /// The database's key, if it's encrypted; a wipe makes the new one with it.
     db_key: Option<Vec<u8>>,
-    /// How far ahead tests have moved the clock calls go by, in ms.
+    /// How far ahead tests have moved the clock, in ms.
     clock_ahead: AtomicI64,
     /// When this device last had everything there was; 0 before it has once.
     caught_up_at: AtomicI64,
     /// Whether it tells chats that it knows their rules.
     knows_rules: AtomicBool,
+    /// Chats in which messages disappeared since the app last heard of that.
+    pub(crate) lost_messages: Mutex<BTreeSet<Vec<u8>>>,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -365,7 +367,7 @@ impl Client {
         let crypto = CryptoProvider::new().map_err(mls)?;
         let url = store::meta_get_string(&conn, meta_key::SERVER_URL)?.unwrap_or_else(|| server_url.to_string());
         let (account, signer) = load_account(&conn, &crypto)?;
-        Ok(Self {
+        let client = Self {
             state: Mutex::new(State { conn, account, signer: signer.map(Arc::new) }),
             api: Api::new(&url),
             crypto,
@@ -378,7 +380,11 @@ impl Client {
             clock_ahead: AtomicI64::new(0),
             caught_up_at: AtomicI64::new(0),
             knows_rules: AtomicBool::new(rules::READY || tries_rules()),
-        })
+            lost_messages: Mutex::default(),
+        };
+        // Before anything is shown.
+        client.let_due_messages_go();
+        Ok(client)
     }
 
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, State>> {
@@ -391,7 +397,8 @@ impl Client {
         *self.fault.lock().unwrap() = name.map(str::to_string);
     }
 
-    /// Moves the clock calls go by ahead (tests only).
+    /// Moves the clock ahead, for calls and whatever else waits for its time
+    /// (tests only).
     #[cfg(feature = "fault-injection")]
     pub fn skip_time(&self, ms: i64) {
         self.clock_ahead.fetch_add(ms, Ordering::Relaxed);
@@ -408,7 +415,7 @@ impl Client {
         self.knows_rules.load(Ordering::Relaxed)
     }
 
-    /// The time, for calls.
+    /// The time, as tests may have moved it.
     pub(crate) fn now(&self) -> i64 {
         store::now_ms() + self.clock_ahead.load(Ordering::Relaxed)
     }
@@ -1060,7 +1067,7 @@ impl Client {
         let meta = GroupMeta { kind: Kind::Direct as i32, ..GroupMeta::default() };
         let id = self.create_conversation(meta, Some(&username), invitees)?;
         // A chat that ended before carries on in this one.
-        store::absorb_ended_direct(&self.lock()?.conn, &username, &id)?;
+        self.with_tx(|ctx| disappearing::carry_on(ctx, &username, &id, true))?;
         self.settle();
         // If theirs crossed ours, the two were merged: this is the one kept.
         Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &id)?))
@@ -1093,7 +1100,7 @@ impl Client {
         self.with_tx(|ctx| {
             let same_person = store::peer_key(ctx.conn, &id)? == their_key;
             connector::chat_moved(ctx, &id, &new, same_person)?;
-            store::absorb_ended_direct(ctx.conn, &peer, &new)
+            disappearing::carry_on(ctx, &peer, &new, true)
         })?;
         self.settle();
         Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &new)?))
@@ -1321,6 +1328,7 @@ impl Client {
             remove: emoji.is_none(),
         });
         self.send_control(conversation_id, body, |ctx, conv| {
+            disappearing::check_still_here(ctx.conn, &conv.id, &target)?;
             store::set_reaction(ctx.conn, &conv.id, &target, &ctx.account.account_id, &ctx.account.username, emoji)
         })
     }
@@ -1330,6 +1338,7 @@ impl Client {
         let target = parse_id(message_id)?;
         let body = Body::Edit(Edit { target: target.clone(), text: text.to_string(), mentions: Vec::new() });
         self.send_changed(conversation_id, body, |ctx, conv, content| {
+            disappearing::check_still_here(ctx.conn, &conv.id, &target)?;
             if polls::is_poll(ctx.conn, &conv.id, &target)? {
                 return Err(Error::InvalidInput("a poll can't be edited: people voted on what it says".into()));
             }
@@ -1356,8 +1365,12 @@ impl Client {
     pub fn delete_message(&self, conversation_id: &str, message_id: &str) -> Result<()> {
         let target = parse_id(message_id)?;
         let id = self.chat_id(conversation_id)?;
-        if store::deleted_by(&self.lock()?.conn, &id, &target)? != 0 {
-            return Ok(());
+        {
+            let state = self.lock()?;
+            if store::deleted_by(&state.conn, &id, &target)? != 0 || disappearing::has_gone(&state.conn, &id, &target)?
+            {
+                return Ok(());
+            }
         }
         let body = Body::Delete(Delete { target: target.clone() });
         let mut files = Vec::new();
@@ -1695,6 +1708,11 @@ pub(crate) fn send_in(ctx: &Ctx<'_>, conv: &ConversationRow, content_id: &[u8], 
     text.via = via.into();
     let sent_at_ms = store::now_ms();
     let reply_to = (!text.reply_to.is_empty()).then_some(text.reply_to.as_slice());
+    let thread_root = reply_to.filter(|_| text.in_thread);
+    if let Some(root) = thread_root {
+        // One that waited for its time may find its thread gone.
+        disappearing::make_place(ctx, &conv.id, root, sent_at_ms, None)?;
+    }
     store::insert_message(
         ctx.conn,
         &NewMessage {
@@ -1707,7 +1725,7 @@ pub(crate) fn send_in(ctx: &Ctx<'_>, conv: &ConversationRow, content_id: &[u8], 
             sent_at: sent_at_ms,
             text: &text.text,
             reply_to,
-            thread_root: reply_to.filter(|_| text.in_thread),
+            thread_root,
             status: message_status::SENDING,
             position: None,
         },
@@ -1754,11 +1772,13 @@ pub(crate) fn reply_target(
     in_thread: bool,
 ) -> Result<ReplyTarget> {
     match (reply_to, in_thread) {
-        (Some(target), true) => {
-            let root = store::thread_root_of(conn, conversation_id, &target)?
-                .ok_or_else(|| Error::InvalidInput("that message isn't in this chat".into()))?;
-            Ok((Some(root.clone()), Some(root)))
-        }
+        (Some(target), true) => match store::thread_root_of(conn, conversation_id, &target)? {
+            Some(root) => Ok((Some(root.clone()), Some(root))),
+            None => {
+                disappearing::check_still_here(conn, conversation_id, &target)?;
+                Err(Error::InvalidInput("that message isn't in this chat".into()))
+            }
+        },
         (reply_to, _) => Ok((reply_to, None)),
     }
 }
