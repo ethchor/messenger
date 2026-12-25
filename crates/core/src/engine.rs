@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use messenger_protocol::{
-    api::{Cursor, FetchRequest, MailboxBatch, MessageKind, PostMessage},
+    api::{Cursor, Envelope, FetchRequest, MailboxBatch, MessageKind, PostMessage},
     padding,
     v1::{content::Body, group_meta::Kind, ChatRules, Content, GroupMeta, GroupPicture, MemberIdentity},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
@@ -35,11 +35,13 @@ use crate::{
     },
     connector, disappearing,
     error::mls,
-    group_pictures, judge, keys, later,
+    group_pictures,
+    inviters::{Directory, NotTaken},
+    judge, keys, later,
     location::apply_location,
     media::{self, MAX_ATTACHMENTS},
     mentions,
-    mls::{self as group_ops},
+    mls::{self as group_ops, MemberInfo},
     names::{mark, mark_all},
     pins, polls, previews,
     profile::{self, apply_profile, share_profile},
@@ -59,6 +61,9 @@ const MAX_ROUNDS: usize = 16;
 const TYPING_MAX_AGE_MS: i64 = 30_000;
 /// Most targets of one read receipt that are looked at.
 const MAX_RECEIPT_TARGETS: usize = 1000;
+/// How often a refused invitation is posted again before it waits for the
+/// next sync.
+const INVITATION_TRIES: usize = 3;
 
 /// What processing one message changed, besides the conversation's position.
 #[derive(Default)]
@@ -103,6 +108,15 @@ enum Step {
     Continue,
     /// The group moved to a new epoch (and mailbox), or we left it.
     Moved,
+}
+
+/// What became of something in the invitation inbox.
+enum Invitation {
+    Joined(Vec<u8>),
+    /// It wasn't one, or it was no good.
+    Passed,
+    /// The server has to say first who has this username.
+    Ask(String),
 }
 
 impl Client {
@@ -241,14 +255,18 @@ impl Client {
         }
     }
 
-    /// The invitation inbox, and where we are in it and in every chat.
+    /// The invitation inbox, and where we are in it, unless invitations wait,
+    /// and in every chat.
     pub(crate) fn cursors(&self) -> Result<(Vec<u8>, Vec<Cursor>)> {
         let state = self.lock()?;
         let account = state.account.as_ref().ok_or(Error::NotRegistered)?;
-        let mut cursors = vec![Cursor {
-            mailbox: account.intro_inbox.clone(),
-            after: store::meta_get_u64(&state.conn, meta_key::INTRO_CURSOR)?,
-        }];
+        let mut cursors = Vec::new();
+        if self.reads_invitations() {
+            cursors.push(Cursor {
+                mailbox: account.intro_inbox.clone(),
+                after: store::meta_get_u64(&state.conn, meta_key::INTRO_CURSOR)?,
+            });
+        }
         // A chat this device fell behind in has nothing it could read.
         let behind = store::fell_behind_ids(&state.conn)?;
         for conv in store::conversations(&state.conn)?.into_iter().chain(store::call_groups(&state.conn)?) {
@@ -289,15 +307,27 @@ impl Client {
                         None => store::wake_tokens(&state.conn, &row.conversation_id)?,
                     };
                 }
-                let post = PostMessage {
+                let post = |prev_commit_seq| PostMessage {
                     client_msg_id: row.client_msg_id.clone(),
                     kind,
-                    prev_commit_seq: row.prev_commit_seq,
+                    prev_commit_seq,
                     payload: payload.clone(),
-                    wake,
+                    wake: wake.clone(),
                     ring: row.ring,
                 };
-                match self.post_and_wake(mailbox, post)? {
+                let mut answer = self.post_and_wake(mailbox, post(row.prev_commit_seq))?;
+                // An invitation has no place among commits. But anyone can
+                // leave a commit where someone's invitations go, and a server
+                // that isn't up to date then refuses all that don't name it.
+                for _ in 0..INVITATION_TRIES {
+                    match answer {
+                        PostResult::Conflict(latest) if kind == MessageKind::Welcome => {
+                            answer = self.post_and_wake(mailbox, post(latest))?;
+                        }
+                        _ => break,
+                    }
+                }
+                match answer {
                     PostResult::Accepted(seq) => {
                         if kind == MessageKind::Commit {
                             self.checkpoint("commit-accepted")?;
@@ -306,7 +336,7 @@ impl Client {
                         self.with_tx(|ctx| on_accepted(ctx, row.id, seq))?;
                         accepted_any = true;
                     }
-                    PostResult::Conflict => self.with_tx(|ctx| on_conflict(ctx, row.id))?,
+                    PostResult::Conflict(_) => self.with_tx(|ctx| on_conflict(ctx, row.id))?,
                 }
             }
             if !accepted_any {
@@ -596,28 +626,24 @@ impl Client {
             self.with_tx(|ctx| store::meta_set_u64(ctx.conn, meta_key::INTRO_CURSOR, last))?;
             log::warn!("invitations sent while this device was away were gone before it read them");
         }
+        let mut directory = Directory::default();
         for envelope in batch.messages {
-            let joined = self.with_tx(|ctx| {
-                if envelope.seq <= store::meta_get_u64(ctx.conn, meta_key::INTRO_CURSOR)? {
-                    return Ok(None);
-                }
-                store::meta_set_u64(ctx.conn, meta_key::INTRO_CURSOR, envelope.seq)?;
-                if envelope.kind != MessageKind::Welcome {
-                    return Ok(None);
-                }
-                match savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, &envelope.payload)) {
-                    Ok(id) => Ok(Some(id)),
-                    // Not the invitation's fault: it's tried again.
-                    Err(e @ Error::Storage(_)) => Err(e),
-                    Err(e) => {
-                        log::warn!("ignoring invitation: {e}");
-                        Ok(None)
+            loop {
+                match self.with_tx(|ctx| take_invitation(ctx, &envelope, &directory))? {
+                    Invitation::Joined(id) => {
+                        report.joined_conversations.push(hex::encode(id));
+                        joined_any = true;
+                        break;
+                    }
+                    Invitation::Passed => break,
+                    Invitation::Ask(username) => {
+                        // It stays where it is, and so do those after it.
+                        if let Err(e) = self.look_up_inviter(&username, &mut directory) {
+                            log::warn!("can't tell yet who an invitation is from: {e}");
+                            return Ok(joined_any);
+                        }
                     }
                 }
-            })?;
-            if let Some(id) = joined {
-                report.joined_conversations.push(hex::encode(id));
-                joined_any = true;
             }
         }
         Ok(joined_any)
@@ -740,7 +766,10 @@ fn note_missed(ctx: &Ctx<'_>, conv: &mut ConversationRow, batch: &MailboxBatch) 
 }
 
 /// Runs `f` inside a SQLite savepoint, rolling back its writes on error.
-pub(crate) fn savepoint<T>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+pub(crate) fn savepoint<T, E: From<rusqlite::Error>>(
+    conn: &Connection,
+    f: impl FnOnce(&Connection) -> Result<T, E>,
+) -> Result<T, E> {
     conn.execute_batch("SAVEPOINT step")?;
     match f(conn) {
         Ok(value) => {
@@ -801,7 +830,9 @@ fn on_conflict(ctx: &Ctx<'_>, row_id: i64) -> Result<()> {
             }
             Ok(())
         }
-        _ => store::delete_outbox(ctx.conn, row.id),
+        // Someone would think they had invited them. The next sync tries again.
+        Some(MessageKind::Welcome) => Ok(()),
+        None => store::delete_outbox(ctx.conn, row.id),
     }
 }
 
@@ -1024,22 +1055,45 @@ fn merge_duplicate_directs(ctx: &Ctx<'_>, peer: &str, joined: &[u8]) -> Result<(
     Ok(())
 }
 
-fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result<Vec<u8>> {
+/// Takes one thing out of the invitation inbox.
+fn take_invitation(ctx: &Ctx<'_>, envelope: &Envelope, directory: &Directory) -> Result<Invitation> {
+    if envelope.seq <= store::meta_get_u64(ctx.conn, meta_key::INTRO_CURSOR)? {
+        return Ok(Invitation::Passed);
+    }
+    let mut outcome = Invitation::Passed;
+    if envelope.kind == MessageKind::Welcome {
+        match savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, &envelope.payload, directory)) {
+            Ok(id) => outcome = Invitation::Joined(id),
+            Err(NotTaken::Ask(who)) => return Ok(Invitation::Ask(who.identity.username)),
+            // Not the invitation's fault: it's tried again.
+            Err(NotTaken::Refused(e @ Error::Storage(_))) => return Err(e),
+            Err(NotTaken::Refused(e)) => log::warn!("ignoring invitation: {e}"),
+        }
+    }
+    store::meta_set_u64(ctx.conn, meta_key::INTRO_CURSOR, envelope.seq)?;
+    Ok(outcome)
+}
+
+fn join_from_welcome(
+    ctx: &Ctx<'_>,
+    conn: &Connection,
+    payload: &[u8],
+    directory: &Directory,
+) -> Result<Vec<u8>, NotTaken> {
+    let refused = |why: &str| Err(Error::Mls(why.into()).into());
     // It may be to a group we already have: whether that one may be replaced
     // is decided below, before anything is stored.
     let staged = group_ops::open_invitation(ctx.provider, payload)?;
-    let inviter = staged.welcome_sender().ok().and_then(|leaf| {
-        let identity = keys::identity_of(leaf.credential())?;
-        let key = leaf.signature_key().as_slice();
-        let (ours, connector) = (ctx.is_ours(&identity, key), keys::is_connector(&identity, key));
-        Some((identity, ours, connector))
-    });
+    let members = group_ops::members_to_be(&staged);
+    let Some(inviter) = members.iter().find(|m| m.index == staged.welcome_sender_index()) else {
+        return refused("an invitation from nobody");
+    };
     // Connectors bring nobody in.
-    if matches!(inviter, Some((_, _, true))) {
-        return Err(Error::Mls("an invitation from a connector".into()));
+    if inviter.is_connector() {
+        return refused("an invitation from a connector");
     }
-    let ours = matches!(inviter, Some((_, true, _)));
-    let inviter = inviter.map(|(identity, _, _)| identity);
+    let is_ours = |m: &MemberInfo| ctx.is_ours(&m.identity, &m.signature_key);
+    let ours = is_ours(inviter);
     let id = staged.group_context().group_id().as_slice().to_vec();
     if ctx.is_connector() {
         connector::check_invitation(ctx, &id, ours)?;
@@ -1052,7 +1106,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     let rejoining = match &previous {
         Some(_) if placeholder => false,
         Some(p) if !p.active || store::fell_behind(conn, &p.id)? => true,
-        Some(_) => return Err(Error::Mls("already in this group".into())),
+        Some(_) => return refused("already in this group"),
         None => false,
     };
     if rejoining {
@@ -1063,29 +1117,33 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     }
     let group = staged.into_group(ctx.provider)?;
     if group.ciphersuite() != keys::CIPHERSUITE {
-        return Err(Error::Mls("group uses another ciphersuite".into()));
+        return refused("group uses another ciphersuite");
     }
     // Every device in it must be vouched for by its account key.
     group_ops::check_members(&group)?;
     judge::check_chat(&group).map_err(|why| Error::Mls(format!("a chat against its own rules: {why}")))?;
     let meta = group_ops::group_meta(&group);
-    let members = group_ops::members(&group);
     let people = group_ops::people(&group);
-    let me = &ctx.account.account_id;
     let direct = meta.kind == Kind::Direct as i32;
     let devices = meta.kind == Kind::Devices as i32;
-    let peer = people.iter().find(|m| &m.identity.account_id != me).map(|m| m.identity.username.clone());
     // A call's group is joined from the chat it's in (see calls.rs).
     if meta.kind == Kind::Call as i32 {
-        return Err(Error::Mls("an invitation to a call outside its chat".into()));
+        return refused("an invitation to a call outside its chat");
     }
-    if direct && people.len() != 2 {
-        return Err(Error::Mls("a 1:1 chat must have two people".into()));
+    // Everyone in a 1:1 chat who isn't us is one person, under one name.
+    let peer = members.iter().find(|m| !is_ours(m));
+    let one_person = |peer: &MemberInfo| members.iter().all(|m| is_ours(m) || m.is_same_person(peer));
+    if direct && (people.len() != 2 || !peer.is_some_and(one_person)) {
+        return refused("a 1:1 chat must have two people");
     }
     // Our devices' group is ours alone, and tells this device what to do:
     // each of them must be vouched for by our account key.
     if devices && (ctx.is_connector() || !members.iter().all(|m| ctx.is_our_device(&m.identity, &m.signature_key))) {
-        return Err(Error::Mls("a device group with someone else in it".into()));
+        return refused("a device group with someone else in it");
+    }
+    // Anyone can write any name into an invitation.
+    if !ours {
+        directory.check(ctx, inviter)?;
     }
     let now = store::now_ms();
     let conv = ConversationRow {
@@ -1098,7 +1156,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
             conversation_kind::GROUP
         },
         title: meta.title.chars().take(128).collect(),
-        peer_username: if direct { peer } else { None },
+        peer_username: peer.filter(|_| direct).map(|p| p.identity.username.clone()),
         mailbox: group_ops::delivery_id(ctx.provider, &group)?,
         cursor: 0,
         prev_commit_seq: None,
@@ -1151,7 +1209,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
     if ours && group.epoch().as_u64() > 1 {
         return Ok(id);
     }
-    let who = who(ours, inviter.as_ref());
+    let who = who(ours, Some(&inviter.identity));
     let text = match (direct, ours) {
         (true, _) => format!("{who} started this chat"),
         (false, true) => "You made this group".to_string(),
@@ -1159,7 +1217,7 @@ fn join_from_welcome(ctx: &Ctx<'_>, conn: &Connection, payload: &[u8]) -> Result
         (false, false) => format!("{who} added you"),
     };
     let place = Some((group.epoch().as_u64(), 0));
-    system_message(ctx, &id, inviter.as_ref(), &text, place)?;
+    system_message(ctx, &id, Some(&inviter.identity), &text, place)?;
     // Good to know before writing the first word.
     let timer = disappearing::timer_of(&rules::of(conn, &id)?.known);
     if timer != 0 {
@@ -2072,8 +2130,24 @@ pub(crate) mod tests {
             })
         }
 
+        /// Joins, with a server that has whoever invites it as they say.
         pub fn join(&self, welcome: &[u8]) -> Result<Vec<u8>> {
-            self.with(|ctx| savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, welcome)))
+            let mut directory = Directory::default();
+            loop {
+                match self.join_with(&directory, welcome) {
+                    Ok(id) => return Ok(id),
+                    Err(NotTaken::Refused(e)) => return Err(e),
+                    Err(NotTaken::Ask(who)) => {
+                        let account = (who.identity.account_id.clone(), who.account_key());
+                        directory.says(&who.identity.username, Some(account));
+                    }
+                }
+            }
+        }
+
+        /// Joins, going by what the server said so far.
+        fn join_with(&self, directory: &Directory, welcome: &[u8]) -> Result<Vec<u8>, NotTaken> {
+            self.with(|ctx| Ok(savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, welcome, directory)))).unwrap()
         }
 
         /// Says something in a chat, whatever its own app would allow.
@@ -2213,6 +2287,105 @@ pub(crate) mod tests {
         let (group, welcome) = mac.invite(Kind::Devices, &phone);
         assert_eq!(phone.join(&welcome).unwrap(), group.group_id().as_slice());
         assert_eq!(phone.with(device_group).unwrap().unwrap().id, group.group_id().as_slice());
+    }
+
+    /// What the server has about someone: their account and key.
+    fn entry(device: &Device) -> Option<(Vec<u8>, Vec<u8>)> {
+        Some((device.account.account_id.clone(), device.signer.public().to_vec()))
+    }
+
+    /// Whether an invitation is refused, once the server has been asked.
+    fn is_refused(outcome: Result<Vec<u8>, NotTaken>) -> bool {
+        match outcome {
+            Ok(_) => false,
+            Err(NotTaken::Refused(e)) => matches!(e, Error::Mls(_)),
+            Err(NotTaken::Ask(who)) => panic!("{} wasn't looked up", who.identity.username),
+        }
+    }
+
+    /// Anyone can write someone else's name and account into an invitation,
+    /// but not have the key the server has for them.
+    #[test]
+    fn whoever_invites_us_is_who_they_say() {
+        let (alice, mut bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let mut directory = Directory::default();
+        for kind in [Kind::Direct, Kind::Group] {
+            let (_, welcome) = Device::first(2, "bob").invite(kind, &alice);
+            let asked = alice.join_with(&directory, &welcome);
+            assert!(matches!(asked, Err(NotTaken::Ask(who)) if who.identity.username == "bob"), "{kind:?}");
+        }
+        directory.says("bob", entry(&bob));
+        for kind in [Kind::Direct, Kind::Group] {
+            // With his name and account, or his name alone.
+            for fake in [Device::first(2, "bob"), Device::first(9, "bob")] {
+                assert!(is_refused(alice.join_with(&directory, &fake.invite(kind, &alice).1)), "{kind:?}");
+            }
+        }
+        // Nobody goes by that name, or could.
+        directory.says("carol", None);
+        for name in ["carol", "Bob", "../bob", ""] {
+            assert!(is_refused(alice.join_with(&directory, &Device::first(3, name).invite(Kind::Direct, &alice).1)));
+        }
+        assert_eq!(alice.number("SELECT COUNT(*) FROM conversations"), 0);
+
+        // His own do, from any device of his, and asking first used nothing up.
+        let (_, welcome) = bob.invite(Kind::Direct, &alice);
+        assert!(matches!(alice.join_with(&Directory::default(), &welcome), Err(NotTaken::Ask(_))));
+        assert!(alice.join_with(&directory, &welcome).is_ok());
+        assert!(alice.join_with(&directory, &bob.linked_by(&bob.signer).invite(Kind::Group, &alice).1).is_ok());
+        // Nor can he say he's another account.
+        bob.account.account_id = vec![9; 16];
+        assert!(is_refused(alice.join_with(&directory, &bob.invite(Kind::Group, &alice).1)));
+    }
+
+    /// The server isn't asked about someone we have a chat with, as long as
+    /// they have the same key and the chat is still on.
+    #[test]
+    fn someone_we_talk_to_isnt_looked_up() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let nobody_asked = Directory::default();
+        let joins = |by: &Device| alice.join_with(&nobody_asked, &by.invite(Kind::Group, &alice).1);
+        // A group with him says nothing of who he is.
+        alice.join(&bob.invite(Kind::Group, &alice).1).unwrap();
+        assert!(matches!(joins(&bob), Err(NotTaken::Ask(_))));
+
+        alice.join(&bob.invite(Kind::Direct, &alice).1).unwrap();
+        assert!(joins(&bob).is_ok());
+        assert!(joins(&bob.linked_by(&bob.signer)).is_ok());
+        assert!(matches!(joins(&Device::first(2, "bob")), Err(NotTaken::Ask(_))));
+        assert!(matches!(joins(&Device::first(3, "bob")), Err(NotTaken::Ask(_))));
+        // Nor are our own devices, whatever the server would say.
+        assert!(joins(&alice.linked_by(&alice.signer)).is_ok());
+
+        alice.conn.execute("UPDATE conversations SET active = 0 WHERE kind = 1", []).unwrap();
+        assert!(matches!(joins(&bob), Err(NotTaken::Ask(_))));
+    }
+
+    /// Mallory invites Alice as herself, but another device of hers in the
+    /// chat goes by "bob". It comes first, where the chat's name is taken from.
+    #[test]
+    fn a_1_to_1_chat_has_one_other_person_under_one_name() {
+        let (alice, first) = (Device::first(1, "alice"), Device::first(3, "bob"));
+        let mut mallory = first.linked_by(&first.signer);
+        mallory.account.username = "mallory".into();
+        let mut directory = Directory::default();
+        directory.says("mallory", entry(&first));
+        let chat = mallory.join(&first.invite(Kind::Group, &mallory).1).unwrap();
+        let invites = |kind: Kind| {
+            let details = GroupMeta { kind: kind as i32, ..GroupMeta::default() };
+            let change =
+                group_ops::Change { adds: vec![alice.key_package()], details: Some(details), ..Default::default() };
+            let made = mallory.change(&chat, 1, change).unwrap().unwrap();
+            mallory
+                .with(|ctx| {
+                    let mut group = group_ops::load_group(ctx.provider, &chat)?;
+                    group.clear_pending_commit(ctx.provider.storage()).map_err(mls)
+                })
+                .unwrap();
+            made.1
+        };
+        assert!(is_refused(alice.join_with(&directory, &invites(Kind::Direct))));
+        assert!(alice.join_with(&directory, &invites(Kind::Group)).is_ok());
     }
 
     /// One joined with an app from before that was checked.

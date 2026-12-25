@@ -540,7 +540,9 @@ pub fn post_message(
         .optional()?
         .unwrap_or((1, None));
     let latest_commit = latest_commit.map(|s| s as u64);
-    if prev_commit_seq != latest_commit {
+    // Invitations are in no order with commits. Held to it, anyone could keep
+    // someone from getting any by leaving a commit where they go.
+    if kind != MessageKind::Welcome && prev_commit_seq != latest_commit {
         return Ok(PostOutcome::Conflict { latest_commit_seq: latest_commit });
     }
     let now = now_ms();
@@ -1016,6 +1018,25 @@ mod tests {
         assert_eq!(batches.len(), 1);
         assert_eq!(batches[0].messages.iter().map(|m| m.seq).collect::<Vec<_>>(), vec![1, 2]);
         assert_eq!(batches[0].latest_commit_seq, Some(2));
+    }
+
+    /// Anyone can post where someone's invitations go.
+    #[test]
+    fn a_commit_among_invitations_keeps_none_away() {
+        let mut conn = memory();
+        let inbox = [7u8; 32];
+        post_message(&mut conn, &inbox, &[1; 16], MessageKind::Commit, None, b"in the way").unwrap();
+        for (seq, says) in [(2, None), (3, Some(1)), (4, Some(9))] {
+            assert_eq!(
+                post_message(&mut conn, &inbox, &[seq as u8; 16], MessageKind::Welcome, says, b"come in").unwrap(),
+                PostOutcome::Accepted { seq }
+            );
+        }
+        // Nor do invitations change what else has to be named.
+        assert_eq!(
+            post_message(&mut conn, &inbox, &[5; 16], MessageKind::Commit, None, b"another").unwrap(),
+            PostOutcome::Conflict { latest_commit_seq: Some(1) }
+        );
     }
 
     #[test]

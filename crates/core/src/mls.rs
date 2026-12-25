@@ -8,7 +8,7 @@ use messenger_protocol::{
 };
 use openmls::prelude::{
     CommitBuilderStageError, CredentialType, Extension, ExtensionType, Extensions, GroupContext, GroupId, KeyPackage,
-    KeyPackageIn, KeyPackageVerifyError, LeafNodeIndex, LeafNodeParameters, MlsGroup, MlsGroupJoinConfig,
+    KeyPackageIn, KeyPackageVerifyError, LeafNodeIndex, LeafNodeParameters, Member, MlsGroup, MlsGroupJoinConfig,
     MlsMessageBodyIn, MlsMessageIn, MlsMessageOut, Proposal, ProtocolVersion, RequiredCapabilitiesExtension, Sender,
     StagedWelcome, UnknownExtension, PURE_CIPHERTEXT_WIRE_FORMAT_POLICY,
 };
@@ -246,6 +246,7 @@ fn drop_requests(provider: &Provider<'_>, group: &mut MlsGroup, chat: &Chat) -> 
 }
 
 /// One leaf of a group: one device of someone in it.
+#[derive(Clone)]
 pub struct MemberInfo {
     pub index: LeafNodeIndex,
     pub identity: MemberIdentity,
@@ -262,12 +263,28 @@ impl MemberInfo {
     pub fn is_connector(&self) -> bool {
         keys::is_connector(&self.identity, &self.signature_key)
     }
+
+    /// Whether another leaf is the same person's: the same account, name and
+    /// key.
+    pub fn is_same_person(&self, other: &Self) -> bool {
+        self.identity.account_id == other.identity.account_id
+            && self.identity.username == other.identity.username
+            && self.account_key() == other.account_key()
+    }
 }
 
 /// Every leaf of a group: each device of each person in it.
 pub fn members(group: &MlsGroup) -> Vec<MemberInfo> {
-    group
-        .members()
+    infos(group.members())
+}
+
+/// The same of a group we're invited to.
+pub fn members_to_be(invitation: &StagedWelcome) -> Vec<MemberInfo> {
+    infos(invitation.members())
+}
+
+fn infos(members: impl Iterator<Item = Member>) -> Vec<MemberInfo> {
+    members
         .filter_map(|m| {
             keys::identity_of(&m.credential).map(|identity| MemberInfo {
                 index: m.index,
