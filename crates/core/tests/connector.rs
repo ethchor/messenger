@@ -816,6 +816,42 @@ fn claude_keeps_to_a_groups_rules() {
     assert_eq!(carol.conversation(&design).unwrap().member_count, 2);
 }
 
+/// Claude writes where its person may, in an announcement channel too.
+#[test]
+fn claude_writes_where_its_person_may() {
+    let net = Net { knows_rules: true, ..Net::new() };
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let news = bob.create_group("News", &names(&["alice"]), "").unwrap();
+    settle(&[&alice, &bob]);
+    let (hers, _) = net.connect(&alice, "claude", &[&news], true, true);
+    let (his, _) = net.connect(&bob, "bobs-claude", &[&news], true, true);
+    let everyone = [&alice, &bob, &hers, &his];
+    settle(&everyone);
+    let hint = |claude: &Client| {
+        let chats = tool(claude, "list_chats", json!({})).unwrap();
+        chats["chats"][0].get("announcements").is_some()
+    };
+    assert_eq!([hint(&hers), hint(&his)], [false, false]);
+    tool(&hers, "send_message", json!({ "chat": news, "text": "Good morning" })).unwrap();
+    bob.set_permission(&news, Permission::Post, true).unwrap();
+    settle(&everyone);
+
+    // Bob leads it, so his may; hers can only answer in threads, as she can.
+    assert_eq!([hint(&hers), hint(&his)], [true, false]);
+    let first = tool(&his, "send_message", json!({ "chat": news, "text": "Party on Friday" })).unwrap();
+    settle(&everyone);
+    let refused = tool(&hers, "send_message", json!({ "chat": news, "text": "Hooray" })).unwrap_err();
+    assert_eq!(refused, "That didn't work: only admins can send messages in this chat.");
+    let first = first["id"].as_str().unwrap();
+    tool(&hers, "react", json!({ "chat": news, "message": first, "emoji": "🎉" })).unwrap();
+    tool(&hers, "reply_in_thread", json!({ "chat": news, "message": first, "text": "Hooray" })).unwrap();
+    settle(&everyone);
+    assert_eq!(texts(&bob, &news), ["Good morning", "Party on Friday"]);
+    let thread = bob.thread_messages(&news, first, 10).unwrap();
+    assert_eq!(thread.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["Party on Friday", "Hooray"]);
+    assert_eq!(thread[0].reactions.len(), 1);
+}
+
 /// A group can have its first rules once every program in it knows them, and
 /// that's the one Claude runs in too.
 #[test]

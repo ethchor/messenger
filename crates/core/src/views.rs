@@ -22,7 +22,7 @@ use crate::{
     previews::{self, LinkPreview},
     provider::Provider,
     rules, saved, search,
-    store::{self, conversation_kind, message_status},
+    store::{self, conversation_kind, deleted_by, message_status},
     Error, Result,
 };
 
@@ -155,6 +155,9 @@ pub struct ConversationSummary {
     pub marked_unread: bool,
     /// A 1:1 chat with someone we blocked.
     pub blocked: bool,
+    /// False in an announcement channel for everyone but its admins: they
+    /// answer in threads (see `Client::chat_rules`).
+    pub may_post: bool,
     /// In vanish mode: messages go once seen and the chat is closed.
     pub vanish_mode: bool,
     /// Groups: the colour picked for it ("rose", "blue"…); empty for none.
@@ -290,6 +293,8 @@ pub struct MessageView {
     pub reply_to: Option<ReplyPreview>,
     pub edited: bool,
     pub deleted: bool,
+    /// An admin deleted it, not whoever wrote it.
+    pub deleted_by_admin: bool,
     pub reactions: Vec<ReactionSummary>,
     /// Our own messages: who has read them (needs read receipts on).
     pub read_by: Vec<String>,
@@ -385,7 +390,8 @@ impl Client {
         let merged = store::merged_ids(conn)?;
         let behind = store::fell_behind_ids(conn)?;
         let names = Names::of(conn)?;
-        let waiting = later::by_chat(conn, self.caught_up_at())?;
+        let me = state.account.as_ref().map(|a| a.account_id.as_slice()).unwrap_or_default();
+        let waiting = later::by_chat(conn, me, self.caught_up_at())?;
         for c in store::conversations(conn)? {
             let prefs = store::conversation_prefs(conn, &c.id)?;
             // Deleted, and still leaving: gone from the list already. So is a
@@ -430,6 +436,7 @@ impl Client {
             let (colour, safety_changed_ms) = store::conversation_extras(conn, &c.id)?;
             let muted_until_ms = prefs.muted_until.filter(|until| *until > now);
             let level = mentions::level(conn, &c.id)?;
+            let may_post = rules::of(conn, &c.id)?.may_post(me);
             let unread_for_us = if c.unread > 0 { mentions::unread_for_us(conn, &c.id)? } else { 0 };
             let badge = match level {
                 _ if muted_until_ms.is_some() || prefs.archived => 0,
@@ -448,7 +455,7 @@ impl Client {
                 last_sender,
                 last_in_thread,
                 last_activity_ms: c.updated_at,
-                draft: drafts::in_list(conn, &c.id)?,
+                draft: if may_post { drafts::in_list(conn, &c.id)? } else { None },
                 later: waiting.get(&c.id).map_or(0, |w| w.0),
                 later_stuck: waiting.get(&c.id).is_some_and(|w| w.1),
                 unread: c.unread,
@@ -467,6 +474,7 @@ impl Client {
                 marked_unread: prefs.marked_unread,
                 blocked: direct
                     && c.peer_username.as_deref().map(|p| store::is_blocked(conn, p)).transpose()?.unwrap_or(false),
+                may_post,
                 vanish_mode: store::is_vanish(conn, &c.id)?,
                 colour,
                 picture: group_pictures::picture_of(conn, &c.id)?,
@@ -967,13 +975,13 @@ impl<'a> MessageViews<'a> {
                     id: hex::encode(rid),
                     sender: reply_sender.unwrap_or_default(),
                     text: match reply_deleted {
-                        Some(1) => "Message deleted".to_string(),
+                        Some(0) => reply_text.unwrap_or_default(),
+                        Some(_) => "Message deleted".to_string(),
                         None => "Message not available".to_string(),
-                        _ => reply_text.unwrap_or_default(),
                     },
                 }),
                 edited: r.get::<_, Option<i64>>(8)?.is_some(),
-                deleted: r.get::<_, i64>(9)? != 0,
+                deleted_by: r.get(9)?,
                 recipients: r.get(13)?,
                 sender_account: r.get(14)?,
                 thread_root: r.get(15)?,
@@ -1058,7 +1066,8 @@ impl<'a> MessageViews<'a> {
             status,
             reply_to,
             edited: row.edited,
-            deleted: row.deleted,
+            deleted: row.deleted_by != 0,
+            deleted_by_admin: row.deleted_by == deleted_by::ADMIN,
             reactions,
             read_by,
         }
@@ -1076,7 +1085,8 @@ struct Row {
     status: i64,
     reply_to: Option<ReplyPreview>,
     edited: bool,
-    deleted: bool,
+    /// See `store::deleted_by`.
+    deleted_by: i64,
     recipients: Option<i64>,
     sender_account: Vec<u8>,
     thread_root: Option<Vec<u8>>,

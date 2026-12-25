@@ -5,18 +5,28 @@
 //! setting them, what they say to whoever uses this device, and the notices
 //! about them.
 //!
+//! It's also what they say about messages. Those change nothing about the
+//! chat, so there each app keeps to the rules by itself: it doesn't send what
+//! they don't allow, and passes over what a changed app sends all the same. A
+//! message can only be read with the chat as it was when it was sealed, so
+//! whoever sends one and everyone who gets it go by the same rules.
+//!
 //! A chat has none until someone sets the first one. Every device in it has
 //! to know rules by then, so each one tells its chats once that it does
 //! ([`speak_up`]), and leaves new keys with the server for being added.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, HashMap, HashSet},
+};
 
 use messenger_protocol::{
-    normalize_username,
-    v1::{chat_rules::Who, ChatRules, MemberIdentity},
+    normalize_username, padding,
+    v1::{chat_rules::Who, content::Body, ChatRules, Content, MemberIdentity},
 };
 use openmls::prelude::MlsGroup;
 use openmls_libcrux_crypto::CryptoProvider;
+use prost::Message as _;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +37,7 @@ use crate::{
     mls::{self as group_ops, MemberInfo},
     names::mark,
     provider::Provider,
-    store::{self, conversation_kind, op_state, ConversationRow},
+    store::{self, conversation_kind, deleted_by, op_state, ConversationRow},
     Error, Result,
 };
 
@@ -52,13 +62,25 @@ pub enum Permission {
     Add,
     /// Changing the chat's name, colour and picture.
     Edit,
+    /// Writing in the chat itself. Left to admins, it's an announcement
+    /// channel: the others react, vote, and answer in threads.
+    Post,
+    /// Mentioning `@everyone`.
+    MentionEveryone,
+    /// Starting calls. Anyone can join one that's going on.
+    StartCalls,
 }
 
 impl Permission {
+    const ALL: [Self; 5] = [Self::Add, Self::Edit, Self::Post, Self::MentionEveryone, Self::StartCalls];
+
     fn of(self, rules: &mut ChatRules) -> &mut i32 {
         match self {
             Self::Add => &mut rules.add,
             Self::Edit => &mut rules.edit,
+            Self::Post => &mut rules.post,
+            Self::MentionEveryone => &mut rules.mention_everyone,
+            Self::StartCalls => &mut rules.start_calls,
         }
     }
 
@@ -67,6 +89,9 @@ impl Permission {
         match self {
             Self::Add => "add people",
             Self::Edit => "change the group’s name and picture",
+            Self::Post => "send messages",
+            Self::MentionEveryone => "mention everyone",
+            Self::StartCalls => "start calls",
         }
     }
 }
@@ -80,6 +105,10 @@ pub(crate) enum RuleChange {
     Admin { account_id: Vec<u8>, on: bool },
     /// Only admins may do something, or everyone.
     Allow { what: Permission, only_admins: bool },
+    /// A message wakes only the people it's for.
+    Quiet { on: bool },
+    /// A call shows in the chat, and rings nobody.
+    QuietCalls { on: bool },
 }
 
 impl RuleChange {
@@ -107,9 +136,42 @@ impl RuleChange {
                 }
             }
             Self::Allow { what, only_admins } => {
-                *what.of(rules) = if *only_admins { Who::Admins } else { Who::Everyone } as i32;
+                let who = if *only_admins { Who::Admins } else { Who::Everyone } as i32;
+                let before = std::mem::replace(what.of(rules), who);
+                // Where only admins write, calls are theirs to start as well,
+                // unless they say otherwise after.
+                if *what == Permission::Post && before != who {
+                    rules.start_calls = who;
+                }
             }
+            Self::Quiet { on } => rules.quiet = *on,
+            Self::QuietCalls { on } => rules.quiet_calls = *on,
         }
+    }
+}
+
+/// What the rules say about someone's messages and calls. A connector speaks
+/// for its person, so it may do what they may.
+impl Rules {
+    /// Whether someone may write in the chat itself, and not only in threads.
+    pub fn may_post(&self, account_id: &[u8]) -> bool {
+        self.allow(self.known.post, account_id)
+    }
+
+    /// Whether `@everyone` in what they write is more than plain text.
+    pub fn may_mention_everyone(&self, account_id: &[u8]) -> bool {
+        self.allow(self.known.mention_everyone, account_id)
+    }
+
+    /// Whether they may start a call. Joining one is open to everyone.
+    pub fn may_start_call(&self, account_id: &[u8]) -> bool {
+        self.allow(self.known.start_calls, account_id)
+    }
+
+    /// Whether they may delete what others wrote, for everyone. Nobody may in
+    /// a chat without admins.
+    pub fn may_delete(&self, account_id: &[u8]) -> bool {
+        !self.known.admins.is_empty() && self.led_by(account_id)
     }
 }
 
@@ -138,7 +200,11 @@ pub(crate) enum Act {
     Remove,
     Edit,
     SetRules,
+    /// Write in the chat itself, or share where they are with it.
+    Post,
 }
+
+const POST: &str = "only admins can send messages in this chat";
 
 /// The fault that has a device make changes its chat's rules don't allow, as
 /// a changed app could (tests only).
@@ -153,12 +219,70 @@ pub(crate) fn check(ctx: &Ctx<'_>, conversation_id: &[u8], act: Act) -> Result<(
         Act::Remove => (rules.led_by(me), judge::REMOVE),
         Act::Edit => (rules.allow(rules.known.edit, me), judge::EDIT),
         Act::SetRules => (rules.led_by(me), judge::RULES),
+        Act::Post => (rules.may_post(me), POST),
     };
     if allowed || ctx.fault == Some(BREAK_THE_RULES) {
         Ok(())
     } else {
         Err(Error::NotAllowed(why.into()))
     }
+}
+
+/// What becomes of something of ours as it's about to be sealed.
+pub(crate) enum LastWord<'a> {
+    /// It goes out, like this.
+    Goes(Cow<'a, [u8]>),
+    /// It doesn't, and this is what the chat says about that, if anything.
+    Stays(Option<&'static str>),
+}
+
+/// Holds what waited to go out against the chat's rules once more: they may
+/// have changed since it was written.
+pub(crate) fn last_word<'a>(ctx: &Ctx<'_>, conversation_id: &[u8], plaintext: &'a [u8]) -> Result<LastWord<'a>> {
+    let as_it_is = LastWord::Goes(Cow::Borrowed(plaintext));
+    let content = padding::unpad(plaintext).ok().and_then(|bytes| Content::decode(bytes).ok());
+    let Some(mut content) = content else { return Ok(as_it_is) };
+    let (rules, me) = (of(ctx.conn, conversation_id)?, &ctx.account.account_id);
+    if ctx.fault == Some(BREAK_THE_RULES) {
+        return Ok(as_it_is);
+    }
+    Ok(match &mut content.body {
+        Some(Body::Text(text)) if !rules.may_post(me) => {
+            if !text.in_thread {
+                LastWord::Stays(Some("Not sent: only admins can send messages now"))
+            } else if text.also_in_chat {
+                text.also_in_chat = false;
+                store::show_only_in_thread(ctx.conn, conversation_id, &content.id)?;
+                LastWord::Goes(Cow::Owned(padding::pad(&content.encode_to_vec())))
+            } else {
+                as_it_is
+            }
+        }
+        Some(Body::Location(location)) if location.sharing && !rules.may_post(me) => LastWord::Stays(None),
+        Some(Body::Typing(_)) if !rules.may_post(me) => LastWord::Stays(None),
+        Some(Body::Delete(delete))
+            if !rules.may_delete(me)
+                && store::deleted_by(ctx.conn, conversation_id, &delete.target)? == deleted_by::ADMIN =>
+        {
+            LastWord::Stays(Some("A message you deleted is still there for the others: only admins can delete those"))
+        }
+        _ => as_it_is,
+    })
+}
+
+/// What a chat's rules mean for what's kept here: where only admins write,
+/// only they share where they are.
+pub(crate) fn follow(ctx: &Ctx<'_>, conversation_id: &[u8]) -> Result<()> {
+    let rules = of(ctx.conn, conversation_id)?;
+    if !rules.may_post(&ctx.account.account_id) {
+        store::delete_location_share(ctx.conn, conversation_id)?;
+    }
+    for account_id in store::who_shares_locations(ctx.conn, conversation_id)? {
+        if !rules.may_post(&account_id) {
+            store::delete_location(ctx.conn, conversation_id, &account_id)?;
+        }
+    }
+    Ok(())
 }
 
 /// Leaves out the devices whose app is from before rules, where another
@@ -258,12 +382,28 @@ pub(crate) fn news(
         return news;
     }
     let (mut before, mut after) = (before.clone(), after);
-    for what in [Permission::Add, Permission::Edit] {
-        let only_admins = *what.of(&mut after) != Who::Everyone as i32;
-        if only_admins != (*what.of(&mut before) != Who::Everyone as i32) {
-            let whom = if only_admins { "only admins" } else { "everyone" };
-            news.push(format!("{who} let {whom} {}", what.words()));
+    let mut only_admins = |what: Permission| {
+        let left_to_them = |rules: &mut ChatRules| *what.of(rules) != Who::Everyone as i32;
+        (left_to_them(&mut before), left_to_them(&mut after))
+    };
+    for (whom, change) in [("only admins", (false, true)), ("everyone", (true, false))] {
+        let what: Vec<_> =
+            Permission::ALL.into_iter().filter(|w| only_admins(*w) == change).map(|w| w.words()).collect();
+        if !what.is_empty() {
+            news.push(format!("{who} let {whom} {}", what.join(" and ")));
         }
+    }
+    if after.quiet != before.quiet {
+        news.push(match after.quiet {
+            true => format!("{who} made this group quiet: a message notifies only the people it’s for"),
+            false => format!("{who} let messages notify everyone again"),
+        });
+    }
+    if after.quiet_calls != before.quiet_calls {
+        news.push(match after.quiet_calls {
+            true => format!("{who} turned off ringing for calls"),
+            false => format!("{who} turned ringing for calls back on"),
+        });
     }
     news
 }
@@ -336,6 +476,22 @@ pub struct RulesView {
     pub may_add: bool,
     pub only_admins_edit: bool,
     pub may_edit: bool,
+    /// Only admins write in the chat itself: it's an announcement channel.
+    pub only_admins_post: bool,
+    pub may_post: bool,
+    /// Only admins write in it and we blocked every one of them, so nothing
+    /// new shows here.
+    pub hears_nobody: bool,
+    pub only_admins_mention_everyone: bool,
+    pub may_mention_everyone: bool,
+    pub only_admins_start_calls: bool,
+    pub may_start_calls: bool,
+    /// We may delete what others wrote, for everyone.
+    pub may_delete: bool,
+    /// A message wakes only the people it's for.
+    pub quiet: bool,
+    /// A call shows in the chat, and rings nobody.
+    pub quiet_calls: bool,
     /// A chat without rules: these have to update before it can have any.
     pub must_update: Vec<MustUpdate>,
     /// And these have to be taken out first, and can then be added again: it
@@ -368,6 +524,10 @@ impl Client {
             .map(|p| p.identity.username.clone())
             .collect();
         view.admins.sort();
+        view.hears_nobody = view.only_admins_post && !view.may_post;
+        for admin in &view.admins {
+            view.hears_nobody &= store::is_blocked(&state.conn, admin)?;
+        }
         view.needs_another_admin = view.may_lead && view.admins.len() == 1 && people.len() > ENOUGH_FOR_ONE_ADMIN;
         if chat.rules.is_none() {
             (view.must_update, view.must_rejoin) = in_the_way(&chat, group.own_leaf_index().u32());
@@ -392,6 +552,18 @@ impl Client {
     /// without admins, whoever leaves the first thing to them becomes one.
     pub fn set_permission(&self, conversation_id: &str, what: Permission, only_admins: bool) -> Result<()> {
         self.change_rules(conversation_id, |_, _| Ok(RuleChange::Allow { what, only_admins }))
+    }
+
+    /// Makes a group quiet, so that a message wakes only the people it's for:
+    /// those it mentions or answers, and those who follow its thread. The
+    /// others get it when they next look.
+    pub fn set_quiet(&self, conversation_id: &str, on: bool) -> Result<()> {
+        self.change_rules(conversation_id, |_, _| Ok(RuleChange::Quiet { on }))
+    }
+
+    /// Has a group's calls show in it without ringing anyone.
+    pub fn set_quiet_calls(&self, conversation_id: &str, on: bool) -> Result<()> {
+        self.change_rules(conversation_id, |_, _| Ok(RuleChange::QuietCalls { on }))
     }
 
     /// The groups we're the only admin of, with others in them. Before we
@@ -421,7 +593,7 @@ impl Client {
                 return Err(Error::NotAMember);
             }
             if conv.kind != conversation_kind::GROUP {
-                return Err(Error::InvalidInput("only groups have admins".into()));
+                return Err(Error::InvalidInput("that’s only for groups".into()));
             }
             check(ctx, &id, Act::SetRules)?;
             let group = group_ops::load_group(ctx.provider, &id)?;
@@ -472,6 +644,15 @@ fn view(rules: &Rules, me: &[u8]) -> RulesView {
         may_add: rules.allow(rules.known.add, me),
         only_admins_edit: only_admins(rules.known.edit),
         may_edit: rules.allow(rules.known.edit, me),
+        only_admins_post: only_admins(rules.known.post),
+        may_post: rules.may_post(me),
+        only_admins_mention_everyone: only_admins(rules.known.mention_everyone),
+        may_mention_everyone: rules.may_mention_everyone(me),
+        only_admins_start_calls: only_admins(rules.known.start_calls),
+        may_start_calls: rules.may_start_call(me),
+        may_delete: rules.may_delete(me),
+        quiet: rules.known.quiet,
+        quiet_calls: rules.known.quiet_calls,
         ..RulesView::default()
     }
 }

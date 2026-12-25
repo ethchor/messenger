@@ -19,7 +19,7 @@ use crate::{
     formatting,
     links::Link,
     mls::{self as group_ops},
-    settings,
+    rules, settings,
     store::{self, conversation_kind, ConversationRow},
     Error, Result,
 };
@@ -36,7 +36,7 @@ const MAX_KEYWORD_CHARS: usize = 40;
 const EVERYONE_ASKS_ABOVE: usize = 6;
 
 /// What a row in `mentions` is.
-mod kind {
+pub(crate) mod kind {
     pub const PERSON: i64 = 0;
     pub const EVERYONE: i64 = 1;
     /// One of our keywords. Only this device knows.
@@ -324,6 +324,10 @@ pub(crate) fn in_our_text(ctx: &Ctx<'_>, conv: &ConversationRow, text: &str) -> 
     let mut found = find(text, &people(ctx, conv)?);
     let code = formatting::code(text);
     found.retain(|f| !code.iter().any(|c| c.contains(&f.start)));
+    let everyone = rules::of(ctx.conn, &conv.id)?.may_mention_everyone(&ctx.account.account_id);
+    if !everyone && ctx.fault != Some(rules::BREAK_THE_RULES) {
+        found.retain(|f| f.kind != kind::EVERYONE);
+    }
     Ok(found)
 }
 
@@ -505,10 +509,16 @@ pub(crate) fn unread_for_us(conn: &Connection, conversation_id: &[u8]) -> Result
 
 /// The setting's value for a group that notifies only for what's for us.
 const FOR_US_ONLY: &[u8] = &[1];
+/// And for a quiet one that notifies for everything all the same.
+const EVERYTHING: &[u8] = &[2];
 
+/// What a group notifies for: what we picked, or else everything. In a quiet
+/// one (see rules.rs) that's only what's for us.
 pub(crate) fn level(conn: &Connection, conversation_id: &[u8]) -> Result<NotificationLevel> {
     Ok(match settings::get(conn, Kind::Level, conversation_id)? {
         value if value == FOR_US_ONLY => NotificationLevel::ForUs,
+        value if value == EVERYTHING => NotificationLevel::All,
+        _ if rules::of(conn, conversation_id)?.known.quiet => NotificationLevel::ForUs,
         _ => NotificationLevel::All,
     })
 }
@@ -538,6 +548,7 @@ impl Client {
                 return Err(Error::InvalidInput("a 1:1 chat notifies for everything, unless it's muted".into()));
             }
             let value = match level {
+                NotificationLevel::All if rules::of(ctx.conn, &id)?.known.quiet => EVERYTHING,
                 NotificationLevel::All => &[],
                 NotificationLevel::ForUs => FOR_US_ONLY,
             };

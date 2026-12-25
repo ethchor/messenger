@@ -26,6 +26,7 @@ use crate::{
     api::RequestSigner,
     client::{active_conversation, meta_key, parse_id, queue_content, reply_target, Client, SendOptions},
     drafts, keys, mentions, previews,
+    rules::{self, Act},
     store::{self, attachment_state, message_status, AttachmentRow, NewMessage},
     Error, Result,
 };
@@ -608,6 +609,9 @@ impl Client {
                 let conv = active_conversation(ctx.conn, &id)?;
                 crate::chats::check_can_send(ctx.conn, &conv)?;
                 let (reply_to, thread_root) = reply_target(ctx.conn, &conv.id, reply_to.clone(), how.in_thread)?;
+                if thread_root.is_none() || how.also_in_chat {
+                    rules::check(ctx, &conv.id, Act::Post)?;
+                }
                 store::insert_message(
                     ctx.conn,
                     &NewMessage {
@@ -770,8 +774,6 @@ impl Client {
         Ok((blob.id, digest))
     }
 
-    /// Fetches and decrypts a file someone sent, if it isn't here yet.
-    /// Returns where it is on this device.
     /// Sends a copy of a message to up to five other chats. Each chat gets
     /// its own encrypted copy: the text, and every file sealed and uploaded
     /// again with a key of its own (fetched first if it isn't here yet).
@@ -782,6 +784,15 @@ impl Client {
         }
         let from = self.chat_id(conversation_id)?;
         let content_id = parse_id(message_id)?;
+        // Every chat can take it, before the first one gets it.
+        let chats = to.iter().map(|chat| self.chat_id(chat)).collect::<Result<Vec<_>>>()?;
+        self.with_tx(|ctx| {
+            for chat in &chats {
+                crate::chats::check_can_send(ctx.conn, &active_conversation(ctx.conn, chat)?)?;
+                rules::check(ctx, chat, Act::Post)?;
+            }
+            Ok(())
+        })?;
         let (text, rows, preview) = {
             let state = self.lock()?;
             let text = store::forwardable_text(&state.conn, &from, &content_id)?
@@ -828,6 +839,8 @@ impl Client {
         Ok(ids)
     }
 
+    /// Fetches and decrypts a file someone sent, if it isn't here yet.
+    /// Returns where it is on this device.
     pub fn download_attachment(&self, conversation_id: &str, message_id: &str, position: u32) -> Result<String> {
         let conversation = self.chat_id(conversation_id)?;
         let content_id = parse_id(message_id)?;

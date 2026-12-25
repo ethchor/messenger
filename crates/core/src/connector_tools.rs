@@ -510,6 +510,10 @@ impl Client {
                     }
                     entry["last"] = last;
                 }
+                if !chat.may_post {
+                    entry["announcements"] =
+                        json!("only admins can send messages in the chat itself; the others answer in threads");
+                }
                 if chat.vanish_mode {
                     entry["vanish_mode"] = json!("on: new messages don't reach Claude, and it can't write here");
                 }

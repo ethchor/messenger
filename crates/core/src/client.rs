@@ -1279,6 +1279,9 @@ impl Client {
             let conv = active_conversation(ctx.conn, &id)?;
             check_can_send(ctx.conn, &conv)?;
             let (reply_to, thread_root) = reply_target(ctx.conn, &conv.id, reply_to.clone(), how.in_thread)?;
+            if thread_root.is_none() || how.also_in_chat {
+                rules::check(ctx, &conv.id, Act::Post)?;
+            }
             let message = Text {
                 text: text.to_string(),
                 reply_to: reply_to.unwrap_or_default(),
@@ -1347,14 +1350,21 @@ impl Client {
         })
     }
 
-    /// Deletes one of our messages for everyone in the conversation, and its
-    /// files from this device.
+    /// Deletes a message for everyone in the conversation, and its files from
+    /// this device: one of ours, or anyone's if we're an admin (see
+    /// `RulesView::may_delete`).
     pub fn delete_message(&self, conversation_id: &str, message_id: &str) -> Result<()> {
         let target = parse_id(message_id)?;
+        let id = self.chat_id(conversation_id)?;
+        if store::deleted_by(&self.lock()?.conn, &id, &target)? != 0 {
+            return Ok(());
+        }
         let body = Body::Delete(Delete { target: target.clone() });
         let mut files = Vec::new();
         self.send_control(conversation_id, body, |ctx, conv| {
-            if !store::delete_message(ctx.conn, &conv.id, &target, &ctx.account.account_id)? {
+            let me = &ctx.account.account_id;
+            let anyones = rules::of(ctx.conn, &conv.id)?.may_delete(me) || ctx.fault == Some(rules::BREAK_THE_RULES);
+            if !store::delete_message(ctx.conn, &conv.id, &target, me, anyones)? {
                 return Err(Error::InvalidInput("you can only delete your own messages".into()));
             }
             saved::deleted(ctx, &conv.id, &target)?;

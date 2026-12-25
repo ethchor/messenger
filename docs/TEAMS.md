@@ -106,6 +106,8 @@ Each group gets a level, which is a setting: **All messages**, as now, or **Ment
 
 A **quiet** chat (a rule in `ChatRules`) wakes only the people each message is for: those it mentions, the author of the message it replies to, and the followers of its thread. `@everyone` wakes everyone. The rest get it at their next sync: when they open the app, or when the phone syncs in the background. This extends `wake_tokens_for_message`, which already does it for thread replies.
 
+- It starts everyone at **Mentions and replies**. Whoever wants every message picks **All messages**. The sender's device doesn't know that, so those that aren't for you notify when your device next syncs.
+- Your own other devices aren't woken for what you write there. Elsewhere you're one of everyone; here your token would come with every message of yours, and tell the server whose it is.
 - The server's cap goes from 100 wake tokens a post to 500, and `GET /v1/server` says what it is (`max_wake_tokens`), so apps send as many as their server takes: 100 to one that doesn't say. Pushes to each device stay limited (one every 2 s, 300 an hour).
 - Each person's token goes once, however many devices they have: the server keeps one for each account and wakes all its devices.
 - When there are more than fit, the people a message is for are kept first. What's kept is then sorted, so the order says nothing about who that was.
@@ -275,11 +277,17 @@ message JoinLink {
 - **Changes don't clash.** Each change is an op that says what to change ("make Maya an admin", "timer: 7 days"), never the whole set of rules. It's applied to the rules as they stand when it's committed, as a rename is now, so two admins changing different things both get through. If someone was meanwhile no longer allowed to, their change is dropped and they're told.
 - **Every commit is made in one place** (`mls::commit`). It hands on whatever else the chat has. When someone goes, it also strikes them from the admins' list, and sees their Claude out.
 
-**Announcement channels** (`post` is `ADMINS`). The server can't refuse a post it can't read, so honest apps drop text, files, polls and shared locations from anyone else, and show them "Only admins can send messages" in place of the composer. Everyone can still react, vote and reply in threads (in the thread only).
+**Announcement channels** (`post` is `ADMINS`). The server can't refuse a post it can't read, so honest apps drop text, files, polls and shared locations from anyone else, and show them "Only admins can send messages" in place of the composer. Everyone can still react, vote, change or delete what they wrote before, and reply in threads (in the thread only).
+
+- A message is held against the rules three times: as it's written, as it's sealed, since a rule may have come in between, and by everyone who gets it. It can only be opened with the chat as it was when it was sealed, so they all go by the same rules.
+- A reply in a thread whose start your device doesn't have isn't shown: there would be nowhere to show it but the chat itself. That's so for someone new, until someone hands over the messages from before.
+- Whoever isn't an admin stops sharing where they are in it, on every device, as soon as it becomes one.
+- `@everyone` from someone who may not call on everyone (`mention_everyone`) is a word like any other.
+- Claude may write where its person may.
 
 **Calls.** In a group, a call rings everyone who hasn't muted it, which is right for friends and wrong for a channel of forty. So:
 
-- `start_calls` says who may start one. Honest apps ignore a call started by anyone else. Making a group an announcement channel sets it to admins too, and an admin can change it back.
+- `start_calls` says who may start one. Honest apps ignore a call started by anyone else. Making a group an announcement channel leaves calls to admins too, and opening it again gives them back. An admin can also change either by itself.
 - With `quiet_calls`, a call shows in the chat with its **Join** button and as a mark on the chat's row, and rings nobody. Those who get every message from the chat get an ordinary notification, "Maya started a call". Channels in a space start this way.
 - Joining one that's going on is open to everyone in the chat.
 
@@ -518,7 +526,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | When | What happens |
 |---|---|
 | They mention you, reply to you or post a poll | You see nothing of it, as with everything they write, and nothing notifies. Their votes aren't in your count of a poll, so it can differ from other people's. A pin of their message says "Someone you blocked". |
-| They're an admin | What they change counts for you too. It has to, or you'd no longer be in the same chat. The line in the chat says who did it. If only they may post, chat info says why you see nothing. |
+| They're an admin | What they change counts for you too. It has to, or you'd no longer be in the same chat. The line in the chat says who did it. What they delete of others' is gone for you as for everyone. If only they may post, chat info says why you see nothing. |
 | They ask to join a channel, or by a link | Your device doesn't let them in. Someone else's may. |
 
 **1:1 chats that turn into one**
@@ -550,7 +558,8 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | A message with a mention is edited | The new text's mentions replace the old. A new one is highlighted and tells nobody. One that's gone leaves Activity, and takes the @ off the row. |
 | An older app edits one | The text changes and the highlights go, since it can't say where they are. |
 | A message is deleted that mentions you, is pinned, saved, a poll, or has a reminder | It leaves Activity, the pins, search and the saved list. A poll takes its votes along. Its reminder and its notification are withdrawn. |
-| An admin deletes someone's message | It goes for everyone, and says "Deleted by an admin". |
+| An admin deletes someone's message | It goes for everyone, with its files, votes and reactions, and says "Deleted by an admin". |
+| They stop being an admin before that got through | It stays with the others, and their own chat says so. |
 
 **Claude on your computer**
 
@@ -574,7 +583,9 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | The timer is changed | It counts for what comes after. What's there already keeps the time it had. |
 | A device's clock is wrong | It deletes early or late by as much. Nobody else is affected. |
 | A bot or a connector is in a chat with a timer | It deletes its own copy on the same timer. What it passed to a service before that is out of reach, and chat info says so when there's a bot. |
-| The rules change while a message is waiting to go out | It's checked again as it's sealed. If you may no longer post, it says "Not sent: only admins can send messages now", and stays with you. |
+| The rules change while a message is waiting to go out | It's checked again as it's sealed. If you may no longer post, it says "Not sent: only admins can send messages now", and stays with you. A reply in a thread still goes, in the thread only. |
+| A group becomes an announcement channel while something waits there to be sent later | The list says that only admins can send messages there now. If that's taken back in time, or within an hour after, it goes by itself. |
+| A message is forwarded to several chats, and only admins may post in one | None of them gets it, and you're told, so you never have to wonder which did. |
 
 **Links, size, notifications**
 
@@ -642,7 +653,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Step 4 is there too, without its screens: search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts and sending later or without a sound ([#70](https://github.com/ethchor/messenger/pull/70)), saved messages and reminders ([#71](https://github.com/ethchor/messenger/pull/71)). The command line can do all of it, and Claude can search.
 
-Of step 5 the first part is there ([#72](https://github.com/ethchor/messenger/pull/72)): the check every member makes, admins, and who may add people and change how a chat looks. It's switched off. An app that tells others it knows the rules has to keep to every one of them, so that goes on with the last part.
+Of step 5 the check every member makes is there, with admins, and who may add people and change how a chat looks ([#72](https://github.com/ethchor/messenger/pull/72)); and announcement channels, `@everyone`, quiet chats, who may start calls, and admins deleting what others wrote ([#73](https://github.com/ethchor/messenger/pull/73)). It's switched off. An app that tells others it knows the rules has to keep to every one of them, so that goes on with the last part.
 
 | Step | What |
 |---|---|

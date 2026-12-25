@@ -883,8 +883,10 @@ fn shared_locations_expire_and_leave_with_their_owner() {
     let group = alice.create_group("trip", &["bob".to_string(), "carol".to_string()], "").unwrap();
     settle(&[&alice, &bob, &carol]);
 
-    // Bob shares briefly: once the time is up, nobody shows it any more.
-    bob.start_sharing_location(&group, Some(now_ms() + 1_500)).unwrap();
+    // Bob shares briefly: once the time is up, nobody shows it any more. Long
+    // enough for a slow machine to get to where it's looked at.
+    let until = now_ms() + 6_000;
+    bob.start_sharing_location(&group, Some(until)).unwrap();
     assert_eq!(bob.update_location(fix(1.0, 2.0)).unwrap(), 1);
     // Carol shares until she stops.
     carol.start_sharing_location(&group, None).unwrap();
@@ -896,7 +898,7 @@ fn shared_locations_expire_and_leave_with_their_owner() {
         names
     };
     assert_eq!(names(&alice), vec!["bob", "carol"]);
-    std::thread::sleep(Duration::from_millis(1600));
+    std::thread::sleep(Duration::from_millis((until - now_ms()).max(0) as u64 + 100));
     assert_eq!(names(&alice), vec!["carol"]);
     assert!(bob.location_shares().unwrap().is_empty());
     assert_eq!(bob.update_location(fix(1.0, 2.0)).unwrap(), 0);

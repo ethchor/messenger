@@ -181,7 +181,7 @@ pub(crate) fn cast(
     conn.prepare_cached(
         "INSERT OR IGNORE INTO votes (conversation_id, content_id, target, account_id, username, choices, closes, epoch, seq) \
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE NOT EXISTS (SELECT 1 FROM messages \
-             WHERE conversation_id = ?1 AND content_id = ?3 AND deleted = 1)",
+             WHERE conversation_id = ?1 AND content_id = ?3 AND deleted != 0)",
     )?
     .execute(params![
         conversation_id,

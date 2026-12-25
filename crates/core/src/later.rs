@@ -31,6 +31,7 @@ use crate::{
     polls::{self, PollView},
     previews,
     reminders::{self, Due, ReminderKind},
+    rules::{self, Act},
     settings,
     store::{self, ConversationRow},
     sync,
@@ -82,6 +83,8 @@ pub enum LaterProblem {
     NewSafetyNumber,
     /// We blocked the other person.
     Blocked,
+    /// Only admins may send messages in the chat now.
+    OnlyAdmins,
     /// This device was away too long to follow the chat any more.
     FellBehind,
     /// The chat has ended, or we're not in it any more.
@@ -121,9 +124,10 @@ impl Waiting {
         Ok(Some(Self { id, chat, at: later.send_at_ms, text, device: later.device_id, peer_key: later.peer_key }))
     }
 
-    /// What's in its way, as things stood at `now`: the last time this device
-    /// had caught up. Until it has, others may have sent what looks late here.
-    fn problem(&self, conn: &Connection, now: i64) -> Result<Option<LaterProblem>> {
+    /// What's in its way for us (`me`), as things stood at `now`: the last
+    /// time this device had caught up. Until it has, others may have sent what
+    /// looks late here.
+    fn problem(&self, conn: &Connection, me: &[u8], now: i64) -> Result<Option<LaterProblem>> {
         let Some(conv) = store::conversation(conn, &self.chat)? else { return Ok(Some(LaterProblem::Ended)) };
         let peer_key = store::peer_key(conn, &conv.id)?;
         Ok(Some(if store::fell_behind(conn, &conv.id)? {
@@ -132,6 +136,8 @@ impl Waiting {
             LaterProblem::Ended
         } else if check_can_send(conn, &conv).is_err() {
             LaterProblem::Blocked
+        } else if !self.text.in_thread && !rules::of(conn, &conv.id)?.may_post(me) {
+            LaterProblem::OnlyAdmins
         } else if !self.peer_key.is_empty() && peer_key.is_some_and(|now| now != self.peer_key) {
             LaterProblem::NewSafetyNumber
         } else if self.at.saturating_add(TOO_LATE_MS) < now {
@@ -219,10 +225,10 @@ pub(crate) fn drop_with(ctx: &Ctx<'_>, chat: &[u8]) -> Result<bool> {
 }
 
 /// How many wait in each chat, and whether something's in the way of any.
-pub(crate) fn by_chat(conn: &Connection, now: i64) -> Result<HashMap<Vec<u8>, (u32, bool)>> {
+pub(crate) fn by_chat(conn: &Connection, me: &[u8], now: i64) -> Result<HashMap<Vec<u8>, (u32, bool)>> {
     let mut chats: HashMap<Vec<u8>, (u32, bool)> = HashMap::new();
     for waiting in all(conn)? {
-        let stuck = waiting.problem(conn, now)?.is_some();
+        let stuck = waiting.problem(conn, me, now)?.is_some();
         let chat = chats.entry(waiting.chat).or_default();
         *chat = (chat.0 + 1, chat.1 || stuck);
     }
@@ -239,7 +245,7 @@ pub(crate) fn to_tell(ctx: &Ctx<'_>, caught_up_at: i64, wakes_up: bool) -> Resul
     let turns = our_devices(ctx)?.len().max(1) as i64 * TURN_MS;
     let mut out = Vec::new();
     for waiting in all(ctx.conn)? {
-        let (kind, at) = match waiting.problem(ctx.conn, caught_up_at)? {
+        let (kind, at) = match waiting.problem(ctx.conn, &ctx.account.account_id, caught_up_at)? {
             // For an hour it could still have gone.
             Some(LaterProblem::Late) => (ReminderKind::NotSent, waiting.at.saturating_add(TOO_LATE_MS)),
             Some(_) => (ReminderKind::NotSent, waiting.at),
@@ -293,7 +299,7 @@ impl Client {
                 if only.as_ref().map_or(prefs.locked || prefs.hidden, |only| *only != conv.id) {
                     continue;
                 }
-                let problem = waiting.problem(ctx.conn, caught_up_at)?;
+                let problem = waiting.problem(ctx.conn, &ctx.account.account_id, caught_up_at)?;
                 let Waiting { id, at, text, .. } = waiting;
                 let found = mentions::in_our_text(ctx, &conv, &text.text)?;
                 let parts = |part: &str| {
@@ -407,7 +413,7 @@ fn due(ctx: &Ctx<'_>, ahead: i64) -> Result<(Vec<Vec<u8>>, Option<i64>)> {
     let mut now = Vec::new();
     let mut next: Option<i64> = None;
     for waiting in soon {
-        if waiting.problem(ctx.conn, ctx.now)?.is_some() {
+        if waiting.problem(ctx.conn, &ctx.account.account_id, ctx.now)?.is_some() {
             continue;
         }
         let at = waiting.at.saturating_add(our_turn(&devices, &waiting.device, ctx.account.device_id()));
@@ -426,6 +432,9 @@ fn due(ctx: &Ctx<'_>, ahead: i64) -> Result<(Vec<Vec<u8>>, Option<i64>)> {
 fn go(ctx: &Ctx<'_>, waiting: Waiting) -> Result<Vec<u8>> {
     let conv = active_conversation(ctx.conn, &waiting.chat)?;
     check_can_send(ctx.conn, &conv)?;
+    if !waiting.text.in_thread {
+        rules::check(ctx, &conv.id, Act::Post)?;
+    }
     send_in(ctx, &conv, &waiting.id, waiting.text)?;
     Ok(conv.id)
 }

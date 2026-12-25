@@ -18,9 +18,9 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    AttachmentKind, BlockKind, Client, Error, GroupPicture, LaterProblem, MessageStatus, MessageView, MustUpdate,
-    NewAttachment, NewGroupPicture, NotificationLevel, Permission, Profile, PushTarget, ReminderChanges, ReminderKind,
-    RulesView, SearchPage, SendOptions, SharedKind, Status, TextBlock, TextRun, MAX_LATER, MAX_LATER_MS,
+    AttachmentKind, BlockKind, Client, Error, GroupPicture, LaterProblem, LocationFix, MessageStatus, MessageView,
+    MustUpdate, NewAttachment, NewGroupPicture, NotificationLevel, Permission, Profile, PushTarget, ReminderChanges,
+    ReminderKind, RulesView, SearchPage, SendOptions, SharedKind, Status, TextBlock, TextRun, MAX_LATER, MAX_LATER_MS,
     MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
 };
 use messenger_protocol::{

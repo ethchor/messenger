@@ -1280,6 +1280,19 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func setPushTarget(target: PushTarget) throws 
     
     /**
+     * Makes a group quiet, so that a message wakes only the people it's for:
+     * those it mentions or answers, and those who follow its thread. The
+     * others get it when they next look. Until someone picks something else,
+     * it notifies them only for what's for them.
+     */
+    func setQuiet(conversationId: String, on: Bool) throws 
+    
+    /**
+     * Has a group's calls show in it without ringing anyone.
+     */
+    func setQuietCalls(conversationId: String, on: Bool) throws 
+    
+    /**
      * Sets our status (an emoji, and up to 100 characters), or clears it.
      */
     func setStatus(status: PersonStatus?) throws 
@@ -3047,6 +3060,35 @@ open func setPushTarget(target: PushTarget)throws   {try rustCallWithError(FfiCo
 }
     
     /**
+     * Makes a group quiet, so that a message wakes only the people it's for:
+     * those it mentions or answers, and those who follow its thread. The
+     * others get it when they next look. Until someone picks something else,
+     * it notifies them only for what's for them.
+     */
+open func setQuiet(conversationId: String, on: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_quiet(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Has a group's calls show in it without ringing anyone.
+     */
+open func setQuietCalls(conversationId: String, on: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_set_quiet_calls(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Sets our status (an emoji, and up to 100 characters), or clears it.
      */
 open func setStatus(status: PersonStatus?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -4202,6 +4244,11 @@ public struct ConversationSummary: Equatable, Hashable {
      */
     public var blocked: Bool
     /**
+     * False where only admins may send messages, for everyone else: say so
+     * in place of the text box. They can still answer in threads.
+     */
+    public var mayPost: Bool
+    /**
      * In vanish mode: messages go once seen and the chat is closed.
      */
     public var vanishMode: Bool
@@ -4285,6 +4332,10 @@ public struct ConversationSummary: Equatable, Hashable {
          * A 1:1 chat with someone we blocked.
          */blocked: Bool, 
         /**
+         * False where only admins may send messages, for everyone else: say so
+         * in place of the text box. They can still answer in threads.
+         */mayPost: Bool, 
+        /**
          * In vanish mode: messages go once seen and the chat is closed.
          */vanishMode: Bool, 
         /**
@@ -4329,6 +4380,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.locked = locked
         self.markedUnread = markedUnread
         self.blocked = blocked
+        self.mayPost = mayPost
         self.vanishMode = vanishMode
         self.colour = colour
         self.picture = picture
@@ -4377,6 +4429,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 locked: FfiConverterBool.read(from: &buf), 
                 markedUnread: FfiConverterBool.read(from: &buf), 
                 blocked: FfiConverterBool.read(from: &buf), 
+                mayPost: FfiConverterBool.read(from: &buf), 
                 vanishMode: FfiConverterBool.read(from: &buf), 
                 colour: FfiConverterString.read(from: &buf), 
                 picture: FfiConverterOptionTypeGroupPicture.read(from: &buf), 
@@ -4411,6 +4464,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterBool.write(value.locked, into: &buf)
         FfiConverterBool.write(value.markedUnread, into: &buf)
         FfiConverterBool.write(value.blocked, into: &buf)
+        FfiConverterBool.write(value.mayPost, into: &buf)
         FfiConverterBool.write(value.vanishMode, into: &buf)
         FfiConverterString.write(value.colour, into: &buf)
         FfiConverterOptionTypeGroupPicture.write(value.picture, into: &buf)
@@ -5446,6 +5500,10 @@ public struct MessageView: Equatable, Hashable {
     public var replyTo: ReplyPreview?
     public var edited: Bool
     public var deleted: Bool
+    /**
+     * An admin deleted it, not whoever wrote it.
+     */
+    public var deletedByAdmin: Bool
     public var reactions: [ReactionSummary]
     /**
      * Our own messages: who has read them.
@@ -5508,7 +5566,10 @@ public struct MessageView: Equatable, Hashable {
         /**
          * The text in parts, when there's more to draw than that: something
          * bold, a list, a mention, a link. Draw these instead. Otherwise empty.
-         */blocks: [TextBlock], sentAtMs: Int64, status: MessageStatus, replyTo: ReplyPreview?, edited: Bool, deleted: Bool, reactions: [ReactionSummary], 
+         */blocks: [TextBlock], sentAtMs: Int64, status: MessageStatus, replyTo: ReplyPreview?, edited: Bool, deleted: Bool, 
+        /**
+         * An admin deleted it, not whoever wrote it.
+         */deletedByAdmin: Bool, reactions: [ReactionSummary], 
         /**
          * Our own messages: who has read them.
          */readBy: [String], 
@@ -5558,6 +5619,7 @@ public struct MessageView: Equatable, Hashable {
         self.replyTo = replyTo
         self.edited = edited
         self.deleted = deleted
+        self.deletedByAdmin = deletedByAdmin
         self.reactions = reactions
         self.readBy = readBy
         self.thread = thread
@@ -5601,6 +5663,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 replyTo: FfiConverterOptionTypeReplyPreview.read(from: &buf), 
                 edited: FfiConverterBool.read(from: &buf), 
                 deleted: FfiConverterBool.read(from: &buf), 
+                deletedByAdmin: FfiConverterBool.read(from: &buf), 
                 reactions: FfiConverterSequenceTypeReactionSummary.read(from: &buf), 
                 readBy: FfiConverterSequenceString.read(from: &buf), 
                 thread: FfiConverterOptionTypeThreadSummary.read(from: &buf), 
@@ -5630,6 +5693,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterOptionTypeReplyPreview.write(value.replyTo, into: &buf)
         FfiConverterBool.write(value.edited, into: &buf)
         FfiConverterBool.write(value.deleted, into: &buf)
+        FfiConverterBool.write(value.deletedByAdmin, into: &buf)
         FfiConverterSequenceTypeReactionSummary.write(value.reactions, into: &buf)
         FfiConverterSequenceString.write(value.readBy, into: &buf)
         FfiConverterOptionTypeThreadSummary.write(value.thread, into: &buf)
@@ -7093,6 +7157,40 @@ public struct RulesView: Equatable, Hashable {
     public var onlyAdminsEdit: Bool
     public var mayEdit: Bool
     /**
+     * Only admins write in the group itself: it's an announcement channel.
+     * The others react, vote, and answer in threads.
+     */
+    public var onlyAdminsPost: Bool
+    public var mayPost: Bool
+    /**
+     * Only admins write in it and we blocked every one of them, so nothing
+     * new shows here: say why.
+     */
+    public var hearsNobody: Bool
+    /**
+     * Offer `@everyone` only to someone who may: from the others it's plain
+     * text.
+     */
+    public var onlyAdminsMentionEveryone: Bool
+    public var mayMentionEveryone: Bool
+    /**
+     * Anyone can join a call that's going on.
+     */
+    public var onlyAdminsStartCalls: Bool
+    public var mayStartCalls: Bool
+    /**
+     * We may delete what others wrote, for everyone.
+     */
+    public var mayDelete: Bool
+    /**
+     * A message wakes only the people it's for.
+     */
+    public var quiet: Bool
+    /**
+     * A call shows in the group, and rings nobody.
+     */
+    public var quietCalls: Bool
+    /**
      * A group without rules: these have to update before it can have any.
      */
     public var mustUpdate: [MustUpdate]
@@ -7122,6 +7220,30 @@ public struct RulesView: Equatable, Hashable {
          * Its name, colour and picture.
          */onlyAdminsEdit: Bool, mayEdit: Bool, 
         /**
+         * Only admins write in the group itself: it's an announcement channel.
+         * The others react, vote, and answer in threads.
+         */onlyAdminsPost: Bool, mayPost: Bool, 
+        /**
+         * Only admins write in it and we blocked every one of them, so nothing
+         * new shows here: say why.
+         */hearsNobody: Bool, 
+        /**
+         * Offer `@everyone` only to someone who may: from the others it's plain
+         * text.
+         */onlyAdminsMentionEveryone: Bool, mayMentionEveryone: Bool, 
+        /**
+         * Anyone can join a call that's going on.
+         */onlyAdminsStartCalls: Bool, mayStartCalls: Bool, 
+        /**
+         * We may delete what others wrote, for everyone.
+         */mayDelete: Bool, 
+        /**
+         * A message wakes only the people it's for.
+         */quiet: Bool, 
+        /**
+         * A call shows in the group, and rings nobody.
+         */quietCalls: Bool, 
+        /**
          * A group without rules: these have to update before it can have any.
          */mustUpdate: [MustUpdate], 
         /**
@@ -7139,6 +7261,16 @@ public struct RulesView: Equatable, Hashable {
         self.mayAdd = mayAdd
         self.onlyAdminsEdit = onlyAdminsEdit
         self.mayEdit = mayEdit
+        self.onlyAdminsPost = onlyAdminsPost
+        self.mayPost = mayPost
+        self.hearsNobody = hearsNobody
+        self.onlyAdminsMentionEveryone = onlyAdminsMentionEveryone
+        self.mayMentionEveryone = mayMentionEveryone
+        self.onlyAdminsStartCalls = onlyAdminsStartCalls
+        self.mayStartCalls = mayStartCalls
+        self.mayDelete = mayDelete
+        self.quiet = quiet
+        self.quietCalls = quietCalls
         self.mustUpdate = mustUpdate
         self.mustRejoin = mustRejoin
         self.needsAnotherAdmin = needsAnotherAdmin
@@ -7166,6 +7298,16 @@ public struct FfiConverterTypeRulesView: FfiConverterRustBuffer {
                 mayAdd: FfiConverterBool.read(from: &buf), 
                 onlyAdminsEdit: FfiConverterBool.read(from: &buf), 
                 mayEdit: FfiConverterBool.read(from: &buf), 
+                onlyAdminsPost: FfiConverterBool.read(from: &buf), 
+                mayPost: FfiConverterBool.read(from: &buf), 
+                hearsNobody: FfiConverterBool.read(from: &buf), 
+                onlyAdminsMentionEveryone: FfiConverterBool.read(from: &buf), 
+                mayMentionEveryone: FfiConverterBool.read(from: &buf), 
+                onlyAdminsStartCalls: FfiConverterBool.read(from: &buf), 
+                mayStartCalls: FfiConverterBool.read(from: &buf), 
+                mayDelete: FfiConverterBool.read(from: &buf), 
+                quiet: FfiConverterBool.read(from: &buf), 
+                quietCalls: FfiConverterBool.read(from: &buf), 
                 mustUpdate: FfiConverterSequenceTypeMustUpdate.read(from: &buf), 
                 mustRejoin: FfiConverterSequenceString.read(from: &buf), 
                 needsAnotherAdmin: FfiConverterBool.read(from: &buf)
@@ -7179,6 +7321,16 @@ public struct FfiConverterTypeRulesView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.mayAdd, into: &buf)
         FfiConverterBool.write(value.onlyAdminsEdit, into: &buf)
         FfiConverterBool.write(value.mayEdit, into: &buf)
+        FfiConverterBool.write(value.onlyAdminsPost, into: &buf)
+        FfiConverterBool.write(value.mayPost, into: &buf)
+        FfiConverterBool.write(value.hearsNobody, into: &buf)
+        FfiConverterBool.write(value.onlyAdminsMentionEveryone, into: &buf)
+        FfiConverterBool.write(value.mayMentionEveryone, into: &buf)
+        FfiConverterBool.write(value.onlyAdminsStartCalls, into: &buf)
+        FfiConverterBool.write(value.mayStartCalls, into: &buf)
+        FfiConverterBool.write(value.mayDelete, into: &buf)
+        FfiConverterBool.write(value.quiet, into: &buf)
+        FfiConverterBool.write(value.quietCalls, into: &buf)
         FfiConverterSequenceTypeMustUpdate.write(value.mustUpdate, into: &buf)
         FfiConverterSequenceString.write(value.mustRejoin, into: &buf)
         FfiConverterBool.write(value.needsAnotherAdmin, into: &buf)
@@ -9073,6 +9225,10 @@ public enum LaterProblem: Equatable, Hashable {
      */
     case blocked
     /**
+     * Only admins may send messages in the chat now.
+     */
+    case onlyAdmins
+    /**
      * This device was away too long to follow the chat any more.
      */
     case fellBehind
@@ -9107,9 +9263,11 @@ public struct FfiConverterTypeLaterProblem: FfiConverterRustBuffer {
         
         case 3: return .blocked
         
-        case 4: return .fellBehind
+        case 4: return .onlyAdmins
         
-        case 5: return .ended
+        case 5: return .fellBehind
+        
+        case 6: return .ended
         
         default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -9131,12 +9289,16 @@ public struct FfiConverterTypeLaterProblem: FfiConverterRustBuffer {
             writeInt(&buf, Int32(3))
         
         
-        case .fellBehind:
+        case .onlyAdmins:
             writeInt(&buf, Int32(4))
         
         
-        case .ended:
+        case .fellBehind:
             writeInt(&buf, Int32(5))
+        
+        
+        case .ended:
+            writeInt(&buf, Int32(6))
         
         }
     }
@@ -9994,6 +10156,19 @@ public enum Permission: Equatable, Hashable {
      * Changing its name, colour and picture.
      */
     case edit
+    /**
+     * Writing in the group itself. Left to admins, it's an announcement
+     * channel, and calls are theirs to start as well.
+     */
+    case post
+    /**
+     * Mentioning `@everyone`.
+     */
+    case mentionEveryone
+    /**
+     * Starting calls. Anyone can join one that's going on.
+     */
+    case startCalls
 
 
 
@@ -10019,6 +10194,12 @@ public struct FfiConverterTypePermission: FfiConverterRustBuffer {
         
         case 2: return .edit
         
+        case 3: return .post
+        
+        case 4: return .mentionEveryone
+        
+        case 5: return .startCalls
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -10033,6 +10214,18 @@ public struct FfiConverterTypePermission: FfiConverterRustBuffer {
         
         case .edit:
             writeInt(&buf, Int32(2))
+        
+        
+        case .post:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .mentionEveryone:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .startCalls:
+            writeInt(&buf, Int32(5))
         
         }
     }
@@ -12244,6 +12437,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_push_target() != 58387) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_quiet() != 60868) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_set_quiet_calls() != 34336) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_set_status() != 30321) {

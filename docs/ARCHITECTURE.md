@@ -72,11 +72,12 @@ Every member reads the same mailbox in the same order, so messages are shown in 
 
 ## Chat rules
 
-A group can have admins, and leave adding people and changing how it looks to them. [TEAMS.md](TEAMS.md) has the design. The core has it, switched off (`rules::READY`) until the app keeps to every rule there will be.
+A group can have admins, and leave things to them: adding people, changing how it looks, writing in it, calling on everyone, starting calls. It can also be quiet, so that a message wakes only the people it's for. [TEAMS.md](TEAMS.md) has the design. The core has it, switched off (`rules::READY`) until the app keeps to every rule there will be.
 
 - **Where they are.** In a second private-use group context extension (`ChatRules`, `0xF5A1`), so everyone in the chat has the same ones, and whoever comes in gets them with the invitation. A chat has none until someone sets the first.
 - **Who enforces them.** The server can't: it doesn't know them. Every member holds every commit against them before applying it (`judge.rs`), and skips one they don't allow, as it skips an invalid one. To everyone else a changed app's commit never happened.
 - **Everyone has to come to the same answer,** or the chat falls into two that don't hear each other. So the check goes by the chat and the commit alone, compares what's written rather than what this version reads in it, and never changes once it's in use. Its answers are kept in `crates/core/tests/judged.json`.
+- **Messages** change nothing about the chat, so nobody has to agree on them, and each app keeps to the rules by itself. A message is held against them when it's written, when it's sealed (a rule may have come in between), and by everyone who gets it, who passes over what a changed app sends all the same. It can only be opened in the epoch it was sealed in, so they all go by the same rules.
 - **Changing something** (`rules.rs`). What's asked for is kept as an op and made on the chat as it stands when its turn comes, by the one function that makes commits (`mls::commit`). It puts the result to the same check before anything is posted.
 - **Older apps.** A leaf says which extensions its app knows. An updated app tells each of its chats once, at a moment of its own within 2 s for each device in the chat, and leaves new key packages with the server. Until every device in a chat has, it can't have rules, and `chat_rules` says who's missing.
 
