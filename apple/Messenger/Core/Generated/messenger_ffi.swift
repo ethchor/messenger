@@ -4507,6 +4507,11 @@ public struct ConversationSummary: Equatable, Hashable {
      * (`start_over`); in a group, someone has to remove us and add us again.
      */
     public var fellBehind: Bool
+    /**
+     * If it did: we have another device, which lets this one back in the
+     * next time it's online.
+     */
+    public var comesBack: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4592,7 +4597,11 @@ public struct ConversationSummary: Equatable, Hashable {
          * This device was away too long and missed changes to the chat, so it
          * can't follow it any more: a 1:1 chat can be started again
          * (`start_over`); in a group, someone has to remove us and add us again.
-         */fellBehind: Bool) {
+         */fellBehind: Bool, 
+        /**
+         * If it did: we have another device, which lets this one back in the
+         * next time it's online.
+         */comesBack: Bool) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -4625,6 +4634,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.picture = picture
         self.safetyChangedMs = safetyChangedMs
         self.fellBehind = fellBehind
+        self.comesBack = comesBack
     }
 
     
@@ -4674,7 +4684,8 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 colour: FfiConverterString.read(from: &buf), 
                 picture: FfiConverterOptionTypeGroupPicture.read(from: &buf), 
                 safetyChangedMs: FfiConverterOptionInt64.read(from: &buf), 
-                fellBehind: FfiConverterBool.read(from: &buf)
+                fellBehind: FfiConverterBool.read(from: &buf), 
+                comesBack: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4711,6 +4722,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterOptionTypeGroupPicture.write(value.picture, into: &buf)
         FfiConverterOptionInt64.write(value.safetyChangedMs, into: &buf)
         FfiConverterBool.write(value.fellBehind, into: &buf)
+        FfiConverterBool.write(value.comesBack, into: &buf)
     }
 }
 
@@ -5557,17 +5569,29 @@ public struct MemberView: Equatable, Hashable {
      * They lead the group (`chat_rules`).
      */
     public var isAdmin: Bool
+    /**
+     * Their devices here have other keys than in our 1:1 chat with them: one
+     * of the two is from before they used their recovery key. Adding them
+     * again brings in the devices they have now, and takes any others out.
+     */
+    public var otherKeys: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(username: String, accountId: String, isMe: Bool, 
         /**
          * They lead the group (`chat_rules`).
-         */isAdmin: Bool) {
+         */isAdmin: Bool, 
+        /**
+         * Their devices here have other keys than in our 1:1 chat with them: one
+         * of the two is from before they used their recovery key. Adding them
+         * again brings in the devices they have now, and takes any others out.
+         */otherKeys: Bool) {
         self.username = username
         self.accountId = accountId
         self.isMe = isMe
         self.isAdmin = isAdmin
+        self.otherKeys = otherKeys
     }
 
     
@@ -5589,7 +5613,8 @@ public struct FfiConverterTypeMemberView: FfiConverterRustBuffer {
                 username: FfiConverterString.read(from: &buf), 
                 accountId: FfiConverterString.read(from: &buf), 
                 isMe: FfiConverterBool.read(from: &buf), 
-                isAdmin: FfiConverterBool.read(from: &buf)
+                isAdmin: FfiConverterBool.read(from: &buf), 
+                otherKeys: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5598,6 +5623,7 @@ public struct FfiConverterTypeMemberView: FfiConverterRustBuffer {
         FfiConverterString.write(value.accountId, into: &buf)
         FfiConverterBool.write(value.isMe, into: &buf)
         FfiConverterBool.write(value.isAdmin, into: &buf)
+        FfiConverterBool.write(value.otherKeys, into: &buf)
     }
 }
 

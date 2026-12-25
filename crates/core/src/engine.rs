@@ -28,15 +28,15 @@ use tls_codec::{DeserializeBytes, Serialize as _};
 
 use crate::{
     api::PostResult,
-    calls,
+    back, calls,
     client::{
-        is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Op,
+        is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Invitee, Op,
         COMMIT_PROPOSALS_OP, LEAVE_OP, TYPING_TTL_MS,
     },
     connector, disappearing,
     error::mls,
     group_pictures,
-    inviters::{Directory, NotTaken},
+    inviters::{self, Directory, NotTaken},
     judge, keys, later,
     location::apply_location,
     media::{self, MAX_ATTACHMENTS},
@@ -49,6 +49,7 @@ use crate::{
     rules::{self, LastWord, RuleChange},
     saved,
     store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
+    sync, vanish,
     views::SyncReport,
     Error, Result,
 };
@@ -158,6 +159,8 @@ impl Client {
             let (intro, mut cursors) = self.cursors()?;
             let connectors = self.connector_mailboxes()?;
             cursors.extend(connectors.iter().map(|c| c.cursor.clone()));
+            let devices = self.devices_mailbox()?;
+            cursors.extend(devices.iter().map(|d| d.cursor.clone()));
             let response = self.api.fetch(&FetchRequest { cursors, wait_ms: wait })?;
             wait = 0;
             let news = !response.batches.is_empty();
@@ -169,10 +172,13 @@ impl Client {
                     again |= self.process_intro(batch, &mut report)?;
                 } else if let Some(from) = connectors.iter().find(|c| c.cursor.mailbox == batch.mailbox) {
                     self.hear_connector(from, &batch)?;
+                } else if let Some(from) = devices.iter().find(|d| d.cursor.mailbox == batch.mailbox) {
+                    self.hear_device(from, &batch)?;
                 } else {
                     again |= self.process_mailbox(batch, &mut report)?;
                 }
             }
+            again |= self.process_held_invitations(&mut report)?;
             if news {
                 self.with_tx(|ctx| store::release_conflicts(ctx.conn).map(|_| ()))?;
                 self.tend_calls()?;
@@ -197,14 +203,18 @@ impl Client {
                 if again {
                     self.flush()?;
                 }
-                match self.tend_connectors() {
-                    Ok(true) => {
-                        self.retry_ops()?;
-                        self.flush()?;
-                        again = true;
-                    }
-                    Ok(false) => {}
-                    Err(e) => log::warn!("seeing to our connectors failed, will retry: {e}"),
+                let connectors = self.tend_connectors().unwrap_or_else(|e| {
+                    log::warn!("seeing to our connectors failed, will retry: {e}");
+                    false
+                });
+                let devices = self.tend_devices().unwrap_or_else(|e| {
+                    log::warn!("bringing our devices back into chats failed, will retry: {e}");
+                    false
+                });
+                if connectors || devices {
+                    self.retry_ops()?;
+                    self.flush()?;
+                    again = true;
                 }
             }
             if !again {
@@ -418,6 +428,9 @@ impl Client {
                 if !conv.active {
                     return store::set_op_state(ctx.conn, op.id, op_state::FAILED);
                 }
+                if store::fell_behind(ctx.conn, &conv.id)? {
+                    return Ok(()); // once this device is back in it
+                }
                 if store::pending_commit_row(ctx.conn, &conv.id)?.is_some() {
                     return Ok(()); // one commit in flight per group
                 }
@@ -436,7 +449,12 @@ impl Client {
                 // Nor does telling what this app knows.
                 if op.attempts >= MAX_OP_ATTEMPTS && !matches!(parsed, Op::Leave | Op::Refresh) {
                     store::set_op_state(ctx.conn, op.id, op_state::FAILED)?;
-                    let by_itself = matches!(&parsed, Op::Rules { change } if change.by_itself());
+                    let by_itself = match &parsed {
+                        Op::Rules { change } => change.by_itself(),
+                        // It asks again.
+                        Op::LetBack { .. } => true,
+                        _ => false,
+                    };
                     if conv.kind == conversation_kind::CALL || by_itself {
                         return Ok(());
                     }
@@ -456,13 +474,49 @@ impl Client {
                 let mut change = group_ops::Change { regardless, ..Default::default() };
                 let mut invitees = Vec::new();
                 let new_rule;
+                let old_keys = match &parsed {
+                    Op::AddAgain { old_keys, .. } if !regardless => old_keys.clone(),
+                    _ => BTreeSet::new(),
+                };
                 match parsed {
-                    Op::Add { members: wanted } => {
+                    Op::Add { members: wanted } | Op::AddAgain { members: wanted, .. } => {
+                        // Someone who's back with new keys takes the place of
+                        // who they were: a phone they lost mustn't read on.
+                        let (old, stay): (Vec<_>, Vec<_>) =
+                            members.into_iter().partition(|m| old_keys.contains(&m.account_key()));
+                        change.removes = old.iter().map(|m| m.index).collect();
                         // Each device is its own member: a new device of
-                        // someone already here is still new.
+                        // someone already here is still new. But if someone
+                        // has come in with other keys since we asked, it's
+                        // what we know that is old. (A call takes people as
+                        // they are in its chat.)
+                        let as_they_are = conv.kind == conversation_kind::CALL || regardless;
+                        let is_newer = |w: &Invitee, m: &MemberInfo| {
+                            !as_they_are && w.account_id != ctx.account.account_id && w.has_new_keys_since(m)
+                        };
                         invitees = wanted;
-                        invitees.retain(|w| !members.iter().any(|m| m.signature_key == w.device_key()));
+                        invitees.retain(|w| !stay.iter().any(|m| m.signature_key == w.device_key() || is_newer(w, m)));
                         let crypto = ctx.provider.crypto_ref();
+                        if judge::has_rules(group.extensions()) {
+                            rules::leave_out(crypto, &stay, &mut invitees);
+                        }
+                        if invitees.is_empty() && change.removes.is_empty() {
+                            return done();
+                        }
+                        change.adds = invitees.iter().map(|w| w.checked(crypto)).collect::<Result<_>>()?;
+                    }
+                    Op::LetBack { device, place } => {
+                        let old = members.iter().find(|m| m.signature_key == device.device_key());
+                        // Another of our devices did it, or this one was
+                        // removed meanwhile.
+                        if old.and_then(|m| back::place(&group, m.index)) != place
+                            || !back::is_still_ours(ctx, device.device_key())?
+                        {
+                            return done();
+                        }
+                        let crypto = ctx.provider.crypto_ref();
+                        change.removes = old.map(|m| m.index).into_iter().collect();
+                        invitees = vec![device];
                         if judge::has_rules(group.extensions()) {
                             rules::leave_out(crypto, &members, &mut invitees);
                         }
@@ -619,34 +673,69 @@ impl Client {
 
     /// Joins groups from invitations. Returns true if it joined any.
     pub(crate) fn process_intro(&self, batch: MailboxBatch, report: &mut SyncReport) -> Result<bool> {
-        let mut joined_any = false;
         // Invitations kept past the server's limit are gone: move past them,
         // or the same news would come back on every fetch.
         if let (true, Some(last)) = (batch.missed && batch.messages.is_empty(), batch.last_seq) {
             self.with_tx(|ctx| store::meta_set_u64(ctx.conn, meta_key::INTRO_CURSOR, last))?;
-            log::warn!("invitations sent while this device was away were gone before it read them");
         }
-        let mut directory = Directory::default();
+        if batch.missed {
+            log::warn!("invitations sent while this device was away were gone before it read them");
+            self.with_tx(back::may_have_missed_chats)?;
+        }
+        let (joined, mut directory) = (report.joined_conversations.len(), Directory::default());
         for envelope in batch.messages {
-            loop {
-                match self.with_tx(|ctx| take_invitation(ctx, &envelope, &directory))? {
-                    Invitation::Joined(id) => {
-                        report.joined_conversations.push(hex::encode(id));
-                        joined_any = true;
-                        break;
-                    }
-                    Invitation::Passed => break,
-                    Invitation::Ask(username) => {
-                        // It stays where it is, and so do those after it.
-                        if let Err(e) = self.look_up_inviter(&username, &mut directory) {
-                            log::warn!("can't tell yet who an invitation is from: {e}");
-                            return Ok(joined_any);
-                        }
+            if !self.read_invitation(&mut directory, report, |ctx, dir| take_invitation(ctx, &envelope, dir))? {
+                break; // it stays where it is, and so do those after it
+            }
+        }
+        Ok(report.joined_conversations.len() > joined)
+    }
+
+    /// Joins groups from the invitations that waited for what's in the chat
+    /// they're to. Returns true if it joined any.
+    pub(crate) fn process_held_invitations(&self, report: &mut SyncReport) -> Result<bool> {
+        if !self.holds_invitations()? || !self.reads_invitations() {
+            return Ok(false);
+        }
+        let (joined, mut directory) = (report.joined_conversations.len(), Directory::default());
+        for welcome in self.with_tx(inviters::release)? {
+            let read = |ctx: &Ctx<'_>, dir: &Directory| {
+                let outcome = accept(ctx, &welcome, dir)?;
+                if !matches!(outcome, Invitation::Ask(_)) {
+                    inviters::let_go(ctx, &welcome)?;
+                }
+                Ok(outcome)
+            };
+            if !self.read_invitation(&mut directory, report, read)? {
+                break;
+            }
+        }
+        Ok(report.joined_conversations.len() > joined)
+    }
+
+    /// Reads one invitation, asking the server who it's from if need be.
+    /// False if it can't say now.
+    fn read_invitation(
+        &self,
+        directory: &mut Directory,
+        report: &mut SyncReport,
+        read: impl Fn(&Ctx<'_>, &Directory) -> Result<Invitation>,
+    ) -> Result<bool> {
+        loop {
+            match self.with_tx(|ctx| read(ctx, directory))? {
+                Invitation::Joined(id) => {
+                    report.joined_conversations.push(hex::encode(id));
+                    return Ok(true);
+                }
+                Invitation::Passed => return Ok(true),
+                Invitation::Ask(username) => {
+                    if let Err(e) = self.look_up_inviter(&username, directory) {
+                        log::warn!("can't tell yet who an invitation is from: {e}");
+                        return Ok(false);
                     }
                 }
             }
         }
-        Ok(joined_any)
     }
 
     /// Processes one mailbox's messages in order. Returns true if the group
@@ -734,20 +823,24 @@ fn note_missed(ctx: &Ctx<'_>, conv: &mut ConversationRow, batch: &MailboxBatch) 
             && conv.prev_commit_seq.is_none_or(|seen| commit > seen)
             && first.is_none_or(|first| commit < first)
     });
+    if conv.kind == conversation_kind::DEVICES {
+        sync::fell_out_of_step(ctx, &conv.id)?;
+    }
+    if !ctx.is_connector() {
+        back::may_have_missed_chats(ctx)?;
+    }
     if missed_commit {
-        store::set_fell_behind(ctx.conn, &conv.id)?;
+        store::set_fell_behind(ctx.conn, &conv.id, store::behind::AWAY)?;
         // A connector asks to be brought back in itself.
         if ctx.is_connector() {
             return Ok(true);
         }
-        let text = if conv.kind == conversation_kind::DIRECT {
-            "This device was away too long and missed changes to this chat, so it can't follow it any more. \
-             Start the chat again to carry on."
-        } else {
-            "This device was away too long and missed changes to this group, so it can't follow it any more. \
-             Ask someone in it to remove you and add you again."
-        };
-        system_message(ctx, &conv.id, None, text, Some((conv.epoch, conv.cursor)))?;
+        // What helps is for the app to say (`ConversationSummary::comes_back`):
+        // that can change.
+        let what = if conv.kind == conversation_kind::DIRECT { "chat" } else { "group" };
+        let text =
+            format!("This device was away too long and missed changes to this {what}, so it can't follow it any more.");
+        system_message(ctx, &conv.id, None, &text, Some((conv.epoch, conv.cursor)))?;
         return Ok(true);
     }
     let up_to = first.map_or(batch.last_seq.unwrap_or(conv.cursor), |first| first - 1);
@@ -928,7 +1021,7 @@ fn turned_down(ctx: &Ctx<'_>, op: &store::OpRow, why: &str) -> Result<()> {
             return system_message(ctx, &op.conversation_id, None, &text, None);
         }
         Op::Rules { change } => !change.by_itself(),
-        Op::Remove { .. } | Op::Rename { .. } | Op::Look { .. } => true,
+        Op::AddAgain { .. } | Op::Remove { .. } | Op::Rename { .. } | Op::Look { .. } => true,
         _ => false,
     };
     if by_us {
@@ -1019,7 +1112,7 @@ const AT_ONCE_MS: i64 = 24 * 60 * 60 * 1000;
 /// The others are merged into it, what's in them moving over now and as it
 /// arrives, and left; they go once they've ended. One that this device can't
 /// follow any more isn't kept: most likely that has ended, or was started
-/// again.
+/// again. If not, our other devices let it back in.
 ///
 /// Unless the other person has new keys, as on a new phone after losing the
 /// old one. Only the chats made with those reach them, `joined` first of all,
@@ -1098,16 +1191,26 @@ fn take_invitation(ctx: &Ctx<'_>, envelope: &Envelope, directory: &Directory) ->
     }
     let mut outcome = Invitation::Passed;
     if envelope.kind == MessageKind::Welcome {
-        match savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, &envelope.payload, directory)) {
-            Ok(id) => outcome = Invitation::Joined(id),
-            Err(NotTaken::Ask(who)) => return Ok(Invitation::Ask(who.identity.username)),
-            // Not the invitation's fault: it's tried again.
-            Err(NotTaken::Refused(e @ Error::Storage(_))) => return Err(e),
-            Err(NotTaken::Refused(e)) => log::warn!("ignoring invitation: {e}"),
+        outcome = accept(ctx, &envelope.payload, directory)?;
+        if matches!(outcome, Invitation::Ask(_)) {
+            return Ok(outcome);
         }
     }
     store::meta_set_u64(ctx.conn, meta_key::INTRO_CURSOR, envelope.seq)?;
     Ok(outcome)
+}
+
+/// Joins the group an invitation is to, if it's any good.
+fn accept(ctx: &Ctx<'_>, welcome: &[u8], directory: &Directory) -> Result<Invitation> {
+    match savepoint(ctx.conn, |conn| join_from_welcome(ctx, conn, welcome, directory)) {
+        Ok(id) => return Ok(Invitation::Joined(id)),
+        Err(NotTaken::Ask(who)) => return Ok(Invitation::Ask(who.identity.username)),
+        Err(NotTaken::Later { chat, epoch }) => inviters::hold(ctx, &chat, epoch, welcome)?,
+        // Not the invitation's fault: it's tried again.
+        Err(NotTaken::Refused(e @ Error::Storage(_))) => return Err(e),
+        Err(NotTaken::Refused(e)) => log::warn!("ignoring invitation: {e}"),
+    }
+    Ok(Invitation::Passed)
 }
 
 fn join_from_welcome(
@@ -1138,13 +1241,23 @@ fn join_from_welcome(
     // without its group: this is it. One we were in before, and were taken
     // out of, left, or fell behind in, starts afresh and carries on.
     let previous = store::conversation(conn, &id)?;
-    let placeholder = previous.as_ref().is_some_and(|p| !p.active && p.epoch == 0 && p.mailbox.is_empty());
+    let placeholder = previous.as_ref().is_some_and(ConversationRow::not_joined_yet);
+    let behind = store::how_behind(conn, &id)?;
     let rejoining = match &previous {
         Some(_) if placeholder => false,
-        Some(p) if !p.active || store::fell_behind(conn, &p.id)? => true,
+        Some(p) if !p.active || behind.is_some() => true,
+        Some(p) if staged.group_context().epoch().as_u64() > p.epoch => {
+            return Err(NotTaken::Later { chat: id, epoch: staged.group_context().epoch().as_u64() });
+        }
         Some(_) => return refused("already in this group"),
         None => false,
     };
+    // A 1:1 chat that was started again, or merged into another: whoever asks
+    // us back into the old one didn't know yet. Unless that other is over too.
+    let gone_on = store::gone_on_as(conn, &id)?;
+    if gone_on != id && store::conversation(conn, &gone_on)?.is_some_and(|c| c.active) {
+        return refused("a chat that has gone on as another");
+    }
     if rejoining {
         if let Ok(mut old) = group_ops::load_group(ctx.provider, &id) {
             old.delete(ctx.provider.storage())?;
@@ -1199,18 +1312,19 @@ fn join_from_welcome(
         epoch: group.epoch().as_u64(),
         member_count: people.len() as u32,
         active: true,
-        unread: 0,
+        unread: previous.as_ref().map_or(0, |p| p.unread),
         created_at: previous.as_ref().map_or(now, |p| p.created_at),
         updated_at: now,
     };
     if previous.is_some() {
-        store::delete_conversation_row(conn, &id)?;
-    }
-    store::insert_conversation(conn, &conv)?;
-    if !meta.colour.is_empty() && !direct {
-        store::set_conversation_meta(conn, &id, &conv.title, &meta.colour)?;
+        store::rejoin_conversation(conn, &conv)?;
+        let here: Vec<Vec<u8>> = people.iter().map(|m| m.identity.account_id.clone()).collect();
+        store::keep_wake_tokens_of(conn, &id, &here)?;
+    } else {
+        store::insert_conversation(conn, &conv)?;
     }
     if conv.kind == conversation_kind::GROUP {
+        store::set_conversation_meta(conn, &id, &conv.title, &meta.colour)?;
         group_pictures::keep(conn, &id, &meta)?;
     }
     rules::keep(conn, &id, &group)?;
@@ -1222,6 +1336,7 @@ fn join_from_welcome(
         connector::joined(ctx, &conv, rejoining)?;
         return Ok(id);
     }
+    back::came_in(ctx, &group)?;
     connector::note_leaves(ctx, &conv, &members)?;
     // Someone we had a chat with that ended starts a new one: it carries on
     // from the old one.
@@ -1239,10 +1354,19 @@ fn join_from_welcome(
     if devices || placeholder {
         return Ok(id);
     }
+    let place = Some((group.epoch().as_u64(), 0));
     // Brought in by another of our own devices: we started it, unless the
     // chat was already going (its creation is epoch 1), which means this
-    // device was just linked and joins quietly.
+    // device was just linked and joins quietly, or that it's back.
     if ours && group.epoch().as_u64() > 1 {
+        // One that was only given a new place has read all there was up to it.
+        let nothing_missed =
+            behind == Some(store::behind::REPLACED) && previous.is_some_and(|p| p.epoch + 1 == group.epoch().as_u64());
+        if behind.is_some() && !nothing_missed {
+            let what = if direct { "chat" } else { "group" };
+            let text = format!("This device is back in this {what}. What was said while it was away isn't on it.");
+            system_message(ctx, &id, None, &text, place)?;
+        }
         return Ok(id);
     }
     let who = who(ours, Some(&inviter.identity));
@@ -1252,7 +1376,6 @@ fn join_from_welcome(
         (false, false) if rejoining => format!("{who} added you again"),
         (false, false) => format!("{who} added you"),
     };
-    let place = Some((group.epoch().as_u64(), 0));
     system_message(ctx, &id, Some(&inviter.identity), &text, place)?;
     // Good to know before writing the first word.
     let timer = disappearing::timer_of(&rules::of(conn, &id)?.known);
@@ -1278,8 +1401,8 @@ fn process_envelope(
         if own.kind == MessageKind::Commit.as_i64() {
             let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
             let before = group_ops::member_names(&group);
-            let before_leaves = Leaves::of(&group_ops::members(&group));
             let left = group.pending_commit().map(|staged| leavers(&group, staged)).unwrap_or_default();
+            let let_in = group.pending_commit().map(|staged| LetIn::by(ctx, &group, staged)).unwrap_or_default();
             group.merge_pending_commit(ctx.provider)?;
             checkpoint(ctx.fault, "commit-merge")?;
             store::delete_outbox(ctx.conn, own.id)?;
@@ -1291,7 +1414,8 @@ fn process_envelope(
                 username: ctx.account.username.clone(),
                 ..MemberIdentity::default()
             };
-            enter_new_epoch(ctx, conv, &group, (&before, before_leaves), &left, Some((&me, true)), envelope.seq)?;
+            enter_new_epoch(ctx, conv, &group, (&before, &let_in), &left, Some((&me, true)), envelope.seq)?;
+            tell_whom_we_let_in(ctx, conv, &let_in)?;
             return Ok((Step::Moved, Effects::default()));
         }
         store::delete_outbox(ctx.conn, own.id)?;
@@ -1336,7 +1460,7 @@ fn process_envelope(
                     }
                 }
                 let before = group_ops::member_names(&group);
-                let before_leaves = Leaves::of(&group_ops::members(&group));
+                let let_in = LetIn::by(ctx, &group, &staged);
                 let left = leavers(&group, &staged);
                 let removed = staged.self_removed();
                 // Another of our devices left (or took this one out).
@@ -1354,6 +1478,16 @@ fn process_envelope(
                 if removed && conv.kind == conversation_kind::CALL {
                     calls::taken_out(ctx, &conv.id)?;
                     return Ok((Step::Moved, Effects::default()));
+                }
+                // Taken out and let in again at once: another of our devices
+                // thought this one had fallen behind. The invitation to its
+                // new place is on its way.
+                if removed && let_in.this_device {
+                    if conv.kind == conversation_kind::DEVICES {
+                        sync::fell_out_of_step(ctx, &conv.id)?;
+                    }
+                    store::set_fell_behind(ctx.conn, &conv.id, store::behind::REPLACED)?;
+                    return Ok((Step::Moved, Effects::changed()));
                 }
                 if removed {
                     conv.active = false;
@@ -1385,7 +1519,7 @@ fn process_envelope(
                     return Ok((Step::Moved, Effects::new_messages(1)));
                 }
                 let actor = sender.as_ref().map(|s| (s, ctx.is_ours(s, &sender_key)));
-                enter_new_epoch(ctx, conv, &group, (&before, before_leaves), &left, actor, envelope.seq)?;
+                enter_new_epoch(ctx, conv, &group, (&before, &let_in), &left, actor, envelope.seq)?;
                 Ok((Step::Moved, Effects::default()))
             }
             ProcessedMessageContent::ProposalMessage(queued) => {
@@ -1432,28 +1566,62 @@ fn process_envelope(
     }
 }
 
-/// How many leaves a group has.
-struct Leaves {
-    all: usize,
-    /// Without connectors.
-    devices: usize,
+/// Who a commit lets in: someone new, another device of someone who's there,
+/// or one in place of its old self.
+#[derive(Default)]
+struct LetIn {
+    anyone: bool,
+    /// Not just connectors.
+    a_device: bool,
+    this_device: bool,
+    /// One that was in the chat before.
+    again: bool,
+    /// People who come in with new keys, in place of who they were.
+    renewed: BTreeSet<String>,
+    /// And the keys of the devices that are out of it now.
+    gone: Vec<Vec<u8>>,
 }
 
-impl Leaves {
-    fn of(members: &[group_ops::MemberInfo]) -> Self {
-        Self { all: members.len(), devices: members.iter().filter(|m| !m.is_connector()).count() }
+impl LetIn {
+    fn by(ctx: &Ctx<'_>, group: &MlsGroup, staged: &StagedCommit) -> Self {
+        let leaf_at = |index| group.public_group().leaf(index).map(judge::Leaf::of);
+        let out: Vec<_> = staged.remove_proposals().filter_map(|p| leaf_at(p.remove_proposal().removed())).collect();
+        let mut let_in = Self { gone: out.iter().map(|leaf| leaf.key.clone()).collect(), ..Self::default() };
+        for add in staged.add_proposals() {
+            let leaf = judge::Leaf::coming(add.add_proposal().key_package());
+            let_in.anyone = true;
+            let_in.a_device |= !leaf.is_connector();
+            let_in.this_device |= leaf.key == ctx.signer.public();
+            let_in.again |= let_in.gone.contains(&leaf.key);
+            let_in.gone.retain(|key| *key != leaf.key);
+            if out.iter().any(|old| old.account_id() == leaf.account_id() && !old.same_person(&leaf)) {
+                let_in.renewed.insert(leaf.identity.username);
+            }
+        }
+        let_in
     }
 }
 
+/// Tells a device we let into a 1:1 chat what it can't have heard: that the
+/// chat is in vanish mode, or isn't any more.
+fn tell_whom_we_let_in(ctx: &Ctx<'_>, conv: &ConversationRow, let_in: &LetIn) -> Result<()> {
+    let may_not_know = let_in.a_device && (let_in.again || store::is_vanish(ctx.conn, &conv.id)?);
+    if conv.active && conv.kind == conversation_kind::DIRECT && may_not_know {
+        vanish::say_again(ctx, conv)?;
+    }
+    Ok(())
+}
+
 /// Moves a conversation to the group's new epoch and mailbox, and records who
-/// joined or left. `left` are members who asked to leave; `actor` is who made
-/// the commit, and whether that's us; `commit_seq` is where it sat in the old
-/// mailbox.
+/// joined or left. `before` were its people, and `let_in` says whose devices
+/// the commit lets in or takes out; `left` are members who asked to leave;
+/// `actor` is who made it, and whether that's us; `commit_seq` is where it sat
+/// in the old mailbox.
 fn enter_new_epoch(
     ctx: &Ctx<'_>,
     conv: &mut ConversationRow,
     group: &MlsGroup,
-    (before, before_leaves): (&[String], Leaves),
+    (before, let_in): (&[String], &LetIn),
     left: &[String],
     actor: Option<(&MemberIdentity, bool)>,
     commit_seq: u64,
@@ -1499,11 +1667,14 @@ fn enter_new_epoch(
     // devices' group shows nothing.
     let quiet = (conv.kind == conversation_kind::DIRECT && removed.is_empty() && gone.is_empty())
         || conv.kind == conversation_kind::DEVICES;
-    let members = group_ops::members(group);
-    let leaves = Leaves::of(&members);
-    connector::note_leaves(ctx, conv, &members)?;
+    connector::note_leaves(ctx, conv, &group_ops::members(group))?;
     if !added.is_empty() && !quiet {
         system_message(ctx, &conv.id, actor, &format!("{who} added {}", mark_all(&added)), position)?;
+    }
+    for name in &let_in.renewed {
+        let name = mark(name);
+        let text = format!("{who} added {name} again, with new keys. The devices {name} had before are out.");
+        system_message(ctx, &conv.id, actor, &text, position)?;
     }
     if !removed.is_empty() && conv.kind != conversation_kind::DEVICES {
         system_message(ctx, &conv.id, actor, &format!("{who} removed {}", mark_all(&removed)), position)?;
@@ -1522,19 +1693,22 @@ fn enter_new_epoch(
         store::delete_conversation_wake_tokens(ctx.conn, &conv.id)?;
     }
     // Whoever left takes their location and wake token with them.
-    for name in gone.iter().chain(removed.iter()) {
+    for name in gone.iter().chain(&removed).chain(&let_in.renewed) {
         store::delete_member_location(ctx.conn, &conv.id, name)?;
         store::delete_member_wake_token(ctx.conn, &conv.id, name)?;
     }
-    // Newcomers (people, or someone's new device) can't read what came
-    // before they joined: share our wake token and profile again in this
-    // epoch so they get them too. A connector takes no calls.
-    if (!added.is_empty() || leaves.all > before_leaves.all) && conv.active && !ctx.is_connector() {
+    // Newcomers (people, or someone's device that's new or back) can't read
+    // what came before they joined: share our wake token and profile again in
+    // this epoch so they get them too. A connector takes no calls.
+    if let_in.anyone && conv.active && !ctx.is_connector() {
         share_wake_token(ctx, conv)?;
         share_profile(ctx, conv)?;
-        if !added.is_empty() || leaves.devices > before_leaves.devices {
+        if let_in.a_device {
             calls::share_abilities(ctx, conv)?;
         }
+    }
+    if !let_in.gone.is_empty() && sync::device_group(ctx)?.is_some_and(|own| own.id == conv.id) {
+        back::devices_left(ctx, &let_in.gone)?;
     }
     Ok(())
 }
@@ -1878,7 +2052,7 @@ fn apply_content(
         // What another of our devices did with its chats.
         Some(Body::DeviceSync(sync)) if ours => {
             let profile = profile::own(ctx.conn)?;
-            crate::sync::apply_sync(ctx, conv, &sync)?;
+            sync::apply_sync(ctx, conv, &sync, sender_key)?;
             Ok(Effects { profiles: profile::own(ctx.conn)? != profile, ..Effects::changed() })
         }
         Some(Body::Abilities(abilities)) => {
@@ -1950,11 +2124,45 @@ pub(crate) fn note_peer_key(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGr
     if let Some(peer) = conv.peer_username.as_deref() {
         profile::trust_only(ctx.conn, peer, &key)?;
     }
+    let who = conv.peer_username.as_deref().map_or_else(|| "them".into(), mark);
     if changed {
-        let who = conv.peer_username.as_deref().map_or_else(|| "them".into(), mark);
         system_message(ctx, &conv.id, None, &format!("Your safety number with {who} changed"), None)?;
     }
+    // Also if it's the first chat with them: we may know each other from groups.
+    let groups = groups_with_old_keys(ctx, theirs)?;
+    if !groups.is_empty() {
+        let text = format!(
+            "{who}’s old devices are still in {}. Once you’re sure it’s really them, add them again there: that \
+             takes the old devices out.",
+            groups.join(", ")
+        );
+        system_message(ctx, &conv.id, None, &text, None)?;
+    }
     Ok(())
+}
+
+/// The groups that still have the devices someone had before they had to use
+/// their recovery key, as far as it's for us to put that right.
+fn groups_with_old_keys(ctx: &Ctx<'_>, them: &MemberInfo) -> Result<Vec<String>> {
+    let (behind, key) = (store::fell_behind_ids(ctx.conn)?, them.account_key());
+    let mut groups = Vec::new();
+    for conv in store::conversations(ctx.conn)?.into_iter().filter(|_| !ctx.is_connector()) {
+        let ours_to_change = conv.active
+            && conv.kind == conversation_kind::GROUP
+            && !behind.contains(&conv.id)
+            && !leaving(ctx.conn, &conv.id)?
+            && rules::check(ctx, &conv.id, rules::Act::Remove).is_ok();
+        if !ours_to_change {
+            continue;
+        }
+        // One that doesn't open is no reason to turn down a chat with them.
+        let Ok(group) = group_ops::load_group(ctx.provider, &conv.id) else { continue };
+        let is_old = |m: &MemberInfo| m.identity.account_id == them.identity.account_id && m.account_key() != key;
+        if group_ops::members(&group).iter().any(is_old) {
+            groups.push(format!("“{}”", conv.title));
+        }
+    }
+    Ok(groups)
 }
 
 #[cfg(test)]
@@ -2054,10 +2262,15 @@ pub(crate) mod tests {
 
         /// A key package no other app has looked at.
         pub fn any_key_package(&self) -> KeyPackage {
+            self.key_package_for(&[])
+        }
+
+        /// The same, saying which places it may take (see `keys::place_in`).
+        pub fn key_package_for(&self, places: &[[u8; 32]]) -> KeyPackage {
             let Account { account_id, username, device, .. } = &self.account;
             self.with(|ctx| {
                 let credential = keys::credential(account_id, username, ctx.signer, device.as_ref());
-                keys::key_package(ctx.provider, ctx.signer, &credential, false)
+                keys::key_package(ctx.provider, ctx.signer, &credential, false, places)
             })
             .unwrap()
         }
@@ -2180,6 +2393,7 @@ pub(crate) mod tests {
                         let account = (who.identity.account_id.clone(), who.account_key());
                         directory.says(&who.identity.username, Some(account));
                     }
+                    Err(NotTaken::Later { epoch, .. }) => panic!("it's still in this chat, before {epoch}"),
                 }
             }
         }
@@ -2385,6 +2599,36 @@ pub(crate) mod tests {
         }
     }
 
+    /// One of our devices didn't know yet that a chat we fell behind in went on
+    /// as another, and lets us back into it. That counts only once the other
+    /// is over as well.
+    #[test]
+    fn a_chat_that_went_on_as_another_stays_over() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let laptop = alice.linked_by(&alice.signer);
+        let made = GroupMeta { kind: Kind::Direct as i32, ..GroupMeta::default() };
+        let (mut group, _) = alice.invite_to(&made, &bob);
+        let old = laptop.join(&alice.add(&mut group, &laptop).1).unwrap();
+        laptop.conn.execute("UPDATE conversations SET fell_behind = 1", []).unwrap();
+        let new = laptop.join(&bob.invite_to(&made, &laptop).1).unwrap();
+        assert_eq!(store::gone_on_as(&laptop.conn, &old).unwrap(), new);
+
+        let mut let_back_in = || {
+            let place = group_ops::members(&group).into_iter().find(|m| m.signature_key == laptop.signer.public());
+            alice
+                .with(|ctx| {
+                    group.remove_members(ctx.provider, ctx.signer, &[place.unwrap().index]).map_err(mls)?;
+                    group.merge_pending_commit(ctx.provider).map_err(mls)
+                })
+                .unwrap();
+            alice.add(&mut group, &laptop).1
+        };
+        assert!(laptop.join(&let_back_in()).unwrap_err().to_string().contains("gone on as another"));
+        store::end_conversation_locally(&laptop.conn, &new).unwrap();
+        assert_eq!(laptop.join(&let_back_in()).unwrap(), old);
+        assert!(store::conversation(&laptop.conn, &old).unwrap().unwrap().active);
+    }
+
     /// What the server has about someone: their account and key.
     fn entry(device: &Device) -> Option<(Vec<u8>, Vec<u8>)> {
         Some((device.account.account_id.clone(), device.signer.public().to_vec()))
@@ -2396,6 +2640,7 @@ pub(crate) mod tests {
             Ok(_) => false,
             Err(NotTaken::Refused(e)) => matches!(e, Error::Mls(_)),
             Err(NotTaken::Ask(who)) => panic!("{} wasn't looked up", who.identity.username),
+            Err(NotTaken::Later { .. }) => false,
         }
     }
 

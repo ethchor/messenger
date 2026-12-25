@@ -554,6 +554,9 @@ pub struct ConversationSummary {
     /// can't follow it any more: a 1:1 chat can be started again
     /// (`start_over`); in a group, someone has to remove us and add us again.
     pub fell_behind: bool,
+    /// If it did: we have another device, which lets this one back in the
+    /// next time it's online.
+    pub comes_back: bool,
 }
 
 /// What a group shows for a face.
@@ -1356,6 +1359,10 @@ pub struct MemberView {
     pub is_me: bool,
     /// They lead the group (`chat_rules`).
     pub is_admin: bool,
+    /// Their devices here have other keys than in our 1:1 chat with them: one
+    /// of the two is from before they used their recovery key. Adding them
+    /// again brings in the devices they have now, and takes any others out.
+    pub other_keys: bool,
 }
 
 /// A group's rules, and what they mean for us (docs/TEAMS.md).
@@ -1619,6 +1626,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             picture: c.picture.map(Into::into),
             safety_changed_ms: c.safety_changed_ms,
             fell_behind: c.fell_behind,
+            comes_back: c.comes_back,
         }
     }
 }
@@ -2937,6 +2945,7 @@ impl MessengerClient {
                 account_id: m.account_id,
                 is_me: m.is_me,
                 is_admin: m.is_admin,
+                other_keys: m.other_keys,
             })
             .collect())
     }

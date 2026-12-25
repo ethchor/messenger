@@ -1029,7 +1029,11 @@ fn main() -> Result<()> {
         Command::Members { conversation } => {
             let id = resolve(&client, &conversation)?;
             for m in client.members(&id)? {
-                let about = [(m.is_me, " (you)"), (m.is_admin, " · admin")];
+                let about = [
+                    (m.is_me, " (you)"),
+                    (m.is_admin, " · admin"),
+                    (m.other_keys, " · other keys here than in your chat with them"),
+                ];
                 let about: String = about.iter().filter(|(so, _)| *so).map(|(_, what)| *what).collect();
                 println!("{}{about}", m.username);
             }
@@ -1326,10 +1330,16 @@ fn print_conversation(c: &ConversationSummary) {
     };
     let state = if c.leaving {
         " (leaving)"
-    } else if c.active {
-        ""
-    } else {
+    } else if !c.active {
         " (ended)"
+    } else if c.comes_back {
+        " (fell behind: another of your devices lets it back in)"
+    } else if c.fell_behind && c.kind == ConversationKind::Direct {
+        " (fell behind: `start-over` carries on)"
+    } else if c.fell_behind {
+        " (fell behind: ask someone in it to remove you and add you again)"
+    } else {
+        ""
     };
     let waiting = match (c.later, c.later_stuck) {
         (0, _) => String::new(),

@@ -490,7 +490,8 @@ struct ChatView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             } else if let conversation, conversation.fellBehind {
-                FellBehindCard(direct: conversation.kind == .direct, problem: startOverProblem) {
+                FellBehindCard(direct: conversation.kind == .direct, comesBack: conversation.comesBack,
+                               problem: startOverProblem) {
                     Task {
                         do {
                             try await model.startOver(conversationId)
@@ -1930,17 +1931,30 @@ struct MessageHoldOverlay: View {
 /// chat, so it can't follow it any more.
 struct FellBehindCard: View {
     let direct: Bool
+    /// Another of our devices lets this one back in.
+    let comesBack: Bool
     var problem: String?
     let startAgain: () -> Void
+
+    private var explanation: String {
+        switch (direct, comesBack) {
+        case (true, false):
+            "It was away too long and missed changes to this chat. Start it again to carry on: what's here comes along."
+        case (false, false):
+            "It was away too long and missed changes to this group. Ask someone in it to remove you and add you again."
+        case (true, true):
+            "It was away too long and missed changes to this chat. Open the app on another of your devices to let it back in, or start the chat again: what's here comes along."
+        case (false, true):
+            "It was away too long and missed changes to this group. Open the app on another of your devices to let it back in. If that doesn't help, ask someone in the group to remove you and add you again."
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("This device fell behind")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.text)
-            Text(direct
-                 ? "It was away too long and missed changes to this chat. Start it again to carry on: what's here comes along."
-                 : "It was away too long and missed changes to this group. Ask someone in it to remove you and add you again.")
+            Text(explanation)
                 .font(.system(size: 14))
                 .foregroundStyle(Palette.secondary)
                 .fixedSize(horizontal: false, vertical: true)

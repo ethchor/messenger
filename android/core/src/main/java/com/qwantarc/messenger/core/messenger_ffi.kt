@@ -7065,6 +7065,12 @@ data class ConversationSummary (
      * (`start_over`); in a group, someone has to remove us and add us again.
      */
     var `fellBehind`: kotlin.Boolean
+    , 
+    /**
+     * If it did: we have another device, which lets this one back in the
+     * next time it's online.
+     */
+    var `comesBack`: kotlin.Boolean
     
 ){
     
@@ -7113,6 +7119,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalTypeGroupPicture.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7148,7 +7155,8 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterString.allocationSize(value.`colour`) +
             FfiConverterOptionalTypeGroupPicture.allocationSize(value.`picture`) +
             FfiConverterOptionalLong.allocationSize(value.`safetyChangedMs`) +
-            FfiConverterBoolean.allocationSize(value.`fellBehind`)
+            FfiConverterBoolean.allocationSize(value.`fellBehind`) +
+            FfiConverterBoolean.allocationSize(value.`comesBack`)
     )
 
     override fun write(value: ConversationSummary, buf: ByteBuffer) {
@@ -7184,6 +7192,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalTypeGroupPicture.write(value.`picture`, buf)
             FfiConverterOptionalLong.write(value.`safetyChangedMs`, buf)
             FfiConverterBoolean.write(value.`fellBehind`, buf)
+            FfiConverterBoolean.write(value.`comesBack`, buf)
     }
 }
 
@@ -7824,6 +7833,13 @@ data class MemberView (
      * They lead the group (`chat_rules`).
      */
     var `isAdmin`: kotlin.Boolean
+    , 
+    /**
+     * Their devices here have other keys than in our 1:1 chat with them: one
+     * of the two is from before they used their recovery key. Adding them
+     * again brings in the devices they have now, and takes any others out.
+     */
+    var `otherKeys`: kotlin.Boolean
     
 ){
     
@@ -7844,6 +7860,7 @@ public object FfiConverterTypeMemberView: FfiConverterRustBuffer<MemberView> {
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7851,7 +7868,8 @@ public object FfiConverterTypeMemberView: FfiConverterRustBuffer<MemberView> {
             FfiConverterString.allocationSize(value.`username`) +
             FfiConverterString.allocationSize(value.`accountId`) +
             FfiConverterBoolean.allocationSize(value.`isMe`) +
-            FfiConverterBoolean.allocationSize(value.`isAdmin`)
+            FfiConverterBoolean.allocationSize(value.`isAdmin`) +
+            FfiConverterBoolean.allocationSize(value.`otherKeys`)
     )
 
     override fun write(value: MemberView, buf: ByteBuffer) {
@@ -7859,6 +7877,7 @@ public object FfiConverterTypeMemberView: FfiConverterRustBuffer<MemberView> {
             FfiConverterString.write(value.`accountId`, buf)
             FfiConverterBoolean.write(value.`isMe`, buf)
             FfiConverterBoolean.write(value.`isAdmin`, buf)
+            FfiConverterBoolean.write(value.`otherKeys`, buf)
     }
 }
 

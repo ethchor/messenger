@@ -43,7 +43,7 @@ use crate::{
     group_pictures::{self, NewGroupPicture},
     keys::{self, RecoveryKey, CIPHERSUITE},
     later, mentions,
-    mls::{self as group_ops},
+    mls::{self as group_ops, MemberInfo},
     pins, polls,
     previews::{self, NewPreview},
     provider::Provider,
@@ -123,6 +123,15 @@ pub(crate) mod meta_key {
     pub const RINGS_SINCE: &str = "rings_since";
     /// We asked our other devices for the settings they share (settings.rs).
     pub const SETTINGS_ASKED: &str = "settings_asked";
+    /// This device may have missed what the others of ours told it (JSON of
+    /// sync::OutOfStep).
+    pub const OUT_OF_STEP: &str = "out_of_step";
+    /// Who asked to be let back into our chats, and what this device asked
+    /// itself (JSON of back::State).
+    pub const BACK: &str = "back";
+    /// Invitations that wait for what's in the chat they're to (JSON, see
+    /// inviters.rs).
+    pub const HELD_INVITATIONS: &str = "held_invitations";
     /// A connector's own: what it asked for and waits on, and its connection
     /// once it has one (JSON; see connector.rs).
     pub const CONNECT_REQUEST: &str = "connect_request";
@@ -209,6 +218,14 @@ pub(crate) enum Op {
     Add {
         members: Vec<Invitee>,
     },
+    /// The same where some of them are in the chat already, by account keys
+    /// from before they used their recovery key. Those devices go in the same
+    /// step. They're named here because whoever comes in with other keys after
+    /// we asked is newer than what we know.
+    AddAgain {
+        members: Vec<Invitee>,
+        old_keys: BTreeSet<Vec<u8>>,
+    },
     Remove {
         account_ids: Vec<Vec<u8>>,
     },
@@ -217,6 +234,13 @@ pub(crate) enum Op {
     Leave,
     /// Commit the proposals we've stored (other members leaving).
     CommitProposals,
+    /// Let one of our devices into the chat that ought to be in it: in place
+    /// of its old self, if that still has the key `place` names, or anew if
+    /// it isn't there at all (see back.rs).
+    LetBack {
+        device: Invitee,
+        place: Option<String>,
+    },
     /// Take these devices (by their keys) out of the group: one of ours
     /// that was removed.
     RemoveDevices {
@@ -307,6 +331,12 @@ impl Invitee {
         } else {
             &self.device_key
         }
+    }
+
+    /// Whether a device in a chat is this person's from before they had to use
+    /// their recovery key. It may be in anyone's hands.
+    pub fn has_new_keys_since(&self, member: &MemberInfo) -> bool {
+        member.identity.account_id == self.account_id && member.account_key() != self.identity_key
     }
 
     /// Its key package, if it's really this device's.
@@ -1242,9 +1272,16 @@ impl Client {
         if invitees.is_empty() {
             return Ok(());
         }
-        self.with_tx(|ctx| rules::can_come(ctx, &id, &invitees))?;
         self.with_tx(|ctx| {
-            store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Add { members: invitees })?)?;
+            rules::can_come(ctx, &id, &invitees)?;
+            let there = group_ops::members(&group_ops::load_group(ctx.provider, &id)?);
+            let old = there.iter().filter(|m| invitees.iter().any(|w| w.has_new_keys_since(m)));
+            let old_keys: BTreeSet<_> = old.map(MemberInfo::account_key).collect();
+            let op = match old_keys.is_empty() {
+                true => Op::Add { members: invitees },
+                false => Op::AddAgain { members: invitees, old_keys },
+            };
+            store::insert_op(ctx.conn, &id, &serde_json::to_string(&op)?)?;
             Ok(())
         })?;
         self.settle();

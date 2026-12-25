@@ -2,10 +2,12 @@
 
 use ed25519_dalek::{Signer as _, SigningKey};
 use hkdf::Hkdf;
-use messenger_protocol::{v1::MemberIdentity, CHAT_RULES_EXTENSION_TYPE, DEVICE_ID_LEN, GROUP_META_EXTENSION_TYPE};
+use messenger_protocol::{
+    v1::MemberIdentity, CHAT_RULES_EXTENSION_TYPE, DEVICE_ID_LEN, GROUP_META_EXTENSION_TYPE, PLACES_EXTENSION_TYPE,
+};
 use openmls::prelude::{
-    BasicCredential, Capabilities, Ciphersuite, Credential, CredentialType, CredentialWithKey, ExtensionType,
-    KeyPackage, Lifetime,
+    BasicCredential, Capabilities, Ciphersuite, Credential, CredentialType, CredentialWithKey, Extension,
+    ExtensionType, Extensions, KeyPackage, Lifetime, UnknownExtension,
 };
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_traits::signatures::Signer;
@@ -25,7 +27,7 @@ pub const KEY_PACKAGE_LOW_WATER: u32 = 8;
 /// a person in, and if it has passed they can't follow the chat any more. So
 /// the ten weeks left have to be longer than a server keeps messages (30 days,
 /// unless whoever runs it says otherwise).
-const KEY_PACKAGE_LIFETIME_SECS: u64 = 12 * 7 * 24 * 3600;
+pub const KEY_PACKAGE_LIFETIME_SECS: u64 = 12 * 7 * 24 * 3600;
 
 pub fn random_bytes<const N: usize>() -> Result<[u8; N]> {
     let mut buf = [0u8; N];
@@ -198,6 +200,16 @@ pub fn account_key_of(identity: &MemberIdentity, signature_key: &[u8]) -> Vec<u8
     }
 }
 
+/// Names a device's place in a chat (see `judge::Leaf::place`), for a key
+/// package of that device to say that it may take it. Only someone who knows
+/// both can tell which chat is meant.
+///
+/// Chats with rules go by this as well.
+pub fn place_in(chat: &[u8], place: &[u8]) -> [u8; 32] {
+    let hash = Sha256::new().chain_update(b"messenger place v1").chain_update((chat.len() as u64).to_be_bytes());
+    hash.chain_update(chat).chain_update(place).finalize().into()
+}
+
 /// Checks an Ed25519 signature made with a 32-byte public key.
 pub fn verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> bool {
     use ed25519_dalek::{Signature, VerifyingKey};
@@ -238,7 +250,7 @@ pub fn generate_key_packages(
     last_resort: bool,
 ) -> Result<KeyPackageBatch> {
     let build = |last_resort: bool| -> Result<Vec<u8>> {
-        key_package(provider, signer, credential, last_resort)?.tls_serialize_detached().map_err(mls)
+        key_package(provider, signer, credential, last_resort, &[])?.tls_serialize_detached().map_err(mls)
     };
     let regular = (0..count).map(|_| build(false)).collect::<Result<Vec<_>>>()?;
     let last = if last_resort { Some(build(true)?) } else { None };
@@ -247,15 +259,24 @@ pub fn generate_key_packages(
 
 /// Makes one key package; its private key goes into the provider's storage.
 /// A last-resort one can be used more than once, until it's deleted there.
+/// `places` are those it may take in chats this device can't follow any more.
 pub fn key_package(
     provider: &Provider<'_>,
     signer: &SignatureKeyPair,
     credential: &CredentialWithKey,
     last_resort: bool,
+    places: &[[u8; 32]],
 ) -> Result<KeyPackage> {
-    let mut builder = KeyPackage::builder()
-        .leaf_node_capabilities(capabilities(provider.knows_rules()))
-        .key_package_lifetime(Lifetime::new(KEY_PACKAGE_LIFETIME_SECS));
+    let mut knows = capabilities(provider.knows_rules());
+    let mut builder = KeyPackage::builder().key_package_lifetime(Lifetime::new(KEY_PACKAGE_LIFETIME_SECS));
+    if !places.is_empty() {
+        let kind = ExtensionType::Unknown(PLACES_EXTENSION_TYPE);
+        let extensions = [knows.extensions(), &[kind]].concat();
+        knows = Capabilities::new(None, Some(&[CIPHERSUITE]), Some(&extensions), None, Some(&[CredentialType::Basic]));
+        let places = Extension::Unknown(PLACES_EXTENSION_TYPE, UnknownExtension(places.concat()));
+        builder = builder.key_package_extensions(Extensions::single(places).map_err(mls)?);
+    }
+    builder = builder.leaf_node_capabilities(knows);
     if last_resort {
         builder = builder.mark_as_last_resort();
     }

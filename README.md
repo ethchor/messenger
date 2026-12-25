@@ -25,7 +25,7 @@ This is Phase 0 plus the v0.1 apps. Working today:
 - one chat per person: a 1:1 chat that was ended and started again carries on with its history, and two people starting one with each other at the same moment end up in one;
 - forwarding, group names, colours and pictures (a drawn avatar, an icon or emoji, or a photo), and profile photos as well as drawn stickers or initials;
 - if you like, a name to show instead of your username, your pronouns, what you do, a status that goes by itself, and your local time;
-- a device away longer than the server keeps messages (30 days) is told what it missed: lost messages are noted, a 1:1 chat it can't follow any more starts again with its history, and in a group someone adds it again;
+- a device away longer than the server keeps messages (30 days) is let back into its chats by your other devices, by themselves. Without another device, a 1:1 chat it can't follow any more starts again with its history, and in a group someone adds you again. Messages that were lost are noted;
 - vanish mode in 1:1 chats, as on Instagram: swipe up at the end of a chat; messages go once seen and the chat is closed, everything sent in it goes when it's turned off, and screenshots are announced;
 - per-chat actions on each device: mark read or unread, pin (up to 5), archive, mute (8 hours, a week, always), lock behind Face ID or fingerprint, block, clear and delete; none of it leaves the device, but for the icon a pinned chat can be given, which the person's other devices get too;
 - read receipts and typing indicators, each of which can be turned off (both ways);
@@ -136,7 +136,7 @@ Messages are posted as soon as they're sent; anything that couldn't go waits in 
 
 ### Mailboxes and ordering
 
-Each epoch of a group has its own mailbox: a 32-byte id derived from the MLS exporter. Only members can compute it, and it changes with every commit, so the server can't link a group's epochs together. Invitations go to each person's intro inbox.
+Each epoch of a group has its own mailbox: a 32-byte id derived from the MLS exporter. Only members can compute it, and it changes with every commit. Invitations go to each person's intro inbox.
 
 The server orders everything with one rule: **a post is accepted only if its `prev_commit_seq` names the latest commit already in that mailbox.**
 
@@ -260,7 +260,8 @@ A position is an MLS application message in the chat it's shared with, so the se
 |---|---|
 | usernames, account ids, device and recovery public keys | message content, edits, reactions |
 | key packages (public) | who is in which group (unless notifications are on), and group names |
-| ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | which mailboxes belong to the same group across epochs |
+| ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | the exact length of anything |
+| the random id of the group each message is for, if it looks inside | which mailboxes belong together, but for that |
 | how many messages each mailbox holds | which account reads or posts to a mailbox, unless linked by IP and timing |
 | which username an address looks up, to invite them or because they sent an invitation | which chat that's for |
 | which account uploaded a file, when, and its padded size | what the file is, which chat it went to, and which account fetched it |

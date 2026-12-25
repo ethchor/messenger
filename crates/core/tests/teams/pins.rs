@@ -8,7 +8,7 @@ use super::{
 
 /// What's pinned as `client` sees it, the last one first: who wrote it, what
 /// it says, and whether the message is there too.
-fn pins(client: &Client, chat: &str) -> Vec<(String, String, bool)> {
+pub(crate) fn pins(client: &Client, chat: &str) -> Vec<(String, String, bool)> {
     let pinned = client.pinned_messages(chat).unwrap();
     pinned.into_iter().map(|p| (p.sender, p.text, p.message.is_some())).collect()
 }

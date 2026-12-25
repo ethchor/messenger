@@ -26,6 +26,7 @@ The core owns all client state, including what the screens show (chat list, time
 - An account is a random 128-bit id, a username, and an Ed25519 account key. Each device has its own device key, signed by the account key (a certificate), and is the account's MLS member in every chat; the account's first device signs with the account key itself. There are no passwords: authenticated calls are signed by a device key, with a timestamp window and a replay cache.
 - Signing up takes an invite code unless the server is started with `--sign-up open`. Whoever runs the server makes the first codes (`messenger-server invite`); anyone signed up can make more, ten waiting at a time. A code works once, for a week. The server keeps only its SHA-256 and deletes it once it's used, so it doesn't keep who invited whom. A sign-up checks the username before the code, so an app retrying a sign-up whose answer it lost learns its account exists, and recovers it, rather than that its code was used.
 - At sign-up the app generates a 64-character recovery key and registers an Ed25519 key derived from it. The recovery key can later move the account to a new device. Contacts then see a new safety number, and old history is not restored.
+- The devices someone had before stay in their groups until a member adds them again. That one commit takes out every device with the old account key and brings in the new one, so a lost phone stops reading along, and the group says so. Whoever they write to first gets a note in the 1:1 chat naming the groups that still have the old devices. Nobody is swapped without being asked for: whose key is whose is what the server says, so a person should be sure first.
 - A lost recovery key can be replaced from Settings. The request is signed by the device key, and by the new recovery key to prove the device holds it. The old key stops working at once.
 - Each MLS credential carries `{account_id, username}`, and a linked device's carries its device id and certificate. Key packages are checked on upload: the leaf key must be the registered device key, and the credential must name the account. They are checked again by whoever adds the person, and every member's certificate is checked on joining. They also expire, after twelve weeks: the server gives out the newest first and never an expired one, and counts only those from the last two weeks, so devices send new ones in time. A device joining a chat doesn't check those dates for the people already in it, since a chat outlives them.
 - **Who an invitation is from.** Anyone can post one to someone's intro inbox, and write any name into it. So a device takes it only if the server has the inviter's account and key under that name, as when we invite them (`inviters.rs`). It doesn't ask about our own devices, which our account key vouches for, nor about someone we have a 1:1 chat with under the same key, since asking tells the server whom we asked about. While the server can't be asked, invitations wait and everything else goes on. One from keys that have been replaced since, as on a lost phone, isn't taken. In a 1:1 chat, everyone in it who isn't us has to be that one person. The server itself could still name a key of its own; comparing safety numbers rules that out.
@@ -59,7 +60,7 @@ Every conversation is an MLS group, and a 1:1 chat is a two-member group. Settin
 
 ## Mailboxes and ordering
 
-Each epoch of a group has its own mailbox: a 32-byte id derived from the MLS exporter. Only members can compute it, and it changes with every commit, so the server can't link a group's epochs together. Invitations (Welcomes) go to the invitee's intro inbox.
+Each epoch of a group has its own mailbox: a 32-byte id derived from the MLS exporter. Only members can compute it, and it changes with every commit. That alone doesn't keep the server from telling which mailboxes belong to one group, though: as MLS prescribes, a message still names its group's id and epoch in the clear, so a server that looks inside the posts can follow a group from one mailbox to the next. The id is random and says nothing else. Hiding it is on the list in [HANDOFF.md](HANDOFF.md). Invitations (Welcomes) go to the invitee's intro inbox, and don't name the group.
 
 The server orders messages with one rule: **a post is accepted only if its `prev_commit_seq` names the latest commit already in that mailbox.** So:
 
@@ -113,8 +114,21 @@ The server keeps messages 30 days (a setting), whether they've been read or not.
 
 - A mailbox is one epoch, ended by a commit. If only messages were lost, the chat notes "Some messages sent while this device was away were lost" and carries on.
 - If the epoch's commit was among them, the device can't follow the chat any more: it has fallen behind. The chat says so, takes no new messages, and isn't fetched any more; what was waiting to go out fails.
-- A 1:1 chat starts again: a new chat with the same person whose group metadata names the one it replaces. The other side's devices keep the new chat and fold the old one into it (the smaller-id rule doesn't apply), and the old messages carry on in the new chat on both sides.
+- If the account has another device, that one lets this one back in, as below.
+- With no other device, or without waiting for one, a 1:1 chat starts again: a new chat with the same person whose group metadata names the one it replaces. The other side's devices keep the new chat and fold the old one into it, whichever is newer, and the old messages carry on in the new chat on both sides.
 - In a group, someone removes the person and adds them again. Joining a group we were in before, and were taken out of, left or fell behind in, starts afresh: the old group state is dropped, and the chat keeps its messages ("alice added you again").
+
+**Coming back** (`back.rs`). A device that fell behind asks the others of its account. So does one that may not know of all its chats: invitations were gone, or messages in some chat were, or it was just linked (and maybe off ever since), or its app was too old for a chat with rules.
+
+- **Asking.** It leaves a note in a mailbox that only our devices can find and read, as the id and the key come from the account key they share. The note says which chats it follows, which it can't any more, and the place it had in each (a hash of its leaf's key), and brings a key package. The device signs it. It asks at once, a day later, on the third day and the seventh, and then every week. When it only guesses, it stops after two weeks, or once one of ours has answered.
+- **Letting it in.** Whichever of our devices reads that, once it has caught up, goes through our chats, our devices' own group first. It adds the device where that's missing. Where it fell behind, one commit takes out its old leaf and adds the new one, so nobody else sees a notice. The device itself says "This device is back in this chat. What was said while it was away isn't on it."
+- **Who's let in.** Only a device that's in our devices' own group and that the server lists too. So one we removed isn't, and the server alone can't bring one back. A place the note doesn't name was given to it by someone else meanwhile, who took us out of a group and added us again, say. That invitation may still be on its way, so it's let in there only if it asks again later.
+- **What we did meanwhile.** It asks the others for our settings, whom we blocked, what we do with each chat (locked, muted, archived, pinned) and how far each was read. What was changed on it while it couldn't tell goes first, and isn't undone by the answer.
+- **A chat deleted on it** before it's back goes from its list at once. It's left once the device is back in it, as leaving takes all our devices out. If nobody has let it in after two weeks, it stops asking: most likely the others have left that chat too.
+- **What it can't get back** is what was said in between, and what was edited or deleted then: those messages stay on it as they were.
+- **A device that was removed** may have been let into a chat at that very moment, or whoever removed it went offline halfway. So when one goes out of our devices' group, each of the others looks 10 to 20 minutes later whether it's out of every chat.
+
+**Invitations that wait** (`inviters.rs`). A device that was off reads its invitations before the chats' own news. If someone took it out of a chat and added it again meanwhile, it still believes it's in there. So an invitation to a later state of a chat than ours is kept until the chat has been read that far, and then taken.
 
 ## Receipts and typing
 
@@ -258,7 +272,8 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 |---|---|
 | usernames, account ids, device and recovery public keys | message content, edits, reactions |
 | key packages (public) | who is in which group (unless notifications are on, below), and group names |
-| ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | which mailboxes belong to the same group across epochs |
+| ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | the exact length of anything |
+| the random id of the group each message is for, if it looks inside ([Mailboxes and ordering](#mailboxes-and-ordering)) | which mailboxes belong together, but for that |
 | how many messages each mailbox holds | which account reads or posts to a mailbox, unless linked by IP and timing |
 | which username an address looks up: to start a chat with them or add them, and when someone we have no 1:1 chat with invites us | which chat that's for |
 | which account uploaded a file, when, and its padded size | what the file is, which chat it went to, and which account fetched it |

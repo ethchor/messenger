@@ -790,6 +790,31 @@ fn a_chat_we_start_again_with_someone_who_has_new_keys_comes_off_the_list() {
     assert_eq!(open(&claude), Vec::<String>::new());
 }
 
+/// Maya loses her phone and the computer her Claude runs on. Once she's added
+/// to the group again, neither reads along.
+#[test]
+fn someones_claude_goes_with_the_devices_they_lost() {
+    let net = Net::new();
+    let [alice] = net.people(["alice"]);
+    let maya = net.open("maya");
+    let recovery = maya.register("maya").unwrap().recovery_key;
+    let group = alice.create_group("Climbing", &["maya".into()], "").unwrap();
+    settle(&[&alice, &maya]);
+    let (claude, _) = net.connect(&maya, "claude", &[&group], true, true);
+    settle(&[&alice, &maya, &claude]);
+    assert_eq!(open(&claude), ["Climbing"]);
+
+    let new = net.open("maya-new");
+    new.recover("maya", &recovery).unwrap();
+    alice.add_members(&group, &["maya".into()]).unwrap();
+    settle(&[&alice, &maya, &claude, &new]);
+    assert_eq!(open(&claude), Vec::<String>::new());
+    alice.send_text(&group, "Only for you", None).unwrap();
+    settle(&[&alice, &maya, &claude, &new]);
+    assert_eq!(texts(&new, &group), ["Only for you"]);
+    assert_eq!([&maya, &claude].map(|old| texts(old, &group)), [Vec::<String>::new(), Vec::new()]);
+}
+
 /// A chat that ended comes off the list for good. That's so too when it starts
 /// again before anyone else has heard that it was ended.
 #[test]

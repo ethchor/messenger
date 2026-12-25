@@ -24,7 +24,7 @@ use crate::{
     provider::Provider,
     rules, saved, search,
     store::{self, conversation_kind, deleted_by, message_status},
-    Error, Result,
+    sync, Error, Result,
 };
 
 /// Privacy settings kept by the core, because they decide what it sends.
@@ -175,6 +175,9 @@ pub struct ConversationSummary {
     /// can't follow it any more: a 1:1 chat can be started again
     /// (`start_over`); in a group, someone has to remove us and add us again.
     pub fell_behind: bool,
+    /// If it did: we have another device, which lets this one back in the
+    /// next time it's online.
+    pub comes_back: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -353,6 +356,10 @@ pub struct MemberView {
     pub is_me: bool,
     /// They lead the group (see rules.rs).
     pub is_admin: bool,
+    /// Their devices here have other keys than in our 1:1 chat with them: one
+    /// of the two is from before they used their recovery key. Adding them
+    /// again brings in the devices they have now, and takes any others out.
+    pub other_keys: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -401,6 +408,7 @@ impl Client {
         let mut pinned_at = std::collections::HashMap::new();
         let merged = store::merged_ids(conn)?;
         let behind = store::fell_behind_ids(conn)?;
+        let comes_back = !behind.is_empty() && sync::has_other_devices(conn, &Provider::new(&self.crypto, conn))?;
         let names = Names::of(conn)?;
         let me = state.account.as_ref().map(|a| a.account_id.as_slice()).unwrap_or_default();
         let waiting = later::by_chat(conn, me, self.caught_up_at())?;
@@ -496,6 +504,7 @@ impl Client {
                 picture: group_pictures::picture_of(conn, &c.id)?,
                 safety_changed_ms: if direct { safety_changed_ms } else { None },
                 fell_behind: behind.contains(&c.id),
+                comes_back: comes_back && behind.contains(&c.id),
             });
             if let Some(at) = prefs.pinned_at {
                 pinned_at.insert(hex::encode(&c.id), at);
@@ -762,15 +771,22 @@ impl Client {
         let group = group_ops::load_group(&provider, &id)?;
         let rules = rules::of(&state.conn, &id)?.known;
         // People, not their devices.
-        let mut members: Vec<MemberView> = group_ops::people(&group)
-            .into_iter()
-            .map(|m| MemberView {
-                is_me: m.identity.account_id == me,
+        let (devices, mut members) = (group_ops::members(&group), Vec::new());
+        for m in group_ops::people(&group) {
+            let is_me = m.identity.account_id == me;
+            let known = match store::unmerged_directs_with(&state.conn, &m.identity.username)?.first() {
+                Some(chat) if !is_me => store::peer_key(&state.conn, &chat.id)?,
+                _ => None,
+            };
+            let mut theirs = devices.iter().filter(|d| d.identity.account_id == m.identity.account_id);
+            members.push(MemberView {
+                is_me,
                 is_admin: rules.admins.contains(&m.identity.account_id),
+                other_keys: known.is_some_and(|key| theirs.any(|d| d.account_key() != key)),
                 account_id: hex::encode(&m.identity.account_id),
                 username: m.identity.username,
-            })
-            .collect();
+            });
+        }
         members.sort_by(|a, b| b.is_me.cmp(&a.is_me).then(a.username.cmp(&b.username)));
         Ok(members)
     }

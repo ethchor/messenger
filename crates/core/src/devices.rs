@@ -26,12 +26,13 @@ use tls_codec::{DeserializeBytes, Serialize as _};
 
 use crate::{
     api::RequestSigner,
+    back,
     client::{meta_key, Account, Client, Op},
     error::{mls, Error, Result},
     keys::{self, RecoveryKey, CIPHERSUITE},
     provider::Provider,
     store,
-    sync::HistoryRef,
+    sync::{self, HistoryRef},
 };
 
 /// What a link QR code starts with.
@@ -100,6 +101,10 @@ struct PendingDevice {
     #[serde(with = "b64")]
     device_id: Vec<u8>,
     since_ms: i64,
+    /// It's in all of them but these (hex): this device couldn't follow them
+    /// itself at the time.
+    #[serde(default)]
+    left_out: Option<Vec<String>>,
 }
 
 /// One of the account's devices, for the device list in settings.
@@ -256,6 +261,8 @@ impl Client {
             store::meta_set(&tx, meta_key::SERVER_URL, self.api.base_url().as_bytes())?;
             store::meta_set(&tx, meta_key::DEVICE_CERT, &serde_json::to_vec(&device)?)?;
             store::meta_set(&tx, meta_key::ACCOUNT_KEY, &bundle.account_key)?;
+            sync::just_linked(&tx)?;
+            back::just_linked(&tx, self.now())?;
             tx.execute("DELETE FROM meta WHERE key = ?1", [meta_key::PENDING_LINK])?;
             tx.commit()?;
             state.account = Some(Account {
@@ -333,7 +340,8 @@ impl Client {
         self.with_tx(|ctx| {
             let mut pending = pending_devices(ctx.conn)?;
             if !pending.iter().any(|d| d.device_id == code.device_id) {
-                pending.push(PendingDevice { device_id: code.device_id.clone(), since_ms: store::now_ms() });
+                let device_id = code.device_id.clone();
+                pending.push(PendingDevice { device_id, since_ms: store::now_ms(), left_out: None });
             }
             set_pending_devices(ctx.conn, &pending)
         })
@@ -356,8 +364,16 @@ impl Client {
     /// Adds devices we approved to every chat, once they've registered and
     /// have key packages. Run on each sync.
     pub(crate) fn add_linked_devices(&self) -> Result<()> {
-        let pending = pending_devices(&self.lock()?.conn)?;
-        if pending.is_empty() {
+        let (pending, behind) = {
+            let db = self.lock()?;
+            let (chats, behind) = (store::conversations(&db.conn)?, store::fell_behind_ids(&db.conn)?);
+            let behind = chats.iter().filter(|c| c.active && behind.contains(&c.id)).map(|c| hex::encode(&c.id));
+            (pending_devices(&db.conn)?, behind.collect::<Vec<_>>())
+        };
+        // One that's only left out of chats this device can't follow waits
+        // until it can.
+        let is_due = |d: &PendingDevice| d.left_out.as_ref().is_none_or(|out| out.iter().any(|c| !behind.contains(c)));
+        if !pending.iter().any(is_due) {
             return Ok(());
         }
         let (account, _) = self.identity()?;
@@ -368,26 +384,50 @@ impl Client {
         let now = store::now_ms();
         let mut still = Vec::new();
         for waiting in pending {
+            if !is_due(&waiting) {
+                still.push(waiting);
+                continue;
+            }
             let Some(device) = devices.iter().find(|d| d.device_id == waiting.device_id) else {
                 if now - waiting.since_ms < PENDING_DEVICE_TTL_MS {
                     still.push(waiting);
                 }
                 continue;
             };
-            if !self.add_device_to_chats(&account, device)? {
-                still.push(waiting);
+            match self.add_device_to_chats(&account, device, waiting.left_out.as_deref())? {
+                Some(left_out) if left_out.is_empty() => {}
+                Some(left_out) => still.push(PendingDevice { left_out: Some(left_out), ..waiting }),
+                None => still.push(waiting),
             }
         }
         self.with_tx(|ctx| set_pending_devices(ctx.conn, &still))
     }
 
-    /// Queues adding `device` to each of our chats. False if it has no key
-    /// packages yet (it's tried again on the next sync).
-    fn add_device_to_chats(&self, account: &Account, device: &DeviceInfo) -> Result<bool> {
-        let conversations = store::conversations(&self.lock()?.conn)?;
+    /// Queues adding `device` to each of our chats, or to those of `only` it
+    /// was left out of before (and to our own devices' group, which may be
+    /// another by now). Returns the ones this device fell behind in, so that
+    /// it couldn't, or `None` if the new one has no key packages yet (it's
+    /// tried again on the next sync).
+    fn add_device_to_chats(
+        &self,
+        account: &Account,
+        device: &DeviceInfo,
+        only: Option<&[String]>,
+    ) -> Result<Option<Vec<String>>> {
+        let (chats, behind, ours) = self.with_tx(|ctx| {
+            let ours = match sync::device_group(ctx)? {
+                Some(group) if !back::is_still_ours(ctx, &device.device_key)? => Some(group.id),
+                _ => None,
+            };
+            Ok((store::conversations(ctx.conn)?, store::fell_behind_ids(ctx.conn)?, ours))
+        })?;
+        let wanted =
+            |id: &Vec<u8>| only.is_none_or(|only| only.contains(&hex::encode(id))) || ours.as_ref() == Some(id);
+        let (left_out, chats): (Vec<_>, Vec<_>) =
+            chats.into_iter().filter(|c| c.active && wanted(&c.id)).partition(|c| behind.contains(&c.id));
         let mut invitees = Vec::new();
         let mut complete = true;
-        for conv in conversations.into_iter().filter(|c| c.active) {
+        for conv in chats {
             match self.device_invitee(&account.username, device) {
                 Ok(invitee) => invitees.push((conv.id, invitee)),
                 // The rest next time; chats it's already in are skipped then.
@@ -403,7 +443,7 @@ impl Client {
                 let op = Op::Add { members: vec![invitee] };
                 store::insert_op(ctx.conn, &conversation_id, &serde_json::to_string(&op)?)?;
             }
-            Ok(complete)
+            Ok(complete.then(|| left_out.iter().map(|c| hex::encode(&c.id)).collect()))
         })
     }
 
@@ -435,13 +475,9 @@ impl Client {
         let sign = |payload: &[u8]| keys::sign(&signer, payload);
         let request_signer =
             RequestSigner { account_id: &account.account_id, device_id: account.device_id(), sign: &sign };
-        let device = self
-            .api
-            .devices(&request_signer)?
-            .devices
-            .into_iter()
-            .find(|d| d.device_id == device_id)
-            .ok_or_else(|| Error::InvalidInput("no such device".into()))?;
+        let (going, others): (Vec<_>, Vec<_>) =
+            self.api.devices(&request_signer)?.devices.into_iter().partition(|d| d.device_id == device_id);
+        let device = going.into_iter().next().ok_or_else(|| Error::InvalidInput("no such device".into()))?;
         if device.device_key == signer.public() {
             return Err(Error::InvalidInput("sign out to remove this device".into()));
         }
@@ -449,10 +485,16 @@ impl Client {
         self.with_tx(|ctx| {
             let pending: Vec<_> = pending_devices(ctx.conn)?.into_iter().filter(|d| d.device_id != device_id).collect();
             set_pending_devices(ctx.conn, &pending)?;
+            back::forget_device(ctx, &device.device_key)?;
+            if back::is_only_one(ctx, &others)? {
+                back::only_device_left(ctx)?;
+            }
             let op = serde_json::to_string(&Op::RemoveDevices { device_keys: vec![device.device_key.clone()] })?;
-            let groups = store::conversations(ctx.conn)?.into_iter().chain(store::call_groups(ctx.conn)?);
-            for conv in groups.filter(|c| c.active) {
-                store::insert_op(ctx.conn, &conv.id, &op)?;
+            // Our devices' own group first: the others go by it.
+            for conv in sync::own_group_first(ctx)?.into_iter().chain(store::call_groups(ctx.conn)?) {
+                if conv.active {
+                    store::insert_op(ctx.conn, &conv.id, &op)?;
+                }
             }
             Ok(())
         })?;
@@ -513,10 +555,11 @@ impl Client {
         store::meta_set(&tx, meta_key::INTRO_INBOX, &intro_inbox)?;
         store::meta_set(&tx, meta_key::ACCOUNT_ID, &account_id)?;
         tx.execute(
-            "DELETE FROM meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6)",
+            "DELETE FROM meta WHERE key IN (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             [
                 // A new invitation inbox, read from its start.
                 meta_key::INTRO_CURSOR,
+                meta_key::HELD_INVITATIONS,
                 meta_key::DEVICE_CERT,
                 meta_key::ACCOUNT_KEY,
                 meta_key::DEVICES_TO_ADD,
@@ -540,6 +583,12 @@ fn pending_devices(conn: &rusqlite::Connection) -> Result<Vec<PendingDevice>> {
         Some(json) => Ok(serde_json::from_slice(&json)?),
         None => Ok(Vec::new()),
     }
+}
+
+/// The ids of the devices this one approved and hasn't added to all our chats
+/// yet.
+pub(crate) fn waiting(conn: &rusqlite::Connection) -> Result<Vec<Vec<u8>>> {
+    Ok(pending_devices(conn)?.into_iter().map(|d| d.device_id).collect())
 }
 
 fn set_pending_devices(conn: &rusqlite::Connection, pending: &[PendingDevice]) -> Result<()> {

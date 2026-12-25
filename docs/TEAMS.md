@@ -259,7 +259,7 @@ message JoinLink {
 | someone new comes in | whoever `add` says; for a bot, `admins_add_bots` too; for a guest, an admin. While the chat has an open link, anyone, unless an admin took them out before |
 | someone goes | they themselves, or an admin |
 | someone who's in gets another device | anyone, if the same account key vouches for it |
-| a device that fell behind comes in again, in place of itself | anyone |
+| a device that fell behind comes in again, in place of itself | its own person's devices; anyone else only if the device asked for it |
 | someone's Claude comes in | that person. It goes when they do, and lets nobody in |
 | name, colour, picture, description, pins | whoever `edit` says |
 | any other rule, and who's an admin | an admin |
@@ -269,6 +269,7 @@ message JoinLink {
 
 - Every device is vouched for by its account key, and all of one account's devices have the same one. Today only whoever adds a device checks that. Without it, a changed app could add a device calling itself the admin.
 - No device turns into someone else's, and no two people have the same username.
+- Where only admins take people out, nobody else can use "coming in again" to throw a device out for a while. The device's key package says which places it takes: for each, a hash of the chat's id and the key it had there. That's made on the device itself and signed by it, so a member can put it back only where it said it lost its place, and only once.
 - Everyone on the admin list is in the chat. So a change that takes an admin out takes them off the list too, whoever makes it, and coming back doesn't make them one again. When the last one goes, nothing stays with admins.
 - What kind of chat it is never changes.
 
@@ -503,8 +504,11 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | You have several devices | Each notifies, and reading on one clears the others. Levels, keywords, saved messages, reminders and messages to send later are the same on all of them; drafts aren't. If you're an admin, you are on all of them. A reminder rings once on each, until one marks it done. |
 | One of your devices has an older app | It carries on as before: "@maya" is plain text there, it notifies for everything, and it can't reset what the others set. The chats it's in can't have rules yet, and the rules screen names it. Chats that have rules it can't come into until it's updated; your other devices can. |
 | Someone else in the chat has an older app | Mentions, polls and formatting show there as text. They wake everyone they can, as today. The chat can have rules once they've updated. |
-| A device was away longer than the server keeps messages (30 days) | It has fallen behind in chats that changed meanwhile, as today. New: anyone in the group can bring it back in one step, whatever the rules, since it's the same person; an admin is still an admin. The rules, pins and description come with it. The messages in between are gone, unless someone hands over recent ones. |
-| You lost every device and used the recovery key | You have a new account key, so to your chats you're someone new, and no longer an admin. In a chat with rules an admin has to swap the old you for the new one, which is one step. |
+| A device was away longer than the server keeps messages (30 days) | It has fallen behind in chats that changed meanwhile. Your other devices let it back in by themselves, whatever the rules, since it's the same person; an admin is still an admin. The rules, pins and description come with it, and so does what you locked, muted, archived, blocked or read meanwhile. The messages in between are gone, unless someone hands over recent ones. How it asks is in [ARCHITECTURE.md](ARCHITECTURE.md#away-longer-than-the-server-keeps-messages). |
+| The same, but it's your only device | Next: it asks people it has a working 1:1 chat with to put it back where it was, and their devices do. Until then, a 1:1 chat is started again, and in a group someone removes you and adds you again. |
+| You were taken out of a group and added again while your phone was off | It reads both and is in. Before, it took the invitation for one to a chat it was in already, and stayed out. |
+| Someone starts a chat with you at the moment you link a new device | The new device may not hear of it. An hour later it asks your others whether it's missing from any chat. |
+| You lost every device and used the recovery key | You have a new account key, so to your chats you're someone new, and no longer an admin. Adding you again takes the old you out in the same step, so a phone you lost stops reading along; in a chat with rules only an admin can. Friends you write to are told which groups still have your old devices. What someone writes in an old 1:1 chat goes to the devices you lost until you've written to them from the new one. |
 
 **Names and statuses**
 
@@ -673,7 +677,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 
 Built so far: step 1 ([#41](https://github.com/ethchor/messenger/pull/41)), 1b, the connector on your computer ([#50](https://github.com/ethchor/messenger/pull/50)), step 2, without the profile for each space, which comes with spaces ([#52](https://github.com/ethchor/messenger/pull/52)), and of step 3 links ([#51](https://github.com/ethchor/messenger/pull/51)), formatting ([#53](https://github.com/ethchor/messenger/pull/53)), and polls and thread replies in the chat without their screens ([#66](https://github.com/ethchor/messenger/pull/66)): the command line makes and votes in polls, Claude reads them, and the apps show a poll as text for now. Step 4 is there too, without its screens: search ([#68](https://github.com/ethchor/messenger/pull/68)), drafts and sending later or without a sound ([#70](https://github.com/ethchor/messenger/pull/70)), saved messages and reminders ([#71](https://github.com/ethchor/messenger/pull/71)). The command line can do all of it, and Claude can search.
 
-Of step 5 the check every member makes is there, with admins, and who may add people and change how a chat looks ([#72](https://github.com/ethchor/messenger/pull/72)); announcement channels, `@everyone`, quiet chats, who may start calls, and admins deleting what others wrote ([#73](https://github.com/ethchor/messenger/pull/73)); messages that disappear ([#74](https://github.com/ethchor/messenger/pull/74)); and pins and descriptions ([#75](https://github.com/ethchor/messenger/pull/75)). It's switched off. An app that tells others it knows the rules has to keep to every one of them, so that goes on with the last part.
+Of step 5 the check every member makes is there, with admins, and who may add people and change how a chat looks ([#72](https://github.com/ethchor/messenger/pull/72)); announcement channels, `@everyone`, quiet chats, who may start calls, and admins deleting what others wrote ([#73](https://github.com/ethchor/messenger/pull/73)); messages that disappear ([#74](https://github.com/ethchor/messenger/pull/74)); pins and descriptions ([#75](https://github.com/ethchor/messenger/pull/75)); and devices that let each other back in ([#79](https://github.com/ethchor/messenger/pull/79)), which works in every chat already. The rules themselves are switched off. An app that tells others it knows them has to keep to every one of them, so that goes on with the last part.
 
 | Step | What |
 |---|---|

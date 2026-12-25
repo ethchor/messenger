@@ -28,13 +28,15 @@ use std::{
 
 use messenger_protocol::{
     v1::{chat_rules::Who, group_meta::Kind, ChatRules, GroupMeta, JoinLink, MemberIdentity},
-    CHAT_RULES_EXTENSION_TYPE, GROUP_META_EXTENSION_TYPE,
+    CHAT_RULES_EXTENSION_TYPE, GROUP_META_EXTENSION_TYPE, PLACES_EXTENSION_TYPE,
 };
 use openmls::prelude::{
-    BasicCredential, Extension, ExtensionType, Extensions, GroupContext, LeafNode, LeafNodeIndex, MlsGroup, Proposal,
-    Sender, StagedCommit,
+    BasicCredential, Extension, ExtensionType, Extensions, GroupContext, KeyPackage, LeafNode, LeafNodeIndex, MlsGroup,
+    Proposal, Sender, StagedCommit,
 };
 use prost::Message;
+use sha2::{Digest, Sha256};
+use tls_codec::Serialize as _;
 
 use crate::{keys, mls::required_capabilities};
 
@@ -258,6 +260,12 @@ pub(crate) struct Leaf {
     pub identity: MemberIdentity,
     /// Its app holds changes against the rules.
     pub knows_rules: bool,
+    /// Its place in the group, by the key it has there: another one each time
+    /// it's let in, or changes its keys. A hash of that, as MLS writes it.
+    pub place: Vec<u8>,
+    /// The places it may take, one after the other, as its key package says:
+    /// it can't follow those chats any more (see `keys::place_in`).
+    pub takes: Vec<u8>,
 }
 
 /// Whether someone is in a chat with these leaves: they are as long as a
@@ -269,17 +277,25 @@ pub(crate) fn has_device(leaves: &[&Leaf], person: &Leaf) -> bool {
 impl Leaf {
     pub fn of(node: &LeafNode) -> Self {
         let credential = BasicCredential::try_from(node.credential().clone()).ok();
-        Self::new(
+        let leaf = Self::new(
             node.signature_key().as_slice().to_vec(),
             credential.as_ref().map(|c| c.identity()).unwrap_or_default(),
             node.capabilities().extensions().contains(&ExtensionType::Unknown(CHAT_RULES_EXTENSION_TYPE)),
-        )
+        );
+        let key = node.encryption_key().tls_serialize_detached().unwrap_or_default();
+        Self { place: Sha256::digest(key).to_vec(), ..leaf }
+    }
+
+    /// One that's let in with this key package.
+    pub fn coming(package: &KeyPackage) -> Self {
+        let takes = package.extensions().unknown(PLACES_EXTENSION_TYPE).map(|places| places.0.clone());
+        Self { takes: takes.unwrap_or_default(), ..Self::of(package.leaf_node()) }
     }
 
     fn new(key: Vec<u8>, identity: &[u8], knows_rules: bool) -> Self {
         // One that can't be read is nobody's, and nobody vouches for that.
         let identity = Fields::read(identity).and_then(|fields| fields.part(..=7)).unwrap_or_default();
-        Self { key, identity, knows_rules }
+        Self { key, identity, knows_rules, ..Self::default() }
     }
 
     pub fn account_id(&self) -> &[u8] {
@@ -310,11 +326,19 @@ impl Leaf {
             && self.identity.username == old.identity.username
             && self.identity.bot == old.identity.bot
     }
+
+    /// Whether this is a device that said it can't follow the chat any more,
+    /// coming in again in the place it had.
+    pub fn comes_back(&self, chat: &[u8], old: &Leaf) -> bool {
+        let place = keys::place_in(chat, &old.place);
+        self.renews(old) && self.takes.chunks(place.len()).any(|may_take| may_take == place)
+    }
 }
 
 /// A chat, as far as its rules go.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Chat {
+    pub id: Vec<u8>,
     pub details: Details,
     /// `None` while nobody has set any.
     pub rules: Option<Rules>,
@@ -389,7 +413,7 @@ impl Chat {
         let (details, rules) = context(group.extensions())?;
         let leaf = |place| group.public_group().leaf(place).map(Leaf::of);
         let leaves = group.members().filter_map(|m| Some((m.index.u32(), leaf(m.index)?))).collect();
-        Ok(Self { details, rules, leaves })
+        Ok(Self { id: group.group_id().as_slice().to_vec(), details, rules, leaves })
     }
 }
 
@@ -404,7 +428,7 @@ impl Change {
             };
             match queued.proposal() {
                 Proposal::Remove(remove) => change.removes.push((asks.u32(), remove.removed().u32())),
-                Proposal::Add(add) if *asks == by => change.adds.push(Leaf::of(add.key_package().leaf_node())),
+                Proposal::Add(add) if *asks == by => change.adds.push(Leaf::coming(add.key_package())),
                 Proposal::GroupContextExtensions(_) if *asks == by => {}
                 _ => return Err("no app makes changes like this one"),
             }
@@ -464,9 +488,11 @@ pub(crate) fn judge(chat: &Chat, change: &Change) -> Verdict {
         let (Some(asks), Some(goes)) = (chat.leaves.get(asks), chat.leaves.get(goes)) else {
             return Err("it takes out nobody");
         };
-        // The same device comes back in with fresh keys, because it fell
-        // behind; or it's a connector whose person has gone.
-        let brought_back = || change.adds.iter().any(|new| new.renews(goes));
+        // The same device comes in again, because it fell behind and says so;
+        // or it's a connector whose person has gone. A device that didn't ask
+        // for it may well be fine where it is. It would be out for good if it
+        // couldn't use its new place, which nobody else can tell.
+        let brought_back = || change.adds.iter().any(|new| new.comes_back(&chat.id, goes));
         let left_behind = || goes.is_connector() && !has_device(&after, goes);
         if !may_ask(asks, goes) && !(by_itself && (leads || brought_back() || left_behind())) {
             return Err(REMOVE);
@@ -673,7 +699,7 @@ mod tests {
     impl Chat {
         fn new(kind: Kind, rules: Option<Rules>, leaves: &[&Leaf]) -> Self {
             let leaves = leaves.iter().enumerate().map(|(place, leaf)| (place as u32, (*leaf).clone())).collect();
-            Self { details: details(kind), rules, leaves }
+            Self { id: Vec::new(), details: details(kind), rules, leaves }
         }
 
         fn place(&self, leaf: &Leaf) -> u32 {
@@ -974,17 +1000,112 @@ mod tests {
             Ok(()),
         );
 
-        // The same device again.
+        // The same device again. One that can't follow the chat any more says
+        // which places it may take.
+        let at = |leaf: &Leaf, place: u8| Leaf { place: vec![place; 32], ..leaf.clone() };
+        let (a_in, b_in, b_claude_in) = (at(&a, 1), at(&b, 2), at(&b_claude, 3));
+        let team = Chat { id: vec![7; 16], ..group(led(&|_| ()), &[&a_in, &b_in, &c, &b_claude_in, &c_claude]) };
+        let elsewhere = Chat { id: vec![8; 16], ..team.clone() };
+        let may_take = |leaf: &Leaf, chat: &Chat, places: &[u8]| Leaf {
+            takes: places.iter().flat_map(|place| keys::place_in(&chat.id, &[*place; 32])).collect(),
+            ..at(leaf, 9)
+        };
+        let swap = |by: &Leaf, goes: &Leaf, comes: Leaf| team.by(by).removing(&team, goes).adding(&comes);
+        case("a member lets in a device that fell behind", &team, swap(&c, &b_in, may_take(&b, &team, &[2])), Ok(()));
         case(
-            "a member brings back someone's device that fell behind",
-            &strict,
-            strict.by(&c).removing(&strict, &b).adding(&b),
+            "a member lets in an admin's only device, which fell behind",
+            &team,
+            swap(&c, &a_in, may_take(&a, &team, &[1])),
             Ok(()),
         );
         case(
-            "a member brings back an admin's only device",
+            "a member lets in a device that may take several places",
+            &team,
+            swap(&c, &b_in, may_take(&b, &team, &[5, 2, 6])),
+            Ok(()),
+        );
+        case(
+            "a member swaps a device that didn't ask for it",
             &strict,
-            strict.by(&c).removing(&strict, &a).adding(&a),
+            strict.by(&c).removing(&strict, &b).adding(&b),
+            no(REMOVE),
+        );
+        case(
+            "a member swaps a device that asked for the place it had before",
+            &team,
+            swap(&c, &b_in, may_take(&b, &team, &[5])),
+            no(REMOVE),
+        );
+        case(
+            "a member swaps a device that asked for its place in another chat",
+            &team,
+            swap(&c, &b_in, may_take(&b, &elsewhere, &[2])),
+            no(REMOVE),
+        );
+        let asked = may_take(&b, &team, &[2]);
+        for (what, takes) in [
+            ("a member swaps a device that asked for most of a place", asked.takes[..31].to_vec()),
+            (
+                "a member swaps a device that asked for a place among others, cut wrong",
+                [&[0], &asked.takes[..]].concat(),
+            ),
+        ] {
+            case(what, &team, swap(&c, &b_in, Leaf { takes, ..asked.clone() }), no(REMOVE));
+        }
+        case(
+            "a member swaps a device for another of theirs that may take its place",
+            &team,
+            swap(&c, &b_in, may_take(&b2, &team, &[2])),
+            no(REMOVE),
+        );
+        case(
+            "a member swaps a device for one with another name that may take its place",
+            &team,
+            swap(&c, &b_in, may_take(&renamed(&b, "bobby"), &team, &[2])),
+            no(REMOVE),
+        );
+        let bob_anew = Person { key: SigningKey::from_bytes(&[92; 32]), ..Person::new(2, "bob") };
+        case(
+            "a member swaps someone for who they are after recovery, who may take their place",
+            &team,
+            swap(&c, &b_in, may_take(&bob_anew.phone(), &team, &[2])),
+            no(REMOVE),
+        );
+        case(
+            "a member lets in a device that fell behind, and takes someone out",
+            &team,
+            swap(&c, &b_in, may_take(&b, &team, &[2])).removing(&team, &a_in),
+            no(REMOVE),
+        );
+        case(
+            "a Claude lets in a device that fell behind",
+            &team,
+            swap(&c_claude, &b_in, may_take(&b, &team, &[2])),
+            no("a connector lets nobody in"),
+        );
+        case(
+            "a member lets in another person's Claude, which fell behind",
+            &team,
+            swap(&c, &b_claude_in, may_take(&b_claude, &team, &[3])),
+            no("a connector is let in by its own person"),
+        );
+        case("a member lets in their own Claude again", &team, swap(&b_in, &b_claude_in, b_claude.clone()), Ok(()));
+        case(
+            "someone lets in their own other device again",
+            &linked,
+            linked.by(&a2).removing(&linked, &a).adding(&a),
+            Ok(()),
+        );
+        case(
+            "an admin swaps a device that didn't ask for it",
+            &strict,
+            strict.by(&a).removing(&strict, &b).adding(&b),
+            Ok(()),
+        );
+        case(
+            "a member swaps a device where nobody leads",
+            &equal,
+            equal.by(&c).removing(&equal, &b).adding(&b),
             Ok(()),
         );
         case(
@@ -1295,9 +1416,16 @@ mod tests {
 
         fn case(&self, case: &Value) -> (Chat, Change, bool) {
             let bytes = |value: &Value| hex::decode(value.as_str().unwrap()).unwrap();
+            // Only what was judged since then has it.
+            let later = |value: &Value| if value.is_null() { Vec::new() } else { bytes(value) };
             let leaf = |name: &Value| {
                 let leaf = &self.leaves[name.as_str().unwrap()];
-                Leaf::new(bytes(&leaf["key"]), &bytes(&leaf["identity"]), leaf["knows_rules"].as_bool().unwrap())
+                let (key, identity) = (bytes(&leaf["key"]), bytes(&leaf["identity"]));
+                Leaf {
+                    place: later(&leaf["place"]),
+                    takes: later(&leaf["takes"]),
+                    ..Leaf::new(key, &identity, leaf["knows_rules"].as_bool().unwrap())
+                }
             };
             let number = |value: &Value| value.as_u64().unwrap() as u32;
             let state = |of: &Value| {
@@ -1307,7 +1435,7 @@ mod tests {
             let (details, rules) = state(&case["chat"]);
             let leaves = case["chat"]["leaves"].as_array().unwrap();
             let leaves = leaves.iter().enumerate().map(|(place, name)| (place as u32, leaf(name))).collect();
-            let chat = Chat { details, rules, leaves };
+            let chat = Chat { id: later(&case["chat"]["id"]), details, rules, leaves };
             let change = &case["change"];
             let (details, rules) = state(change);
             let change = Change {
@@ -1325,12 +1453,19 @@ mod tests {
         }
 
         fn keep(&mut self, case: &Case) -> Value {
+            let later = |stored: &mut Value, name: &str, bytes: &[u8]| {
+                if !bytes.is_empty() {
+                    stored[name] = json!(hex::encode(bytes));
+                }
+            };
             let mut leaf = |leaf: &Leaf| {
-                let stored = json!({
+                let mut stored = json!({
                     "key": hex::encode(&leaf.key),
                     "identity": hex::encode(leaf.identity.encode_to_vec()),
                     "knows_rules": leaf.knows_rules,
                 });
+                later(&mut stored, "place", &leaf.place);
+                later(&mut stored, "takes", &leaf.takes);
                 if let Some((name, _)) = self.leaves.iter().find(|(_, known)| **known == stored) {
                     return name.clone();
                 }
@@ -1346,8 +1481,10 @@ mod tests {
             let renewed = case.change.renewed.as_ref().map(&mut leaf);
             let (details, rules) = state(&case.chat.details, &case.chat.rules);
             let (new_details, new_rules) = state(&case.change.details, &case.change.rules);
+            let mut chat = json!({"details": details, "rules": rules, "leaves": leaves});
+            later(&mut chat, "id", &case.chat.id);
             json!({
-                "chat": {"details": details, "rules": rules, "leaves": leaves},
+                "chat": chat,
                 "change": {
                     "by": case.change.by, "renewed": renewed, "adds": adds, "removes": case.change.removes,
                     "details": new_details, "rules": new_rules,

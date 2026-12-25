@@ -2,10 +2,10 @@
 //!
 //! What it stores: usernames, random account ids, public keys, MLS key
 //! packages, and ciphertext in mailboxes named by random 32-byte ids. It never
-//! sees message content, group membership or which mailboxes belong together
-//! (group mailboxes change every MLS epoch). Push notifications are the
-//! exception to the last two: to wake a device, it has to know whose (see
-//! [`push`]). See `docs/ARCHITECTURE.md`.
+//! sees message content or who is in a group, and a group's mailbox changes
+//! with every MLS epoch. Two things say more: to wake a device, it has to know
+//! whose (see [`push`]); and a group's id stands in what's posted, so it could
+//! tell which mailboxes belong together. See `docs/ARCHITECTURE.md`.
 //!
 //! Phase 0 runs on SQLite; the storage layer is one module (`db`) so Postgres
 //! can replace it without touching the handlers.

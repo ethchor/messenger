@@ -152,10 +152,15 @@ message DeviceSync {
   repeated bytes read = 4;
   // Our own settings that changed.
   repeated Setting settings = 5;
-  // The sending device has none: its app was just updated, or it was just
-  // linked. The others send it all they have.
+  // The sending device has none, or may have missed some: its app was just
+  // updated, it was just linked, or it's back after a long time away. The
+  // others send it all they have.
   bool wants_settings = 6;
   repeated ReadTo read_to = 7;
+  // An answer to that, for the device with this key: `blocked` is everyone we
+  // blocked, `prefs` has every chat, and `read_to` how far each was read. The
+  // rest of our devices know.
+  bytes answer_to = 8;
 }
 
 // How far a chat, or a thread in it, was read on the sending device. What
