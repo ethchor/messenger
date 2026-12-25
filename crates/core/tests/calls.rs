@@ -15,6 +15,9 @@ use messenger_server::{
 };
 use tempfile::TempDir;
 
+mod line;
+use line::Line;
+
 const SECOND: i64 = 1000;
 const MINUTE: i64 = 60 * SECOND;
 
@@ -517,6 +520,200 @@ fn both_call_at_once() {
         // Nobody missed anything.
         assert!(!notes(&alice, &chat).iter().chain(&notes(&bob, &chat)).any(|n| n.contains("issed")));
     }
+}
+
+/// An app shows a call before it's put through, which takes some trips to the
+/// server.
+#[test]
+fn a_call_is_begun_before_it_is_put_through() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    let call = alice.begin_call(&chat, false).unwrap();
+    let begun = only_call(&alice);
+    assert_eq!((begun.id.as_str(), begun.state, begun.outgoing), (call.as_str(), CallState::Calling, true));
+    assert!(begun.media.is_none());
+    // A second tap is the same call.
+    assert_eq!(alice.begin_call(&chat, true).unwrap(), call);
+    // Syncing leaves it alone: there's no room to ask about, and no hurry.
+    assert_eq!(alice.sync(0).unwrap().calls_changed, vec![call.clone()]);
+    let waited = std::time::Instant::now();
+    alice.sync(1000).unwrap();
+    assert!(waited.elapsed() >= Duration::from_millis(900), "waits as long as it's told to");
+    assert_eq!(net.rooms.count(), 0);
+    bob.sync(0).unwrap();
+    assert!(bob.calls().unwrap().is_empty());
+
+    // What's done to it meanwhile stays: her camera goes on, so it's a video call.
+    alice.set_call_sending(&call, true, true).unwrap();
+    assert_eq!(alice.place_call(&call).unwrap(), call);
+    assert_eq!(state(&alice, &call), CallState::Calling);
+    bob.sync(0).unwrap();
+    assert_eq!((state(&bob, &call), only_call(&bob).video), (CallState::Ringing, true));
+    bob.answer_call(&call).unwrap();
+    settle(&[&alice, &bob]);
+    assert_connected(&[&alice, &bob], &call);
+    assert_eq!(sending(&bob, &call), vec![is_sending("alice", true, true)]);
+    // Once more changes nothing.
+    assert_eq!(alice.place_call(&call).unwrap(), call);
+    assert_connected(&[&alice, &bob], &call);
+}
+
+#[test]
+fn a_call_ended_before_it_is_put_through_leaves_no_trace() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    let before = (notes(&alice, &chat), notes(&bob, &chat));
+    let call = alice.begin_call(&chat, true).unwrap();
+    alice.end_call(&call).unwrap();
+    assert_eq!(ended(&alice, &call), Some(EndReason::HungUp));
+    assert_eq!(alice.place_call(&call).unwrap(), call, "it was on its way");
+    settle(&[&alice, &bob]);
+    // Nor does one the app didn't live to put through.
+    let next = alice.begin_call(&chat, true).unwrap();
+    alice.end_interrupted_calls().unwrap();
+    assert_eq!(ended(&alice, &next), Some(EndReason::HungUp));
+    settle(&[&alice, &bob]);
+    assert!(bob.call(&call).is_err() && bob.call(&next).is_err());
+    assert_eq!((notes(&alice, &chat), notes(&bob, &chat)), before);
+    assert_eq!(net.rooms.count(), 0);
+    assert_eq!(alice.sync(0).unwrap().pending_outbox, 0);
+}
+
+/// Hanging up while the server is being asked, over and over: whichever comes
+/// first, both see the same.
+#[test]
+fn hanging_up_while_a_call_is_put_through() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    for wait in [0, 2, 5, 10, 20, 40, 80] {
+        let call = alice.begin_call(&chat, false).unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| alice.place_call(&call).unwrap());
+            std::thread::sleep(Duration::from_millis(wait));
+            alice.end_call(&call).unwrap();
+        });
+        settle(&[&alice, &bob]);
+        ended(&alice, &call);
+        assert!(bob.calls().unwrap().is_empty(), "nothing rings on");
+        assert_eq!(alice.sync(0).unwrap().pending_outbox, 0);
+    }
+}
+
+#[test]
+fn a_call_that_cannot_be_put_through() {
+    let net = Net::new();
+    let line = Line::to(&net.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    alice.set_calls_enabled(true).unwrap();
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    let before = (notes(&alice, &chat), notes(&bob, &chat));
+
+    line.cut();
+    let call = alice.begin_call(&chat, false).unwrap();
+    assert_eq!(state(&alice, &call), CallState::Calling);
+    let failed = alice.place_call(&call);
+    assert!(matches!(failed, Err(Error::Network(_))), "{failed:?}");
+    assert_eq!(ended(&alice, &call), Some(EndReason::Failed));
+    // We hung up on this one, so it's nobody's trouble.
+    let next = alice.begin_call(&chat, false).unwrap();
+    alice.end_call(&next).unwrap();
+    assert_eq!(alice.place_call(&next).unwrap(), next);
+
+    line.mend();
+    settle(&[&alice, &bob]);
+    assert!(bob.calls().unwrap().is_empty());
+    assert_eq!((notes(&alice, &chat), notes(&bob, &chat)), before);
+    // The kept connections are all gone, and nobody notices.
+    let call = alice.begin_call(&chat, false).unwrap();
+    line.cut();
+    line.mend();
+    assert_eq!(alice.place_call(&call).unwrap(), call);
+    bob.sync(0).unwrap();
+    assert_eq!(state(&bob, &call), CallState::Ringing);
+}
+
+/// A call we only began gives way to theirs, whichever has the smaller id.
+#[test]
+fn theirs_comes_in_while_ours_is_begun() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    for _ in 0..4 {
+        let ours = alice.begin_call(&chat, false).unwrap();
+        let theirs = bob.start_call(&chat, false).unwrap();
+        assert_eq!(alice.place_call(&ours).unwrap(), theirs);
+        settle(&[&alice, &bob]);
+        assert_eq!(ended(&alice, &ours), Some(EndReason::Replaced));
+        assert_connected(&[&alice, &bob], &theirs);
+        assert!(bob.call(&ours).is_err());
+        alice.end_call(&theirs).unwrap();
+        settle(&[&alice, &bob]);
+    }
+}
+
+#[test]
+fn a_group_call_is_begun_before_it_is_put_through() {
+    let net = Net::new();
+    let (alice, bob, carol, chat) = net.trio();
+    let call = alice.begin_call(&chat, true).unwrap();
+    assert_eq!(state(&alice, &call), CallState::Calling);
+    assert!(notes(&alice, &chat).iter().all(|n| !n.contains("call")));
+    assert_eq!(alice.place_call(&call).unwrap(), call);
+    assert_eq!(state(&alice, &call), CallState::Active);
+    assert_eq!(last_note(&alice, &chat), "You started a video call");
+    settle(&[&alice, &bob, &carol]);
+    bob.answer_call(&call).unwrap();
+    settle(&[&alice, &bob]);
+    assert_connected(&[&alice, &bob], &call);
+    // Carol taps on "call" and is in the one that's going.
+    carol.decline_call(&call).unwrap();
+    assert_eq!(carol.begin_call(&chat, false).unwrap(), call);
+    assert_eq!(state(&carol, &call), CallState::Joining);
+    assert_eq!(carol.place_call(&call).unwrap(), call);
+    settle(&[&alice, &bob, &carol]);
+    assert_connected(&[&alice, &bob, &carol], &call);
+    for client in [&alice, &bob, &carol] {
+        client.end_call(&call).unwrap();
+        settle(&[&alice, &bob, &carol]);
+    }
+
+    // Bob's comes in while alice's is only begun: she's in his.
+    let ours = alice.begin_call(&chat, false).unwrap();
+    let theirs = bob.start_call(&chat, false).unwrap();
+    assert_eq!(alice.place_call(&ours).unwrap(), theirs);
+    settle(&[&alice, &bob, &carol]);
+    assert_eq!(ended(&alice, &ours), Some(EndReason::Replaced));
+    assert_connected(&[&alice, &bob], &theirs);
+}
+
+/// An app that sends by itself shows what's done to a call without waiting.
+#[test]
+fn what_is_done_to_a_call_shows_before_it_is_sent() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    alice.leave_sending(true);
+    bob.leave_sending(true);
+    let call = alice.begin_call(&chat, false).unwrap();
+    alice.place_call(&call).unwrap();
+    bob.sync(0).unwrap();
+    bob.answer_call(&call).unwrap();
+    assert_eq!(state(&bob, &call), CallState::Active);
+    alice.sync(0).unwrap();
+    assert_eq!(state(&alice, &call), CallState::Calling, "she can't know yet");
+    bob.catch_up();
+    alice.sync(0).unwrap();
+    assert_eq!(state(&alice, &call), CallState::Active);
+    settle(&[&alice, &bob]);
+    assert_connected(&[&alice, &bob], &call);
+    alice.end_call(&call).unwrap();
+    assert_eq!(ended(&alice, &call), Some(EndReason::HungUp));
+    bob.sync(0).unwrap();
+    assert_eq!(state(&bob, &call), CallState::Active);
+    alice.catch_up();
+    bob.sync(0).unwrap();
+    assert_eq!(ended(&bob, &call), Some(EndReason::HungUp));
 }
 
 #[test]

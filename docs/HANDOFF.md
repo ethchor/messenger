@@ -159,6 +159,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - In Compose, `rememberUpdatedState(::localFunction)` keeps the first one: two references to a local function count as equal, whatever they capture. Give it a lambda.
 - In SwiftUI, letting go after a hold counts as a tap too, on a button and on a link in a text. What holds and opens drops the tap while its menu is up (`opensUnlessHeld`, `LinkInHand`).
 - Whether a chat's end is in sight must not be a state that the chat's own view reads: its messages are laid out again, which moves the end in and out of sight, and the app hangs. It's in `ChatEnd`, which only `StaysAtEnd` watches.
+- Everything feels quick next to a server on the same machine. The live one is a third of a second to a second away from India for each trip, and a call takes eight. Try the apps behind a line that slow (a few lines of Python between the app and the server) before calling something done: what waits for the network shows at once.
 - Kotlin: `ExperimentalLayoutApi` is in `androidx.compose.foundation.layout`.
 - Android: that the phone was unlocked (`ACTION_USER_PRESENT`) is told by the lock screen, an app of its own, so a receiver that isn't exported never hears of it. Android still lets nobody else send it.
 - Google passes on 20 pushes of one topic to a phone, and then one every 3 minutes; what waits past its time is dropped, though the server was told it's sent. Whoever tests with many calls or messages in a row meets that first.

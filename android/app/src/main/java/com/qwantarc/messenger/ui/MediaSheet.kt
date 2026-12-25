@@ -42,6 +42,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -108,8 +110,9 @@ import kotlin.math.roundToInt
 
 /** The card for a chat's or a thread's composer, which sits right above it. */
 @Composable
-internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -> Unit)? = null) {
+internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -> Unit)? = null, onPoll: ((NewPoll) -> Unit)? = null) {
     val pickers = LocalPickers.current
+    var makingPoll by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(tray) { onDispose { tray.panel = null } }
     MediaSheet(
         side = tray.panel,
@@ -128,8 +131,19 @@ internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -
                 share()
             }
         },
+        onPoll = if (onPoll != null) ({ makingPoll = true }) else null,
         onHeight = { tray.cardHeight = it },
     )
+    if (makingPoll && onPoll != null) {
+        // Over the card, which goes along with it once the poll is sent.
+        NewPollSheet(
+            onSend = { poll ->
+                tray.panel = null
+                onPoll(poll)
+            },
+            onDismiss = { makingPoll = false },
+        )
+    }
 }
 
 /**
@@ -154,6 +168,8 @@ internal fun BoxScope.MediaSheet(
     onFiles: () -> Unit = {},
     /** Shares a live location from here. Null elsewhere. */
     onLocation: (() -> Unit)? = null,
+    /** Makes a poll. Null elsewhere. */
+    onPoll: (() -> Unit)? = null,
     /** How much of the screen the small card takes, in pixels. */
     onHeight: (Float) -> Unit = {},
     /** Darkens what's behind it; a tap there closes it. */
@@ -259,7 +275,7 @@ internal fun BoxScope.MediaSheet(
                 ),
         ) {
             when (shown) {
-                MediaSide.Choices -> ChoicesSide(free, onClose, onPhotos, onCamera = { onSide(MediaSide.Camera) }, onFiles, onLocation, Modifier.nestedScroll(withCard))
+                MediaSide.Choices -> ChoicesSide(free, onClose, onPhotos, onCamera = { onSide(MediaSide.Camera) }, onFiles, onLocation, onPoll, Modifier.nestedScroll(withCard))
                 MediaSide.Camera -> CameraSide(
                     free,
                     onClose,
@@ -295,6 +311,7 @@ private fun BoxScope.ChoicesSide(
     onCamera: () -> Unit,
     onFiles: () -> Unit,
     onLocation: (() -> Unit)?,
+    onPoll: (() -> Unit)?,
     scrolls: Modifier,
 ) {
     val context = LocalContext.current
@@ -310,6 +327,7 @@ private fun BoxScope.ChoicesSide(
             if (camera) Choice("Camera", Glyphs.Camera, 0xFFFFE58A, onCamera)
             Choice("File", Glyphs.Doc, 0xFFD9D2FF) { if (free > 0) onFiles() else showToast(FULL) }
             if (onLocation != null) Choice("Location", Glyphs.Location, 0xFFBDEBCB, onLocation)
+            if (onPoll != null) Choice("Poll", Glyphs.Poll, 0xFFB9D3FF, onPoll)
         }
         Text(
             "Up to ${MediaLimits.FILES} at once. Photos and videos lose where, when and on what they were taken.",
@@ -328,10 +346,11 @@ private fun RowScope.Choice(label: String, icon: ImageVector, color: Long, onCli
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(58.dp).clip(RoundedCornerShape(20.dp)).background(Color(color)), contentAlignment = Alignment.Center) {
+        // Narrower where five don't fit.
+        Box(Modifier.widthIn(max = 58.dp).fillMaxWidth().height(58.dp).clip(RoundedCornerShape(20.dp)).background(Color(color)), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(24.dp))
         }
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tones().text)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tones().text, maxLines = 1, softWrap = false)
     }
 }
 

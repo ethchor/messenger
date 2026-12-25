@@ -8,19 +8,22 @@ import SwiftUI
 /// The parts of a message's text, one below the other.
 struct MessageParts: View {
     @Environment(AppModel.self) private var model
-    let message: MessageView
+    /// Drawn as it is where there are no parts.
+    let text: String
+    let blocks: [TextBlock]
     /// The bubble's: the bar beside a quote and the ground under code are a
     /// lighter shade of it.
     let color: Color
+    let font: Font
     /// How far in each list in a list goes.
     @ScaledMetric(relativeTo: .body) private var step: CGFloat = 16
 
     var body: some View {
-        if message.blocks.isEmpty {
-            Text(message.text)
+        if blocks.isEmpty {
+            Text(text)
         } else {
             VStack(alignment: .leading, spacing: 3) {
-                ForEach(Array(message.blocks.enumerated()), id: \.offset) { _, block in
+                ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                     part(block).padding(.top, block.gap ? 8 : 0)
                 }
             }
@@ -29,7 +32,7 @@ struct MessageParts: View {
 
     @ViewBuilder
     private func part(_ block: TextBlock) -> some View {
-        let words = block.text(model, font: .body, color: color)
+        let words = block.text(model, font: font, color: color)
         switch block.kind {
         case .text:
             words
@@ -59,7 +62,7 @@ struct MessageParts: View {
     }
 
     private var widestMarker: String {
-        message.blocks.map(\.marker).max { $0.count < $1.count } ?? ""
+        blocks.map(\.marker).max { $0.count < $1.count } ?? ""
     }
 }
 
@@ -213,12 +216,14 @@ extension MessageView {
         }
         return Text(whole)
     }
+}
 
+@MainActor
+extension [TextBlock] {
     /// The text as it's read out: a mention is the person's name, a link the
     /// site it goes to, and what only shows is said.
-    func spokenWords(_ model: AppModel) -> String {
-        guard !blocks.isEmpty else { return text }
-        return blocks.map { block in
+    func spoken(_ model: AppModel) -> String {
+        map { block in
             let says = block.runs.map { run in
                 if let site = run.link.flatMap({ URL(string: $0)?.host() }) { return "link to \(site)" }
                 let words = run.mention.map { model.name($0) } ?? run.text

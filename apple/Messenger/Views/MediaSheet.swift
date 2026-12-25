@@ -21,6 +21,8 @@ struct MediaSheet: View {
     let onPicked: (PHAsset) -> Void
     let onTaken: (PendingCapture.Source) -> Void
     var onFiles: (([URL]) -> Void)?
+    /// A poll was made. Nil where there are none.
+    var onPoll: ((NewPoll) -> Void)?
     /// The ×. Without it, that only closes the card.
     var onClose: (() -> Void)?
     /// Goes on with what's picked. Nil where it's in the message at once.
@@ -38,6 +40,7 @@ struct MediaSheet: View {
     /// What it showed last, while it goes away.
     @State private var last = MediaSide.camera
     @State private var choosingFiles = false
+    @State private var makingPoll = false
     /// Apple's own picker, with its albums and search.
     @State private var searching = false
     @State private var results: [PhotosPickerItem] = []
@@ -126,11 +129,12 @@ struct MediaSheet: View {
 
     private var choicesSide: some View {
         ScrollView {
-            AttachSheet(conversationId: conversationId, onTime: { size = .large }) { choice in
+            AttachSheet(conversationId: conversationId, polls: onPoll != nil, onTime: { size = .large }) { choice in
                 switch choice {
                 case .photos: side = .photos
                 case .camera: side = .camera
                 case .files: if free > 0 { choosingFiles = true } else { show(Self.full) }
+                case .poll: makingPoll = true
                 }
             }
             .padding(.top, 58)
@@ -141,6 +145,13 @@ struct MediaSheet: View {
         .animation(.easeOut(duration: 0.2), value: problem)
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let files) = result { onFiles?(files) }
+        }
+        // Over this card, which goes along with it once the poll is sent.
+        .sheet(isPresented: $makingPoll) {
+            NewPollSheet { poll in
+                onPoll?(poll)
+                side = nil
+            }
         }
     }
 
@@ -600,6 +611,7 @@ private struct RecordingTime: View {
 struct OnMediaSheet: ViewModifier {
     let tray: AttachmentTray?
     let conversationId: String?
+    let onPoll: ((NewPoll) -> Void)?
     /// Back to the text, with the keyboard.
     let type: () -> Void
     @Environment(\.horizontalSizeClass) private var width
@@ -643,7 +655,7 @@ struct OnMediaSheet: ViewModifier {
                 MediaSheet(
                     side: $tray.panel, conversationId: conversationId, free: tray.room, picked: tray.picked,
                     onPicked: { tray.toggle($0) }, onTaken: { tray.add($0) }, onFiles: { tray.add(files: $0) },
-                    onClose: type, onMoved: { top = $0 }
+                    onPoll: onPoll, onClose: type, onMoved: { top = $0 }
                 )
                 .presentationBackgroundInteraction(.enabled(upThrough: MediaSheet.small))
             }

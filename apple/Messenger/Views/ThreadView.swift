@@ -9,7 +9,8 @@ struct ThreadRef: Identifiable, Hashable {
 }
 
 /// A thread on its own: the message it hangs off, the replies under it, and
-/// a box to reply in. Replies here stay out of the chat.
+/// a box to reply in. Replies here stay out of the chat, unless they're sent
+/// to it too.
 struct ThreadView: View {
     @Environment(AppModel.self) private var model
     @Environment(Appearance.self) private var appearance
@@ -18,6 +19,7 @@ struct ThreadView: View {
 
     @State private var draft = ""
     @State private var editing: MessageView?
+    @State private var closingPoll: MessageView?
     @State private var reactingTo: MessageView?
     @State private var tray = AttachmentTray()
     @State private var links = LinkTyping()
@@ -87,7 +89,10 @@ struct ThreadView: View {
                     mentionable: isGroup ? { await model.mentionable(in: ref.conversationId, thread: true) } : nil,
                     links: links,
                     onSend: send,
-                    onVoiceNote: sendVoiceNote
+                    onVoiceNote: sendVoiceNote,
+                    onPoll: { poll in
+                        Task { await model.sendPoll(poll, to: ref.conversationId, replyTo: ref.rootId, inThread: true) }
+                    }
                 )
                 .disabled(!canSend)
                 .messagesFadeBehind(into: Palette.sheet)
@@ -97,6 +102,7 @@ struct ThreadView: View {
             .aboveMediaSheet(tray)
             #endif
             .asksBeforeLinks()
+            .modifier(ClosesPoll(message: $closingPoll, conversationId: ref.conversationId))
             // On the chat's dark sheet, like the chat itself.
             .background {
                 PaperView(
@@ -156,6 +162,7 @@ struct ThreadView: View {
             onReact: { emoji in Task { await model.react(to: message, in: ref.conversationId, emoji: emoji) } },
             onMoreReactions: { reactingTo = message },
             onEdit: { editing = message },
+            onClosePoll: { closingPoll = message },
             onDelete: { Task { await model.delete(message, in: ref.conversationId) } },
             onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) }
         )
@@ -178,6 +185,47 @@ struct ThreadView: View {
     private func sendVoiceNote(_ note: VoiceNote) {
         let attachment = MediaPreparation.voiceNote(note)
         Task { await model.sendMedia([attachment], caption: "", to: ref.conversationId, replyTo: ref.rootId, inThread: true) }
+    }
+}
+
+/// What a message answers, quoted over it. Of a reply that shows in the chat
+/// too, it says so, and a tap opens the thread.
+struct Quote: View {
+    @Environment(AppModel.self) private var model
+    let message: MessageView
+    /// Nil in the thread itself.
+    let openThread: (() -> Void)?
+
+    var body: some View {
+        if message.alsoInChat, let openThread {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Replied in a thread", systemImage: "arrow.turn.down.right")
+                    .font(.caption.weight(.semibold))
+                    .opacity(0.8)
+                quoted
+            }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: openThread)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Opens the thread")
+            .accessibilityAction { openThread() }
+        } else {
+            quoted
+        }
+    }
+
+    @ViewBuilder
+    private var quoted: some View {
+        if let reply = message.replyTo {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(model.name(reply.sender)).font(.caption.bold())
+                Text(reply.text).font(.caption).lineLimit(2)
+            }
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 }
 

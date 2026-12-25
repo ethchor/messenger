@@ -48,6 +48,8 @@ class PushSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
                 fetch(client)
             }
         }
+        // Whoever called hears that it was declined, before Android stops us.
+        runCatching { client.sendQueued() }
         Result.success()
     }
 

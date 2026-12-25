@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.qwantarc.messenger.calls.Calls
+import com.qwantarc.messenger.calls.SentSound
 import com.qwantarc.messenger.core.AccountInfo
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
@@ -53,11 +54,15 @@ import com.qwantarc.messenger.ui.EmojiCatalog
 import com.qwantarc.messenger.ui.GroupLook
 import com.qwantarc.messenger.ui.Ink
 import com.qwantarc.messenger.ui.Mentionable
+import com.qwantarc.messenger.ui.NewPoll
+import com.qwantarc.messenger.ui.PollActions
 import com.qwantarc.messenger.ui.ReportTarget
 import com.qwantarc.messenger.ui.nameOf
 import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -175,7 +180,10 @@ val Throwable.userMessage: String
  */
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("messenger", Context.MODE_PRIVATE)
-    private val _state = MutableStateFlow(UiState(serverUrl = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER_URL))
+    private val _state = MutableStateFlow(
+        // Whether there are call buttons is known before the server says so again.
+        UiState(serverUrl = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER_URL, callsOffered = prefs.getBoolean(KEY_CALLS, false)),
+    )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     /** App lock and screen privacy; kept here so they outlive screen rotation. */
@@ -199,8 +207,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    /** Long-polls run here, so they never hold a thread other calls need. */
-    private val pollDispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    /**
+     * Long-polls run here, so they never hold a thread other calls need. More
+     * than one, as one from before the phone changed networks can hang on.
+     */
+    private val pollDispatcher = Executors.newCachedThreadPool().asCoroutineDispatcher()
+
+    private val readingChats = Rereading(viewModelScope) { readConversations() }
+    private val readingThread = Rereading(viewModelScope) { readThread() }
+    private val readingMessages = mutableMapOf<String, Rereading>()
 
     /** Files picked for the next message, by chat, or by "chat/thread" for a thread. */
     private val trays = mutableMapOf<String, AttachmentTray>()
@@ -252,6 +267,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         // What went wrong with a call, once its own screen is gone.
         viewModelScope.launch { Calls.problems.collect { showToast(it) } }
+        // Messages that were on their way have arrived.
+        viewModelScope.launch {
+            Sending.sent.collect {
+                if (_state.value.phase != Phase.Ready) return@collect
+                _state.value.openConversationId?.let { readMessages(it) }
+                if (_state.value.openThread != null) readingThread()
+                refreshConversations()
+            }
+        }
+        viewModelScope.launch { Network.changes.collect(::networkChanged) }
+        // A call's page has the name at once.
+        Calls.nameOfChat = { id -> _state.value.conversations.firstOrNull { it.id == id }?.let { it to _state.value.profiles } }
         // Unlocking shows the open chat again, which reads it.
         viewModelScope.launch {
             lock.state.map { it.locked }.distinctUntilChanged().collect { locked ->
@@ -264,6 +291,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // The client stays open: the location sharing service may still use it.
         syncJob?.cancel()
         Calls.setAppSyncing(false)
+        Calls.nameOfChat = null
         pollDispatcher.close()
         trays.values.forEach { it.clear() }
     }
@@ -333,6 +361,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (serverAsked) return
         runCatching { core { it.serverInfo() } }.onSuccess { info ->
             serverAsked = true
+            prefs.edit().putBoolean(KEY_CALLS, info.calls).apply()
             _state.update { it.copy(callsOffered = info.calls, terms = info.terms, reportsTo = info.reportsTo) }
         }
     }
@@ -602,28 +631,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = client ?: return
         Calls.setAppSyncing(true)
         syncJob = viewModelScope.launch {
-            var backoffMs = 1_000L
+            var failures = 0
             Calls.prepare(getApplication<Application>())
             while (isActive) {
+                // After trouble one that doesn't wait: it says we're back.
+                val wait = if (failures == 0 && _state.value.online) 25_000u else 0u
                 try {
-                    val report = withContext(pollDispatcher) { c.sync(25_000u) }
+                    val report = syncOnce(c, wait)
                     _state.update { it.copy(online = true) }
-                    backoffMs = 1_000L
+                    failures = 0
                     apply(report)
                     askServer()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (e is MessengerException.Network) {
-                        _state.update { it.copy(online = false) }
-                    } else {
+                    if (e !is MessengerException.Network) {
                         _state.update { it.copy(error = e.userMessage) }
+                    } else if (failures > 0) {
+                        // The first may only be a connection that went stale
+                        // while the phone slept.
+                        _state.update { it.copy(online = false) }
                     }
-                    delay(backoffMs)
-                    backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                    delay(if (failures == 0) 300L else (500L shl failures.coerceAtMost(6)).coerceAtMost(30_000L))
+                    failures++
                 }
             }
         }
+    }
+
+    /**
+     * One round. What it brought, such as a call, no other says again: so it's
+     * shown even if another round took over meanwhile.
+     */
+    private suspend fun syncOnce(c: MessengerClient, waitMs: UInt): SyncReport {
+        val round = viewModelScope.async(pollDispatcher) { runCatching { c.sync(waitMs) } }
+        try {
+            return round.await().getOrThrow()
+        } catch (e: CancellationException) {
+            viewModelScope.launch { round.await().onSuccess { if (_state.value.phase == Phase.Ready) apply(it) } }
+            throw e
+        }
+    }
+
+    /**
+     * The connection went, came back or is another one. What's still open over
+     * the last one would only time out.
+     */
+    private fun networkChanged(online: Boolean) {
+        if (_state.value.phase != Phase.Ready) return
+        if (!online) {
+            _state.update { it.copy(online = false) }
+            return
+        }
+        syncJob?.cancel()
+        syncJob = null
+        startSync()
     }
 
     private fun stopSync() {
@@ -710,7 +772,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun refreshConversations() {
+    private suspend fun refreshConversations() = readingChats()
+
+    private suspend fun readConversations() {
         runCatching { core { it.conversations() } }.onSuccess { list ->
             _state.update { it.copy(conversations = list) }
             fetchGroupPhotos(list)
@@ -727,19 +791,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun loadMessages(conversationId: String) {
-        try {
-            val list = core { it.messages(conversationId, 500u) }
-            if (_state.value.openConversationId == conversationId) {
-                _state.update { it.copy(messages = list) }
-            }
-            fetchAutomatically(conversationId, list)
-            if (canMarkRead) core { it.markRead(conversationId) }
-        } catch (e: Exception) {
-            _state.update { it.copy(error = e.userMessage) }
-        }
+        readMessages(conversationId)
+        if (canMarkRead) mark { it.markRead(conversationId) }
     }
 
+    private suspend fun readMessages(conversationId: String) = readingMessages.getOrPut(conversationId) {
+        Rereading(viewModelScope) {
+            try {
+                val list = core { it.messages(conversationId, 500u) }
+                if (_state.value.openConversationId == conversationId) {
+                    _state.update { it.copy(messages = list) }
+                }
+                fetchAutomatically(conversationId, list)
+            } catch (e: Exception) {
+                _state.update { it.copy(error = e.userMessage) }
+            }
+        }
+    }()
+
     private suspend fun loadThread() {
+        val conversationId = _state.value.openConversationId ?: return
+        val root = _state.value.openThread ?: return
+        readingThread()
+        if (canMarkRead) mark { it.markThreadRead(conversationId, root) }
+    }
+
+    private suspend fun readThread() {
         val conversationId = _state.value.openConversationId ?: return
         val root = _state.value.openThread ?: return
         try {
@@ -748,10 +825,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(threadMessages = list) }
             }
             fetchAutomatically(conversationId, list)
-            if (canMarkRead) core { it.markThreadRead(conversationId, root) }
         } catch (e: Exception) {
             _state.update { it.copy(error = e.userMessage) }
         }
+    }
+
+    /** That we've read something; the others may get to know. */
+    private suspend fun mark(read: (MessengerClient) -> Unit) {
+        runCatching { core(read) }.onFailure { e -> _state.update { it.copy(error = e.userMessage) } }
+        Sending.now()
     }
 
     /** Messages only count as read (and send read receipts) while someone can see them. */
@@ -765,8 +847,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             markOpenConversationRead()
             noteTimeZone()
             if (_state.value.locationShares.isNotEmpty()) LocationSharingService.start(getApplication<Application>())
-        } else if (uploading || unsentMedia > 0u) {
-            // Android may stop the app before its files are up.
+        } else if (uploading || unsentMedia > 0u || Sending.isBusy) {
+            // Android may stop the app before they're gone.
             MediaUploadWorker.enqueue(getApplication<Application>())
         }
     }
@@ -779,6 +861,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             runCatching { core { it.markRead(id) } }
             if (thread != null) runCatching { core { it.markThreadRead(id, thread) } }
+            Sending.now()
             refreshConversations()
         }
     }
@@ -808,6 +891,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun stopSharingLocation(conversationId: String) = detached {
         core { it.stopSharingLocation(conversationId) }
+        Sending.now()
         refreshLocations()
     }
 
@@ -927,7 +1011,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 Calls.start(conversationId, video, camera)
-                if (video && !camera) Calls.note(NO_CAMERA)
+            } catch (e: MessengerException.Network) {
+                _state.update { it.copy(error = "No connection, so the call didn't go through.") }
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.userMessage) }
             }
@@ -940,6 +1025,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trays.keys.filter { it != id && !it.startsWith("$id/") }.forEach(::dropTray)
         _state.update { it.copy(openConversationId = id, messages = emptyList(), openThread = null, threadMessages = emptyList()) }
         Notifier.cancel(getApplication<Application>(), id)
+        if (_state.value.callsOffered) Calls.warmUp(getApplication<Application>())
         viewModelScope.launch {
             loadMessages(id)
             refreshConversations()
@@ -1001,7 +1087,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- messages ----
 
-    fun send(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = null) = perform(conversationId) {
+    fun send(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = null) = perform(conversationId, isMessage = true) {
         it.sendText(conversationId, text, SendOptions(replyTo = replyTo), preview)
     }
 
@@ -1019,7 +1105,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { core { it.everyoneToAskAbout(conversationId, text) } }.getOrNull()?.toInt()
 
     /** Replies in the thread under [rootId]; the reply shows there, not in the chat. */
-    fun replyInThread(conversationId: String, rootId: String, text: String, preview: NewPreview? = null) = perform(conversationId) {
+    fun replyInThread(conversationId: String, rootId: String, text: String, preview: NewPreview? = null) = perform(conversationId, isMessage = true) {
         it.sendText(conversationId, text, SendOptions(replyTo = rootId, inThread = true), preview)
     }
 
@@ -1034,6 +1120,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(conversationId: String, messageId: String) = perform(conversationId) {
         it.deleteMessage(conversationId, messageId)
     }
+
+    fun sendPoll(conversationId: String, poll: NewPoll, replyTo: String?, inThread: Boolean) = perform(conversationId, isMessage = true) {
+        it.sendPoll(conversationId, poll.question, poll.answers, poll.multiple, SendOptions(replyTo = replyTo, inThread = inThread))
+    }
+
+    /** What one can do with the polls in a chat. */
+    internal fun pollActions(conversationId: String) = PollActions(
+        me = _state.value.account?.username.orEmpty(),
+        vote = { message, choices -> perform(conversationId) { it.vote(conversationId, message.id, choices.map(Int::toUInt)) }.join() },
+        close = { message -> perform(conversationId) { it.closePoll(conversationId, message.id) } },
+    )
 
     // ---- files ----
 
@@ -1098,6 +1195,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 core { it.sendMedia(conversationId, caption, files, SendOptions(replyTo = replyTo, inThread = inThread)) }
+                SentSound.play(getApplication<Application>())
                 if (unsentMedia == 0u) unsentMedia = 1u
                 sendPendingMedia()
             } catch (e: Exception) {
@@ -1226,23 +1324,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun perform(conversationId: String, action: (MessengerClient) -> Unit) {
-        viewModelScope.launch {
-            try {
-                core(action)
-            } catch (e: Exception) {
-                _state.update { it.copy(error = e.userMessage) }
-            }
-            loadMessages(conversationId)
-            if (_state.value.openThread != null) loadThread()
-            refreshConversations()
+    /** Does something to a chat and shows it, then sends it. */
+    private fun perform(conversationId: String, isMessage: Boolean = false, action: (MessengerClient) -> Unit): Job = viewModelScope.launch {
+        try {
+            core(action)
+            if (isMessage) SentSound.play(getApplication<Application>())
+        } catch (e: Exception) {
+            _state.update { it.copy(error = e.userMessage) }
         }
+        readMessages(conversationId)
+        if (_state.value.openThread != null) readingThread()
+        Sending.now()
+        refreshConversations()
     }
 
     // ---- conversations (these throw so dialogs can show the error inline) ----
 
     suspend fun startDirectChat(username: String) {
         val id = core { it.startDirectChat(username) }
+        Sending.now()
         refreshConversations()
         openConversation(id)
     }
@@ -1250,12 +1350,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Starts a 1:1 chat again after this device fell behind in it, and opens the new one, which carries on from the old. */
     suspend fun startOver(conversationId: String) {
         val id = core { it.startOver(conversationId) }
+        Sending.now()
         refreshConversations()
         openConversation(id)
     }
 
     suspend fun createGroup(title: String, usernames: List<String>, look: GroupLook) {
         val id = core { it.createGroup(title, usernames, look.colour?.id ?: "", look.face.forCore()) }
+        Sending.now()
         refreshConversations()
         openConversation(id)
     }
@@ -1284,6 +1386,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Sends a copy of a message to up to five chats. */
     suspend fun forward(conversationId: String, messageId: String, to: List<String>) {
         core { it.forwardMessage(conversationId, messageId, to) }
+        SentSound.play(getApplication<Application>())
+        Sending.now()
         refreshConversations()
     }
 
@@ -1291,6 +1395,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun markSafetyChecked(conversationId: String) {
         viewModelScope.launch {
             runCatching { core { it.markSafetyChecked(conversationId) } }
+            Sending.now()
             refreshConversations()
         }
     }
@@ -1312,9 +1417,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Leaves a chat. The others see it once one of them is online; until then it shows as leaving. */
     suspend fun leave(conversationId: String) = detached {
         core { it.leaveConversation(conversationId) }
-        runCatching { core { it.sync(0u) } }
         refreshConversations()
-        loadMessages(conversationId)
+        readMessages(conversationId)
+        syncNow()
     }
 
     // ---- what this device does with each chat ----
@@ -1336,6 +1441,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.userMessage) }
             }
+            Sending.now()
             refreshConversations()
         }
     }
@@ -1365,7 +1471,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.update { it.copy(error = e.userMessage) }
             }
             refreshConversations()
-            if (_state.value.openConversationId == id) loadMessages(id)
+            if (_state.value.openConversationId == id) readMessages(id)
+            Sending.now()
         }
     }
 
@@ -1373,6 +1480,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun closeChat(id: String) {
         viewModelScope.launch {
             runCatching { core { it.closeConversation(id) } }
+            Sending.now()
             refreshConversations()
         }
     }
@@ -1381,7 +1489,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun reportScreenshot(id: String) {
         viewModelScope.launch {
             runCatching { core { it.reportScreenshot(id) } }
-            if (_state.value.openConversationId == id) loadMessages(id)
+            if (_state.value.openConversationId == id) readMessages(id)
+            Sending.now()
         }
     }
 
@@ -1425,9 +1534,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun keywords(): List<String> = runCatching { core { it.keywords() } }.getOrDefault(emptyList())
 
     /** Adds a keyword. Returns what's wrong with it, if anything is. */
-    suspend fun addKeyword(word: String): String? = runCatching { core { it.addKeyword(word) } }.exceptionOrNull()?.userMessage
+    suspend fun addKeyword(word: String): String? =
+        runCatching { core { it.addKeyword(word) } }.also { Sending.now() }.exceptionOrNull()?.userMessage
 
-    suspend fun removeKeyword(word: String): String? = runCatching { core { it.removeKeyword(word) } }.exceptionOrNull()?.userMessage
+    suspend fun removeKeyword(word: String): String? =
+        runCatching { core { it.removeKeyword(word) } }.also { Sending.now() }.exceptionOrNull()?.userMessage
 
     fun setLocked(id: String, locked: Boolean) = chatAction { it.setLocked(id, locked) }
 
@@ -1448,6 +1559,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.report(target.username, reason, note, target.conversationId.takeIf { withMessage }, target.message?.id.takeIf { withMessage })
             if (block) it.setBlocked(target.username, true)
         }
+        Sending.now()
         refreshConversations()
         showToast("Reported to @${_state.value.reportsTo}")
         null
@@ -1518,8 +1630,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val KEY_SERVER = "serverUrl"
+        const val KEY_CALLS = "callsOffered"
         const val TIPS = "tips"
         const val KEY_DISMISSED = "dismissed"
+    }
+}
+
+/**
+ * Reads something one time after the other, so that an older reading never
+ * replaces a newer one. Whoever asks while it's being read waits for the next
+ * reading, with everyone else who does: what was just done is always in it.
+ */
+private class Rereading(private val scope: CoroutineScope, private val read: suspend () -> Unit) {
+    private var running: Job? = null
+    private var next: Job? = null
+
+    suspend operator fun invoke() {
+        val reading = next ?: scope.launch(start = CoroutineStart.LAZY) {
+            running?.join()
+            running = next
+            next = null
+            read()
+        }.also { next = it }
+        reading.join()
     }
 }
 

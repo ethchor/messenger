@@ -351,7 +351,7 @@ impl Client {
     pub fn send_later_now(&self, message_id: &str) -> Result<()> {
         let id = parse_id(message_id)?;
         self.with_tx(|ctx| go(ctx, one(ctx.conn, &id)?).map(|_| ()))?;
-        self.flush_quietly();
+        self.send_unless_left();
         Ok(())
     }
 

@@ -4,21 +4,30 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.PowerManager
 import android.util.Log
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.qwantarc.messenger.AppVisibility
 import com.qwantarc.messenger.MessengerCore
+import com.qwantarc.messenger.NO_CAMERA
+import com.qwantarc.messenger.Network
 import com.qwantarc.messenger.core.CallEndReason
 import com.qwantarc.messenger.core.CallPerson
 import com.qwantarc.messenger.core.CallState
 import com.qwantarc.messenger.core.CallView
 import com.qwantarc.messenger.core.ChatCheck
+import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.MessengerException
+import com.qwantarc.messenger.core.PersonProfile
 import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.ui.nameOf
+import io.livekit.android.LiveKit
 import io.livekit.android.renderer.TextureViewRenderer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +35,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -43,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** The call on this phone, as the screens show it. */
 data class OngoingCall(
@@ -117,7 +128,29 @@ object Calls {
     private var syncJob: Job? = null
     private var goodbyeJob: Job? = null
     private var visibilityJob: Job? = null
+    private var openingJob: Job? = null
     private var nearEar: PowerManager.WakeLock? = null
+
+    /** A chat and everyone we know of, from what the app shows already. */
+    var nameOfChat: ((conversationId: String) -> Pair<ConversationSummary, Map<String, PersonProfile>>?)? = null
+
+    /** A call is being started: another tap does nothing. */
+    private var starting = false
+
+    /** Our camera goes on with the call being started. */
+    private var startsWithCamera = false
+
+    /** The call that has the service it needs to go on in the background. */
+    private var served: String? = null
+
+    /** The call that has rung long enough at the others', or was answered. */
+    private var rangOut: String? = null
+    private var ringingOut: Job? = null
+
+    /** Something is right at the screen, such as an ear. Only known during a call. */
+    private var atEar = false
+    private var watchingEar = false
+    private var warm = false
 
     /** Another app took our camera while the call floated over it. We get it back in the app. */
     private var cameraTaken = false
@@ -147,6 +180,15 @@ object Calls {
                     showRinging()
                     if (!inSight) delay(700)
                     followCamera()
+                }
+            }
+            // A sync over a connection that's gone hangs on, and meanwhile
+            // nothing is heard of the call.
+            scope.launch {
+                Network.changes.collect { online ->
+                    if (!online || syncJob?.isActive != true) return@collect
+                    syncJob?.cancel()
+                    syncJob = scope.launch { syncWithoutTheApp() }
                 }
             }
         }
@@ -209,22 +251,49 @@ object Calls {
     /**
      * Calls the other person in a chat, or everyone in a group; if a call is
      * going on there, joins it. A video call without our [camera] is still
-     * one. Throws what to tell the person if it can't.
+     * one. The page is up, and the calling sound to hear, before the call has
+     * gone anywhere: that takes a second or more. Throws what to tell the
+     * person if it can't.
      */
     suspend fun start(conversationId: String, video: Boolean, camera: Boolean) {
-        prepared?.join()
-        hungUp = null
-        core { it.startCall(conversationId, video) }
-        refresh()
-        if (video && camera) setCamera(true)
+        if (starting) return
+        starting = true
+        // To the end, even if whoever asked goes away.
+        scope.async {
+            try {
+                prepared?.join()
+                hungUp = null
+                startsWithCamera = video && camera
+                val id = core { it.beginCall(conversationId, video) }
+                refresh()
+                starting = false
+                if (video && !camera) note(NO_CAMERA)
+                core { it.placeCall(id) }
+            } finally {
+                starting = false
+                startsWithCamera = false
+                refresh()
+            }
+        }.await()
     }
 
     /** Answers, or joins a group's call that's ringing; with [camera], ours goes on. */
     fun answer(callId: String, camera: Boolean) {
         hungUp = null
+        ringer?.stop()
         scope.launch {
             act { it.answerCall(callId) }
             if (camera) setCamera(true)
+        }
+    }
+
+    /** With a chat open, a call may be next: what takes a while the first time is done by then. */
+    fun warmUp(context: Context) {
+        if (warm) return
+        warm = true
+        scope.launch(Dispatchers.Default) {
+            runCatching { LiveKit.init(context.applicationContext) }.onFailure { Log.w(TAG, "couldn't warm up", it) }
+            Tones.calling
         }
     }
 
@@ -238,6 +307,8 @@ object Calls {
         ringer?.stop()
         scope.launch { act { it.endCall(call.id) } }
     }
+
+    private fun isUnderWay(call: CallView?) = call != null && call.state in HERE && call.state != CallState.RINGING
 
     /** Stops the ringing, not the call: it can still be answered in the app. False if nothing rang. */
     fun silence(): Boolean {
@@ -303,6 +374,15 @@ object Calls {
             Log.w(TAG, "a call action failed", e)
         }
         refresh()
+        sendAndFetch()
+    }
+
+    /** Tells the others what was just done here, which the screen shows already, and hears what they did. */
+    private fun sendAndFetch() {
+        scope.launch {
+            runCatching { core { it.catchUp() } }.onFailure { Log.i(TAG, "not sent yet: ${it.message}") }
+            refresh()
+        }
     }
 
     private suspend fun <T> core(work: (MessengerClient) -> T): T =
@@ -316,6 +396,7 @@ object Calls {
     /** The camera as asked for, as long as the call can be seen, and all that hangs on it. */
     private fun followCamera() {
         val now = _ongoing.value ?: return
+        if (session == null && sendsCamera(now)) openSession()
         session?.setCamera(sendsCamera(now))
         followVideo()
         tellTheOthers()
@@ -325,6 +406,68 @@ object Calls {
     private fun followVideo() {
         session?.setOutLoud(_ongoing.value?.hasVideo == true)
         watchEar()
+        followSound()
+    }
+
+    // ---- what there is to hear, besides people ----
+
+    /**
+     * It rings at the others', as far as we know: until someone answers, and
+     * in a group until the first one joins.
+     */
+    private fun ringsAtTheirs(now: OngoingCall): Boolean {
+        val call = now.call
+        if (rangOut == call.id) return false
+        return call.state == CallState.CALLING || (call.state == CallState.ACTIVE && call.isGroup && call.outgoing && now.people.isEmpty())
+    }
+
+    /** Whoever isn't holding the phone to their ear wouldn't hear it there. */
+    private fun isOutLoud(now: OngoingCall) = now.speaker || now.hasVideo || !atEar
+
+    /** The calling sound, and where it comes from. */
+    private fun followSound() {
+        val now = _ongoing.value ?: return
+        if (!isUnderWay(now.call)) return
+        val ringer = ringer ?: return
+        listenForEar(true)
+        if (ringsAtTheirs(now)) {
+            ringer.ringOut(isOutLoud(now))
+            if (ringingOut == null) {
+                ringingOut = scope.launch {
+                    delay(RINGS_FOR_MS)
+                    rangOut = now.call.id
+                    followSound()
+                }
+            }
+        } else {
+            if (now.call.state != CallState.CALLING) rangOut = now.call.id
+            ringer.stop()
+            ringingOut?.cancel()
+            ringingOut = null
+        }
+    }
+
+    private val ear = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val near = event.values[0] < minOf(event.sensor.maximumRange, 5f)
+            if (near == atEar) return
+            atEar = near
+            followSound()
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    private fun listenForEar(on: Boolean) {
+        if (on == watchingEar) return
+        val sensors = app.getSystemService(SensorManager::class.java) ?: return
+        watchingEar = on
+        if (on) {
+            sensors.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let { sensors.registerListener(ear, it, SensorManager.SENSOR_DELAY_NORMAL) }
+        } else {
+            sensors.unregisterListener(ear)
+            atEar = false
+        }
     }
 
     /** Keeps the others told whether we're muted and our camera is on. */
@@ -344,6 +487,8 @@ object Calls {
                 }
             }
             refresh()
+            // Before it's answered, there's nobody to tell.
+            if (_ongoing.value?.call?.state != CallState.CALLING) sendAndFetch()
         }
     }
 
@@ -371,15 +516,26 @@ object Calls {
             return@withLock
         }
         goodbyeJob?.cancel()
-        val known = shown?.takeIf { it.call.id == call.id } ?: core { named(it, call) }
+        val known = shown?.takeIf { it.call.id == call.id } ?: begun(call, shown)
         _ongoing.update { (it?.takeIf { now -> now.call.id == call.id } ?: known).with(call) }
         follow(call)
     }
 
-    /** A call that's new here, with what to call who's in it. */
-    private fun named(client: MessengerClient, call: CallView): OngoingCall {
-        val chat = client.conversations().firstOrNull { it.id == call.conversationId }
-        val people = client.profiles().associateBy { it.username }
+    /** A call that's new here. [before] is the one that was shown. */
+    private suspend fun begun(call: CallView, before: OngoingCall?): OngoingCall {
+        val new = nameOfChat?.invoke(call.conversationId)?.let { (chat, people) -> named(call, chat, people) } ?: core { named(it, call) }
+        if (session != null) stop()
+        if (call.state == CallState.RINGING) return new
+        // Theirs crossed ours: the same page, only another call.
+        val ours = before?.takeIf { it.call.state in HERE && it.call.conversationId == call.conversationId }
+        return new.copy(muted = ours?.muted ?: false, camera = ours?.camera ?: startsWithCamera, minimized = ours?.minimized ?: false)
+    }
+
+    /** With what to call who's in it. */
+    private fun named(client: MessengerClient, call: CallView): OngoingCall =
+        named(call, client.conversations().firstOrNull { it.id == call.conversationId }, client.profiles().associateBy { it.username })
+
+    private fun named(call: CallView, chat: ConversationSummary?, people: Map<String, PersonProfile>): OngoingCall {
         return OngoingCall(
             call,
             name = chat?.let(people::nameOf) ?: people.nameOf(call.startedBy),
@@ -400,27 +556,52 @@ object Calls {
 
     private fun follow(call: CallView) {
         val ringer = ringer ?: Ringer(app).also { ringer = it }
-        when (call.state) {
-            CallState.RINGING -> if (ringsAloud(call)) ringer.ring()
-            CallState.CALLING -> ringer.ringOut()
-            else -> ringer.stop()
-        }
         if (call.state == CallState.RINGING) {
+            if (ringsAloud(call)) ringer.ring()
             showRinging()
+            warmUp(app)
         } else {
-            // Not before it's answered: connecting shows the media server
-            // our address.
             CallNotifications.cancelRinging(app)
-            if (session == null) CallService.start(app)
-            val session = session ?: CallMediaSession(app, _scene, SessionEvents(call.id)).also {
-                session = it
-                _ongoing.update { ongoing -> ongoing?.copy(canFlip = it.canFlip) }
-            }
-            call.media?.let(session::update)
-            if (call.state == CallState.ACTIVE) session.startSending()
+            if (served != call.id) CallService.start(app)
+            served = call.id
+            if (session != null) feed(call) else if (call.media != null || _ongoing.value?.camera == true) openSoon()
         }
         followVideo()
         if (syncJob?.isActive != true) syncJob = scope.launch { syncWithoutTheApp() }
+    }
+
+    /**
+     * Not before it's answered: connecting shows the media server our address.
+     * And after the page shows, as it takes a moment on the same thread.
+     */
+    private fun openSoon() {
+        if (openingJob?.isActive == true) return
+        openingJob = scope.launch {
+            aMomentLater()
+            openSession()
+            if (_ongoing.value?.camera == true) followCamera() else followVideo()
+        }
+    }
+
+    private fun openSession() {
+        val now = _ongoing.value ?: return
+        if (session != null || !isUnderWay(now.call)) return
+        session = CallMediaSession(app, _scene, SessionEvents(now.call.id)).also {
+            it.setMuted(now.muted)
+            _ongoing.update { ongoing -> ongoing?.copy(canFlip = it.canFlip) }
+        }
+        feed(now.call)
+    }
+
+    private fun feed(call: CallView) {
+        val session = session ?: return
+        call.media?.let(session::update)
+        if (call.state == CallState.ACTIVE) session.startSending()
+    }
+
+    /** Once what was just changed is on the screen. */
+    private suspend fun aMomentLater() {
+        withTimeoutOrNull(150) { repeat(2) { awaitFrame() } }
     }
 
     /** On screen, the app shows the call itself. Off screen, a notification does, and that lights up a locked phone. */
@@ -448,9 +629,15 @@ object Calls {
 
     /** How it ended, for a moment; then it's gone. */
     private fun sayGoodbye(shown: OngoingCall, call: CallView) {
-        stop()
+        // One that only rang here ends quietly, and so does one of ours that
+        // gave way to theirs.
+        val isHeard = shown.call.state != CallState.RINGING && call.endReason != CallEndReason.REPLACED
+        val outLoud = isOutLoud(shown)
         _ongoing.update { it?.copy(call = call, camera = false, asksForCamera = false, minimized = false) }
-        val quiet = call.state != CallState.ENDED || call.endReason == CallEndReason.REPLACED
+        stop()
+        if (isHeard) ringer?.sayGoodbye(outLoud)
+        // What went wrong is said in the app, which the page covers.
+        val quiet = call.state != CallState.ENDED || call.endReason == CallEndReason.REPLACED || call.endReason == CallEndReason.FAILED
         if (call.state == CallState.OPEN && hungUp != call.id && shown.call.state != CallState.RINGING) {
             _problems.tryEmit(
                 if (shown.call.state == CallState.JOINING) "Couldn't get into the call. Try again" else "You dropped out of the call. You can join again from the chat",
@@ -464,10 +651,22 @@ object Calls {
     }
 
     private fun stop() {
-        session?.close()
+        openingJob?.cancel()
+        session?.let { closing ->
+            closing.hush()
+            // It takes a moment, and the page says first that it's over.
+            scope.launch {
+                aMomentLater()
+                closing.close()
+            }
+        }
         session = null
         cameraTaken = false
+        served = null
+        ringingOut?.cancel()
+        ringingOut = null
         ringer?.stop()
+        if (::app.isInitialized) listenForEar(false)
         syncJob?.cancel()
         syncJob = null
         watchEar()
@@ -493,7 +692,7 @@ object Calls {
     @SuppressLint("WakelockTimeout") // let go when the call ends
     private fun watchEar() {
         val call = _ongoing.value
-        val wanted = session != null && call != null && !call.speaker && !call.hasVideo
+        val wanted = call != null && isUnderWay(call.call) && !call.speaker && !call.hasVideo
         if (wanted && nearEar == null) {
             val power = app.getSystemService(PowerManager::class.java)
             if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
@@ -543,6 +742,9 @@ object Calls {
         private fun change(with: (OngoingCall) -> OngoingCall) =
             _ongoing.update { if (it?.call?.id == callId) with(it) else it }
     }
+
+    /** As long as it rings at the others' (docs/CALLS.md). */
+    private const val RINGS_FOR_MS = 45_000L
 
     /** The call is at this phone. */
     private val HERE = setOf(CallState.CALLING, CallState.RINGING, CallState.JOINING, CallState.ACTIVE)

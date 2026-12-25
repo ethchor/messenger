@@ -688,6 +688,14 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func askAboutAllSites() throws 
     
     /**
+     * Calls the other person in a 1:1 chat, or starts a call in a group;
+     * if one is going there, answers or joins it. Returns the call's id.
+     * It's the first half: the call shows as `calling` at once, and nobody
+     * hears of it until `place_call`.
+     */
+    func beginCall(conversationId: String, video: Bool) throws  -> String
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -727,6 +735,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Drops a waiting message, on all our devices.
      */
     func cancelLater(messageId: String) throws 
+    
+    /**
+     * Sends what's queued and fetches what's new, without waiting for more.
+     */
+    func catchUp() 
     
     /**
      * Changes what a waiting message says, or when it goes; nil leaves it.
@@ -907,6 +920,13 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func leaveConversation(conversationId: String) throws 
     
     /**
+     * With `on`, what people do returns as soon as it's kept here, for the
+     * app to show at once. The app then calls `send_queued`, or `catch_up`
+     * after something was done to a call.
+     */
+    func leaveSending(on: Bool) 
+    
+    /**
      * Lets go of the messages whose time has come. Opening the app does that,
      * and every sync; call it when one on the screen goes. Returns the chats
      * to load again.
@@ -965,6 +985,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func muteConversation(conversationId: String, untilMs: Int64?) throws 
     
     /**
+     * The device is on another network now, or back on one: connections
+     * from before aren't used any more. Doesn't wait for anything.
+     */
+    func networkChanged() 
+    
+    /**
      * Replaces the recovery key; the old one stops working. Show the new
      * one, then call `confirm_recovery_key_saved`.
      */
@@ -996,6 +1022,14 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * What's pinned in a chat, the last one first.
      */
     func pinnedMessages(conversationId: String) throws  -> [PinnedMessage]
+    
+    /**
+     * The second half, which takes a few trips to the server: rings them.
+     * Returns the id of the call we're on, another one if theirs came in
+     * first. If it can't be put through, the call is over and this says why.
+     * After an answer or a join it sends that.
+     */
+    func placeCall(callId: String) throws  -> String
     
     /**
      * The picture of a message's preview: a small JPEG from whoever sent it.
@@ -1175,6 +1209,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * Sends a poll with 2 to 10 answers. Returns its message's id.
      */
     func sendPoll(conversationId: String, question: String, answers: [String], multiple: Bool, options: SendOptions) throws  -> String
+    
+    /**
+     * Sends what's queued, and returns whether there was anything. Offline
+     * it fails, and what didn't go waits for the next time, or the next sync.
+     */
+    func sendQueued() throws  -> Bool
     
     /**
      * Sends a message, maybe with a preview of a link in it. Returns its id.
@@ -1360,12 +1400,6 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * The latest position of everyone sharing their location with us.
      */
     func sharedLocations() throws  -> [SharedLocation]
-    
-    /**
-     * Calls the other person in a 1:1 chat, or starts a call in a group;
-     * if one is going there, answers or joins it. Returns the call's id.
-     */
-    func startCall(conversationId: String, video: Bool) throws  -> String
     
     func startDirectChat(username: String) throws  -> String
     
@@ -1618,6 +1652,23 @@ open func askAboutAllSites()throws   {try rustCallWithError(FfiConverterTypeMess
 }
     
     /**
+     * Calls the other person in a 1:1 chat, or starts a call in a group;
+     * if one is going there, answers or joins it. Returns the call's id.
+     * It's the first half: the call shows as `calling` at once, and nobody
+     * hears of it until `place_call`.
+     */
+open func beginCall(conversationId: String, video: Bool)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_begin_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterBool.lower(video),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -1714,6 +1765,17 @@ open func cancelLater(messageId: String)throws   {try rustCallWithError(FfiConve
     uniffi_messenger_ffi_fn_method_messengerclient_cancel_later(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(messageId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Sends what's queued and fetches what's new, without waiting for more.
+     */
+open func catchUp()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_catch_up(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
 }
@@ -2167,6 +2229,20 @@ open func leaveConversation(conversationId: String)throws   {try rustCallWithErr
 }
     
     /**
+     * With `on`, what people do returns as soon as it's kept here, for the
+     * app to show at once. The app then calls `send_queued`, or `catch_up`
+     * after something was done to a call.
+     */
+open func leaveSending(on: Bool)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_leave_sending(
+            self.uniffiCloneHandle(),
+        FfiConverterBool.lower(on),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Lets go of the messages whose time has come. Opening the app does that,
      * and every sync; call it when one on the screen goes. Returns the chats
      * to load again.
@@ -2319,6 +2395,18 @@ open func muteConversation(conversationId: String, untilMs: Int64?)throws   {try
 }
     
     /**
+     * The device is on another network now, or back on one: connections
+     * from before aren't used any more. Doesn't wait for anything.
+     */
+open func networkChanged()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_network_changed(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Replaces the recovery key; the old one stops working. Show the new
      * one, then call `confirm_recovery_key_saved`.
      */
@@ -2391,6 +2479,22 @@ open func pinnedMessages(conversationId: String)throws  -> [PinnedMessage]  {
     uniffi_messenger_ffi_fn_method_messengerclient_pinned_messages(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The second half, which takes a few trips to the server: rings them.
+     * Returns the id of the call we're on, another one if theirs came in
+     * first. If it can't be put through, the call is over and this says why.
+     * After an answer or a join it sends that.
+     */
+open func placeCall(callId: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_place_call(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
     )
 })
 }
@@ -2824,6 +2928,19 @@ open func sendPoll(conversationId: String, question: String, answers: [String], 
         FfiConverterSequenceString.lower(answers),
         FfiConverterBool.lower(multiple),
         FfiConverterTypeSendOptions_lower(options),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Sends what's queued, and returns whether there was anything. Offline
+     * it fails, and what didn't go waits for the next time, or the next sync.
+     */
+open func sendQueued()throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_send_queued(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -3280,21 +3397,6 @@ open func sharedLocations()throws  -> [SharedLocation]  {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_shared_locations(
             self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * Calls the other person in a 1:1 chat, or starts a call in a group;
-     * if one is going there, answers or joins it. Returns the call's id.
-     */
-open func startCall(conversationId: String, video: Bool)throws  -> String  {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
-        uniffiCallStatus in
-    uniffi_messenger_ffi_fn_method_messengerclient_start_call(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(conversationId),
-        FfiConverterBool.lower(video),uniffiCallStatus
     )
 })
 }
@@ -12552,6 +12654,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites() != 24370) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_begin_call() != 61712) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_begin_link() != 11320) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12574,6 +12679,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_cancel_later() != 36779) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_catch_up() != 35111) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_change_later() != 63377) {
@@ -12681,6 +12789,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() != 15632) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_sending() != 4786) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go() != 41877) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12717,6 +12828,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_mute_conversation() != 43040) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_network_changed() != 59836) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_new_recovery_key() != 25346) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -12733,6 +12847,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages() != 37880) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_place_call() != 22860) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture() != 35285) {
@@ -12826,6 +12943,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_poll() != 43847) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_queued() != 63104) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_text() != 42781) {
@@ -12925,9 +13045,6 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations() != 25299) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_start_call() != 64731) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat() != 5035) {

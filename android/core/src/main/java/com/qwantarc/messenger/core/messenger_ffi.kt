@@ -727,6 +727,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_begin_call(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_begin_link(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_blocked_users(
@@ -742,6 +744,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_can_call(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_cancel_later(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_catch_up(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_change_later(
     ): Int
@@ -813,6 +817,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_leave_sending(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_link_previews(
@@ -837,6 +843,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_mute_conversation(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_network_changed(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_new_recovery_key(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_note_time_zone(
@@ -848,6 +856,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_pin_message(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_place_call(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture(
     ): Int
@@ -910,6 +920,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_pending(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_poll(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_queued(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_text(
     ): Int
@@ -976,8 +988,6 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_shared(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations(
-    ): Int
-    external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_call(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat(
     ): Int
@@ -1053,6 +1063,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_ask_about_all_sites(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_call(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`video`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_link(`ptr`: Long,`deviceName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_blocked_users(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1068,6 +1080,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_can_call(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     external fun uniffi_messenger_ffi_fn_method_messengerclient_cancel_later(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_catch_up(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_change_later(`ptr`: Long,`messageId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`atMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1139,6 +1153,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_leave_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_leave_sending(`ptr`: Long,`on`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_let_messages_go(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_link_previews(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1163,6 +1179,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_mute_conversation(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`untilMs`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_network_changed(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_new_recovery_key(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_note_time_zone(`ptr`: Long,`zone`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1174,6 +1192,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_pin_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_pinned_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_place_call(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_preview_picture(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1237,6 +1257,8 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_poll(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`question`: RustBuffer.ByValue,`answers`: RustBuffer.ByValue,`multiple`: Byte,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_send_queued(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_text(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,`preview`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_server_info(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1302,8 +1324,6 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_shared(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`kind`: RustBuffer.ByValue,`before`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_shared_locations(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    external fun uniffi_messenger_ffi_fn_method_messengerclient_start_call(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`video`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_start_direct_chat(`ptr`: Long,`username`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1572,6 +1592,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites() and 0xFFFF) != 24370) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_begin_call() and 0xFFFF) != 61712) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_begin_link() and 0xFFFF) != 11320) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1594,6 +1617,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_cancel_later() and 0xFFFF) != 36779) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_catch_up() and 0xFFFF) != 35111) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_change_later() and 0xFFFF) != 63377) {
@@ -1701,6 +1727,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() and 0xFFFF) != 15632) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_sending() and 0xFFFF) != 4786) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go() and 0xFFFF) != 41877) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1737,6 +1766,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_mute_conversation() and 0xFFFF) != 43040) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_network_changed() and 0xFFFF) != 59836) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_new_recovery_key() and 0xFFFF) != 25346) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1753,6 +1785,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages() and 0xFFFF) != 37880) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_place_call() and 0xFFFF) != 22860) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture() and 0xFFFF) != 35285) {
@@ -1846,6 +1881,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_poll() and 0xFFFF) != 43847) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_queued() and 0xFFFF) != 63104) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_text() and 0xFFFF) != 42781) {
@@ -1945,9 +1983,6 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_shared_locations() and 0xFFFF) != 25299) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_start_call() and 0xFFFF) != 64731) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_start_direct_chat() and 0xFFFF) != 5035) {
@@ -2534,6 +2569,14 @@ public interface MessengerClientInterface {
     fun `askAboutAllSites`()
     
     /**
+     * Calls the other person in a 1:1 chat, or starts a call in a group;
+     * if one is going there, answers or joins it. Returns the call's id.
+     * It's the first half: the call shows as `calling` at once, and nobody
+     * hears of it until `place_call`.
+     */
+    fun `beginCall`(`conversationId`: kotlin.String, `video`: kotlin.Boolean): kotlin.String
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -2573,6 +2616,11 @@ public interface MessengerClientInterface {
      * Drops a waiting message, on all our devices.
      */
     fun `cancelLater`(`messageId`: kotlin.String)
+    
+    /**
+     * Sends what's queued and fetches what's new, without waiting for more.
+     */
+    fun `catchUp`()
     
     /**
      * Changes what a waiting message says, or when it goes; nil leaves it.
@@ -2753,6 +2801,13 @@ public interface MessengerClientInterface {
     fun `leaveConversation`(`conversationId`: kotlin.String)
     
     /**
+     * With `on`, what people do returns as soon as it's kept here, for the
+     * app to show at once. The app then calls `send_queued`, or `catch_up`
+     * after something was done to a call.
+     */
+    fun `leaveSending`(`on`: kotlin.Boolean)
+    
+    /**
      * Lets go of the messages whose time has come. Opening the app does that,
      * and every sync; call it when one on the screen goes. Returns the chats
      * to load again.
@@ -2811,6 +2866,12 @@ public interface MessengerClientInterface {
     fun `muteConversation`(`conversationId`: kotlin.String, `untilMs`: kotlin.Long?)
     
     /**
+     * The device is on another network now, or back on one: connections
+     * from before aren't used any more. Doesn't wait for anything.
+     */
+    fun `networkChanged`()
+    
+    /**
      * Replaces the recovery key; the old one stops working. Show the new
      * one, then call `confirm_recovery_key_saved`.
      */
@@ -2842,6 +2903,14 @@ public interface MessengerClientInterface {
      * What's pinned in a chat, the last one first.
      */
     fun `pinnedMessages`(`conversationId`: kotlin.String): List<PinnedMessage>
+    
+    /**
+     * The second half, which takes a few trips to the server: rings them.
+     * Returns the id of the call we're on, another one if theirs came in
+     * first. If it can't be put through, the call is over and this says why.
+     * After an answer or a join it sends that.
+     */
+    fun `placeCall`(`callId`: kotlin.String): kotlin.String
     
     /**
      * The picture of a message's preview: a small JPEG from whoever sent it.
@@ -3021,6 +3090,12 @@ public interface MessengerClientInterface {
      * Sends a poll with 2 to 10 answers. Returns its message's id.
      */
     fun `sendPoll`(`conversationId`: kotlin.String, `question`: kotlin.String, `answers`: List<kotlin.String>, `multiple`: kotlin.Boolean, `options`: SendOptions): kotlin.String
+    
+    /**
+     * Sends what's queued, and returns whether there was anything. Offline
+     * it fails, and what didn't go waits for the next time, or the next sync.
+     */
+    fun `sendQueued`(): kotlin.Boolean
     
     /**
      * Sends a message, maybe with a preview of a link in it. Returns its id.
@@ -3206,12 +3281,6 @@ public interface MessengerClientInterface {
      * The latest position of everyone sharing their location with us.
      */
     fun `sharedLocations`(): List<SharedLocation>
-    
-    /**
-     * Calls the other person in a 1:1 chat, or starts a call in a group;
-     * if one is going there, answers or joins it. Returns the call's id.
-     */
-    fun `startCall`(`conversationId`: kotlin.String, `video`: kotlin.Boolean): kotlin.String
     
     fun `startDirectChat`(`username`: kotlin.String): kotlin.String
     
@@ -3550,6 +3619,28 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Calls the other person in a 1:1 chat, or starts a call in a group;
+     * if one is going there, answers or joins it. Returns the call's id.
+     * It's the first half: the call shows as `calling` at once, and nobody
+     * hears of it until `place_call`.
+     */
+    @Throws(MessengerException::class)override fun `beginCall`(`conversationId`: kotlin.String, `video`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_begin_call(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterBoolean.lower(`video`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * On a new device: starts linking it to an account signed in on
      * another device. Returns the text to show as a QR code. Then call
      * `finish_link` every second or two until it returns true.
@@ -3684,6 +3775,21 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterString.lower(`messageId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Sends what's queued and fetches what's new, without waiting for more.
+     */override fun `catchUp`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_catch_up(
+        it,
+        _status)
 }
     }
     
@@ -4314,6 +4420,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * With `on`, what people do returns as soon as it's kept here, for the
+     * app to show at once. The app then calls `send_queued`, or `catch_up`
+     * after something was done to a call.
+     */override fun `leaveSending`(`on`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_leave_sending(
+        it,
+        
+        FfiConverterBoolean.lower(`on`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Lets go of the messages whose time has come. Opening the app does that,
      * and every sync; call it when one on the screen goes. Returns the chats
      * to load again.
@@ -4526,6 +4650,22 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * The device is on another network now, or back on one: connections
+     * from before aren't used any more. Doesn't wait for anything.
+     */override fun `networkChanged`()
+        = 
+    callWithHandle {
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_network_changed(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
      * Replaces the recovery key; the old one stops working. Show the new
      * one, then call `confirm_recovery_key_saved`.
      */
@@ -4625,6 +4765,27 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * The second half, which takes a few trips to the server: rings them.
+     * Returns the id of the call we're on, another one if theirs came in
+     * first. If it can't be put through, the call is over and this says why.
+     * After an answer or a join it sends that.
+     */
+    @Throws(MessengerException::class)override fun `placeCall`(`callId`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_place_call(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
 }
     }
     )
@@ -5213,6 +5374,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterSequenceString.lower(`answers`),
         FfiConverterBoolean.lower(`multiple`),
         FfiConverterTypeSendOptions.lower(`options`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Sends what's queued, and returns whether there was anything. Offline
+     * it fails, and what didn't go waits for the next time, or the next sync.
+     */
+    @Throws(MessengerException::class)override fun `sendQueued`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_send_queued(
+        it,
+        _status)
 }
     }
     )
@@ -5834,26 +6013,6 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_shared_locations(
         it,
         _status)
-}
-    }
-    )
-    }
-    
-
-    
-    /**
-     * Calls the other person in a 1:1 chat, or starts a call in a group;
-     * if one is going there, answers or joins it. Returns the call's id.
-     */
-    @Throws(MessengerException::class)override fun `startCall`(`conversationId`: kotlin.String, `video`: kotlin.Boolean): kotlin.String {
-            return FfiConverterString.lift(
-    callWithHandle {
-    uniffiRustCallWithError(MessengerException) { _status ->
-    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_start_call(
-        it,
-        
-        FfiConverterString.lower(`conversationId`),
-        FfiConverterBoolean.lower(`video`),_status)
 }
     }
     )

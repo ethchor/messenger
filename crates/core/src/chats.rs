@@ -43,7 +43,7 @@ impl Client {
             sync::queue_prefs_sync(ctx, &id)
         })?;
         if synced {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }
@@ -129,7 +129,7 @@ impl Client {
             sync::queue_block_sync(ctx, &username)
         })?;
         if synced {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }

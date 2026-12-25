@@ -339,6 +339,12 @@ internal object Glyphs {
         fill(circle(12f, 12f, 10f) + "M6.9,12.5 8.4,11 10.7,13.3 15.6,8.4 17.1,9.9 10.7,16.3z", evenOdd = true)
     }
 
+    /** chart.bar.xaxis */
+    val Poll = glyph("Poll") {
+        line("M6,16v-4M12,16V4.5M18,16V8.5", width = 3f)
+        line("M3.5,20h17")
+    }
+
     /** person.crop.circle */
     val Profile = glyph("Profile") {
         line(circle(12f, 12f, 9.5f))

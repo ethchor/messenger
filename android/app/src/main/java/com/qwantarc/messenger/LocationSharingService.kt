@@ -195,6 +195,7 @@ class LocationSharingService : Service() {
             runCatching {
                 val client = MessengerCore.openExisting(this@LocationSharingService)
                 client.locationShares().forEach { client.stopSharingLocation(it.conversationId) }
+                client.sendQueued()
             }
         }
         stopSelf()
