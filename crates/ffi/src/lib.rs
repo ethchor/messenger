@@ -536,6 +536,9 @@ pub struct ConversationSummary {
     /// False where only admins may send messages, for everyone else: say so
     /// in place of the text box. They can still answer in threads.
     pub may_post: bool,
+    /// What's written disappears this many seconds after it arrived; 0: it
+    /// stays.
+    pub disappear_after_s: u32,
     /// In vanish mode: messages go once seen and the chat is closed.
     pub vanish_mode: bool,
     /// Groups: the colour picked for it ("rose", "blue", "green",
@@ -811,6 +814,12 @@ pub struct MessageView {
     pub deleted: bool,
     /// An admin deleted it, not whoever wrote it.
     pub deleted_by_admin: bool,
+    /// Nobody deleted it: its time was up, and only its place is left, for
+    /// the thread under it. `sender` may be empty then.
+    pub disappeared: bool,
+    /// When it disappears here. Take it off the screen then, with
+    /// `let_messages_go`. Nil: it stays, or it's ours and not sent yet.
+    pub disappears_at_ms: Option<i64>,
     pub reactions: Vec<ReactionSummary>,
     /// Our own messages: who has read them.
     pub read_by: Vec<String>,
@@ -1088,6 +1097,19 @@ pub fn poll_limits() -> PollLimits {
     }
 }
 
+/// How long messages can stay in a chat before they disappear, to pick from,
+/// in seconds. 0 keeps them.
+#[uniffi::export]
+pub fn message_timers() -> Vec<u32> {
+    core::MESSAGE_TIMERS.to_vec()
+}
+
+/// A timer in words: "1 week".
+#[uniffi::export]
+pub fn timer_words(after_s: u32) -> String {
+    core::timer_words(after_s)
+}
+
 /// How a message is sent, besides what it says.
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct SendOptions {
@@ -1321,6 +1343,9 @@ pub struct RulesView {
     pub quiet: bool,
     /// A call shows in the group, and rings nobody.
     pub quiet_calls: bool,
+    /// What's written disappears this many seconds after it arrived; 0: it
+    /// stays. The only rule a 1:1 chat can have.
+    pub disappear_after_s: u32,
     /// A group without rules: these have to update before it can have any.
     pub must_update: Vec<MustUpdate>,
     /// And these have to be taken out first, and can then be added again: it
@@ -1379,6 +1404,7 @@ impl From<core::RulesView> for RulesView {
             may_delete: r.may_delete,
             quiet: r.quiet,
             quiet_calls: r.quiet_calls,
+            disappear_after_s: r.disappear_after_s,
             must_update: r.must_update.into_iter().map(must_update).collect(),
             must_rejoin: r.must_rejoin,
             needs_another_admin: r.needs_another_admin,
@@ -1532,6 +1558,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             marked_unread: c.marked_unread,
             blocked: c.blocked,
             may_post: c.may_post,
+            disappear_after_s: c.disappear_after_s,
             vanish_mode: c.vanish_mode,
             colour: c.colour,
             picture: c.picture.map(Into::into),
@@ -1598,6 +1625,8 @@ impl From<core::MessageView> for MessageView {
             edited: m.edited,
             deleted: m.deleted,
             deleted_by_admin: m.deleted_by_admin,
+            disappeared: m.disappeared,
+            disappears_at_ms: m.disappears_at_ms,
             reactions: m
                 .reactions
                 .into_iter()
@@ -2198,6 +2227,22 @@ impl MessengerClient {
     /// Has a group's calls show in it without ringing anyone.
     pub fn set_quiet_calls(&self, conversation_id: String, on: bool) -> Result<()> {
         Ok(self.inner.set_quiet_calls(&conversation_id, on)?)
+    }
+
+    /// Has what's written in a chat from now on disappear, `after_s` seconds
+    /// after it arrives, on everyone's devices; 0 keeps it (offer
+    /// `message_timers`). In a group with admins that's up to them, in a 1:1
+    /// chat to either person. When two people set it at once, the shorter one
+    /// stays.
+    pub fn set_message_timer(&self, conversation_id: String, after_s: u32) -> Result<()> {
+        Ok(self.inner.set_message_timer(&conversation_id, after_s)?)
+    }
+
+    /// Lets go of the messages whose time has come. Opening the app does that,
+    /// and every sync; call it when one on the screen goes. Returns the chats
+    /// to load again.
+    pub fn let_messages_go(&self) -> Result<Vec<String>> {
+        Ok(self.inner.let_messages_go()?)
     }
 
     /// The groups we're the only admin of, with others in them: before we

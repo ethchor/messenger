@@ -18,10 +18,10 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
-    is_connector_code, link_to_preview, AttachmentKind, AttachmentState, CallState, CallView, Client, ConversationKind,
-    ConversationSummary, GroupPicture, LaterMessage, LaterProblem, LinkDraft, LocationFix, MessageStatus, MessageView,
-    NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission, PrivacySettings, PushTarget, Reminder,
-    ReminderKind, RulesView, SavedMessage, SendOptions,
+    is_connector_code, link_to_preview, timer_words, AttachmentKind, AttachmentState, CallState, CallView, Client,
+    ConversationKind, ConversationSummary, GroupPicture, LaterMessage, LaterProblem, LinkDraft, LocationFix,
+    MessageStatus, MessageView, NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission,
+    PrivacySettings, PushTarget, Reminder, ReminderKind, RulesView, SavedMessage, SendOptions,
 };
 
 #[derive(Debug, Parser)]
@@ -124,6 +124,13 @@ enum Command {
     Quiet { conversation: String, state: Toggle },
     /// Have a group's calls show in it without ringing anyone, or ring again.
     QuietCalls { conversation: String, state: Toggle },
+    /// Have what's written in a chat from now on disappear, that long after
+    /// it arrived.
+    Timer {
+        conversation: String,
+        /// 1d, 1w, 4w, 90d, or off.
+        after: String,
+    },
     /// Leave a conversation.
     Leave { conversation: String },
     /// Tell the others you're typing (or stopped).
@@ -664,6 +671,10 @@ fn main() -> Result<()> {
         }
         Command::QuietCalls { conversation, state } => {
             client.set_quiet_calls(&resolve(&client, &conversation)?, state.on())?;
+        }
+        Command::Timer { conversation, after } => {
+            let after_ms = if after == "off" { 0 } else { span_ms(&after)? };
+            client.set_message_timer(&resolve(&client, &conversation)?, u32::try_from(after_ms / 1000)?)?;
         }
         Command::Leave { conversation } => {
             let id = resolve(&client, &conversation)?;
@@ -1318,6 +1329,9 @@ fn print_rules(rules: &RulesView) {
     if rules.quiet_calls {
         println!("Its calls ring nobody.");
     }
+    if rules.disappear_after_s != 0 {
+        println!("Messages disappear after {}.", timer_words(rules.disappear_after_s));
+    }
     if rules.hears_nobody {
         println!("Only admins write in it, and you blocked them all, so nothing new shows here.");
     }
@@ -1325,7 +1339,7 @@ fn print_rules(rules: &RulesView) {
         println!("Make someone else an admin too: if you lose your phone, nobody can change it any more.");
     }
     if !rules.must_update.is_empty() || !rules.must_rejoin.is_empty() {
-        println!("Before it can have admins:");
+        println!("Before it can have rules:");
         for m in &rules.must_update {
             let what = match (m.connector, m.is_me) {
                 (true, _) => "the program their Claude is connected with has to be updated",
@@ -1425,7 +1439,10 @@ fn print_message(m: &MessageView) {
     let edited = if m.edited { " (edited)" } else { "" };
     let silent = if m.silent { " (without a sound)" } else { "" };
     let for_us = if m.for_us() { " (mentions you)" } else { "" };
+    let goes = m.disappears_at_ms.map(|at| format!(" (disappears in {})", how_long(at - now_ms())));
+    let goes = goes.unwrap_or_default();
     let text = match &m.poll {
+        _ if m.disappeared => "Message disappeared".to_string(),
         _ if m.deleted_by_admin => "Deleted by an admin".to_string(),
         _ if m.deleted => "Message deleted".to_string(),
         Some(poll) => format!("📊 {}", poll.question),
@@ -1438,7 +1455,8 @@ fn print_message(m: &MessageView) {
         println!("          ↳ {}: {}", reply.sender, reply.text);
     }
     let reactions: String = m.reactions.iter().map(|r| format!(" {}{}", r.emoji, r.count)).collect();
-    println!("{}  {}: {text}{for_us}{edited}{silent}{status}{reactions}", &m.id[..8], m.sender);
+    let from = if m.sender.is_empty() { String::new() } else { format!("{}: ", m.sender) };
+    println!("{}  {from}{text}{for_us}{edited}{silent}{goes}{status}{reactions}", &m.id[..8]);
     if let Some(poll) = &m.poll {
         for (i, option) in poll.options.iter().enumerate() {
             let mine = if option.mine { "✓" } else { " " };
@@ -1627,13 +1645,14 @@ fn describe(p: &messenger_core::Profile) -> String {
     said.iter().filter(|(_, v)| !v.is_empty()).map(|(what, v)| format!("{what} {v}")).collect::<Vec<_>>().join(", ")
 }
 
-/// "45s", "30m", "4h" or "3d", in milliseconds.
+/// "45s", "30m", "4h", "3d" or "1w", in milliseconds.
 fn span_ms(span: &str) -> Result<i64> {
     let unit = match span.chars().last() {
         Some('s') => 1000,
         Some('m') => 60_000,
         Some('h') => 3_600_000,
         Some('d') => 86_400_000,
+        Some('w') => 7 * 86_400_000,
         _ => bail!("write how long as 30m, 4h or 3d, not {span:?}"),
     };
     let count: i64 = span[..span.len() - 1].parse().with_context(|| format!("{span:?} isn't a time"))?;

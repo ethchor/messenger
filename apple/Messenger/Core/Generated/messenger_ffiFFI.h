@@ -508,6 +508,11 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_later_messages(uint64_
 void uniffi_messenger_ffi_fn_method_messengerclient_leave_conversation(uint64_t ptr, RustBuffer conversation_id, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_LET_MESSAGES_GO
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_LET_MESSAGES_GO
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_let_messages_go(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_LINK_PREVIEWS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_LINK_PREVIEWS
 int8_t uniffi_messenger_ffi_fn_method_messengerclient_link_previews(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -818,6 +823,11 @@ void uniffi_messenger_ffi_fn_method_messengerclient_set_link_previews(uint64_t p
 void uniffi_messenger_ffi_fn_method_messengerclient_set_locked(uint64_t ptr, RustBuffer conversation_id, int8_t locked, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_MESSAGE_TIMER
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_MESSAGE_TIMER
+void uniffi_messenger_ffi_fn_method_messengerclient_set_message_timer(uint64_t ptr, RustBuffer conversation_id, uint32_t after_s, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_NOTIFICATION_LEVEL
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SET_NOTIFICATION_LEVEL
 void uniffi_messenger_ffi_fn_method_messengerclient_set_notification_level(uint64_t ptr, RustBuffer conversation_id, RustBuffer level, RustCallStatus *_Nonnull out_status
@@ -1034,6 +1044,12 @@ uint32_t uniffi_messenger_ffi_fn_func_max_preview_picture(RustCallStatus *_Nonnu
 RustBuffer uniffi_messenger_ffi_fn_func_mention_being_typed(RustBuffer before_cursor, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MESSAGE_TIMERS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MESSAGE_TIMERS
+RustBuffer uniffi_messenger_ffi_fn_func_message_timers(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MUTED_FOREVER
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_MUTED_FOREVER
 int64_t uniffi_messenger_ffi_fn_func_muted_forever(RustCallStatus *_Nonnull out_status
@@ -1055,6 +1071,11 @@ RustBuffer uniffi_messenger_ffi_fn_func_poll_limits(RustCallStatus *_Nonnull out
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_REPORT_CHOICES
 RustBuffer uniffi_messenger_ffi_fn_func_report_choices(RustCallStatus *_Nonnull out_status
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_TIMER_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_TIMER_WORDS
+RustBuffer uniffi_messenger_ffi_fn_func_timer_words(uint32_t after_s, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_MESSENGER_FFI_RUSTBUFFER_ALLOC
@@ -1383,6 +1404,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_mention_being_typed(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MESSAGE_TIMERS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MESSAGE_TIMERS
+uint16_t uniffi_messenger_ffi_checksum_func_message_timers(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MUTED_FOREVER
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_MUTED_FOREVER
 uint16_t uniffi_messenger_ffi_checksum_func_muted_forever(void
@@ -1404,6 +1431,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_poll_limits(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_REPORT_CHOICES
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_REPORT_CHOICES
 uint16_t uniffi_messenger_ffi_checksum_func_report_choices(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_TIMER_WORDS
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_TIMER_WORDS
+uint16_t uniffi_messenger_ffi_checksum_func_timer_words(void
     
 );
 #endif
@@ -1704,6 +1737,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_later_messages(voi
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_LEAVE_CONVERSATION
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_LEAVE_CONVERSATION
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_LET_MESSAGES_GO
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_LET_MESSAGES_GO
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go(void
     
 );
 #endif
@@ -2076,6 +2115,12 @@ uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_link_previews(
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_LOCKED
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_LOCKED
 uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_locked(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_MESSAGE_TIMER
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_METHOD_MESSENGERCLIENT_SET_MESSAGE_TIMER
+uint16_t uniffi_messenger_ffi_checksum_method_messengerclient_set_message_timer(void
     
 );
 #endif
