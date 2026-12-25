@@ -12,6 +12,9 @@ use messenger_core::{
 use messenger_server::push::{Delivery, PushConfig};
 use tempfile::TempDir;
 
+mod line;
+use line::Line;
+
 struct TestServer {
     url: String,
     /// The server's database, for what only its operator can do.
@@ -167,6 +170,76 @@ fn direct_chat_round_trip() {
 
     // Starting the chat again returns the same conversation.
     assert_eq!(alice.start_direct_chat("bob").unwrap(), chat);
+}
+
+/// An app shows what people do before it's sent, and sends it right after.
+#[test]
+fn what_people_do_shows_before_it_is_sent() {
+    let net = Devices::new();
+    let line = Line::to(&net.server.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    let status = |client: &Client, id: &str| {
+        let messages = client.messages(&chat, 500).unwrap();
+        messages.into_iter().find(|m| m.id == id).unwrap().status
+    };
+    alice.leave_sending(true);
+
+    let ids: Vec<_> = (1..=5).map(|n| alice.send_text(&chat, &format!("{n}"), None).unwrap()).collect();
+    assert_eq!(texts(&alice, &chat), ["1", "2", "3", "4", "5"]);
+    assert!(ids.iter().all(|id| status(&alice, id) == MessageStatus::Sending));
+    bob.sync(0).unwrap();
+    assert_eq!(texts(&bob, &chat), Vec::<String>::new());
+    alice.send_queued().unwrap();
+    assert!(ids.iter().all(|id| status(&alice, id) == MessageStatus::Sent));
+    bob.sync(0).unwrap();
+    assert_eq!(texts(&bob, &chat), ["1", "2", "3", "4", "5"]);
+
+    // The rest of what's done to messages, and vanish mode.
+    alice.react(&chat, &ids[0], Some("👍")).unwrap();
+    alice.edit_message(&chat, &ids[1], "two").unwrap();
+    alice.delete_message(&chat, &ids[2]).unwrap();
+    alice.set_vanish_mode(&chat, true).unwrap();
+    assert_eq!(texts(&alice, &chat), ["1", "two", "<deleted>", "4", "5"]);
+    assert!(alice.conversation(&chat).unwrap().vanish_mode);
+    bob.sync(0).unwrap();
+    assert_eq!(texts(&bob, &chat), ["1", "2", "3", "4", "5"]);
+    assert!(!bob.conversation(&chat).unwrap().vanish_mode);
+    alice.send_queued().unwrap();
+    bob.sync(0).unwrap();
+    assert_eq!(texts(&bob, &chat), ["1", "two", "<deleted>", "4", "5"]);
+    assert!(bob.messages(&chat, 500).unwrap().iter().any(|m| m.id == ids[0] && m.reactions.len() == 1));
+    assert!(bob.conversation(&chat).unwrap().vanish_mode);
+    alice.set_vanish_mode(&chat, false).unwrap();
+    alice.send_queued().unwrap();
+
+    // Several at once, as when someone types fast: each once, and in order.
+    std::thread::scope(|s| {
+        for n in 6..=9 {
+            alice.send_text(&chat, &format!("{n}"), None).unwrap();
+            s.spawn(|| alice.send_queued().unwrap());
+        }
+    });
+    settle(&[&bob]);
+    let got = texts(&bob, &chat);
+    assert_eq!(got[got.len() - 4..], ["6", "7", "8", "9"]);
+
+    // Without a network it waits, also for the app to start again.
+    line.cut();
+    let late = alice.send_text(&chat, "late", None).unwrap();
+    assert!(matches!(alice.send_queued(), Err(Error::Network(_))));
+    assert_eq!(status(&alice, &late), MessageStatus::Sending);
+    drop(alice);
+    line.mend();
+    let alice = net.open("alice");
+    assert_eq!(status(&alice, &late), MessageStatus::Sending);
+    alice.sync(0).unwrap();
+    assert_eq!(status(&alice, &late), MessageStatus::Sent);
+    bob.sync(0).unwrap();
+    assert_eq!(texts(&bob, &chat).last().unwrap(), "late");
 }
 
 #[test]

@@ -583,7 +583,7 @@ impl Client {
 
     pub(crate) fn change_setting(&self, change: impl FnOnce(&Ctx<'_>) -> Result<bool>) -> Result<()> {
         if self.with_tx(change)? {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }

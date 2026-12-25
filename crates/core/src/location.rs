@@ -105,7 +105,7 @@ impl Client {
             Ok(true)
         })?;
         if queued {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }

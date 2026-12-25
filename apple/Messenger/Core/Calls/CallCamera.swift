@@ -87,6 +87,14 @@ final class CallCamera {
         }
     }
 
+    /// The same, without asking.
+    static var isAllowedAlready: Bool {
+        #if DEBUG
+        if TestPicture.isWanted { return true }
+        #endif
+        return AVCaptureDevice.authorizationStatus(for: .video) == .authorized
+    }
+
     /// Lets the camera's pictures through to the others, or black in their place.
     func set(open: Bool) { relay.set(open: open) }
 

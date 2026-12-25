@@ -77,6 +77,8 @@ final class Calls {
     /// The call changed, or went: for the window it shows in.
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored var onError: ((String) -> Void)?
+    /// What the chat is called that a call is in, as far as the model knows.
+    @ObservationIgnored var nameOfChat: ((String) -> String?)?
 
     @ObservationIgnored private let core: CoreQueue
     @ObservationIgnored private var client: MessengerClient?
@@ -84,7 +86,16 @@ final class Calls {
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var nextReading: Task<Void, Never>?
     @ObservationIgnored private var session: CallMediaSession?
+    @ObservationIgnored private var isWarm = false
+    /// A call is being started: another tap changes nothing.
+    @ObservationIgnored private var isStarting = false
+    /// The one being started has our camera on from the first moment.
+    @ObservationIgnored private var startsWithCamera = false
     @ObservationIgnored private let ringer = Ringer()
+    /// The group call we started that somebody has joined, or that nobody did
+    /// for as long as it rings: no more calling sound.
+    @ObservationIgnored private var rangOut: String?
+    @ObservationIgnored private var ringingOut: Task<Void, Never>?
     @ObservationIgnored private var goodbye: Task<Void, Never>?
     @ObservationIgnored private var telling: Task<Void, Never>?
     /// The call we hung up ourselves, rather than fell out of.
@@ -111,7 +122,19 @@ final class Calls {
                 }
             }
         }
+        // To the ear, or away from it.
+        NotificationCenter.default.addObserver(forName: UIDevice.proximityStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.followSound() }
+        }
         #endif
+    }
+
+    /// Before the first call, when one could come or be made any moment: the
+    /// page then doesn't wait for it.
+    func warmUp() {
+        guard !isWarm else { return }
+        isWarm = true
+        CallMediaSession.warmUp()
     }
 
     nonisolated static func isHere(_ state: CallState) -> Bool {
@@ -152,8 +175,9 @@ final class Calls {
         preparing?.cancel()
         preparing = nil
         goodbye?.cancel()
-        stop()
+        if let id = ongoing?.call.id { MessageNotifications.shared.clearCall(id) }
         ongoing = nil
+        stop()
         elsewhere = [:]
         client = nil
         offered = false
@@ -168,8 +192,12 @@ final class Calls {
 
     /// Calls the other person in a chat, or everyone in a group; if a call is
     /// going on there, joins it. A video call goes ahead without our camera
-    /// if it isn't allowed.
+    /// if it isn't allowed. The page is up, and the calling sound to hear,
+    /// before the call has gone anywhere: that takes a second or more.
     func start(_ conversationId: String, video: Bool) async {
+        guard !isStarting else { return }
+        isStarting = true
+        defer { (isStarting, startsWithCamera) = (false, false) }
         VoicePlayer.shared.stop()
         guard await microphoneAllowed() else {
             onError?(Self.needsMicrophone)
@@ -178,15 +206,17 @@ final class Calls {
         await preparing?.value
         guard let client else { return }
         hungUp = nil
+        startsWithCamera = video && CallCamera.isAllowedAlready
         do {
-            _ = try await core.run { try client.startCall(conversationId: conversationId, video: video) }
+            let id = try await core.run { try client.beginCall(conversationId: conversationId, video: video) }
+            await refresh()
+            isStarting = false
+            if video, ongoing?.camera != true { Task { await turnCameraOn() } }
+            _ = try await core.run { try client.placeCall(callId: id) }
         } catch {
             onError?(error.userMessage)
-            await refresh()
-            return
         }
         await refresh()
-        if video { await turnCameraOn() }
     }
 
     /// Answers, or joins a group's call that's ringing; with `video`, our
@@ -219,6 +249,8 @@ final class Calls {
         session?.setMuted(true)
         session?.setCamera(false)
         ringer.stop()
+        ringingOut?.cancel()
+        rangOut = id
         await act { try $0.endCall(callId: id) }
     }
 
@@ -229,9 +261,9 @@ final class Calls {
     }
 
     func setSpeaker(_ value: Bool) {
-        session?.setSpeaker(value)
         change { $0.speaker = value }
         watchScreen()
+        followSound()
     }
 
     /// Turns a voice call into a video call, for our part of it. Asks for the
@@ -297,6 +329,21 @@ final class Calls {
             Self.log.warning("a call action failed: \(error.userMessage)")
         }
         await refresh()
+        sendAndFetch()
+    }
+
+    /// Tells the others what was just done here, which the screen shows
+    /// already, and hears what they did.
+    private func sendAndFetch() {
+        guard let client else { return }
+        Task {
+            #if os(iOS)
+            let background = BackgroundTime("Call")
+            defer { background.end() }
+            #endif
+            try? await core.run { client.catchUp() }
+            await refresh()
+        }
     }
 
     /// Changes what the screens show, all at once; with an id, only while
@@ -312,12 +359,16 @@ final class Calls {
     private var usesCamera: Bool { ongoing?.camera == true && (!isInBackground || isFloating) }
     private var sendsCamera: Bool { usesCamera && !isCameraTaken }
 
+    /// We're in it, or calling: not one that's only ringing here.
+    private var isUnderWay: Bool { ongoing?.isHere == true && ongoing?.call.state != .ringing }
+
     /// The camera as asked for, as long as the call can be seen, and all that
     /// hangs on it.
     private func followCamera() {
-        guard ongoing?.isHere == true else { return }
+        guard let ongoing, ongoing.isHere else { return }
         // A new one starts out ours.
         if !usesCamera { isCameraTaken = false }
+        if usesCamera, isUnderWay, session == nil { open(ongoing.call.id) }
         session?.setCamera(usesCamera)
         followVideo()
         tellTheOthers()
@@ -326,7 +377,7 @@ final class Calls {
     /// Video is looked at from a distance: sound comes from the speaker, and
     /// goes back to where it was when the last camera is off.
     private func followVideo() {
-        let video = session != nil && ongoing?.hasVideo == true
+        let video = isUnderWay && ongoing?.hasVideo == true
         if video, speakerBeforeVideo == nil {
             speakerBeforeVideo = ongoing?.speaker
             setSpeaker(true)
@@ -334,9 +385,55 @@ final class Calls {
             speakerBeforeVideo = nil
             setSpeaker(before)
         }
-        if ongoing?.call.state == .calling { ringer.ringOut(outLoud: ongoing?.speaker == true) }
         watchScreen()
+        followSound()
     }
+
+    // MARK: - What there is to hear, besides people
+
+    /// It rings at the others', as far as we know: until someone answers, and
+    /// in a group until the first one joins.
+    private var isRingingOut: Bool {
+        guard let ongoing, ongoing.isHere, rangOut != ongoing.call.id else { return false }
+        let call = ongoing.call
+        return call.state == .calling || (call.state == .active && call.isGroup && call.outgoing && ongoing.people.isEmpty)
+    }
+
+    /// Whoever isn't holding the phone to their ear wouldn't hear it there.
+    private var isAtEar: Bool {
+        #if os(iOS)
+        ongoing?.speaker != true && UIDevice.current.proximityState
+        #else
+        false
+        #endif
+    }
+
+    /// The calling sound, and where sound comes from.
+    private func followSound() {
+        guard let ongoing, isUnderWay else { return }
+        let id = ongoing.call.id
+        if isRingingOut {
+            // Once a group's call has begun, the phone's sound is LiveKit's.
+            ringer.ringOut(outLoud: ongoing.call.state == .calling ? !isAtEar : nil)
+            if ringingOut == nil {
+                ringingOut = Task {
+                    try? await Task.sleep(for: Self.ringsFor)
+                    guard !Task.isCancelled else { return }
+                    rangOut = id
+                    followSound()
+                }
+            }
+        } else {
+            if ongoing.call.state != .calling { rangOut = id }
+            ringer.stop()
+            ringingOut?.cancel()
+            ringingOut = nil
+        }
+        session?.setSpeaker(ongoing.speaker || (isRingingOut && !isAtEar))
+    }
+
+    /// As long as it rings at the others' (docs/CALLS.md).
+    private static let ringsFor = Duration.seconds(45)
 
     /// Keeps the others told whether we're muted and our camera is on.
     private func tellTheOthers() {
@@ -352,6 +449,8 @@ final class Calls {
                 Self.log.info("the others weren't told: \(error.userMessage)")
             }
             await refresh()
+            // Before it's answered, there's nobody to tell.
+            if ongoing.call.state != .calling { sendAndFetch() }
         }
     }
 
@@ -374,28 +473,48 @@ final class Calls {
     private func readCalls() async {
         guard let client else { return }
         let shownId = ongoing?.call.id
-        let known = ongoing?.name
-        let read = try? await core.run { () -> (all: [CallView], ours: (CallView, String)?) in
+        let read = try? await core.run { () -> (all: [CallView], ours: CallView?) in
             let all = try client.calls()
             let here = all.first { Self.isHere($0.state) }
-            guard let call = try here ?? shownId.map({ try client.call(callId: $0) }) else { return (all, nil) }
-            if call.id == shownId, let known { return (all, (call, known)) }
-            let title = try client.conversations().first { $0.id == call.conversationId }?.title
-            return (all, (call, title ?? call.startedBy))
+            return (all, try here ?? shownId.map { try client.call(callId: $0) })
         }
         // Not signed out meanwhile.
         guard self.client != nil, let read else { return }
         let without = read.all.filter { $0.state == .open || $0.state == .elsewhere }
         let elsewhere = Dictionary(without.map { ($0.conversationId, $0) }, uniquingKeysWith: { first, _ in first })
         if elsewhere != self.elsewhere { self.elsewhere = elsewhere }
-        guard let (call, name) = read.ours else { return }
+        guard let call = read.ours else { return }
         guard Self.isHere(call.state) else {
             if ongoing?.isHere == true { sayGoodbye(call) }
             return
         }
-        goodbye?.cancel()
-        if ongoing?.call.id == call.id { take(call) } else { ongoing = OngoingCall(call: call, name: name) }
+        if ongoing?.call.id == call.id {
+            take(call)
+        } else {
+            var next = OngoingCall(call: call, name: await name(of: call))
+            goodbye?.cancel()
+            if call.state != .ringing {
+                next.camera = startsWithCamera
+                // Theirs crossed ours: the same page, only another call.
+                if let ours = ongoing, ours.isHere, ours.call.conversationId == call.conversationId {
+                    (next.muted, next.camera, next.minimized) = (ours.muted, ours.camera, ours.minimized)
+                    next.speaker = speakerBeforeVideo ?? ours.speaker
+                }
+            }
+            if session != nil { stop() }
+            ongoing = next
+        }
         follow(call)
+    }
+
+    /// The chat it's in. The model has the list; before that's read, or for a
+    /// chat that's new, the core knows.
+    private func name(of call: CallView) async -> String {
+        if let name = nameOfChat?(call.conversationId) { return name }
+        guard let client else { return call.startedBy }
+        let id = call.conversationId
+        let title = try? await core.run { try client.conversations().first { $0.id == id }?.title }
+        return title ?? call.startedBy
     }
 
     /// The same call, as it is now.
@@ -414,21 +533,29 @@ final class Calls {
         if call.state == .ringing {
             if !call.silent { ringer.ring() }
             if !call.silent, !Self.isOnScreen { MessageNotifications.shared.showCall(ongoing) }
+            warmUp()
         } else {
-            if call.state != .calling { ringer.stop() }
+            MessageNotifications.shared.clearCall(call.id)
             // Not before it's answered: connecting shows the media server
             // our address.
-            MessageNotifications.shared.clearCall(call.id)
-            let session = session ?? open(call.id)
-            if let media = call.media { session.update(media) }
-            if call.state == .active { session.startSending() }
+            if let media = call.media {
+                let session = session ?? open(call.id)
+                session.update(media)
+                if call.state == .active { session.startSending() }
+            }
+            if usesCamera, session == nil { followCamera() }
         }
         followVideo()
     }
 
+    @discardableResult
     private func open(_ callId: String) -> CallMediaSession {
         let session = CallMediaSession(events: events(for: callId))
         self.session = session
+        session.setMuted(ongoing?.muted == true)
+        session.setSpeaker(ongoing?.speaker == true)
+        session.setCamera(usesCamera)
+        isWarm = true
         Task {
             let canFlip = await CallCamera.canFlip()
             change(callId) { $0.canFlip = canFlip }
@@ -439,13 +566,18 @@ final class Calls {
     /// How it ended, for a moment; then it's gone.
     private func sayGoodbye(_ call: CallView) {
         let before = ongoing?.call.state
-        stop()
+        // One that only rang here ends quietly, and so does one of ours that
+        // gave way to theirs.
+        let isHeard = before != .ringing && call.endReason != .replaced
+        let outLoud = !isAtEar
         change { ($0.call, $0.camera, $0.asksForCamera, $0.minimized) = (call, false, false, false) }
+        stop(goodbye: isHeard ? outLoud : nil)
         // It goes on without us.
         if call.state == .open, hungUp != call.id, before != .ringing {
             onError?(before == .joining ? "Couldn't get into the call. Try again." : "You dropped out of the call. You can join again from the chat.")
         }
-        let quiet = call.state != .ended || call.endReason == .replaced
+        // What went wrong is said in the app, which the page covers.
+        let quiet = call.state != .ended || call.endReason == .replaced || call.endReason == .failed
         goodbye?.cancel()
         goodbye = Task {
             if !quiet { try? await Task.sleep(for: .milliseconds(1600)) }
@@ -453,13 +585,17 @@ final class Calls {
         }
     }
 
-    private func stop() {
-        session?.close()
+    /// `goodbye`: with the two last notes, out loud or at the ear.
+    private func stop(goodbye outLoud: Bool? = nil) {
+        let closing = session?.close()
         session = nil
         scene = CallScene()
         isCameraTaken = false
         speakerBeforeVideo = nil
-        ringer.stop()
+        ringingOut?.cancel()
+        ringingOut = nil
+        if let outLoud { ringer.sayGoodbye(outLoud: outLoud) } else { ringer.stop() }
+        ringer.letGo(after: closing) { [weak self] in self?.ongoing?.isHere != true }
         if let id = ongoing?.call.id { MessageNotifications.shared.clearCall(id) }
         watchScreen()
     }
@@ -475,7 +611,7 @@ final class Calls {
     /// The screen goes dark at the ear, so a cheek can't press anything; and
     /// it stays on while there's video to watch, which nobody touches.
     private func watchScreen() {
-        let call = session == nil ? nil : ongoing
+        let call = isUnderWay ? ongoing : nil
         let watching = call.map { $0.hasVideo && !$0.minimized } ?? false
         #if os(iOS)
         UIDevice.current.isProximityMonitoringEnabled = call.map { !$0.speaker && !$0.hasVideo } ?? false

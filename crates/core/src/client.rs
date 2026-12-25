@@ -13,6 +13,7 @@ use std::{
         atomic::{AtomicBool, AtomicI64, Ordering},
         Arc, Mutex, MutexGuard,
     },
+    time::{Duration, Instant},
 };
 
 use messenger_protocol::{
@@ -340,6 +341,8 @@ pub struct Client {
     knows_rules: AtomicBool,
     /// Chats in which messages disappeared since the app last heard of that.
     pub(crate) lost_messages: Mutex<BTreeSet<Vec<u8>>>,
+    /// The app sends what people do itself (see [`Client::leave_sending`]).
+    leaves_sending: AtomicBool,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -388,6 +391,7 @@ impl Client {
             invitations_wait: AtomicI64::new(0),
             knows_rules: AtomicBool::new(rules::READY || tries_rules()),
             lost_messages: Mutex::default(),
+            leaves_sending: AtomicBool::new(false),
         };
         // Before anything is shown.
         client.let_due_messages_go();
@@ -820,7 +824,7 @@ impl Client {
             }
             queue_leave(ctx, &conv)
         })?;
-        self.settle();
+        self.settle_unless_left();
         Ok(())
     }
 
@@ -959,8 +963,14 @@ impl Client {
     /// (just one, from a server before linked devices). A device whose key
     /// package is too old is left out if another of theirs can come.
     pub(crate) fn invitees(&self, username: &str) -> Result<Vec<Invitee>> {
-        let entry = self.api.directory(username)?;
-        let claimed = match self.api.claim_device_key_packages(username) {
+        // Neither needs the other's answer, and each takes a trip to the server.
+        let (entry, claimed) = std::thread::scope(|s| {
+            let entry = s.spawn(|| self.api.directory(username));
+            let claimed = self.api.claim_device_key_packages(username);
+            (entry.join(), claimed)
+        });
+        let entry = entry.map_err(|_| Error::Internal("looking someone up stopped".into()))??;
+        let claimed = match claimed {
             Ok(devices) => devices.devices.into_iter().map(|d| (d.device, d.key_package)).collect::<Vec<_>>(),
             // A server from before linked devices: one key package, for the
             // account's one device.
@@ -999,6 +1009,21 @@ impl Client {
                 Ok(invitee)
             })
             .collect()
+    }
+
+    /// The same for several people, a few at a time.
+    fn invitees_of_all(&self, usernames: &[String]) -> Result<Vec<Invitee>> {
+        let mut invitees = Vec::new();
+        for some in usernames.chunks(8) {
+            let found: Vec<_> = std::thread::scope(|s| {
+                let asked: Vec<_> = some.iter().map(|name| s.spawn(|| self.invitees(name))).collect();
+                asked.into_iter().map(|one| one.join()).collect()
+            });
+            for one in found {
+                invitees.extend(one.map_err(|_| Error::Internal("looking someone up stopped".into()))??);
+            }
+        }
+        Ok(invitees)
     }
 
     /// Our own other devices, to bring into a chat we start: one key package
@@ -1073,22 +1098,36 @@ impl Client {
         if let Some(existing) = going(false)? {
             return Ok(hex::encode(existing));
         }
-        // They may have started one with us that's waiting to be fetched.
-        self.settle();
+        // They may have started one with us that's waiting to be fetched. We
+        // ask for what a new one needs meanwhile: both take a while.
+        let found = std::thread::scope(|s| {
+            s.spawn(|| self.settle());
+            self.for_a_chat_with(&username)
+        });
         if let Some(existing) = going(false)? {
             return Ok(hex::encode(existing));
         }
         // We may have ended one, and none of their devices has seen that yet.
-        self.new_direct_chat(&username, going(true)?)
+        self.new_direct_chat(&username, going(true)?, found?)
+    }
+
+    /// Whom to bring into a new 1:1 chat: the devices of `peer`, then our
+    /// other ones.
+    fn for_a_chat_with(&self, peer: &str) -> Result<Vec<Invitee>> {
+        let (theirs, ours) = std::thread::scope(|s| {
+            let ours = s.spawn(|| self.own_other_devices());
+            (self.invitees(peer), ours.join())
+        });
+        let mut invitees = theirs?;
+        invitees.extend(ours.map_err(|_| Error::Internal("looking up our devices stopped".into()))??);
+        Ok(invitees)
     }
 
     /// Makes a 1:1 chat, in place of `old` if there is one: that's over here,
     /// and `peer`'s devices and our others fold it into the new one when they
-    /// see that.
-    fn new_direct_chat(&self, peer: &str, old: Option<Vec<u8>>) -> Result<String> {
-        let mut invitees = self.invitees(peer)?;
+    /// see that. `invitees` come from [`Self::for_a_chat_with`].
+    fn new_direct_chat(&self, peer: &str, old: Option<Vec<u8>>, invitees: Vec<Invitee>) -> Result<String> {
         let their_key = invitees.first().map(|i| i.identity_key.clone());
-        invitees.extend(self.own_other_devices()?);
         let id = self.with_tx(|ctx| {
             let mut meta = GroupMeta { kind: Kind::Direct as i32, made_at_ms: ctx.now, ..GroupMeta::default() };
             if let Some(old) = &old {
@@ -1108,7 +1147,7 @@ impl Client {
             disappearing::carry_on(ctx, peer, &id, true)?;
             Ok(id)
         })?;
-        self.settle();
+        self.settle_unless_left();
         // If theirs crossed ours, the two were merged: this is the one kept.
         Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &id)?))
     }
@@ -1129,7 +1168,7 @@ impl Client {
             }
             conv.peer_username.ok_or(Error::ConversationNotFound)?
         };
-        self.new_direct_chat(&peer, Some(id))
+        self.new_direct_chat(&peer, Some(id), self.for_a_chat_with(&peer)?)
     }
 
     /// Creates a group with the given members, in one of [`GROUP_COLOURS`]
@@ -1149,17 +1188,14 @@ impl Client {
         let title = check_group_title(title)?.to_string();
         let colour = check_group_colour(colour)?.to_string();
         let (account, _) = self.identity()?;
-        let mut invitees = Vec::new();
-        for name in dedupe_usernames(usernames)? {
-            if name != account.username {
-                invitees.extend(self.invitees(&name)?);
-            }
-        }
+        let mut others = dedupe_usernames(usernames)?;
+        others.retain(|name| *name != account.username);
+        let mut invitees = self.invitees_of_all(&others)?;
         invitees.extend(self.own_other_devices()?);
         let picture = self.new_group_picture(&picture)?;
         let meta = GroupMeta { kind: Kind::Group as i32, title, colour, picture, ..GroupMeta::default() };
         let id = self.create_conversation(meta, None, invitees)?;
-        self.settle();
+        self.settle_unless_left();
         Ok(hex::encode(id))
     }
 
@@ -1202,10 +1238,7 @@ impl Client {
         }
         // Before anyone's keys are taken from the server for nothing.
         self.with_tx(|ctx| rules::check(ctx, &id, Act::Add))?;
-        let mut invitees = Vec::new();
-        for name in dedupe_usernames(usernames)? {
-            invitees.extend(self.invitees(&name)?);
-        }
+        let invitees = self.invitees_of_all(&dedupe_usernames(usernames)?)?;
         if invitees.is_empty() {
             return Ok(());
         }
@@ -1330,7 +1363,7 @@ impl Client {
             }
             Ok(())
         })?;
-        self.flush_quietly();
+        self.send_unless_left();
         Ok(hex::encode(content_id))
     }
 
@@ -1435,7 +1468,7 @@ impl Client {
             apply_locally(ctx, &conv, &mut content)?;
             queue_content(ctx, &conv, &content, false)
         })?;
-        self.flush_quietly();
+        self.send_unless_left();
         Ok(())
     }
 
@@ -1452,7 +1485,7 @@ impl Client {
             Ok(send_receipts(ctx, &id, targets)? || synced)
         })?;
         if queued {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }
@@ -1469,7 +1502,7 @@ impl Client {
             Ok(send_receipts(ctx, &id, targets)? || synced)
         })?;
         if queued {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }
@@ -1490,6 +1523,51 @@ impl Client {
         }
     }
 
+    /// With `on`, what people do returns as soon as it's kept here, without
+    /// waiting for the network, so an app can show it at once. The app then
+    /// calls [`Self::send_queued`], or [`Self::catch_up`] after something was
+    /// done to a call. What's left goes with the next sync. What needs the
+    /// server's answer first (new members, a group's name) still waits.
+    pub fn leave_sending(&self, on: bool) {
+        self.leaves_sending.store(on, Ordering::Relaxed);
+    }
+
+    /// The device is on another network now, or back on one: connections
+    /// from before aren't used any more.
+    pub fn network_changed(&self) {
+        self.api.forget_connections();
+    }
+
+    /// Sends what's queued, and returns whether there was anything. It fails
+    /// offline, and what didn't go stays queued.
+    pub fn send_queued(&self) -> Result<bool> {
+        self.retry_ops()?;
+        if !store::has_unsent(&self.lock()?.conn)? {
+            return Ok(false);
+        }
+        twice(|| self.flush()).map(|_| true)
+    }
+
+    /// Sends what's queued and fetches what's new, without waiting for more.
+    /// Offline it does nothing: the next sync sees to it.
+    pub fn catch_up(&self) {
+        self.settle();
+    }
+
+    /// After something was done in a chat.
+    pub(crate) fn send_unless_left(&self) {
+        if !self.leaves_sending.load(Ordering::Relaxed) {
+            self.flush_quietly();
+        }
+    }
+
+    /// After something was done to a call.
+    pub(crate) fn settle_unless_left(&self) {
+        if !self.leaves_sending.load(Ordering::Relaxed) {
+            self.settle();
+        }
+    }
+
     /// Whether something is still waiting to go out.
     pub fn waiting_to_send(&self) -> Result<bool> {
         Ok(store::outbox_len(&self.lock()?.conn)? > 0)
@@ -1499,6 +1577,19 @@ impl Client {
         if let Err(e) = self.flush() {
             log::info!("send deferred: {e}");
         }
+    }
+}
+
+/// Asks again if that failed quickly for want of a connection: one kept from
+/// before may have gone stale without us noticing.
+pub(crate) fn twice<T>(ask: impl Fn() -> Result<T>) -> Result<T> {
+    let asked = Instant::now();
+    match ask() {
+        Err(Error::Network(e)) if asked.elapsed() < Duration::from_secs(5) => {
+            log::info!("asking again: {e}");
+            ask()
+        }
+        answer => answer,
     }
 }
 

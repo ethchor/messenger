@@ -33,17 +33,13 @@ struct ChatView: View {
     @State private var tray = AttachmentTray()
     @State private var links = LinkTyping()
     @State private var opened = OpenedAttachment()
-    /// How far a swipe up past the last message has gone, 0 to 1.
-    @State private var vanishPull: CGFloat = 0
-    @State private var vanishLift: CGFloat = 0
     /// The message being held: its reactions and actions are open over the chat.
     @State private var held: MessageView?
     @State private var forwardingHeld: MessageView?
     @State private var reporting: ReportTarget?
     @State private var end = ChatEnd()
-    /// The pull counts only if it began at the end of the chat.
-    @State private var pullTracking: Bool?
-    @State private var pull = VanishPullFeel()
+    /// The swipe up past the last message.
+    @State private var pull = VanishPull()
 
     @State private var startOverProblem: String?
     /// A call that waits for a yes, since it rings a whole group: whether
@@ -165,34 +161,20 @@ struct ChatView: View {
                     .onChanged { value in
                         // Decided once, at the start: at the end of the chat,
                         // and going up more than sideways.
-                        if pullTracking == nil {
-                            pullTracking = canVanish && end.inSight && value.translation.height < 0
+                        if pull.counts == nil {
+                            pull.counts = canVanish && end.inSight && value.translation.height < 0
                                 && abs(value.translation.height) > abs(value.translation.width) * 1.5
                         }
-                        guard pullTracking == true else { return }
-                        vanishPull = pull.progress(forDistance: -value.translation.height)
-                        vanishLift = pull.lift
+                        if pull.counts == true { pull.move(to: -value.translation.height) }
                     }
                     .onEnded { _ in
-                        if pullTracking == true && pull.armed {
-                            pull.latch()
+                        if pull.end() {
                             let on = !inVanish
                             Task { await model.setVanishMode(conversationId, on) }
                         }
-                        pullTracking = nil
-                        pull.reset()
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { vanishPull = 0; vanishLift = 0 }
                     }
             )
-            .overlay(alignment: .bottom) {
-                if vanishPull > 0 {
-                    VanishPullHint(progress: vanishPull, turningOn: !inVanish)
-                        .padding(.bottom, 8)
-                        // Rises with the finger, then resists.
-                        .offset(y: -vanishLift)
-                        .transition(.opacity)
-                }
-            }
+            .overlay(alignment: .bottom) { VanishPullHint(pull: pull, turningOn: !inVanish) }
             .overlay {
                 if messages.isEmpty, let conversation, conversation.active {
                     VStack(spacing: 14) {
@@ -443,6 +425,7 @@ struct ChatView: View {
             }
         }
         .task(id: conversationId) {
+            if canCall { model.calls.warmUp() }
             await model.loadMessages(conversationId)
             await model.markRead(conversationId)
         }
@@ -1324,10 +1307,20 @@ struct VanishBanner: View {
 /// Shown while swiping up past the last message: a ring that fills, then
 /// "Release".
 struct VanishPullHint: View {
-    let progress: CGFloat
+    let pull: VanishPull
     let turningOn: Bool
 
     var body: some View {
+        if pull.progress > 0 {
+            hint(pull.progress)
+                .padding(.bottom, 8)
+                // Rises with the finger, then resists.
+                .offset(y: -pull.lift)
+                .transition(.opacity)
+        }
+    }
+
+    private func hint(_ progress: CGFloat) -> some View {
         HStack(spacing: 8) {
             ZStack {
                 Circle().stroke(.secondary.opacity(0.3), lineWidth: 3)
@@ -1347,6 +1340,36 @@ struct VanishPullHint: View {
         .background(.regularMaterial, in: Capsule())
         .scaleEffect(progress >= 1 ? 1.06 : 1)
         .animation(.spring(response: 0.25, dampingFraction: 0.5), value: progress >= 1)
+    }
+}
+
+/// The vanish pull as it goes. Apart from the chat's own state: only the hint
+/// follows the finger, and the messages aren't laid out again for each step.
+@MainActor
+@Observable
+final class VanishPull {
+    /// How far it has gone, 0 to 1.
+    private(set) var progress: CGFloat = 0
+    /// How far the hint has risen.
+    private(set) var lift: CGFloat = 0
+    /// It counts only if it began at the end of the chat; nil before that's
+    /// decided.
+    @ObservationIgnored var counts: Bool?
+    @ObservationIgnored private var feel = VanishPullFeel()
+
+    func move(to distance: CGFloat) {
+        progress = feel.progress(forDistance: distance)
+        lift = feel.lift
+    }
+
+    /// Let go. Returns whether that was far enough.
+    func end() -> Bool {
+        let done = counts == true && feel.armed
+        if done { feel.latch() }
+        counts = nil
+        feel.reset()
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { (progress, lift) = (0, 0) }
+        return done
     }
 }
 

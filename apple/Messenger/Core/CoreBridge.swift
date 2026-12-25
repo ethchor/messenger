@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// Runs blocking calls into the Rust core off the main thread.
 ///
@@ -7,7 +8,8 @@ import Foundation
 /// never be blocked.
 final class CoreQueue: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.qwantarc.messenger.core", qos: .userInitiated, attributes: .concurrent)
-    private let pollQueue = DispatchQueue(label: "com.qwantarc.messenger.sync", qos: .utility)
+    /// Several at once, for when one hangs on a network that's gone.
+    private let pollQueue = DispatchQueue(label: "com.qwantarc.messenger.sync", qos: .utility, attributes: .concurrent)
 
     func run<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
@@ -21,6 +23,52 @@ final class CoreQueue: @unchecked Sendable {
             pollQueue.async { continuation.resume(with: Result { try body() }) }
         }
     }
+}
+
+/// Reads something from the core again, one at a time. Asking during one waits
+/// for the next, with everyone else who does: so what was just done is always
+/// in it, and an older answer never comes last.
+@MainActor
+final class Rereading {
+    private var running: Task<Void, Never>?
+    private var next: Task<Void, Never>?
+
+    func callAsFunction(_ read: @escaping @MainActor () async -> Void) async {
+        if next == nil {
+            let before = running
+            next = Task {
+                await before?.value
+                (running, next) = (next, nil)
+                await read()
+            }
+        }
+        await next?.value
+    }
+}
+
+/// Says when the device's connection goes, comes back, or is another one.
+final class NetworkWatch: @unchecked Sendable {
+    private struct Route: Equatable {
+        let isOnline: Bool
+        let interface: String?
+    }
+
+    private let monitor = NWPathMonitor()
+    private var route: Route?
+
+    init(_ changed: @escaping @MainActor (_ isOnline: Bool) -> Void) {
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let now = Route(isOnline: path.status == .satisfied, interface: path.availableInterfaces.first?.name)
+            // The first only says how things are.
+            let isNews = route != nil && route != now
+            route = now
+            if isNews { Task { @MainActor in changed(now.isOnline) } }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.qwantarc.messenger.network"))
+    }
+
+    deinit { monitor.cancel() }
 }
 
 enum AppError: LocalizedError {

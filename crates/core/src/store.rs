@@ -2234,6 +2234,12 @@ pub fn insert_outbox(conn: &Connection, row: &OutboxRow) -> Result<i64> {
     Ok(conn.last_insert_rowid())
 }
 
+/// Whether anything of ours hasn't been accepted by the server yet.
+pub fn has_unsent(conn: &Connection) -> Result<bool> {
+    let states = params![outbox_state::QUEUED, outbox_state::READY];
+    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM outbox WHERE state IN (?1, ?2))", states, |r| r.get(0))?)
+}
+
 pub fn outbox_in_state(conn: &Connection, state: i64) -> Result<Vec<OutboxRow>> {
     let mut stmt = conn.prepare(&format!("SELECT {OUTBOX_COLUMNS} FROM outbox WHERE state = ?1 ORDER BY id"))?;
     let rows = stmt.query_map(params![state], outbox_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;

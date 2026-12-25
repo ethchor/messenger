@@ -2533,6 +2533,30 @@ impl MessengerClient {
         Ok(self.inner.mark_thread_read(&conversation_id, &message_id)?)
     }
 
+    /// With `on`, what people do returns as soon as it's kept here, for the
+    /// app to show at once. The app then calls `send_queued`, or `catch_up`
+    /// after something was done to a call.
+    pub fn leave_sending(&self, on: bool) {
+        self.inner.leave_sending(on);
+    }
+
+    /// The device is on another network now, or back on one: connections
+    /// from before aren't used any more. Doesn't wait for anything.
+    pub fn network_changed(&self) {
+        self.inner.network_changed();
+    }
+
+    /// Sends what's queued, and returns whether there was anything. Offline
+    /// it fails, and what didn't go waits for the next time, or the next sync.
+    pub fn send_queued(&self) -> Result<bool> {
+        Ok(self.inner.send_queued()?)
+    }
+
+    /// Sends what's queued and fetches what's new, without waiting for more.
+    pub fn catch_up(&self) {
+        self.inner.catch_up();
+    }
+
     /// Sends queued work and fetches new messages; waits up to `wait_ms`
     /// for something to arrive.
     pub fn sync(&self, wait_ms: u32) -> Result<SyncReport> {
@@ -2566,8 +2590,18 @@ impl MessengerClient {
 
     /// Calls the other person in a 1:1 chat, or starts a call in a group;
     /// if one is going there, answers or joins it. Returns the call's id.
-    pub fn start_call(&self, conversation_id: String, video: bool) -> Result<String> {
-        Ok(self.inner.start_call(&conversation_id, video)?)
+    /// It's the first half: the call shows as `calling` at once, and nobody
+    /// hears of it until `place_call`.
+    pub fn begin_call(&self, conversation_id: String, video: bool) -> Result<String> {
+        Ok(self.inner.begin_call(&conversation_id, video)?)
+    }
+
+    /// The second half, which takes a few trips to the server: rings them.
+    /// Returns the id of the call we're on, another one if theirs came in
+    /// first. If it can't be put through, the call is over and this says why.
+    /// After an answer or a join it sends that.
+    pub fn place_call(&self, call_id: String) -> Result<String> {
+        Ok(self.inner.place_call(&call_id)?)
     }
 
     /// Answers a call that's ringing. Our other devices stop.

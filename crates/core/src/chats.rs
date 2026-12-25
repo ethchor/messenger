@@ -43,7 +43,7 @@ impl Client {
             crate::sync::queue_prefs_sync(ctx, &id)
         })?;
         if synced {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }
@@ -135,7 +135,7 @@ impl Client {
             crate::sync::queue_sync(ctx, sync)
         })?;
         if synced {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }
