@@ -98,9 +98,10 @@ A group can have admins, and leave things to them: adding people, changing how i
 
 A 1:1 chat that ended and is started again carries on: the old chat's messages fold into the new one, below what it has. Starting a chat first fetches any invitation already waiting, so a chat someone has just started with us is joined rather than doubled.
 
-Two people can still start chats with each other at the same moment, before either has seen the other's (or two devices of one person can). Every device then keeps the one with the smaller group id, so all agree without asking anyone, and merges the other into it:
+Two people can still end up with two chats. Someone who didn't open the app for longer than the server keeps an invitation never hears of the chat you started with them, and starts one of their own. Or you both start one at the same moment, before either has seen the other's (or two devices of one person do). Every device then keeps the newer one, since whoever made that had none they could use. Each chat says when it was made. If the two were made within a day of each other, clocks don't settle it: the one with the smaller group id stays. So all agree without asking anyone. A chat a device can't follow any more is never the one it keeps. The other is merged into the one that stays:
 
 - What's in the dropped chat moves into the kept one, below what it has, and so does whatever arrives in it later, so a message sent just before someone's phone went quiet still shows. Its own notes ("bob started this chat") don't.
+- If it was locked, muted, archived or pinned, so is the kept one, from the start, and its card has the same icon and colour. One you deleted is the exception: nothing of it comes back.
 - Our messages still waiting to go out there are moved to the kept chat and encrypted for its group instead; ones the server has already taken are folded in once they're back.
 - Each device leaves the dropped chat, which ends like any 1:1 chat someone leaves, and then goes. Until then it's out of the list, and anything the apps do with its id goes to the kept chat, so a chat open on screen while it's merged carries on.
 

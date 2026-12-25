@@ -18,10 +18,10 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    AttachmentKind, BlockKind, Client, Error, GroupPicture, LaterProblem, LocationFix, MessageStatus, MessageView,
-    MustUpdate, NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission, Profile, PushTarget,
-    ReminderChanges, ReminderKind, RulesView, SearchPage, SendOptions, SharedKind, Status, TextBlock, TextRun,
-    MAX_LATER, MAX_LATER_MS, MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
+    AttachmentKind, BlockKind, Client, ConversationKind, Error, GroupPicture, LaterProblem, LocationFix, MessageStatus,
+    MessageView, MustUpdate, NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission, Profile,
+    PushTarget, ReminderChanges, ReminderKind, RulesView, SearchPage, SendOptions, SharedKind, Status, TextBlock,
+    TextRun, MAX_LATER, MAX_LATER_MS, MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
 };
 use messenger_protocol::{
     api::{ConflictResponse, MessageKind, PostMessage},
@@ -31,6 +31,8 @@ use prost::Message as _;
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
 
+#[path = "teams/directs.rs"]
+mod directs;
 #[path = "teams/disappearing.rs"]
 mod disappearing;
 #[path = "teams/invitations.rs"]
