@@ -33,6 +33,8 @@ use tempfile::TempDir;
 
 #[path = "teams/disappearing.rs"]
 mod disappearing;
+#[path = "teams/invitations.rs"]
+mod invitations;
 #[path = "teams/rules.rs"]
 mod rules;
 
@@ -48,6 +50,10 @@ struct Relay {
     old: Arc<AtomicBool>,
     /// Nobody gets through.
     down: Arc<AtomicBool>,
+    /// The server can't say who anyone is.
+    no_directory: Arc<AtomicBool>,
+    /// Who was looked up.
+    looked_up: Arc<Mutex<Vec<String>>>,
     /// The wake tokens of each post that wakes someone.
     wakes: Arc<Mutex<Vec<Vec<Vec<u8>>>>>,
 }
@@ -64,6 +70,12 @@ impl Relay {
         let old = relay.old.load(Ordering::Relaxed);
         let (parts, body) = request.into_parts();
         let body = to_bytes(body, usize::MAX).await.unwrap().to_vec();
+        if let (&Method::GET, Some(name)) = (&parts.method, parts.uri.path().strip_prefix("/v1/directory/")) {
+            if relay.no_directory.load(Ordering::Relaxed) {
+                return answer(StatusCode::SERVICE_UNAVAILABLE, Vec::new());
+            }
+            relay.looked_up.lock().unwrap().push(name.to_string());
+        }
         if parts.method == Method::POST && parts.uri.path().ends_with("/messages") {
             let post: PostMessage = serde_json::from_slice(&body).unwrap();
             if old && post.wake.len() > 100 {
@@ -127,6 +139,8 @@ impl Net {
             http: ureq::Agent::config_builder().http_status_as_error(false).build().into(),
             old: Default::default(),
             down: Default::default(),
+            no_directory: Default::default(),
+            looked_up: Default::default(),
             wakes: Default::default(),
         };
         runtime.spawn(messenger_server::serve(listener, config, std::future::pending()));

@@ -330,6 +330,9 @@ pub struct Client {
     clock_ahead: AtomicI64,
     /// When this device last had everything there was; 0 before it has once.
     caught_up_at: AtomicI64,
+    /// Until when invitations wait, as the server couldn't say who one is
+    /// from (see inviters.rs).
+    pub(crate) invitations_wait: AtomicI64,
     /// Whether it tells chats that it knows their rules.
     knows_rules: AtomicBool,
     /// Chats in which messages disappeared since the app last heard of that.
@@ -379,6 +382,7 @@ impl Client {
             db_key: db_key.map(<[u8]>::to_vec),
             clock_ahead: AtomicI64::new(0),
             caught_up_at: AtomicI64::new(0),
+            invitations_wait: AtomicI64::new(0),
             knows_rules: AtomicBool::new(rules::READY || tries_rules()),
             lost_messages: Mutex::default(),
         };
