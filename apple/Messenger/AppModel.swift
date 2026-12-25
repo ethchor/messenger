@@ -588,7 +588,9 @@ final class AppModel {
                 let wait: UInt32 = failures == 0 && self?.isOnline == true ? 25_000 : 0
                 do {
                     let report = try await core.poll { try client.sync(waitMs: wait) }
-                    guard let self, !Task.isCancelled else { return }
+                    // Also when another round took over meanwhile: what this
+                    // one brought, such as a call, no other says again.
+                    guard let self else { return }
                     self.isOnline = true
                     failures = 0
                     await self.apply(report)

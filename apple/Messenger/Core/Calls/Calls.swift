@@ -214,7 +214,7 @@ final class Calls {
             if video, ongoing?.camera != true { Task { await turnCameraOn() } }
             _ = try await core.run { try client.placeCall(callId: id) }
         } catch {
-            onError?(error.userMessage)
+            onError?(error.isNetworkError ? "No connection, so the call didn't go through." : error.userMessage)
         }
         await refresh()
     }

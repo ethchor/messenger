@@ -35,8 +35,11 @@ object MessengerCore {
         client = null
         // The database is encrypted with a key sealed by the Android Keystore.
         val opened = withContext(Dispatchers.IO) { MessengerClient(dataDir(context), serverUrl, DatabaseKey.load(context)) }
+        // What's done here shows at once; [Sending] sends it.
+        opened.leaveSending(true)
         client = opened
         openedUrl = serverUrl
+        Network.watch(context)
         opened
     }
 

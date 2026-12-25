@@ -195,6 +195,12 @@ internal class CallMediaSession(
         if (!closed) room.initVideoRenderer(view)
     }
 
+    /** Nothing goes out any more. */
+    fun hush() {
+        muted = true
+        hold()
+    }
+
     fun close() {
         if (closed) return
         closed = true

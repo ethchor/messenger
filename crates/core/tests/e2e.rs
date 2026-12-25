@@ -2,7 +2,7 @@
 
 use std::{
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use messenger_core::{
@@ -240,6 +240,36 @@ fn what_people_do_shows_before_it_is_sent() {
     assert_eq!(status(&alice, &late), MessageStatus::Sent);
     bob.sync(0).unwrap();
     assert_eq!(texts(&bob, &chat).last().unwrap(), "late");
+}
+
+/// On another network, nothing waits for connections from the last one.
+#[test]
+fn another_network() {
+    let net = Devices::new();
+    let line = Line::to(&net.server.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    alice.leave_sending(true);
+    std::thread::scope(|s| {
+        // A sync that waits for something new, and never hears again.
+        s.spawn(|| alice.sync(5_000));
+        std::thread::sleep(Duration::from_millis(500));
+        line.change();
+        alice.network_changed();
+        let start = Instant::now();
+        alice.send_text(&chat, "from here", None).unwrap();
+        assert!(alice.send_queued().unwrap());
+        bob.sync(0).unwrap();
+        assert_eq!(texts(&bob, &chat), ["from here"]);
+        bob.send_text(&chat, "to there", None).unwrap();
+        alice.sync(0).unwrap();
+        assert_eq!(texts(&alice, &chat), ["from here", "to there"]);
+        assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
+        line.cut();
+    });
 }
 
 #[test]
