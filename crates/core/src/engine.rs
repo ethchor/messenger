@@ -976,8 +976,8 @@ fn lose_commit(ctx: &Ctx<'_>, row: &OutboxRow) -> Result<()> {
 
 /// A 1:1 chat started again by the other person because their device fell
 /// behind in `replaced`: that one is over, here too, and folds into this one.
-fn merge_replaced(ctx: &Ctx<'_>, peer: &str, replaced: &[u8], into: &[u8]) -> Result<()> {
-    let Some(old) = store::conversation(ctx.conn, replaced)? else { return Ok(()) };
+fn merge_replaced(ctx: &Ctx<'_>, peer: &str, meta: &GroupMeta, into: &[u8]) -> Result<()> {
+    let Some(old) = store::conversation(ctx.conn, &meta.replaces)? else { return Ok(()) };
     let same_person = old.kind == conversation_kind::DIRECT && old.peer_username.as_deref() == Some(peer);
     if !same_person || old.id == into || store::resolve_merged(ctx.conn, &old.id)? != old.id {
         return Ok(());
@@ -988,9 +988,10 @@ fn merge_replaced(ctx: &Ctx<'_>, peer: &str, replaced: &[u8], into: &[u8]) -> Re
         return store::end_conversation_locally(ctx.conn, &old.id);
     }
     let same_key = store::conversation_extras(ctx.conn, into)?.1.is_none();
-    connector::chat_moved(ctx, &old.id, into, same_key)?;
+    let goes_on = same_key && !meta.was_ended;
+    connector::chat_moved(ctx, &old.id, into, goes_on)?;
     disappearing::go_along(ctx, &old.id, into, false)?;
-    if same_key {
+    if goes_on {
         pins::go_along(ctx, &old.id, into)?;
     }
     store::set_merged_into(ctx.conn, &old.id, into)?;
@@ -1227,7 +1228,7 @@ fn join_from_welcome(
     if let (true, Some(peer)) = (direct, conv.peer_username.as_deref()) {
         disappearing::carry_on(ctx, peer, &id, false)?;
         if !meta.replaces.is_empty() {
-            merge_replaced(ctx, peer, &meta.replaces, &id)?;
+            merge_replaced(ctx, peer, &meta, &id)?;
         }
         merge_duplicate_directs(ctx, peer, &id)?;
     }

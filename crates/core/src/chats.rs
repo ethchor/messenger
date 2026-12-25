@@ -156,8 +156,8 @@ impl Client {
     }
 
     /// Deletes a chat from this device. A chat still going is left first
-    /// (a 1:1 chat ends; we leave a group), and disappears from the list at
-    /// once; it's gone for good when the leaving is done.
+    /// (a 1:1 chat ends; we leave a group). It disappears from the list at
+    /// once, with what's in it; the rest goes when the leaving is done.
     pub fn delete_conversation(&self, conversation_id: &str) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
         let (active, fell_behind) = {
@@ -169,6 +169,7 @@ impl Client {
         // A chat this device fell behind in can't be left: it just goes.
         if active && !fell_behind {
             self.update_prefs(conversation_id, |p| p.hidden = true)?;
+            self.clear_conversation(conversation_id)?;
             self.leave_conversation(conversation_id)?;
             self.purge_deleted()
         } else {

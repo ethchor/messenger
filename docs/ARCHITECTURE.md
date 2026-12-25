@@ -96,7 +96,7 @@ A group can have admins, and leave things to them: adding people, changing how i
 
 ## One chat per person
 
-A 1:1 chat that ended and is started again carries on: the old chat's messages fold into the new one, below what it has. Starting a chat first fetches any invitation already waiting, so a chat someone has just started with us is joined rather than doubled.
+A 1:1 chat that ended and is started again carries on: the old chat's messages fold into the new one, below what it has. Starting a chat first fetches any invitation already waiting, so a chat someone has just started with us is joined rather than doubled. If we've just ended or deleted the old one, and the other person's devices don't know yet, we needn't wait for them: the new chat says that it replaces that one. What was in a chat we delete goes from this device at once; the others still have it.
 
 Two people can still end up with two chats. Someone who didn't open the app for longer than the server keeps an invitation never hears of the chat you started with them, and starts one of their own. Or you both start one at the same moment, before either has seen the other's (or two devices of one person do). Every device then keeps the newer one, since whoever made that had none they could use. Each chat says when it was made. If the two were made within a day of each other, clocks don't settle it: the one with the smaller group id stays. So all agree without asking anyone. A chat a device can't follow any more is never the one it keeps. The other is merged into the one that stays:
 

@@ -1061,20 +1061,53 @@ impl Client {
         if username == account.username {
             return Err(Error::InvalidInput("that's you".into()));
         }
-        if let Some(existing) = store::active_direct_with(&self.lock()?.conn, &username)? {
-            return Ok(hex::encode(existing.id));
+        let going = |ended: bool| -> Result<Option<Vec<u8>>> {
+            let state = self.lock()?;
+            for chat in store::unmerged_directs_with(&state.conn, &username)? {
+                if leaving(&state.conn, &chat.id)? == ended {
+                    return Ok(Some(chat.id));
+                }
+            }
+            Ok(None)
+        };
+        if let Some(existing) = going(false)? {
+            return Ok(hex::encode(existing));
         }
         // They may have started one with us that's waiting to be fetched.
         self.settle();
-        if let Some(existing) = store::active_direct_with(&self.lock()?.conn, &username)? {
-            return Ok(hex::encode(existing.id));
+        if let Some(existing) = going(false)? {
+            return Ok(hex::encode(existing));
         }
-        let mut invitees = self.invitees(&username)?;
+        // We may have ended one, and none of their devices has seen that yet.
+        self.new_direct_chat(&username, going(true)?)
+    }
+
+    /// Makes a 1:1 chat, in place of `old` if there is one: that's over here,
+    /// and `peer`'s devices and our others fold it into the new one when they
+    /// see that.
+    fn new_direct_chat(&self, peer: &str, old: Option<Vec<u8>>) -> Result<String> {
+        let mut invitees = self.invitees(peer)?;
+        let their_key = invitees.first().map(|i| i.identity_key.clone());
         invitees.extend(self.own_other_devices()?);
-        let meta = GroupMeta { kind: Kind::Direct as i32, made_at_ms: self.now(), ..GroupMeta::default() };
-        let id = self.create_conversation(meta, Some(&username), invitees)?;
-        // A chat that ended before carries on in this one.
-        self.with_tx(|ctx| disappearing::carry_on(ctx, &username, &id, true))?;
+        let id = self.with_tx(|ctx| {
+            let mut meta = GroupMeta { kind: Kind::Direct as i32, made_at_ms: ctx.now, ..GroupMeta::default() };
+            if let Some(old) = &old {
+                // It's over already if this was asked for twice at once.
+                if !store::conversation(ctx.conn, old)?.is_some_and(|c| c.active) {
+                    return Err(Error::ConversationNotFound);
+                }
+                (meta.replaces, meta.was_ended) = (old.clone(), leaving(ctx.conn, old)?);
+            }
+            let id = create(ctx, &meta, Some(peer), invitees)?;
+            if let Some(old) = &old {
+                let goes_on = !meta.was_ended && store::peer_key(ctx.conn, old)? == their_key;
+                connector::chat_moved(ctx, old, &id, goes_on)?;
+                store::end_conversation_locally(ctx.conn, old)?;
+            }
+            // A chat that ended before carries on in this one.
+            disappearing::carry_on(ctx, peer, &id, true)?;
+            Ok(id)
+        })?;
         self.settle();
         // If theirs crossed ours, the two were merged: this is the one kept.
         Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &id)?))
@@ -1094,24 +1127,9 @@ impl Client {
                     "only a 1:1 chat this device fell behind in can be started again".into(),
                 ));
             }
-            let peer = conv.peer_username.clone().ok_or(Error::ConversationNotFound)?;
-            // It's over here; what's in it carries on in the new one.
-            store::end_conversation_locally(&state.conn, &id)?;
-            peer
+            conv.peer_username.ok_or(Error::ConversationNotFound)?
         };
-        let mut invitees = self.invitees(&peer)?;
-        let their_key = invitees.first().map(|i| i.identity_key.clone());
-        invitees.extend(self.own_other_devices()?);
-        let (kind, replaces, made_at_ms) = (Kind::Direct as i32, id.clone(), self.now());
-        let meta = GroupMeta { kind, replaces, made_at_ms, ..GroupMeta::default() };
-        let new = self.create_conversation(meta, Some(&peer), invitees)?;
-        self.with_tx(|ctx| {
-            let same_person = store::peer_key(ctx.conn, &id)? == their_key;
-            connector::chat_moved(ctx, &id, &new, same_person)?;
-            disappearing::carry_on(ctx, &peer, &new, true)
-        })?;
-        self.settle();
-        Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &new)?))
+        self.new_direct_chat(&peer, Some(id))
     }
 
     /// Creates a group with the given members, in one of [`GROUP_COLOURS`]
@@ -1173,13 +1191,7 @@ impl Client {
         peer: Option<&str>,
         invitees: Vec<Invitee>,
     ) -> Result<Vec<u8>> {
-        self.with_tx(|ctx| {
-            let id = make_chat(ctx, &meta, peer)?;
-            if !invitees.is_empty() {
-                store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Add { members: invitees })?)?;
-            }
-            Ok(id)
-        })
+        self.with_tx(|ctx| create(ctx, &meta, peer, invitees))
     }
 
     pub fn add_members(&self, conversation_id: &str, usernames: &[String]) -> Result<()> {
@@ -1545,6 +1557,15 @@ pub(crate) fn active_conversation(conn: &Connection, id: &[u8]) -> Result<Conver
         return Err(Error::NotAMember);
     }
     Ok(conv)
+}
+
+/// Makes a chat, and queues adding the others to it.
+fn create(ctx: &Ctx<'_>, meta: &GroupMeta, peer: Option<&str>, invitees: Vec<Invitee>) -> Result<Vec<u8>> {
+    let id = make_chat(ctx, meta, peer)?;
+    if !invitees.is_empty() {
+        store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Add { members: invitees })?)?;
+    }
+    Ok(id)
 }
 
 /// Makes a chat with only this device in it.

@@ -518,8 +518,9 @@ message GroupMeta {
   // "marigold", "lilac", "graphite"); empty for none. Renaming keeps it.
   string colour = 3;
   // 1:1 chats started again by someone whose device fell behind in the old
-  // one (missed changes the server no longer had): the old chat's group id.
-  // The other side keeps this chat and folds the old one into it.
+  // one (missed changes the server no longer had), or who had just ended it:
+  // the old chat's group id. The other side keeps this chat and folds the old
+  // one into it.
   bytes replaces = 4;
   // Calls: the chat the call is in, by its group id.
   bytes chat = 5;
@@ -533,6 +534,10 @@ message GroupMeta {
   // may have made one at once, and the one with the smaller group id goes on.
   // Missing from older apps, which always go by the id.
   int64 made_at_ms = 7;
+  // The chat this one replaces was ended or deleted, and the others may not
+  // have heard. As with any chat that ended, what was pinned there and a
+  // connector's place in it don't come along.
+  bool was_ended = 8;
 }
 
 // What a group shows for a face, the same to everyone in it.

@@ -134,3 +134,103 @@ fn a_chat_that_starts_again_looks_the_same() {
         assert_eq!((c.icon.as_deref(), c.card_colour.as_deref()), (Some("bolt"), Some("lilac")));
     }
 }
+
+/// Alice, her laptop and Bob, with a chat in which Bob has a photo too.
+fn with_a_photo(net: &Net) -> ([Client; 3], String) {
+    let (alice, bob) = (net.register("alice"), net.register("bob"));
+    let laptop = net.link(&alice, "alice-laptop", true);
+    let everyone = [alice, laptop, bob];
+    let [alice, laptop, bob] = &everyone;
+    settle(&[alice, laptop, bob]);
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "Hi Bob", None).unwrap();
+    settle(&[alice, laptop, bob]);
+    let lake = a_file(net, "lake.jpg", AttachmentKind::Photo);
+    let photo = bob.send_media(&chat, "Look", vec![lake], &SendOptions::default()).unwrap();
+    bob.send_pending().unwrap();
+    settle(&[alice, laptop, bob]);
+    alice.download_attachment(&chat, &photo, 0).unwrap();
+    assert_eq!(files(net, "alice", "").len(), 1);
+    (everyone, chat)
+}
+
+/// Alice deletes the chat while Bob's phone is off, and then has something to
+/// tell him after all. She needn't wait until his phone knows.
+#[test]
+fn a_chat_that_was_just_deleted_can_be_started_again() {
+    // Which id is smaller mustn't matter.
+    for round in 0..4 {
+        let net = Net::new();
+        let (everyone, chat) = with_a_photo(&net);
+        let [alice, laptop, bob] = &everyone;
+        let everyone = [alice, laptop, bob];
+
+        alice.delete_conversation(&chat).unwrap();
+        // What was in it is gone at once, not when Bob's phone comes on.
+        let here: u32 = net.db("alice").query_row("SELECT COUNT(*) FROM messages", [], |r| r.get(0)).unwrap();
+        assert_eq!((here, files(&net, "alice", "")), (0, Vec::new()));
+        settle(&[alice, laptop]);
+        let again = alice.start_direct_chat("bob").unwrap();
+        assert_ne!(again, chat);
+        alice.send_text(&again, "One more thing", None).unwrap();
+        settle(&[alice, laptop]);
+        settle(&everyone);
+        settle(&everyone);
+        assert_eq!(said(alice, &again), ["One more thing"], "{round}");
+        for client in [laptop, bob] {
+            assert_eq!(said(client, &again), ["Hi Bob", "Look", "One more thing"], "{round}");
+        }
+        bob.send_text(&again, "Yes?", None).unwrap();
+        settle(&everyone);
+        for client in everyone {
+            assert_eq!(directs(client), std::slice::from_ref(&again));
+            assert_eq!(said(client, &again).last().unwrap(), "Yes?");
+            assert!(!system_lines(client, &again).iter().any(|line| line.contains("left")));
+        }
+    }
+}
+
+/// The same for one she ended without deleting it: that carries on.
+#[test]
+fn a_chat_that_was_just_ended_can_be_started_again() {
+    let net = Net::new();
+    let (everyone, chat) = with_a_photo(&net);
+    let [alice, laptop, bob] = &everyone;
+    let everyone = [alice, laptop, bob];
+    alice.leave_conversation(&chat).unwrap();
+    // Without a connection nothing changes.
+    let offline = |client: &Client, start: &dyn Fn(&Client) -> messenger_core::Result<String>| {
+        net.relay.down.store(true, Ordering::Relaxed);
+        let result = start(client);
+        net.relay.down.store(false, Ordering::Relaxed);
+        assert!(matches!(result, Err(Error::Server { status: 502, .. })), "{result:?}");
+    };
+    offline(alice, &|alice| alice.start_direct_chat("bob"));
+    assert!(alice.conversation(&chat).unwrap().leaving);
+
+    let again = alice.start_direct_chat("bob").unwrap();
+    assert_ne!(again, chat);
+    alice.send_text(&again, "One more thing", None).unwrap();
+    settle(&everyone);
+    settle(&everyone);
+    for client in everyone {
+        assert_eq!(directs(client), std::slice::from_ref(&again));
+        assert_eq!(said(client, &again), ["Hi Bob", "Look", "One more thing"]);
+    }
+
+    // Nor does it when one that Bob fell behind in is to be started again.
+    let net = Net::new();
+    let (_alice, _laptop, bob, chat) = left_behind(&net);
+    forget(&net);
+    settle(&[&bob]);
+    net.relay.down.store(true, Ordering::Relaxed);
+    assert!(matches!(bob.start_over(&chat), Err(Error::Server { status: 502, .. })));
+    net.relay.down.store(false, Ordering::Relaxed);
+    let shown = bob.conversation(&chat).unwrap();
+    assert!(shown.active && shown.fell_behind);
+    // And a second tap doesn't start a second one.
+    let tapped =
+        std::thread::scope(|s| [(); 2].map(|()| s.spawn(|| bob.start_over(&chat))).map(|tap| tap.join().unwrap()));
+    assert_eq!(tapped.iter().filter(|started| started.is_ok()).count(), 1, "{tapped:?}");
+    assert_eq!(directs(&bob).len(), 1);
+}
