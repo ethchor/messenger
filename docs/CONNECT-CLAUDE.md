@@ -52,7 +52,7 @@ On the computer, `messenger mcp status` says what it's connected to, and `messen
 
 ## What goes where
 
-- **On your computer:** a copy of the chats you picked, encrypted, with its key in the Mac's Keychain (elsewhere in a file only you can read).
+- **On your computer:** a copy of the chats you picked, encrypted, with its key in the Mac's Keychain (elsewhere in a file only you can read). What's deleted or disappears in a chat goes from it too.
 - **To Anthropic, which makes Claude:** what Claude reads, like anything else in your conversations with it. Anthropic keeps it on [its own terms](https://www.anthropic.com/legal/privacy), so deleting a message in Messenger, or a chat's timer, doesn't take it back.
 - **To Messenger's server:** nothing it can read. It isn't told that Claude is there.
 - **To the others in your chats:** what Claude writes, marked "with Claude". Messenger doesn't tell them that Claude can read along. If they might mind, ask them.
