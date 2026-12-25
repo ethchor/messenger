@@ -6906,6 +6906,12 @@ data class ConversationSummary (
      * (`start_over`); in a group, someone has to remove us and add us again.
      */
     var `fellBehind`: kotlin.Boolean
+    , 
+    /**
+     * If it did: we have another device, which lets this one back in the
+     * next time it's online.
+     */
+    var `comesBack`: kotlin.Boolean
     
 ){
     
@@ -6954,6 +6960,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalTypeGroupPicture.read(buf),
             FfiConverterOptionalLong.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -6989,7 +6996,8 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterString.allocationSize(value.`colour`) +
             FfiConverterOptionalTypeGroupPicture.allocationSize(value.`picture`) +
             FfiConverterOptionalLong.allocationSize(value.`safetyChangedMs`) +
-            FfiConverterBoolean.allocationSize(value.`fellBehind`)
+            FfiConverterBoolean.allocationSize(value.`fellBehind`) +
+            FfiConverterBoolean.allocationSize(value.`comesBack`)
     )
 
     override fun write(value: ConversationSummary, buf: ByteBuffer) {
@@ -7025,6 +7033,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalTypeGroupPicture.write(value.`picture`, buf)
             FfiConverterOptionalLong.write(value.`safetyChangedMs`, buf)
             FfiConverterBoolean.write(value.`fellBehind`, buf)
+            FfiConverterBoolean.write(value.`comesBack`, buf)
     }
 }
 

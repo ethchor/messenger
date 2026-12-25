@@ -554,6 +554,9 @@ pub struct ConversationSummary {
     /// can't follow it any more: a 1:1 chat can be started again
     /// (`start_over`); in a group, someone has to remove us and add us again.
     pub fell_behind: bool,
+    /// If it did: we have another device, which lets this one back in the
+    /// next time it's online.
+    pub comes_back: bool,
 }
 
 /// What a group shows for a face.
@@ -1619,6 +1622,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             picture: c.picture.map(Into::into),
             safety_changed_ms: c.safety_changed_ms,
             fell_behind: c.fell_behind,
+            comes_back: c.comes_back,
         }
     }
 }

@@ -4405,6 +4405,11 @@ public struct ConversationSummary: Equatable, Hashable {
      * (`start_over`); in a group, someone has to remove us and add us again.
      */
     public var fellBehind: Bool
+    /**
+     * If it did: we have another device, which lets this one back in the
+     * next time it's online.
+     */
+    public var comesBack: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4490,7 +4495,11 @@ public struct ConversationSummary: Equatable, Hashable {
          * This device was away too long and missed changes to the chat, so it
          * can't follow it any more: a 1:1 chat can be started again
          * (`start_over`); in a group, someone has to remove us and add us again.
-         */fellBehind: Bool) {
+         */fellBehind: Bool, 
+        /**
+         * If it did: we have another device, which lets this one back in the
+         * next time it's online.
+         */comesBack: Bool) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -4523,6 +4532,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.picture = picture
         self.safetyChangedMs = safetyChangedMs
         self.fellBehind = fellBehind
+        self.comesBack = comesBack
     }
 
     
@@ -4572,7 +4582,8 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 colour: FfiConverterString.read(from: &buf), 
                 picture: FfiConverterOptionTypeGroupPicture.read(from: &buf), 
                 safetyChangedMs: FfiConverterOptionInt64.read(from: &buf), 
-                fellBehind: FfiConverterBool.read(from: &buf)
+                fellBehind: FfiConverterBool.read(from: &buf), 
+                comesBack: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -4609,6 +4620,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterOptionTypeGroupPicture.write(value.picture, into: &buf)
         FfiConverterOptionInt64.write(value.safetyChangedMs, into: &buf)
         FfiConverterBool.write(value.fellBehind, into: &buf)
+        FfiConverterBool.write(value.comesBack, into: &buf)
     }
 }
 
