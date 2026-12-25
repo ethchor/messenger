@@ -504,7 +504,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     TextButton(onClick = { model.setBlocked(conversation.title, false) }) { Text("Unblock") }
                 }
             } else if (conversation?.fellBehind == true) {
-                FellBehindCard(direct = conversation.kind == ConversationKind.DIRECT) { model.startOver(conversationId) }
+                FellBehindCard(direct = conversation.kind == ConversationKind.DIRECT, comesBack = conversation.comesBack) {
+                    model.startOver(conversationId)
+                }
             } else {
             MessageComposer(
                 draft = draft,
@@ -2031,10 +2033,10 @@ private fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.
 /**
  * In place of the composer, in a chat this device fell behind in: it was away
  * longer than the server keeps messages and missed changes to the chat, so it
- * can't follow it any more.
+ * can't follow it any more. [comesBack]: another of our devices lets it back in.
  */
 @Composable
-private fun FellBehindCard(direct: Boolean, startOver: suspend () -> Unit) {
+private fun FellBehindCard(direct: Boolean, comesBack: Boolean, startOver: suspend () -> Unit) {
     val t = tones()
     val scope = rememberCoroutineScope()
     var problem by remember { mutableStateOf<String?>(null) }
@@ -2045,8 +2047,16 @@ private fun FellBehindCard(direct: Boolean, startOver: suspend () -> Unit) {
     ) {
         Text("This device fell behind", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            if (direct) "It was away too long and missed changes to this chat. Start it again to carry on: what's here comes along."
-            else "It was away too long and missed changes to this group. Ask someone in it to remove you and add you again.",
+            when {
+                direct && !comesBack ->
+                    "It was away too long and missed changes to this chat. Start it again to carry on: what's here comes along."
+                !comesBack ->
+                    "It was away too long and missed changes to this group. Ask someone in it to remove you and add you again."
+                direct ->
+                    "It was away too long and missed changes to this chat. Open the app on another of your devices to let it back in, or start the chat again: what's here comes along."
+                else ->
+                    "It was away too long and missed changes to this group. Open the app on another of your devices to let it back in. If that doesn't help, ask someone in the group to remove you and add you again."
+            },
             color = t.secondary, fontSize = 14.sp, lineHeight = 20.sp,
         )
         if (direct) {

@@ -828,6 +828,14 @@ pub struct ConversationRow {
     pub updated_at: i64,
 }
 
+impl ConversationRow {
+    /// A chat that came with a linked device's history: it's listed, but the
+    /// device isn't in it until it's let in. One that had ended looks the same.
+    pub fn not_joined_yet(&self) -> bool {
+        !self.active && self.epoch == 0 && self.mailbox.is_empty()
+    }
+}
+
 const CONVERSATION_COLUMNS: &str = "id, kind, title, peer_username, mailbox, cursor, prev_commit_seq, epoch, \
      member_count, active, unread, created_at, updated_at";
 
@@ -891,10 +899,29 @@ pub fn conversation_by_mailbox(conn: &Connection, mailbox: &[u8]) -> Result<Opti
         .optional()?)
 }
 
-/// Drops just the conversation's row, keeping its messages: for replacing
-/// it with a fresh one.
-pub fn delete_conversation_row(conn: &Connection, id: &[u8]) -> Result<()> {
-    conn.execute("DELETE FROM conversations WHERE id = ?1", params![id])?;
+/// A chat this device had already, as it is now that it has joined it (again).
+/// The rest of what's known about it stays: whose key the other person has,
+/// say, so that another one is noticed.
+pub fn rejoin_conversation(conn: &Connection, c: &ConversationRow) -> Result<()> {
+    conn.execute(
+        "UPDATE conversations SET kind = ?2, title = ?3, peer_username = ?4, mailbox = ?5, cursor = ?6, \
+         prev_commit_seq = ?7, epoch = ?8, member_count = ?9, active = ?10, unread = ?11, updated_at = ?12, \
+         fell_behind = 0 WHERE id = ?1",
+        params![
+            c.id,
+            c.kind,
+            c.title,
+            c.peer_username,
+            c.mailbox,
+            c.cursor as i64,
+            c.prev_commit_seq.map(|v| v as i64),
+            c.epoch as i64,
+            c.member_count as i64,
+            c.active as i64,
+            c.unread as i64,
+            c.updated_at
+        ],
+    )?;
     Ok(())
 }
 
@@ -1277,18 +1304,39 @@ pub fn move_unsent(conn: &Connection, from: &[u8], into: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// How a device got behind in a chat.
+pub mod behind {
+    /// It was away too long, and missed changes to it.
+    pub const AWAY: i64 = 1;
+    /// Its place was given to a new self of its own, which it hasn't been
+    /// invited as yet: that's on its way (see back.rs).
+    pub const REPLACED: i64 = 2;
+}
+
+/// Changes to a chat that are still to be made once this device is back in
+/// it: leaving it, and taking out a device of ours that was removed.
+const STILL_TO_DO: &str = "state IN (0, 1) AND (op = '\"Leave\"' OR op LIKE '{\"RemoveDevices\":%')";
+
 /// Marks a chat this device fell behind in: it can't read or send there any
 /// more, so what was waiting to go out has failed, and nothing more is
 /// fetched for it.
-pub fn set_fell_behind(conn: &Connection, id: &[u8]) -> Result<()> {
-    conn.execute("UPDATE conversations SET fell_behind = 1 WHERE id = ?1", params![id])?;
+pub fn set_fell_behind(conn: &Connection, id: &[u8], how: i64) -> Result<()> {
+    conn.execute("UPDATE conversations SET fell_behind = ?2 WHERE id = ?1", params![id, how])?;
     conn.execute(
         "UPDATE messages SET status = ?2 WHERE conversation_id = ?1 AND status = ?3",
         params![id, message_status::FAILED, message_status::SENDING],
     )?;
-    for table in ["outbox", "ops", "location_shares"] {
-        conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
-    }
+    clear_unfinished(conn, id)?;
+    conn.execute("DELETE FROM location_shares WHERE conversation_id = ?1", params![id])?;
+    Ok(())
+}
+
+/// Drops what was to go out in a chat, and changes to it, but for those still
+/// to be made once this device is back in it.
+fn clear_unfinished(conn: &Connection, id: &[u8]) -> Result<()> {
+    conn.execute("DELETE FROM outbox WHERE conversation_id = ?1", params![id])?;
+    conn.execute(&format!("DELETE FROM ops WHERE conversation_id = ?1 AND NOT ({STILL_TO_DO})"), params![id])?;
+    conn.execute("UPDATE ops SET state = ?2, attempts = 0 WHERE conversation_id = ?1", params![id, op_state::PENDING])?;
     Ok(())
 }
 
@@ -1302,25 +1350,46 @@ pub fn end_conversation_locally(conn: &Connection, id: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// What a group's old membership left behind, before joining it again.
+/// What a group's old membership left behind, before joining it again. The
+/// others' wake tokens stay: an app from before devices came back like this
+/// doesn't share its own again (see [`keep_wake_tokens_of`]).
 pub fn clear_group_state(conn: &Connection, id: &[u8]) -> Result<()> {
-    for table in ["outbox", "ops", "location_shares", "locations", "wake_tokens"] {
+    clear_unfinished(conn, id)?;
+    for table in ["location_shares", "locations"] {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
-    conn.execute("UPDATE conversations SET fell_behind = 0 WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+/// Drops the wake tokens of those who are no longer in a chat; `here` are the
+/// accounts that are.
+pub fn keep_wake_tokens_of(conn: &Connection, id: &[u8], here: &[Vec<u8>]) -> Result<()> {
+    let known: Vec<Vec<u8>> = {
+        let mut stmt = conn.prepare_cached("SELECT DISTINCT account_id FROM wake_tokens WHERE conversation_id = ?1")?;
+        let rows = stmt.query_map(params![id], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for gone in known.iter().filter(|account| !here.contains(account)) {
+        conn.execute("DELETE FROM wake_tokens WHERE conversation_id = ?1 AND account_id = ?2", params![id, gone])?;
+    }
     Ok(())
 }
 
 pub fn fell_behind(conn: &Connection, id: &[u8]) -> Result<bool> {
+    Ok(how_behind(conn, id)?.is_some())
+}
+
+/// How this device fell behind in a chat (see [`behind`]), if it did.
+pub fn how_behind(conn: &Connection, id: &[u8]) -> Result<Option<i64>> {
     Ok(conn
         .query_row("SELECT fell_behind FROM conversations WHERE id = ?1", params![id], |r| r.get::<_, i64>(0))
         .optional()?
-        .is_some_and(|v| v != 0))
+        .filter(|how| *how != 0))
 }
 
 /// Chats this device fell behind in.
 pub fn fell_behind_ids(conn: &Connection) -> Result<std::collections::HashSet<Vec<u8>>> {
-    let mut stmt = conn.prepare("SELECT id FROM conversations WHERE fell_behind = 1")?;
+    let mut stmt = conn.prepare("SELECT id FROM conversations WHERE fell_behind != 0")?;
     let rows = stmt.query_map([], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -1500,6 +1569,25 @@ pub fn mark_thread_read(conn: &Connection, id: &[u8], root: &[u8], up_to: Option
         count_unread(conn, id)?;
     }
     Ok(changed > 0)
+}
+
+/// How far a chat has been read on this device: up to the first message that's
+/// unread. `None` if that came from an older chat with the same person, whose
+/// places are only this device's own.
+pub fn read_so_far(conn: &Connection, chat: &ConversationRow) -> Result<Option<Place>> {
+    let unread: Option<(i64, i64)> = conn
+        .query_row(
+            "SELECT epoch, seq FROM messages WHERE conversation_id = ?1 AND unread = 1 AND seq IS NOT NULL \
+             ORDER BY epoch, seq LIMIT 1",
+            params![chat.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(match unread {
+        Some((epoch, _)) if epoch < 0 => None,
+        Some((epoch, seq)) => Some((epoch as u64, seq.saturating_sub(1).max(0) as u64)),
+        None => Some((chat.epoch, chat.cursor)),
+    })
 }
 
 /// Another of our devices read a chat, or a thread in it, up to a place this

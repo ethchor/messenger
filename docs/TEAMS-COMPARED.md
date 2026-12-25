@@ -98,5 +98,5 @@ Being honest about it, these are worse than in Slack because the server can't re
 - **Search** covers what this device has, not everything ever written.
 - **Someone new** sees only what a member chooses to hand over, and has to take that member's word for it.
 - **Summaries and translation** happen on your device or go to a service you picked, never by default.
-- **A device that's away for more than 30 days** loses what the server no longer keeps.
+- **A device that's away for more than 30 days** loses what the server no longer keeps. Your other devices let it back into its chats.
 - **Rules are kept by everyone's app.** A changed app could ignore them for what it shows its own user, though not for anyone else.

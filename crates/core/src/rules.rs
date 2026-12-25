@@ -31,6 +31,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    back,
     client::{meta_key, Client, Ctx, Invitee, Op, REFRESH_OP},
     disappearing::{timer_of, timer_words},
     formatting::{self, TextBlock},
@@ -722,6 +723,11 @@ impl Client {
             for conv in store::conversations(ctx.conn)?.into_iter().filter(|c| c.active) {
                 speak_up(ctx, &conv)?;
             }
+            // An app that was just updated may have been left out of chats
+            // with rules until now.
+            if !store::meta_get_bool(ctx.conn, meta_key::KP_SAY_RULES, false)? {
+                back::may_have_missed_chats(ctx)?;
+            }
             store::meta_set_bool(ctx.conn, meta_key::SAID_IT_KNOWS_RULES, true)
         })
     }
@@ -979,6 +985,49 @@ mod tests {
         let mut all = vec![unknown(GROUP_META_EXTENSION_TYPE, details), Extension::RequiredCapabilities(needs)];
         all.extend(rules.map(|rules| unknown(CHAT_RULES_EXTENSION_TYPE, rules)));
         Extensions::from_vec(all).unwrap()
+    }
+
+    /// A device that can't follow the chat any more is let back in by anyone,
+    /// also where only admins add people. But only at the place it had, and
+    /// if it asked for that: its old self is taken out for it.
+    #[test]
+    fn a_device_takes_back_only_the_place_it_asked_for() {
+        let group = Group::new(&[only_admins(Permission::Add)]);
+        let had = |device: usize| {
+            let place = group.place(device);
+            group.load(BOB, |group| Leaf::of(group.public_group().leaf(place).unwrap()).place)
+        };
+        let bob = group.place(BOB);
+        let swap = |package: KeyPackage| Change { removes: vec![bob], adds: vec![package], ..Change::default() };
+        let asked = keys::place_in(&group.chat, &had(BOB));
+        let for_nothing =
+            [vec![], vec![keys::place_in(&group.chat, &had(LAPTOP))], vec![keys::place_in(b"another chat", &had(BOB))]];
+        for (round, places) in for_nothing.iter().enumerate() {
+            let package = group.devices[BOB].key_package_for(places);
+            refused(group.change(CAROL, swap(package.clone())), judge::REMOVE);
+            // Nor does it help to change the app.
+            let commit = group.forge(CAROL, |b| b.propose_removals([bob]).propose_adds([package]));
+            let seq = group.next();
+            let epoch = |device: usize| group.load(device, |group| group.epoch());
+            for device in [ALICE, LAPTOP, BOB, CLAUDE] {
+                let before = epoch(device);
+                group.devices[device].read(&group.chat, seq, MessageKind::Commit, commit.clone());
+                assert_eq!(epoch(device), before, "{round}, as {device} reads it");
+            }
+        }
+        // Someone else doesn't get in with it.
+        let dave = Device::first(4, "dave").knowing_rules().key_package_for(&[asked]);
+        refused(group.change(CAROL, swap(dave)), judge::REMOVE);
+        group.rename(ALICE, "Still here").unwrap();
+        group.all_agree(&[]);
+
+        let package = group.devices[BOB].key_package_for(&[[0; 32], asked]);
+        let welcome = group.change(CAROL, swap(package.clone())).unwrap();
+        group.all_agree(&[BOB]);
+        group.devices[BOB].join(&welcome).unwrap();
+        group.all_agree(&[]);
+        // It said so for that one place, which is gone.
+        refused(group.change(CAROL, swap(package)), judge::REMOVE);
     }
 
     /// Someone with a changed app can post anything. Everyone else skips what

@@ -10,34 +10,43 @@
 //!   messages are there before the chats themselves bring it in. Files come
 //!   across as keys and server ids, and are fetched when opened.
 
+use std::collections::BTreeSet;
+
 use messenger_protocol::{
     api::NewBlobRequest,
-    b64,
+    b64, normalize_username, padding,
     v1::{content::Body, group_meta::Kind, ChatPrefs, Content, DeviceSync, GroupMeta, ReadTo},
     BLOB_ID_LEN,
 };
+use prost::Message;
 use rusqlite::{types::Value, Connection};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     api::RequestSigner,
-    client::{queue_content, Client, Ctx},
+    client::{meta_key, queue_content, Client, Ctx},
     disappearing, keys,
     media::{decrypt_to_vec, encrypt_bytes, encrypted_len},
     mls::{self as group_ops},
-    profile, settings,
-    store::{self, attachment_state, conversation_kind, ConversationRow},
+    profile,
+    provider::Provider,
+    settings,
+    store::{self, attachment_state, conversation_kind, outbox_state, ConversationRow},
     Error, Result,
 };
 
+/// How long a device waits for the others to say what it missed, before it
+/// goes by what it has.
+const ANSWER_WITHIN_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
 // ---- the device group ----
 
-/// Our devices' group, once there is one: the one where our account key
-/// vouches for every device. Someone else can make a group that only says
-/// it's ours.
+/// Our devices' group, once there is one, if this device can follow it: the
+/// one where our account key vouches for every device. Someone else can make
+/// a group that only says it's ours.
 pub(crate) fn device_group(ctx: &Ctx<'_>) -> Result<Option<ConversationRow>> {
     for conv in store::conversations(ctx.conn)? {
-        if conv.kind == conversation_kind::DEVICES && conv.active {
+        if conv.kind == conversation_kind::DEVICES && conv.active && !store::fell_behind(ctx.conn, &conv.id)? {
             let group = group_ops::load_group(ctx.provider, &conv.id)?;
             if group_ops::members(&group).iter().all(|m| ctx.is_our_device(&m.identity, &m.signature_key)) {
                 return Ok(Some(conv));
@@ -45,6 +54,25 @@ pub(crate) fn device_group(ctx: &Ctx<'_>) -> Result<Option<ConversationRow>> {
         }
     }
     Ok(None)
+}
+
+/// All our chats, our devices' own group before the others: what's told
+/// there goes by who's in it.
+pub(crate) fn own_group_first(ctx: &Ctx<'_>) -> Result<Vec<ConversationRow>> {
+    let mut chats = store::conversations(ctx.conn)?;
+    chats.sort_by_key(|c| c.kind != conversation_kind::DEVICES);
+    Ok(chats)
+}
+
+/// Whether we have other devices, as far as this one knows: it may have
+/// fallen behind in their group.
+pub(crate) fn has_other_devices(conn: &Connection, provider: &Provider<'_>) -> Result<bool> {
+    for conv in store::conversations(conn)?.into_iter().filter(|c| c.active && c.kind == conversation_kind::DEVICES) {
+        if group_ops::members(&group_ops::load_group(provider, &conv.id)?).len() > 1 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn prefs_message(conn: &Connection, conversation_id: &[u8]) -> Result<ChatPrefs> {
@@ -76,38 +104,157 @@ pub(crate) fn queue_sync(ctx: &Ctx<'_>, sync: DeviceSync) -> Result<bool> {
 
 /// A chat's settings changed here.
 pub(crate) fn queue_prefs_sync(ctx: &Ctx<'_>, conversation_id: &[u8]) -> Result<bool> {
-    let prefs = prefs_message(ctx.conn, conversation_id)?;
-    queue_sync(ctx, DeviceSync { prefs: vec![prefs], ..Default::default() })
+    if let Some(mut lag) = out_of_step(ctx.conn)? {
+        lag.chats.insert(hex::encode(conversation_id));
+        lag.save(ctx)?;
+    }
+    tell_prefs(ctx, &[conversation_id.to_vec()])
 }
 
-/// Applies what another of our devices did. Only our own devices' group
-/// carries these.
-pub(crate) fn apply_sync(ctx: &Ctx<'_>, conv: &ConversationRow, sync: &DeviceSync) -> Result<()> {
+/// Tells our other devices what we do with these chats.
+fn tell_prefs(ctx: &Ctx<'_>, chats: &[Vec<u8>]) -> Result<bool> {
+    let prefs = chats.iter().map(|id| prefs_message(ctx.conn, id)).collect::<Result<_>>()?;
+    queue_sync(ctx, DeviceSync { prefs, ..Default::default() })
+}
+
+/// Someone was blocked or unblocked here.
+pub(crate) fn queue_block_sync(ctx: &Ctx<'_>, username: &str) -> Result<bool> {
+    if let Some(mut lag) = out_of_step(ctx.conn)? {
+        lag.people.insert(username.to_string());
+        lag.save(ctx)?;
+    }
+    tell_blocks(ctx, [username.to_string()])
+}
+
+fn tell_blocks(ctx: &Ctx<'_>, people: impl IntoIterator<Item = String>) -> Result<bool> {
+    let mut sync = DeviceSync::default();
+    for name in people {
+        let blocked = store::is_blocked(ctx.conn, &name)?;
+        if blocked { &mut sync.blocked } else { &mut sync.unblocked }.push(name);
+    }
+    queue_sync(ctx, sync)
+}
+
+// ---- after a gap ----
+
+/// This device may have missed what the others of ours told it: whom we
+/// blocked, and what we do with each chat (settings say when they changed, so
+/// those sort themselves out). Until one of them has answered with all it
+/// has, this device doesn't give its own lists to anyone.
+#[derive(Default, Serialize, Deserialize)]
+struct OutOfStep {
+    /// When it asked them; 0 if it hasn't yet.
+    asked_at_ms: i64,
+    /// Changed on this device since, so an answer doesn't undo it: what we do
+    /// with these chats (hex), and whether these people are blocked.
+    chats: BTreeSet<String>,
+    people: BTreeSet<String>,
+}
+
+impl OutOfStep {
+    fn save(&self, ctx: &Ctx<'_>) -> Result<()> {
+        store::meta_set(ctx.conn, meta_key::OUT_OF_STEP, &serde_json::to_vec(self)?)
+    }
+}
+
+fn out_of_step(conn: &Connection) -> Result<Option<OutOfStep>> {
+    let kept = store::meta_get(conn, meta_key::OUT_OF_STEP)?;
+    kept.map(|json| serde_json::from_slice(&json).map_err(Error::from)).transpose()
+}
+
+/// This device was just linked: the others know better, until they've told it.
+pub(crate) fn just_linked(conn: &Connection) -> Result<()> {
+    store::meta_set(conn, meta_key::OUT_OF_STEP, &serde_json::to_vec(&OutOfStep::default())?)
+}
+
+/// Messages in our devices' group were gone before this device read them, or
+/// it can't follow the group any more: it asks for all of it, once it can.
+/// Told before it falls behind, while what it couldn't tell is still there.
+pub(crate) fn fell_out_of_step(ctx: &Ctx<'_>, group: &[u8]) -> Result<()> {
+    let mut lag = OutOfStep { asked_at_ms: 0, ..out_of_step(ctx.conn)?.unwrap_or_default() };
+    for state in [outbox_state::QUEUED, outbox_state::READY, outbox_state::CONFLICT] {
+        for row in store::outbox_in_state(ctx.conn, state)?.into_iter().filter(|row| row.conversation_id == group) {
+            let content = row.plaintext.and_then(|plain| Content::decode(padding::unpad(&plain).ok()?).ok());
+            let Some(Body::DeviceSync(sync)) = content.and_then(|c| c.body) else { continue };
+            lag.chats.extend(sync.prefs.iter().map(|p| hex::encode(&p.conversation_id)));
+            lag.people.extend(sync.blocked.into_iter().chain(sync.unblocked));
+        }
+    }
+    lag.save(ctx)?;
+    store::meta_set_bool(ctx.conn, meta_key::SETTINGS_ASKED, false)
+}
+
+/// Asks our other devices for all they have. What was changed here while they
+/// couldn't hear it goes first, so that it's in their answer.
+pub(crate) fn ask(ctx: &Ctx<'_>) -> Result<()> {
+    if let Some(mut lag) = out_of_step(ctx.conn)? {
+        if !lag.chats.is_empty() {
+            let chats: Vec<Vec<u8>> = lag.chats.iter().filter_map(|chat| hex::decode(chat).ok()).collect();
+            tell_prefs(ctx, &chats)?;
+        }
+        if !lag.people.is_empty() {
+            tell_blocks(ctx, lag.people.iter().cloned())?;
+        }
+        settings::tell_everything(ctx)?;
+        lag.asked_at_ms = ctx.now;
+        lag.save(ctx)?;
+    }
+    queue_sync(ctx, DeviceSync { wants_settings: true, ..Default::default() }).map(|_| ())
+}
+
+/// Nobody answered for a long time: what this device has is as good as any.
+pub(crate) fn stop_waiting(ctx: &Ctx<'_>) -> Result<()> {
+    if out_of_step(ctx.conn)?.is_some_and(|lag| lag.asked_at_ms != 0 && ctx.now - lag.asked_at_ms > ANSWER_WITHIN_MS) {
+        store::meta_delete(ctx.conn, meta_key::OUT_OF_STEP)?;
+    }
+    Ok(())
+}
+
+/// Answers one of our devices that asked for all we have.
+fn answer(ctx: &Ctx<'_>, device_key: &[u8]) -> Result<()> {
+    if out_of_step(ctx.conn)?.is_none() {
+        let mut sync = DeviceSync { answer_to: device_key.to_vec(), ..Default::default() };
+        sync.blocked = store::blocked_users(ctx.conn)?;
+        for chat in store::conversations(ctx.conn)?.into_iter().filter(|c| c.kind != conversation_kind::DEVICES) {
+            sync.prefs.push(prefs_message(ctx.conn, &chat.id)?);
+            if let Some((epoch, seq)) = store::read_so_far(ctx.conn, &chat)? {
+                sync.read_to.push(ReadTo { conversation_id: chat.id, thread: Vec::new(), epoch, seq });
+            }
+        }
+        queue_sync(ctx, sync)?;
+    }
+    settings::tell_everything(ctx)
+}
+
+/// Applies what another of our devices did, the one with the key `from`. Only
+/// our own devices' group carries these.
+pub(crate) fn apply_sync(ctx: &Ctx<'_>, conv: &ConversationRow, sync: &DeviceSync, from: &[u8]) -> Result<()> {
     if conv.kind != conversation_kind::DEVICES {
         return Ok(());
     }
-    for p in &sync.prefs {
-        if store::conversation(ctx.conn, &p.conversation_id)?.is_none() {
-            continue;
+    if sync.answer_to.is_empty() {
+        apply_lists(ctx, sync, &OutOfStep::default())?;
+    } else if sync.answer_to == ctx.signer.public() {
+        // The first answer counts. A later one may be from before something
+        // that was changed here since.
+        if let Some(lag) = out_of_step(ctx.conn)? {
+            for name in store::blocked_users(ctx.conn)? {
+                if !sync.blocked.contains(&name) && !lag.people.contains(&name) {
+                    store::set_blocked(ctx.conn, &name, false)?;
+                }
+            }
+            apply_lists(ctx, sync, &lag)?;
+            store::meta_delete(ctx.conn, meta_key::OUT_OF_STEP)?;
         }
-        let mut prefs = store::conversation_prefs(ctx.conn, &p.conversation_id)?;
-        prefs.pinned_at = (p.pinned_at > 0).then_some(p.pinned_at);
-        prefs.archived = p.archived;
-        prefs.muted_until = (p.muted_until > 0).then_some(p.muted_until);
-        prefs.locked = p.locked;
-        prefs.marked_unread = p.marked_unread;
-        store::set_conversation_prefs(ctx.conn, &p.conversation_id, &prefs)?;
     }
     settings::apply(ctx, sync)?;
-    for name in sync.blocked.iter().filter_map(|n| messenger_protocol::normalize_username(n).ok()) {
-        store::set_blocked(ctx.conn, &name, true)?;
-    }
-    for name in sync.unblocked.iter().filter_map(|n| messenger_protocol::normalize_username(n).ok()) {
-        store::set_blocked(ctx.conn, &name, false)?;
-    }
     for mark in &sync.read_to {
-        if store::conversation(ctx.conn, &mark.conversation_id)?.is_some() {
-            store::read_ahead(ctx.conn, &mark.conversation_id, &mark.thread, (mark.epoch, mark.seq))?;
+        let id = &mark.conversation_id;
+        // An answer says how far a chat was read, not that someone reads it
+        // now: one that's marked unread stays so.
+        let left_unread = !sync.answer_to.is_empty() && store::conversation_prefs(ctx.conn, id)?.marked_unread;
+        if !left_unread && store::conversation(ctx.conn, id)?.is_some() {
+            store::read_ahead(ctx.conn, id, &mark.thread, (mark.epoch, mark.seq))?;
         }
     }
     store::catch_up_read(ctx.conn)?;
@@ -116,6 +263,31 @@ pub(crate) fn apply_sync(ctx: &Ctx<'_>, conv: &ConversationRow, sync: &DeviceSyn
         let says = sync.read_to.iter().any(|m| m.thread.is_empty() && &m.conversation_id == id);
         if !says && store::conversation(ctx.conn, id)?.is_some() {
             store::mark_read(ctx.conn, id, None)?;
+        }
+    }
+    if sync.wants_settings {
+        answer(ctx, from)?;
+    }
+    Ok(())
+}
+
+/// Takes over what another of our devices does with chats, and whom we
+/// blocked there, but for what was changed here since. A chat may be one this
+/// device has yet to be let into: a locked one has to be locked from the
+/// start.
+fn apply_lists(ctx: &Ctx<'_>, sync: &DeviceSync, but: &OutOfStep) -> Result<()> {
+    for p in sync.prefs.iter().filter(|p| !but.chats.contains(&hex::encode(&p.conversation_id))) {
+        let mut prefs = store::conversation_prefs(ctx.conn, &p.conversation_id)?;
+        prefs.pinned_at = (p.pinned_at > 0).then_some(p.pinned_at);
+        prefs.archived = p.archived;
+        prefs.muted_until = (p.muted_until > 0).then_some(p.muted_until);
+        prefs.locked = p.locked;
+        prefs.marked_unread = p.marked_unread;
+        store::set_conversation_prefs(ctx.conn, &p.conversation_id, &prefs)?;
+    }
+    for (names, blocked) in [(&sync.blocked, true), (&sync.unblocked, false)] {
+        for name in names.iter().filter_map(|n| normalize_username(n).ok()).filter(|n| !but.people.contains(n)) {
+            store::set_blocked(ctx.conn, &name, blocked)?;
         }
     }
     Ok(())
@@ -140,9 +312,10 @@ pub(crate) fn queue_read_sync(ctx: &Ctx<'_>, id: &[u8], thread: Option<&[u8]>) -
 
 impl Client {
     /// Makes our devices' group if we have none yet; the devices we link are
-    /// then added to it like to any chat.
+    /// then added to it like to any chat. If this device only can't follow
+    /// the one the others are in, they wait until it's let back in.
     pub(crate) fn ensure_device_group(&self) -> Result<()> {
-        if self.with_tx(|ctx| Ok(device_group(ctx)?.is_some()))? {
+        if self.with_tx(|ctx| Ok(device_group(ctx)?.is_some() || has_other_devices(ctx.conn, ctx.provider)?))? {
             return Ok(());
         }
         self.create_conversation(GroupMeta { kind: Kind::Devices as i32, ..GroupMeta::default() }, None, Vec::new())?;

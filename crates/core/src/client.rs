@@ -122,6 +122,15 @@ pub(crate) mod meta_key {
     pub const RINGS_SINCE: &str = "rings_since";
     /// We asked our other devices for the settings they share (settings.rs).
     pub const SETTINGS_ASKED: &str = "settings_asked";
+    /// This device may have missed what the others of ours told it (JSON of
+    /// sync::OutOfStep).
+    pub const OUT_OF_STEP: &str = "out_of_step";
+    /// Who asked to be let back into our chats, and what this device asked
+    /// itself (JSON of back::State).
+    pub const BACK: &str = "back";
+    /// Invitations that wait for what's in the chat they're to (JSON, see
+    /// inviters.rs).
+    pub const HELD_INVITATIONS: &str = "held_invitations";
     /// A connector's own: what it asked for and waits on, and its connection
     /// once it has one (JSON; see connector.rs).
     pub const CONNECT_REQUEST: &str = "connect_request";
@@ -216,6 +225,13 @@ pub(crate) enum Op {
     Leave,
     /// Commit the proposals we've stored (other members leaving).
     CommitProposals,
+    /// Let one of our devices into the chat that ought to be in it: in place
+    /// of its old self, if that still has the key `place` names, or anew if
+    /// it isn't there at all (see back.rs).
+    LetBack {
+        device: Invitee,
+        place: Option<String>,
+    },
     /// Take these devices (by their keys) out of the group: one of ours
     /// that was removed.
     RemoveDevices {

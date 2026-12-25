@@ -9,7 +9,7 @@ use crate::{
     client::Client,
     later, settings,
     store::{self, conversation_kind},
-    Error, Result,
+    sync, Error, Result,
 };
 
 /// At most this many chats are pinned to the top.
@@ -40,7 +40,7 @@ impl Client {
         // Our other devices do the same.
         let synced = self.with_tx(|ctx| {
             store::set_conversation_prefs(ctx.conn, &id, &prefs)?;
-            crate::sync::queue_prefs_sync(ctx, &id)
+            sync::queue_prefs_sync(ctx, &id)
         })?;
         if synced {
             self.flush_quietly();
@@ -126,13 +126,7 @@ impl Client {
             messenger_protocol::normalize_username(username).map_err(|e| Error::InvalidInput(e.to_string()))?;
         let synced = self.with_tx(|ctx| {
             store::set_blocked(ctx.conn, &username, blocked)?;
-            let mut sync = messenger_protocol::v1::DeviceSync::default();
-            if blocked {
-                sync.blocked.push(username.clone())
-            } else {
-                sync.unblocked.push(username.clone())
-            }
-            crate::sync::queue_sync(ctx, sync)
+            sync::queue_block_sync(ctx, &username)
         })?;
         if synced {
             self.flush_quietly();
@@ -160,14 +154,15 @@ impl Client {
     /// once, with what's in it; the rest goes when the leaving is done.
     pub fn delete_conversation(&self, conversation_id: &str) -> Result<()> {
         let id = self.chat_id(conversation_id)?;
-        let (active, fell_behind) = {
-            let state = self.lock()?;
-            let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
-            (conv.active, store::fell_behind(&state.conn, &id)?)
-        };
+        let can_leave = self.with_tx(|ctx| {
+            let conv = store::conversation(ctx.conn, &id)?.ok_or(Error::ConversationNotFound)?;
+            // One this device fell behind in is left once another of ours has
+            // let it back in. If there's none, it just goes.
+            let behind = store::fell_behind(ctx.conn, &id)?;
+            Ok(conv.active && (!behind || sync::has_other_devices(ctx.conn, ctx.provider)?))
+        })?;
         self.change_setting(|ctx| later::drop_with(ctx, &id))?;
-        // A chat this device fell behind in can't be left: it just goes.
-        if active && !fell_behind {
+        if can_leave {
             self.update_prefs(conversation_id, |p| p.hidden = true)?;
             self.clear_conversation(conversation_id)?;
             self.leave_conversation(conversation_id)?;

@@ -92,7 +92,8 @@ pub fn load_group(provider: &Provider<'_>, id: &[u8]) -> Result<MlsGroup> {
 }
 
 /// The mailbox for the group's current epoch. Every member derives the same
-/// id from the MLS exporter; the server can't link one epoch's id to the next.
+/// id from the MLS exporter, and nobody else can. It says nothing about the
+/// group; what's posted there still names it (see docs/ARCHITECTURE.md).
 pub fn delivery_id(provider: &Provider<'_>, group: &MlsGroup) -> Result<Vec<u8>> {
     group.export_secret(provider.crypto(), DELIVERY_ID_LABEL, &[], MAILBOX_ID_LEN).map_err(mls)
 }
@@ -141,7 +142,7 @@ pub fn commit(
     let details = details.map_or(chat.details.clone(), |new| chat.details.with(&group_meta(group), &new));
     let mut new = chat.rules.clone();
     if new.is_some() || new_rules.is_some() {
-        let coming: Vec<Leaf> = adds.iter().map(|package| Leaf::of(package.leaf_node())).collect();
+        let coming: Vec<Leaf> = adds.iter().map(Leaf::coming).collect();
         let taken: HashSet<u32> = removes.iter().map(|place| place.u32()).collect();
         let mut going = drop_requests(provider, group, &chat)?;
         going.extend(&taken);
