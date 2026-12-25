@@ -24,8 +24,9 @@ const MAX_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
 
 pub enum PostResult {
     Accepted(u64),
-    /// The mailbox has a commit we haven't processed (409).
-    Conflict,
+    /// The mailbox has a commit we haven't processed (409): the latest one's
+    /// number.
+    Conflict(Option<u64>),
 }
 
 /// Signs requests with the device key.
@@ -312,7 +313,7 @@ impl Api {
                 message: e.to_string(),
             })?;
             log::debug!("post refused; latest commit is {:?}", conflict.latest_commit_seq);
-            return Ok(PostResult::Conflict);
+            return Ok(PostResult::Conflict(conflict.latest_commit_seq));
         }
         decode::<PostResponse>(status, &bytes).map(|r| PostResult::Accepted(r.seq))
     }

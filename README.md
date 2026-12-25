@@ -103,7 +103,7 @@ flowchart TB
 
 - An account is a random 128-bit id, a username, and an Ed25519 account key; each of its devices (up to five) has a device key of its own, signed by the account key. There are no passwords: requests are signed by a device key, with a timestamp window and a replay cache. Safety numbers come from account keys, so adding a device changes nothing for contacts.
 - Signing up takes an invite code unless the server lets anyone in. At sign-up the app makes a 64-character recovery key, which can later move the account to a new device. Contacts then see a new safety number, and old history isn't restored. A lost recovery key can be replaced from Settings.
-- Each MLS credential carries `{account_id, username}`, and a linked device's carries its certificate from the account key. Key packages are checked when they're uploaded, and again by whoever adds the person. [docs/LINKED-DEVICES.md](docs/LINKED-DEVICES.md) has how linking works.
+- Each MLS credential carries `{account_id, username}`, and a linked device's carries its certificate from the account key. Key packages are checked when they're uploaded, and again by whoever adds the person. Whoever is invited checks that it's from who it says: the server has to have the inviter's key under their name. [docs/LINKED-DEVICES.md](docs/LINKED-DEVICES.md) has how linking works.
 
 ### Conversations are MLS groups
 
@@ -175,7 +175,9 @@ sequenceDiagram
     A->>S: the Welcome, to Dave's intro inbox
     D->>S: fetch, intro inbox included
     S-->>D: the Welcome
-    Note over D: join, derive the<br/>new epoch's mailbox
+    D->>S: GET /v1/directory/alice,<br/>unless they have a 1:1 chat
+    S-->>D: her account id and key
+    Note over D: check it's from her, join,<br/>derive the new epoch's mailbox
     Note over A: read the commit back in order,<br/>merge it, move to the new mailbox
 ```
 
@@ -260,6 +262,7 @@ A position is an MLS application message in the chat it's shared with, so the se
 | key packages (public) | who is in which group (unless notifications are on), and group names |
 | ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | which mailboxes belong to the same group across epochs |
 | how many messages each mailbox holds | which account reads or posts to a mailbox, unless linked by IP and timing |
+| which username an address looks up, to invite them or because they sent an invitation | which chat that's for |
 | which account uploaded a file, when, and its padded size | what the file is, which chat it went to, and which account fetched it |
 | how many devices each account has, when each was added and was last active | what's in the sealed bundle and history archive that link a device |
 | the hash of each invite code waiting to be used, and whose it is | who invited whom, once a code is used: it's deleted |

@@ -28,6 +28,7 @@ The core owns all client state, including what the screens show (chat list, time
 - At sign-up the app generates a 64-character recovery key and registers an Ed25519 key derived from it. The recovery key can later move the account to a new device. Contacts then see a new safety number, and old history is not restored.
 - A lost recovery key can be replaced from Settings. The request is signed by the device key, and by the new recovery key to prove the device holds it. The old key stops working at once.
 - Each MLS credential carries `{account_id, username}`, and a linked device's carries its device id and certificate. Key packages are checked on upload: the leaf key must be the registered device key, and the credential must name the account. They are checked again by whoever adds the person, and every member's certificate is checked on joining. They also expire, after twelve weeks: the server gives out the newest first and never an expired one, and counts only those from the last two weeks, so devices send new ones in time. A device joining a chat doesn't check those dates for the people already in it, since a chat outlives them.
+- **Who an invitation is from.** Anyone can post one to someone's intro inbox, and write any name into it. So a device takes it only if the server has the inviter's account and key under that name, as when we invite them (`inviters.rs`). It doesn't ask about our own devices, which our account key vouches for, nor about someone we have a 1:1 chat with under the same key, since asking tells the server whom we asked about. While the server can't be asked, invitations wait and everything else goes on. One from keys that have been replaced since, as on a lost phone, isn't taken. In a 1:1 chat, everyone in it who isn't us has to be that one person. The server itself could still name a key of its own; comparing safety numbers rules that out.
 
 ## Linked devices
 
@@ -65,6 +66,8 @@ The server orders messages with one rule: **a post is accepted only if its `prev
 - At most one commit wins each epoch. A member whose commit loses gets `409`, discards it, catches up, and retries the add or remove in the next epoch.
 - Nothing is accepted from a member who hasn't seen the latest commit. A late application message is refused, then re-encrypted in the new epoch and sent again. No member ever needs old epoch keys.
 - An invalid commit is skipped by every honest member. Later posts name it in `prev_commit_seq`, so the group moves on.
+
+Invitations are outside this rule. Anyone can post to an intro inbox, since posts aren't signed, so a commit left there mustn't keep the invitations after it out. A server from before that was so still wants it named, and the app does that with the number in the `409`.
 
 Posts are idempotent per client message id, so a retry after a lost response returns the original sequence number.
 
@@ -255,6 +258,7 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 | key packages (public) | who is in which group (unless notifications are on, below), and group names |
 | ciphertext sizes (Padmé-padded), timing, and the IP addresses of connections | which mailboxes belong to the same group across epochs |
 | how many messages each mailbox holds | which account reads or posts to a mailbox, unless linked by IP and timing |
+| which username an address looks up: to start a chat with them or add them, and when someone we have no 1:1 chat with invites us | which chat that's for |
 | which account uploaded a file, when, and its padded size | what the file is, which chat it went to, and which account fetched it |
 | how many devices each account has, when each was added and was last active | what's in the sealed bundle and history archive that link a device |
 | that a program without an account looks one up and reads some mailboxes, when Claude is connected on a computer | that it's Claude's, what it may see, or what it reads |
@@ -281,6 +285,6 @@ The calls anyone can make without signing in are rate-limited per client address
 - Someone who reports a message can make it up: nothing ties the text to whoever wrote it. A server can vouch for that without reading along ("message franking", as Facebook Messenger does); ours doesn't.
 - Photos, videos and files that have been fetched sit decrypted in the app's own folder, protected by the platform's file encryption (iOS Data Protection, Android's file-based encryption) but not by the database key.
 - A malicious member can stall a group by posting garbage commits. Removing them needs a commit they can race. This is acceptable for friends; harder for open groups.
-- In a group, only whoever adds a device checks that its account key vouches for it. Someone in the group with a changed app could bring in a device that says it's somebody else there, and write as them. On your own devices it can't pass for you: only what your account key vouches for counts as yours. In chats with rules every member checks every device ([Chat rules](#chat-rules)).
+- In a group, only whoever adds a device checks that its account key vouches for it. Someone in the group with a changed app could bring in a device that says it's somebody else there, and write as them. Your device checks who invited you to a group, but not the others in it: looking them up would tell the server who they are. On your own devices it can't pass for you: only what your account key vouches for counts as yours. In chats with rules every member checks every device ([Chat rules](#chat-rules)).
 - The same goes for a connector: the program changes nothing about a chat, but someone who took over the computer it runs on could use its keys to add or remove people there. In chats with rules the others skip that.
 - The server could show different members different orders (a fork): they'd end up in different epochs with different keys and stop hearing each other. Chat info shows "This chat right now": the epoch and a 10-digit code from its MLS epoch authenticator (SHA-256 under a label), the same for everyone who saw the same history. Comparing it, at the same epoch, catches a fork; nothing compares it automatically yet.

@@ -292,7 +292,7 @@ impl Client {
         };
         match self.api.post(mailbox, &post)? {
             PostResult::Accepted(_) => Ok(()),
-            PostResult::Conflict => Err(Error::Internal("a chat's mailbox where there's none".into())),
+            PostResult::Conflict(_) => Err(Error::Internal("a chat's mailbox where there's none".into())),
         }
     }
 
