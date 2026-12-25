@@ -24,7 +24,7 @@ use messenger_core::{
     MAX_LATER, MAX_LATER_MS, MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
 };
 use messenger_protocol::{
-    api::PostMessage,
+    api::{ConflictResponse, MessageKind, PostMessage},
     v1::{Profile as ProfileMessage, Saved},
 };
 use prost::Message as _;
@@ -54,6 +54,9 @@ struct Relay {
     no_directory: Arc<AtomicBool>,
     /// Who was looked up.
     looked_up: Arc<Mutex<Vec<String>>>,
+    /// The server is one that wants invitations to name the latest commit
+    /// where they go, and someone is about to leave this many there.
+    in_the_way: Arc<Mutex<Vec<u64>>>,
     /// The wake tokens of each post that wakes someone.
     wakes: Arc<Mutex<Vec<Vec<Vec<u8>>>>>,
 }
@@ -78,6 +81,11 @@ impl Relay {
         }
         if parts.method == Method::POST && parts.uri.path().ends_with("/messages") {
             let post: PostMessage = serde_json::from_slice(&body).unwrap();
+            if post.kind == MessageKind::Welcome {
+                if let Some(refusal) = relay.refuses(&post) {
+                    return answer(StatusCode::CONFLICT, refusal);
+                }
+            }
             if old && post.wake.len() > 100 {
                 return answer(StatusCode::BAD_REQUEST, r#"{"error":"bad_request","message":"too many"}"#.into());
             }
@@ -103,6 +111,20 @@ impl Relay {
         .await
         .unwrap();
         answer(status, body)
+    }
+}
+
+impl Relay {
+    /// What a server from before says to an invitation while commits get in
+    /// its way: each time, the number of the latest.
+    fn refuses(&self, post: &PostMessage) -> Option<Vec<u8>> {
+        let mut commits = self.in_the_way.lock().unwrap();
+        let latest = commits.first().copied()?;
+        if post.prev_commit_seq == Some(latest) {
+            commits.remove(0);
+        }
+        let latest_commit_seq = commits.first().copied();
+        latest_commit_seq.is_some().then(|| serde_json::to_vec(&ConflictResponse { latest_commit_seq }).unwrap())
     }
 }
 
@@ -141,6 +163,7 @@ impl Net {
             down: Default::default(),
             no_directory: Default::default(),
             looked_up: Default::default(),
+            in_the_way: Default::default(),
             wakes: Default::default(),
         };
         runtime.spawn(messenger_server::serve(listener, config, std::future::pending()));

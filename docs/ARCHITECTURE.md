@@ -67,6 +67,8 @@ The server orders messages with one rule: **a post is accepted only if its `prev
 - Nothing is accepted from a member who hasn't seen the latest commit. A late application message is refused, then re-encrypted in the new epoch and sent again. No member ever needs old epoch keys.
 - An invalid commit is skipped by every honest member. Later posts name it in `prev_commit_seq`, so the group moves on.
 
+Invitations are outside this rule. Anyone can post to an intro inbox, since posts aren't signed, so a commit left there mustn't keep the invitations after it out. A server from before that was so still wants it named, and the app does that with the number in the `409`.
+
 Posts are idempotent per client message id, so a retry after a lost response returns the original sequence number.
 
 Every member reads the same mailbox in the same order, so messages are shown in server order `(epoch, seq)`. Everyone sees the same timeline, and unsent messages sit at the end.

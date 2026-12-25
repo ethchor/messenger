@@ -61,6 +61,9 @@ const MAX_ROUNDS: usize = 16;
 const TYPING_MAX_AGE_MS: i64 = 30_000;
 /// Most targets of one read receipt that are looked at.
 const MAX_RECEIPT_TARGETS: usize = 1000;
+/// How often a refused invitation is posted again before it waits for the
+/// next sync.
+const INVITATION_TRIES: usize = 3;
 
 /// What processing one message changed, besides the conversation's position.
 #[derive(Default)]
@@ -304,15 +307,27 @@ impl Client {
                         None => store::wake_tokens(&state.conn, &row.conversation_id)?,
                     };
                 }
-                let post = PostMessage {
+                let post = |prev_commit_seq| PostMessage {
                     client_msg_id: row.client_msg_id.clone(),
                     kind,
-                    prev_commit_seq: row.prev_commit_seq,
+                    prev_commit_seq,
                     payload: payload.clone(),
-                    wake,
+                    wake: wake.clone(),
                     ring: row.ring,
                 };
-                match self.post_and_wake(mailbox, post)? {
+                let mut answer = self.post_and_wake(mailbox, post(row.prev_commit_seq))?;
+                // An invitation has no place among commits. But anyone can
+                // leave a commit where someone's invitations go, and a server
+                // that isn't up to date then refuses all that don't name it.
+                for _ in 0..INVITATION_TRIES {
+                    match answer {
+                        PostResult::Conflict(latest) if kind == MessageKind::Welcome => {
+                            answer = self.post_and_wake(mailbox, post(latest))?;
+                        }
+                        _ => break,
+                    }
+                }
+                match answer {
                     PostResult::Accepted(seq) => {
                         if kind == MessageKind::Commit {
                             self.checkpoint("commit-accepted")?;
@@ -321,7 +336,7 @@ impl Client {
                         self.with_tx(|ctx| on_accepted(ctx, row.id, seq))?;
                         accepted_any = true;
                     }
-                    PostResult::Conflict => self.with_tx(|ctx| on_conflict(ctx, row.id))?,
+                    PostResult::Conflict(_) => self.with_tx(|ctx| on_conflict(ctx, row.id))?,
                 }
             }
             if !accepted_any {
@@ -805,7 +820,9 @@ fn on_conflict(ctx: &Ctx<'_>, row_id: i64) -> Result<()> {
             }
             Ok(())
         }
-        _ => store::delete_outbox(ctx.conn, row.id),
+        // Someone would think they had invited them. The next sync tries again.
+        Some(MessageKind::Welcome) => Ok(()),
+        None => store::delete_outbox(ctx.conn, row.id),
     }
 }
 

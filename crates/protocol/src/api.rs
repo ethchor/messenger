@@ -268,7 +268,8 @@ impl MessageKind {
 /// Ordering rule: the post is accepted only if `prev_commit_seq` equals the
 /// sequence number of the latest commit already in the mailbox (`None` when
 /// there is none). A client that missed a commit gets 409 with
-/// [`ConflictResponse`], catches up, and tries again. Posts are idempotent per
+/// [`ConflictResponse`], catches up, and tries again. Welcomes are outside it:
+/// they're taken whatever they name. Posts are idempotent per
 /// `client_msg_id`: a retry returns the original sequence number.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PostMessage {

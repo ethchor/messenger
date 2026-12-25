@@ -1,4 +1,5 @@
-//! Invitations: from whoever they say they're from, or not at all.
+//! Invitations: from whoever they say they're from, or not at all, and nobody
+//! can keep someone from getting any.
 
 use super::*;
 
@@ -129,4 +130,45 @@ fn an_invitation_from_keys_that_are_gone_is_passed_over() {
     settle(&[&new_phone, &alice]);
     assert_eq!(texts(&alice, &chat), ["On my new phone"]);
     assert_eq!(alice.conversation(&chat).unwrap().safety_changed_ms, None);
+}
+
+/// Posts aren't signed, and anyone can see where someone's invitations go.
+#[test]
+fn nobody_can_keep_invitations_from_someone() {
+    let net = Net::new();
+    let (alice, bob, carol) = (net.register("alice"), net.register("bob"), net.register("carol"));
+    let inbox: Vec<u8> =
+        net.db("alice").query_row("SELECT value FROM meta WHERE key = 'intro_inbox'", [], |r| r.get(0)).unwrap();
+    let commit = PostMessage {
+        client_msg_id: vec![3; 16],
+        kind: MessageKind::Commit,
+        prev_commit_seq: None,
+        payload: b"in the way".to_vec(),
+        wake: Vec::new(),
+        ring: false,
+    };
+    let url = format!("{}/v1/mailboxes/{}/messages", net.url, messenger_protocol::b64::encode(&inbox));
+    let posted = ureq::post(url).header("content-type", "application/json").send(serde_json::to_vec(&commit).unwrap());
+    assert_eq!(posted.unwrap().status(), 200);
+    let chat = bob.start_direct_chat("alice").unwrap();
+    bob.send_text(&chat, "Hi", None).unwrap();
+    settle(&[&bob, &alice]);
+    assert_eq!(texts(&alice, &chat), ["Hi"]);
+
+    // On a server from before that was looked at, it names the one in the
+    // way, and the next. While they keep coming, the invitation waits.
+    *net.relay.in_the_way.lock().unwrap() = vec![4, 5];
+    let chat = carol.start_direct_chat("alice").unwrap();
+    assert!(!carol.waiting_to_send().unwrap());
+    alice.sync(0).unwrap();
+    assert!(alice.conversation(&chat).unwrap().active);
+    *net.relay.in_the_way.lock().unwrap() = (6..1000).collect();
+    let group = carol.create_group("Trip", &["alice".into()], "").unwrap();
+    assert!(carol.waiting_to_send().unwrap());
+    settle(&[&alice]);
+    assert!(alice.conversation(&group).is_err());
+    net.relay.in_the_way.lock().unwrap().clear();
+    settle(&[&carol, &alice]);
+    assert!(!carol.waiting_to_send().unwrap());
+    assert!(alice.conversation(&group).unwrap().active);
 }
