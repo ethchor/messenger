@@ -59,8 +59,10 @@ fn rows_about(net: &Net, name: &str, id: &str) -> Vec<(String, i64)> {
     rows
 }
 
-/// The files in a device's folder that hold `word` somewhere.
+/// The files in a device's folder that hold `word` somewhere. A few digits
+/// turn up in times and ids too, so it has to be a longer word.
 pub(crate) fn holding(net: &Net, name: &str, word: &str) -> Vec<String> {
+    assert!(word.len() > 7 && word.chars().all(char::is_alphabetic));
     let mut found = Vec::new();
     let mut folders = vec![net.dir.path().join(name)];
     while let Some(folder) = folders.pop() {
