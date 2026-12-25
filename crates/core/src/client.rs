@@ -43,7 +43,7 @@ use crate::{
     keys::{self, RecoveryKey, CIPHERSUITE},
     later, mentions,
     mls::{self as group_ops},
-    polls,
+    pins, polls,
     previews::{self, NewPreview},
     provider::Provider,
     rules::{self, Act, RuleChange},
@@ -115,6 +115,9 @@ pub(crate) mod meta_key {
     /// How many wake tokens the server takes with a post, and when we asked.
     pub const MAX_WAKE: &str = "max_wake";
     pub const MAX_WAKE_AT: &str = "max_wake_at";
+    /// Something that has disappeared is still in the database's log file (see
+    /// disappearing.rs).
+    pub const LOG_HOLDS_GONE: &str = "log_holds_gone";
     /// Since when this device rings for reminders (reminders.rs).
     pub const RINGS_SINCE: &str = "rings_since";
     /// We asked our other devices for the settings they share (settings.rs).
@@ -1352,6 +1355,7 @@ impl Client {
             };
             mentions::keep(ctx.conn, &conv.id, &target, &found)?;
             previews::edited(ctx.conn, &conv.id, &target, text)?;
+            pins::look_after(ctx, conv, Some(&target), true)?;
             if let Some(Body::Edit(edit)) = &mut content.body {
                 edit.mentions = mentions::to_proto(&found);
             }
@@ -1381,6 +1385,7 @@ impl Client {
                 return Err(Error::InvalidInput("you can only delete your own messages".into()));
             }
             saved::deleted(ctx, &conv.id, &target)?;
+            pins::look_after(ctx, conv, None, true)?;
             files = store::take_attachments(ctx.conn, &conv.id, &target)?;
             Ok(())
         })?;

@@ -33,10 +33,12 @@ use serde::{Deserialize, Serialize};
 use crate::{
     client::{meta_key, Client, Ctx, Invitee, Op, REFRESH_OP},
     disappearing::{timer_of, timer_words},
+    formatting::{self, TextBlock},
     judge::{self, Chat, Leaf, Rules},
-    keys,
+    keys, links, mentions,
     mls::{self as group_ops, MemberInfo},
-    names::mark,
+    names::{mark, visible},
+    pins,
     provider::Provider,
     store::{self, conversation_kind, deleted_by, op_state, ConversationRow},
     Error, Result,
@@ -46,6 +48,8 @@ use crate::{
 /// app keeps to every one of them, so no chat can have any before that.
 pub(crate) const READY: bool = false;
 
+/// The longest a group's description can be, in characters.
+pub const MAX_DESCRIPTION: usize = 2000;
 /// Most people a chat remembers as taken out by an admin.
 const MAX_REMOVED: usize = 100;
 /// In a group of more people than this, one admin is too few: if they lose
@@ -61,7 +65,8 @@ const SPREAD_MS: i64 = 2_000;
 pub enum Permission {
     /// Adding people.
     Add,
-    /// Changing the chat's name, colour and picture.
+    /// Changing the chat's name, colour, picture and description, and what's
+    /// pinned in it.
     Edit,
     /// Writing in the chat itself. Left to admins, it's an announcement
     /// channel: the others react, vote, and answer in threads.
@@ -89,7 +94,7 @@ impl Permission {
     fn words(self) -> &'static str {
         match self {
             Self::Add => "add people",
-            Self::Edit => "change the group’s name and picture",
+            Self::Edit => "change the group’s name, picture, pins and description",
             Self::Post => "send messages",
             Self::MentionEveryone => "mention everyone",
             Self::StartCalls => "start calls",
@@ -117,16 +122,41 @@ pub(crate) enum RuleChange {
     /// the timer of a 1:1 chat that carries on as another (see
     /// disappearing.rs): there, too, a shorter one stays.
     Timer { after_s: u32, instead_of: Option<u32> },
+    /// These messages are pinned to the top of the chat (see pins.rs). They
+    /// may come `along` from a 1:1 chat that carries on as this one.
+    Pin { targets: Vec<Vec<u8>>, along: bool },
+    /// This one isn't any more.
+    Unpin { target: Vec<u8> },
+    /// Pins go with their messages: those whose message has gone are taken
+    /// out, and the one for `edited` says what that says now.
+    TidyPins { edited: Option<Vec<u8>> },
+    /// What the group is about. Empty for nothing.
+    Describe { text: String },
 }
 
 impl RuleChange {
+    /// What it takes to make it.
+    fn act(&self) -> Act {
+        match self {
+            Self::Pin { .. } | Self::Unpin { .. } | Self::TidyPins { .. } | Self::Describe { .. } => Act::Edit,
+            _ => Act::SetRules,
+        }
+    }
+
+    /// Whether it's something every device sees to by itself, and nobody asked
+    /// for.
+    pub fn by_itself(&self) -> bool {
+        matches!(self, Self::TidyPins { .. } | Self::Pin { along: true, .. })
+    }
+
     /// Whether it needs someone to lead the chat.
     fn needs_admins(&self) -> bool {
         matches!(self, Self::Admin { on: true, .. } | Self::Allow { only_admins: true, .. })
     }
 
     /// Makes the change for `me`. Where nobody leads the chat yet, whoever
-    /// leaves something to admins becomes the first one.
+    /// leaves something to admins becomes the first one. What becomes of pins
+    /// depends on their messages: [`pins::once`] has that.
     pub fn make(&self, rules: &mut ChatRules, me: &[u8]) {
         if rules.admins.is_empty() && self.needs_admins() {
             rules.admins.push(me.to_vec());
@@ -161,6 +191,8 @@ impl RuleChange {
                     rules.disappear_after_s = *after_s;
                 }
             }
+            Self::Pin { .. } | Self::Unpin { .. } | Self::TidyPins { .. } => {}
+            Self::Describe { text } => rules.description = text.clone(),
         }
     }
 }
@@ -383,6 +415,17 @@ pub(crate) fn news(
             after_s => format!("{who} set messages to disappear after {}", timer_words(after_s)),
         });
     }
+    match pins::new_ones(before, &after) {
+        0 => {}
+        1 => news.push(format!("{who} pinned a message")),
+        n => news.push(format!("{who} pinned {n} messages")),
+    }
+    if after.description != before.description {
+        news.push(match about(&after).as_str() {
+            "" => format!("{who} removed the description"),
+            _ => format!("{who} changed the description"),
+        });
+    }
     for new in after.admins.iter().filter(|a| !before.admins.contains(a)) {
         match name(new) {
             _ if themselves(new) => news.push(format!("{who} became an admin")),
@@ -427,6 +470,11 @@ pub(crate) fn news(
         });
     }
     news
+}
+
+/// What a group says it's about, whatever a changed app put there.
+pub(crate) fn about(rules: &ChatRules) -> String {
+    visible(&rules.description).trim().chars().take(MAX_DESCRIPTION).collect()
 }
 
 /// Queues telling a chat that this device knows rules, unless it says so
@@ -516,6 +564,11 @@ pub struct RulesView {
     /// What's written disappears this many seconds after it arrived; 0: it
     /// stays (see disappearing.rs).
     pub disappear_after_s: u32,
+    /// What the group is about, as it was typed. Empty for nothing.
+    pub description: String,
+    /// The same in parts, when there's more to draw than that, as with a
+    /// message's text: something bold, a list, a link. Otherwise empty.
+    pub description_blocks: Vec<TextBlock>,
     /// A chat without rules: these have to update before it can have any.
     pub must_update: Vec<MustUpdate>,
     /// And these have to be taken out first, and can then be added again: it
@@ -590,6 +643,16 @@ impl Client {
         self.change_rules(conversation_id, |_, _| Ok(RuleChange::QuietCalls { on }))
     }
 
+    /// Says what a group is about, for everyone in it and those who come
+    /// later. Empty takes that away again.
+    pub fn set_description(&self, conversation_id: &str, description: &str) -> Result<()> {
+        let text = visible(description).trim().to_string();
+        if text.chars().count() > MAX_DESCRIPTION {
+            return Err(Error::InvalidInput(format!("a description can have {MAX_DESCRIPTION} characters at most")));
+        }
+        self.change_rules(conversation_id, |_, _| Ok(RuleChange::Describe { text }))
+    }
+
     /// The groups we're the only admin of, with others in them. Before we
     /// leave one, or our account goes, someone else should become one.
     pub fn only_admin_in(&self) -> Result<Vec<String>> {
@@ -622,13 +685,15 @@ impl Client {
             // anyone.
             let fits = match conv.kind {
                 conversation_kind::GROUP => true,
-                conversation_kind::DIRECT => matches!(change, RuleChange::Timer { .. }),
+                conversation_kind::DIRECT => {
+                    matches!(change, RuleChange::Timer { .. } | RuleChange::Pin { .. } | RuleChange::Unpin { .. })
+                }
                 _ => false,
             };
             if !fits {
                 return Err(Error::InvalidInput("that’s only for groups".into()));
             }
-            check(ctx, &id, Act::SetRules)?;
+            check(ctx, &id, change.act())?;
             let chat = Chat::of(&group).map_err(|why| Error::Mls(why.into()))?;
             if chat.rules.is_none() {
                 let (must_update, must_rejoin) = in_the_way(&chat, group.own_leaf_index().u32());
@@ -671,6 +736,7 @@ pub(crate) fn needs_newer_app(name: &str) -> String {
 
 fn view(rules: &Rules, me: &[u8]) -> RulesView {
     let only_admins = |who: i32| who != Who::Everyone as i32;
+    let description = about(&rules.known);
     RulesView {
         may_lead: rules.led_by(me),
         only_admins_add: only_admins(rules.known.add),
@@ -687,6 +753,11 @@ fn view(rules: &Rules, me: &[u8]) -> RulesView {
         quiet: rules.known.quiet,
         quiet_calls: rules.known.quiet_calls,
         disappear_after_s: timer_of(&rules.known),
+        description_blocks: formatting::blocks(
+            &description,
+            &mentions::special(&description, &[], &links::find(&description), me, false),
+        ),
+        description,
         ..RulesView::default()
     }
 }
@@ -1070,22 +1141,30 @@ mod tests {
             at_bob(&group),
             [
                 "You became an admin",
-                "You let only admins change the group’s name and picture",
+                "You let only admins change the group’s name, picture, pins and description",
                 "You made carol an admin",
                 "carol removed you as an admin",
-                "carol let everyone change the group’s name and picture",
+                "carol let everyone change the group’s name, picture, pins and description",
             ]
         );
         assert_eq!(
             at_carol(&group),
             [
                 "bob became an admin",
-                "bob let only admins change the group’s name and picture",
+                "bob let only admins change the group’s name, picture, pins and description",
                 "bob made you an admin",
                 "You removed bob as an admin",
-                "You let everyone change the group’s name and picture",
+                "You let everyone change the group’s name, picture, pins and description",
             ]
         );
+    }
+
+    #[test]
+    fn a_description_is_what_shows_and_no_more_than_fits() {
+        let odd = format!("\n Tides\u{202e} and{}", " boats".repeat(MAX_DESCRIPTION));
+        let about = about(&ChatRules { description: odd, ..ChatRules::default() });
+        assert!(about.starts_with("Tides and boats boats"), "{about}");
+        assert_eq!(about.chars().count(), MAX_DESCRIPTION);
     }
 
     /// The last admin asks to leave, and someone else sees them out.

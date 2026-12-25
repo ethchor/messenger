@@ -33,6 +33,8 @@ use tempfile::TempDir;
 
 #[path = "teams/disappearing.rs"]
 mod disappearing;
+#[path = "teams/pins.rs"]
+mod pins;
 #[path = "teams/rules.rs"]
 mod rules;
 

@@ -4,7 +4,7 @@ use super::*;
 
 const ADD: &str = "only admins can add people to this chat";
 const REMOVE: &str = "only admins can take people out of this chat";
-const EDIT: &str = "only admins can change this chat’s name, picture, pins and description";
+pub(crate) const EDIT: &str = "only admins can change this chat’s name, picture, pins and description";
 pub(crate) const RULES: &str = "only admins can change this chat’s rules";
 const POST: &str = "only admins can send messages in this chat";
 
@@ -45,7 +45,7 @@ pub(crate) fn last_notices(client: &Client, group: &str, count: usize) -> Vec<St
 
 /// A group in which only admins may add people and change how it looks. The
 /// first of them leads it.
-fn led_group<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], String) {
+pub(crate) fn led_group<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], String) {
     let (people, group) = net.group(names);
     for what in [Permission::Add, Permission::Edit] {
         people[0].set_permission(&group, what, true).unwrap();

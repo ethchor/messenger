@@ -5,13 +5,13 @@ use super::{
     *,
 };
 
-const DAY: i64 = 24 * HOUR;
-const WEEK: i64 = 7 * DAY;
+pub(crate) const DAY: i64 = 24 * HOUR;
+pub(crate) const WEEK: i64 = 7 * DAY;
 const DAY_S: u32 = 24 * 60 * 60;
 const WEEK_S: u32 = 7 * DAY_S;
 
 /// Time passes for these devices, and then they look.
-fn pass(clients: &[&Client], ms: i64) {
+pub(crate) fn pass(clients: &[&Client], ms: i64) {
     for client in clients {
         client.skip_time(ms);
     }
@@ -19,7 +19,7 @@ fn pass(clients: &[&Client], ms: i64) {
 }
 
 /// A group whose messages disappear after a week, with nothing unread.
-fn timed<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], String) {
+pub(crate) fn timed<const N: usize>(net: &Net, names: [&str; N]) -> ([Client; N], String) {
     let (people, group) = net.group(names);
     people[0].set_message_timer(&group, WEEK_S).unwrap();
     settle(&people.each_ref());
@@ -60,7 +60,7 @@ fn rows_about(net: &Net, name: &str, id: &str) -> Vec<(String, i64)> {
 }
 
 /// The files in a device's folder that hold `word` somewhere.
-fn holding(net: &Net, name: &str, word: &str) -> Vec<String> {
+pub(crate) fn holding(net: &Net, name: &str, word: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut folders = vec![net.dir.path().join(name)];
     while let Some(folder) = folders.pop() {
