@@ -21,6 +21,7 @@ use crate::{
     mls as group_ops,
     names::visible,
     provider::Provider,
+    rules,
     search::{Query, Scope},
     store::conversation_kind,
     views::{MessageStatus, MessageView, Page},
@@ -255,6 +256,9 @@ fn message_json(conn: &Db, m: &MessageView, most: usize) -> Value {
     }
     if m.for_us() {
         put("mentions_owner", json!(true));
+    }
+    if m.pinned {
+        put("pinned", json!(true));
     }
     if m.edited {
         put("edited", json!(true));
@@ -514,6 +518,10 @@ impl Client {
                         entry["how_many_others"] = json!(others);
                     }
                 }
+                let about = rules::about(&rules::of(&state.conn, &id)?.known);
+                if !about.is_empty() {
+                    entry["about"] = json!(shortened(&about, GLIMPSE).0);
+                }
                 if let Some(text) = &chat.last_message {
                     let mut last = json!({ "text": shortened(&visible(text), GLIMPSE).0 });
                     if let Some(from) = &chat.last_sender {
@@ -575,12 +583,26 @@ impl Client {
             None => Vec::new(),
         };
         threads.retain(|t| !messages.iter().any(|m| m.id == t.id));
+        // Only what Claude may read anyway. A pin has a copy of what it says,
+        // for people who came later, but Claude is given no message from
+        // before it unless its person said so.
+        let pinned = if newest_part { self.pinned_messages(&chat.id).map_err(say)? } else { Vec::new() };
+        let pinned: Vec<MessageView> = pinned.into_iter().filter_map(|p| p.message).collect();
 
         let state = self.lock().map_err(say)?;
         let mut answer = json!({ "chat": heading });
-        let threads: Vec<Value> =
-            threads.iter().take(THREADS_NAMED).map(|t| message_json(&state.conn, t, GLIMPSE)).collect();
-        let room = MOST_BYTES.saturating_sub(json!(threads).to_string().len());
+        if newest_part {
+            let id = hex::decode(&chat.id).unwrap_or_default();
+            let about = rules::about(&rules::of(&state.conn, &id).map_err(say)?.known);
+            if !about.is_empty() {
+                answer["chat"]["about"] = json!(about);
+            }
+        }
+        let in_short =
+            |all: &[MessageView]| -> Vec<Value> { all.iter().map(|m| message_json(&state.conn, m, GLIMPSE)).collect() };
+        let pinned = in_short(&pinned);
+        let threads = in_short(&threads[..threads.len().min(THREADS_NAMED)]);
+        let room = MOST_BYTES.saturating_sub(json!([pinned, threads]).to_string().len());
         let shown = that_fit(&state.conn, &messages, room);
         let oldest = messages.len() - shown.len();
         if more || oldest > 0 {
@@ -589,6 +611,9 @@ impl Client {
         answer["messages"] = json!(shown);
         if !threads.is_empty() {
             answer["threads"] = json!(threads);
+        }
+        if !pinned.is_empty() {
+            answer["pinned"] = json!(pinned);
         }
         Ok(answer)
     }
