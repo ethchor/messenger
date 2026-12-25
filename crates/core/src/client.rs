@@ -42,7 +42,7 @@ use crate::{
     group_pictures::{self, NewGroupPicture},
     keys::{self, RecoveryKey, CIPHERSUITE},
     later, mentions,
-    mls::{self as group_ops},
+    mls::{self as group_ops, MemberInfo},
     pins, polls,
     previews::{self, NewPreview},
     provider::Provider,
@@ -217,6 +217,14 @@ pub(crate) enum Op {
     Add {
         members: Vec<Invitee>,
     },
+    /// The same where some of them are in the chat already, by account keys
+    /// from before they used their recovery key. Those devices go in the same
+    /// step. They're named here because whoever comes in with other keys after
+    /// we asked is newer than what we know.
+    AddAgain {
+        members: Vec<Invitee>,
+        old_keys: BTreeSet<Vec<u8>>,
+    },
     Remove {
         account_ids: Vec<Vec<u8>>,
     },
@@ -322,6 +330,12 @@ impl Invitee {
         } else {
             &self.device_key
         }
+    }
+
+    /// Whether a device in a chat is this person's from before they had to use
+    /// their recovery key. It may be in anyone's hands.
+    pub fn has_new_keys_since(&self, member: &MemberInfo) -> bool {
+        member.identity.account_id == self.account_id && member.account_key() != self.identity_key
     }
 
     /// Its key package, if it's really this device's.
@@ -1225,9 +1239,16 @@ impl Client {
         if invitees.is_empty() {
             return Ok(());
         }
-        self.with_tx(|ctx| rules::can_come(ctx, &id, &invitees))?;
         self.with_tx(|ctx| {
-            store::insert_op(ctx.conn, &id, &serde_json::to_string(&Op::Add { members: invitees })?)?;
+            rules::can_come(ctx, &id, &invitees)?;
+            let there = group_ops::members(&group_ops::load_group(ctx.provider, &id)?);
+            let old = there.iter().filter(|m| invitees.iter().any(|w| w.has_new_keys_since(m)));
+            let old_keys: BTreeSet<_> = old.map(MemberInfo::account_key).collect();
+            let op = match old_keys.is_empty() {
+                true => Op::Add { members: invitees },
+                false => Op::AddAgain { members: invitees, old_keys },
+            };
+            store::insert_op(ctx.conn, &id, &serde_json::to_string(&op)?)?;
             Ok(())
         })?;
         self.settle();

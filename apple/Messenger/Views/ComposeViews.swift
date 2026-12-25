@@ -177,7 +177,7 @@ struct ConversationInfoView: View {
             .sheet(isPresented: $showingMap) { PeopleMapView() }
             .sheet(item: $reporting) { ReportSheet(target: $0) }
             .sheet(isPresented: $addingPeople) {
-                AddPeopleView(conversationId: conversationId, already: members.map(\.username)) {
+                AddPeopleView(conversationId: conversationId, already: members.filter { !$0.otherKeys }.map(\.username)) {
                     Task {
                         try? await Task.sleep(for: .milliseconds(500))
                         await model.syncNow()

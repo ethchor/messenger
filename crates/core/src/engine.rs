@@ -30,7 +30,7 @@ use crate::{
     api::PostResult,
     back, calls,
     client::{
-        is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Op,
+        is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Invitee, Op,
         COMMIT_PROPOSALS_OP, LEAVE_OP, TYPING_TTL_MS,
     },
     connector, disappearing,
@@ -474,17 +474,33 @@ impl Client {
                 let mut change = group_ops::Change { regardless, ..Default::default() };
                 let mut invitees = Vec::new();
                 let new_rule;
+                let old_keys = match &parsed {
+                    Op::AddAgain { old_keys, .. } if !regardless => old_keys.clone(),
+                    _ => BTreeSet::new(),
+                };
                 match parsed {
-                    Op::Add { members: wanted } => {
+                    Op::Add { members: wanted } | Op::AddAgain { members: wanted, .. } => {
+                        // Someone who's back with new keys takes the place of
+                        // who they were: a phone they lost mustn't read on.
+                        let (old, stay): (Vec<_>, Vec<_>) =
+                            members.into_iter().partition(|m| old_keys.contains(&m.account_key()));
+                        change.removes = old.iter().map(|m| m.index).collect();
                         // Each device is its own member: a new device of
-                        // someone already here is still new.
+                        // someone already here is still new. But if someone
+                        // has come in with other keys since we asked, it's
+                        // what we know that is old. (A call takes people as
+                        // they are in its chat.)
+                        let as_they_are = conv.kind == conversation_kind::CALL || regardless;
+                        let is_newer = |w: &Invitee, m: &MemberInfo| {
+                            !as_they_are && w.account_id != ctx.account.account_id && w.has_new_keys_since(m)
+                        };
                         invitees = wanted;
-                        invitees.retain(|w| !members.iter().any(|m| m.signature_key == w.device_key()));
+                        invitees.retain(|w| !stay.iter().any(|m| m.signature_key == w.device_key() || is_newer(w, m)));
                         let crypto = ctx.provider.crypto_ref();
                         if judge::has_rules(group.extensions()) {
-                            rules::leave_out(crypto, &members, &mut invitees);
+                            rules::leave_out(crypto, &stay, &mut invitees);
                         }
-                        if invitees.is_empty() {
+                        if invitees.is_empty() && change.removes.is_empty() {
                             return done();
                         }
                         change.adds = invitees.iter().map(|w| w.checked(crypto)).collect::<Result<_>>()?;
@@ -1005,7 +1021,7 @@ fn turned_down(ctx: &Ctx<'_>, op: &store::OpRow, why: &str) -> Result<()> {
             return system_message(ctx, &op.conversation_id, None, &text, None);
         }
         Op::Rules { change } => !change.by_itself(),
-        Op::Remove { .. } | Op::Rename { .. } | Op::Look { .. } => true,
+        Op::AddAgain { .. } | Op::Remove { .. } | Op::Rename { .. } | Op::Look { .. } => true,
         _ => false,
     };
     if by_us {
@@ -1560,25 +1576,27 @@ struct LetIn {
     this_device: bool,
     /// One that was in the chat before.
     again: bool,
+    /// People who come in with new keys, in place of who they were.
+    renewed: BTreeSet<String>,
     /// And the keys of the devices that are out of it now.
     gone: Vec<Vec<u8>>,
 }
 
 impl LetIn {
     fn by(ctx: &Ctx<'_>, group: &MlsGroup, staged: &StagedCommit) -> Self {
-        let out: Vec<_> = staged
-            .remove_proposals()
-            .filter_map(|p| group.member_at(p.remove_proposal().removed()))
-            .map(|m| m.signature_key)
-            .collect();
-        let mut let_in = Self { gone: out.clone(), ..Self::default() };
+        let leaf_at = |index| group.public_group().leaf(index).map(judge::Leaf::of);
+        let out: Vec<_> = staged.remove_proposals().filter_map(|p| leaf_at(p.remove_proposal().removed())).collect();
+        let mut let_in = Self { gone: out.iter().map(|leaf| leaf.key.clone()).collect(), ..Self::default() };
         for add in staged.add_proposals() {
             let leaf = judge::Leaf::coming(add.add_proposal().key_package());
             let_in.anyone = true;
             let_in.a_device |= !leaf.is_connector();
             let_in.this_device |= leaf.key == ctx.signer.public();
-            let_in.again |= out.contains(&leaf.key);
+            let_in.again |= let_in.gone.contains(&leaf.key);
             let_in.gone.retain(|key| *key != leaf.key);
+            if out.iter().any(|old| old.account_id() == leaf.account_id() && !old.same_person(&leaf)) {
+                let_in.renewed.insert(leaf.identity.username);
+            }
         }
         let_in
     }
@@ -1653,6 +1671,11 @@ fn enter_new_epoch(
     if !added.is_empty() && !quiet {
         system_message(ctx, &conv.id, actor, &format!("{who} added {}", mark_all(&added)), position)?;
     }
+    for name in &let_in.renewed {
+        let name = mark(name);
+        let text = format!("{who} added {name} again, with new keys. The devices {name} had before are out.");
+        system_message(ctx, &conv.id, actor, &text, position)?;
+    }
     if !removed.is_empty() && conv.kind != conversation_kind::DEVICES {
         system_message(ctx, &conv.id, actor, &format!("{who} removed {}", mark_all(&removed)), position)?;
     }
@@ -1670,7 +1693,7 @@ fn enter_new_epoch(
         store::delete_conversation_wake_tokens(ctx.conn, &conv.id)?;
     }
     // Whoever left takes their location and wake token with them.
-    for name in gone.iter().chain(removed.iter()) {
+    for name in gone.iter().chain(&removed).chain(&let_in.renewed) {
         store::delete_member_location(ctx.conn, &conv.id, name)?;
         store::delete_member_wake_token(ctx.conn, &conv.id, name)?;
     }
@@ -2101,11 +2124,45 @@ pub(crate) fn note_peer_key(ctx: &Ctx<'_>, conv: &ConversationRow, group: &MlsGr
     if let Some(peer) = conv.peer_username.as_deref() {
         profile::trust_only(ctx.conn, peer, &key)?;
     }
+    let who = conv.peer_username.as_deref().map_or_else(|| "them".into(), mark);
     if changed {
-        let who = conv.peer_username.as_deref().map_or_else(|| "them".into(), mark);
         system_message(ctx, &conv.id, None, &format!("Your safety number with {who} changed"), None)?;
     }
+    // Also if it's the first chat with them: we may know each other from groups.
+    let groups = groups_with_old_keys(ctx, theirs)?;
+    if !groups.is_empty() {
+        let text = format!(
+            "{who}’s old devices are still in {}. Once you’re sure it’s really them, add them again there: that \
+             takes the old devices out.",
+            groups.join(", ")
+        );
+        system_message(ctx, &conv.id, None, &text, None)?;
+    }
     Ok(())
+}
+
+/// The groups that still have the devices someone had before they had to use
+/// their recovery key, as far as it's for us to put that right.
+fn groups_with_old_keys(ctx: &Ctx<'_>, them: &MemberInfo) -> Result<Vec<String>> {
+    let (behind, key) = (store::fell_behind_ids(ctx.conn)?, them.account_key());
+    let mut groups = Vec::new();
+    for conv in store::conversations(ctx.conn)?.into_iter().filter(|_| !ctx.is_connector()) {
+        let ours_to_change = conv.active
+            && conv.kind == conversation_kind::GROUP
+            && !behind.contains(&conv.id)
+            && !leaving(ctx.conn, &conv.id)?
+            && rules::check(ctx, &conv.id, rules::Act::Remove).is_ok();
+        if !ours_to_change {
+            continue;
+        }
+        // One that doesn't open is no reason to turn down a chat with them.
+        let Ok(group) = group_ops::load_group(ctx.provider, &conv.id) else { continue };
+        let is_old = |m: &MemberInfo| m.identity.account_id == them.identity.account_id && m.account_key() != key;
+        if group_ops::members(&group).iter().any(is_old) {
+            groups.push(format!("“{}”", conv.title));
+        }
+    }
+    Ok(groups)
 }
 
 #[cfg(test)]

@@ -508,7 +508,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | The same, but it's your only device | Next: it asks people it has a working 1:1 chat with to put it back where it was, and their devices do. Until then, a 1:1 chat is started again, and in a group someone removes you and adds you again. |
 | You were taken out of a group and added again while your phone was off | It reads both and is in. Before, it took the invitation for one to a chat it was in already, and stayed out. |
 | Someone starts a chat with you at the moment you link a new device | The new device may not hear of it. An hour later it asks your others whether it's missing from any chat. |
-| You lost every device and used the recovery key | You have a new account key, so to your chats you're someone new, and no longer an admin. In a chat with rules an admin has to swap the old you for the new one, which is one step. |
+| You lost every device and used the recovery key | You have a new account key, so to your chats you're someone new, and no longer an admin. Adding you again takes the old you out in the same step, so a phone you lost stops reading along; in a chat with rules only an admin can. Friends you write to are told which groups still have your old devices. What someone writes in an old 1:1 chat goes to the devices you lost until you've written to them from the new one. |
 
 **Names and statuses**
 

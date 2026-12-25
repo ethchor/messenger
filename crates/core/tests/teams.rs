@@ -41,6 +41,8 @@ mod directs;
 mod disappearing;
 #[path = "teams/invitations.rs"]
 mod invitations;
+#[path = "teams/new_keys.rs"]
+mod new_keys;
 #[path = "teams/pins.rs"]
 mod pins;
 #[path = "teams/rules.rs"]

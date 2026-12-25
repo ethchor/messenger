@@ -1275,7 +1275,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     }
 
     if (addingPeople) {
-        AddPeopleScreen(conversationId, members.map { it.username }, state, model, onDone = {
+        AddPeopleScreen(conversationId, members.filter { !it.otherKeys }.map { it.username }, state, model, onDone = {
             addingPeople = false
             scope.launch { kotlinx.coroutines.delay(500); reload() }
         }) { addingPeople = false }

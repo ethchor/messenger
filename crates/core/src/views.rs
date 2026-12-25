@@ -356,6 +356,10 @@ pub struct MemberView {
     pub is_me: bool,
     /// They lead the group (see rules.rs).
     pub is_admin: bool,
+    /// Their devices here have other keys than in our 1:1 chat with them: one
+    /// of the two is from before they used their recovery key. Adding them
+    /// again brings in the devices they have now, and takes any others out.
+    pub other_keys: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -767,15 +771,22 @@ impl Client {
         let group = group_ops::load_group(&provider, &id)?;
         let rules = rules::of(&state.conn, &id)?.known;
         // People, not their devices.
-        let mut members: Vec<MemberView> = group_ops::people(&group)
-            .into_iter()
-            .map(|m| MemberView {
-                is_me: m.identity.account_id == me,
+        let (devices, mut members) = (group_ops::members(&group), Vec::new());
+        for m in group_ops::people(&group) {
+            let is_me = m.identity.account_id == me;
+            let known = match store::unmerged_directs_with(&state.conn, &m.identity.username)?.first() {
+                Some(chat) if !is_me => store::peer_key(&state.conn, &chat.id)?,
+                _ => None,
+            };
+            let mut theirs = devices.iter().filter(|d| d.identity.account_id == m.identity.account_id);
+            members.push(MemberView {
+                is_me,
                 is_admin: rules.admins.contains(&m.identity.account_id),
+                other_keys: known.is_some_and(|key| theirs.any(|d| d.account_key() != key)),
                 account_id: hex::encode(&m.identity.account_id),
                 username: m.identity.username,
-            })
-            .collect();
+            });
+        }
         members.sort_by(|a, b| b.is_me.cmp(&a.is_me).then(a.username.cmp(&b.username)));
         Ok(members)
     }
