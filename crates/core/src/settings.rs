@@ -155,19 +155,11 @@ pub(crate) fn apply(ctx: &Ctx<'_>, sync: &DeviceSync) -> Result<()> {
     if both && profile::own(ctx.conn)? != profile {
         profile::share_everywhere(ctx)?;
     }
-    if sync.wants_settings {
-        tell_all(ctx)?;
-    }
     Ok(())
 }
 
-/// Tells our other devices every setting we have, what we unset, and who we
-/// blocked.
-fn tell_all(ctx: &Ctx<'_>) -> Result<()> {
-    let blocked = store::blocked_users(ctx.conn)?;
-    if !blocked.is_empty() {
-        sync::queue_sync(ctx, DeviceSync { blocked, ..Default::default() })?;
-    }
+/// Tells our other devices every setting we have, and what we unset.
+pub(crate) fn tell_everything(ctx: &Ctx<'_>) -> Result<()> {
     tell_those(ctx, None)
 }
 
@@ -192,28 +184,30 @@ fn tell_those(ctx: &Ctx<'_>, only: Option<Kind>) -> Result<()> {
 }
 
 impl Client {
-    /// A device whose app was just updated, or that was just linked, asks
-    /// the others once for the settings it hasn't heard of.
+    /// A device whose app was just updated, that was just linked, or that may
+    /// have missed some, asks the others once for the settings it hasn't heard
+    /// of.
     pub(crate) fn ask_for_settings(&self) -> Result<()> {
-        let (asked, untold) = {
+        let (asked, untold, waits) = {
             let conn = &self.lock()?.conn;
             (
                 store::meta_get_bool(conn, meta_key::SETTINGS_ASKED, false)?,
                 store::meta_get_bool(conn, meta_key::PROFILE_UNTOLD, false)?,
+                store::meta_get(conn, meta_key::OUT_OF_STEP)?.is_some(),
             )
         };
         if untold {
             self.with_tx(profile::tell_adopted)?;
         }
         if asked {
-            return Ok(());
+            return if waits { self.with_tx(sync::stop_waiting) } else { Ok(()) };
         }
         self.with_tx(|ctx| {
             if sync::device_group(ctx)?.is_none() {
                 return Ok(());
             }
             store::meta_set_bool(ctx.conn, meta_key::SETTINGS_ASKED, true)?;
-            sync::queue_sync(ctx, DeviceSync { wants_settings: true, ..Default::default() }).map(|_| ())
+            sync::ask(ctx)
         })
     }
 }

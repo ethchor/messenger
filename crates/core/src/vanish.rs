@@ -3,14 +3,30 @@
 //! deletes them when it closes the chat, and both delete all of them when
 //! it's turned off. Screenshots taken in vanish mode are announced.
 
-use messenger_protocol::v1::{content::Body, Screenshot, VanishMode};
+use messenger_protocol::{
+    v1::{content::Body, Content, Screenshot, VanishMode},
+    CONTENT_ID_LEN,
+};
 
 use crate::{
-    client::Client,
+    client::{queue_content, Client, Ctx},
     engine::system_message,
-    store::{self, conversation_kind},
+    keys,
+    store::{self, conversation_kind, ConversationRow},
     Error, Result,
 };
+
+/// Says in a 1:1 chat once more whether it's in vanish mode, for a device that
+/// can't have heard. Where it's so already, nothing happens.
+pub(crate) fn say_again(ctx: &Ctx<'_>, conv: &ConversationRow) -> Result<()> {
+    let on = store::is_vanish(ctx.conn, &conv.id)?;
+    let content = Content {
+        id: keys::random_bytes::<CONTENT_ID_LEN>()?.to_vec(),
+        sent_at_ms: store::now_ms() as u64,
+        body: Some(Body::VanishMode(VanishMode { on })),
+    };
+    queue_content(ctx, conv, &content, false).map(|_| ())
+}
 
 impl Client {
     /// Turns vanish mode on or off in a 1:1 chat, for both people.

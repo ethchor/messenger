@@ -92,7 +92,8 @@ pub fn load_group(provider: &Provider<'_>, id: &[u8]) -> Result<MlsGroup> {
 }
 
 /// The mailbox for the group's current epoch. Every member derives the same
-/// id from the MLS exporter; the server can't link one epoch's id to the next.
+/// id from the MLS exporter, and nobody else can. It says nothing about the
+/// group; what's posted there still names it (see docs/ARCHITECTURE.md).
 pub fn delivery_id(provider: &Provider<'_>, group: &MlsGroup) -> Result<Vec<u8>> {
     group.export_secret(provider.crypto(), DELIVERY_ID_LABEL, &[], MAILBOX_ID_LEN).map_err(mls)
 }

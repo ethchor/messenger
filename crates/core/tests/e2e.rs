@@ -2556,7 +2556,7 @@ fn a_device_away_too_long_falls_behind_in_a_group_until_added_again() {
     let summary = bob.conversation(&group).unwrap();
     assert!(summary.fell_behind, "{summary:?}");
     assert!(
-        notices(&bob, &group).iter().any(|n| n.contains("remove you and add you again")),
+        notices(&bob, &group).iter().any(|n| n.contains("missed changes to this group")),
         "{:?}",
         notices(&bob, &group)
     );

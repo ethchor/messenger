@@ -187,13 +187,13 @@ struct Hello {
 
 /// A mailbox that only those who share a secret can find and read.
 #[derive(Clone)]
-struct Channel {
-    mailbox: Vec<u8>,
+pub(crate) struct Channel {
+    pub mailbox: Vec<u8>,
     key: [u8; 32],
 }
 
 impl Channel {
-    fn new(secret: &[u8], name: &str) -> Self {
+    pub fn new(secret: &[u8], name: &str) -> Self {
         let hk = Hkdf::<Sha256>::new(Some(b"messenger connector v1"), secret);
         let part = |what: &str| {
             let mut out = [0u8; 32];
@@ -203,7 +203,7 @@ impl Channel {
         Self { mailbox: part("mailbox").to_vec(), key: part("key") }
     }
 
-    fn seal(&self, crypto: &CryptoProvider, plain: &[u8]) -> Result<Vec<u8>> {
+    pub fn seal(&self, crypto: &CryptoProvider, plain: &[u8]) -> Result<Vec<u8>> {
         let nonce = keys::random_bytes::<12>()?;
         let sealed = crypto
             .aead_encrypt(AeadType::ChaCha20Poly1305, &self.key, &padding::pad(plain), &nonce, &self.mailbox)
@@ -217,7 +217,7 @@ impl Channel {
         padding::unpad(&plain).ok().map(<[u8]>::to_vec)
     }
 
-    fn open_json<T: DeserializeOwned>(&self, crypto: &CryptoProvider, payload: &[u8]) -> Option<T> {
+    pub fn open_json<T: DeserializeOwned>(&self, crypto: &CryptoProvider, payload: &[u8]) -> Option<T> {
         serde_json::from_slice(&self.open(crypto, payload)?).ok()
     }
 }
@@ -281,7 +281,7 @@ fn clean_name(name: &str) -> String {
 
 impl Client {
     /// Leaves something in a mailbox that isn't a chat's.
-    fn leave_in(&self, mailbox: &[u8], payload: Vec<u8>) -> Result<()> {
+    pub(crate) fn leave_in(&self, mailbox: &[u8], payload: Vec<u8>) -> Result<()> {
         let post = PostMessage {
             client_msg_id: keys::random_bytes::<CLIENT_MSG_ID_LEN>()?.to_vec(),
             kind: MessageKind::Application,
@@ -536,11 +536,10 @@ fn in_hand(conn: &Db, conv: &ConversationRow) -> Result<bool> {
 fn comes_off(conn: &Db, chat: &[u8]) -> Result<bool> {
     let Some(conv) = store::conversation(conn, chat)? else { return Ok(false) };
     let prefs = store::conversation_prefs(conn, chat)?;
-    let not_joined_yet = conv.epoch == 0 && conv.mailbox.is_empty();
     let over = if conv.active {
         prefs.hidden || leaving(conn, chat)?
     } else {
-        !not_joined_yet && !store::fell_behind(conn, chat)?
+        !conv.not_joined_yet() && !store::fell_behind(conn, chat)?
     };
     Ok(over || prefs.locked)
 }
@@ -1507,6 +1506,7 @@ impl Client {
                     again |= self.process_mailbox(batch, &mut report)?;
                 }
             }
+            again |= self.process_held_invitations(&mut report)?;
             if news {
                 self.with_tx(|ctx| store::release_conflicts(ctx.conn).map(|_| ()))?;
                 self.retry_ops()?;

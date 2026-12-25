@@ -31,6 +31,10 @@ use prost::Message as _;
 use rusqlite::{params, Connection};
 use tempfile::TempDir;
 
+#[path = "teams/away_at_random.rs"]
+mod away_at_random;
+#[path = "teams/back.rs"]
+mod back;
 #[path = "teams/directs.rs"]
 mod directs;
 #[path = "teams/disappearing.rs"]
