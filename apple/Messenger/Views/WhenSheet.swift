@@ -79,6 +79,9 @@ struct WhenSheet: View {
     let pick: (Int64) -> Void
     private let ideas: [TimeIdea]
     @State private var own: Bool
+    /// All of the screen's height once there's a time of one's own to pick:
+    /// that's under the others.
+    @State private var height: PresentationDetent
     @State private var at: Date
     @State private var now = Date.now
 
@@ -87,11 +90,11 @@ struct WhenSheet: View {
         self.use = use
         self.noReminder = noReminder
         self.pick = pick
-        let ideas = TimeIdea.all(for: use)
-        self.ideas = ideas
+        ideas = TimeIdea.all(for: use)
         _own = State(initialValue: picked != nil)
+        _height = State(initialValue: picked != nil ? .large : .medium)
         let before = picked.map { Date(ms: $0) }.flatMap { $0 > .now ? $0 : nil }
-        _at = State(initialValue: before ?? ideas.last?.at ?? .now.addingTimeInterval(3600))
+        _at = State(initialValue: before ?? .now.addingTimeInterval(3600))
     }
 
     private var problem: String? {
@@ -116,14 +119,19 @@ struct WhenSheet: View {
                 }
                 if !own {
                     KitSeparator()
-                    row("Pick a day and time") { withAnimation(.easeOut(duration: 0.2)) { own = true } }
+                    row("Pick a day and time") {
+                        withAnimation(.easeOut(duration: 0.2)) { own = true }
+                        height = .large
+                    }
                 }
             }
             if own { ownTime }
             KitFoot(foot)
         }
         #if os(iOS)
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $height)
+        #else
+        .frame(minHeight: own ? 660 : 460)
         #endif
         .task {
             await model.notifications.refreshAuthorization()
