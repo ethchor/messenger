@@ -25,6 +25,9 @@ struct ThreadView: View {
     @State private var links = LinkTyping()
     @State private var opened = OpenedAttachment()
     @State private var end = ChatEnd()
+    /// The next reply shows in the chat too. Asked for each time.
+    @State private var alsoInChat = false
+    @State private var pickingTime = false
 
     private var conversation: ConversationSummary? {
         model.conversations.first { $0.id == ref.conversationId }
@@ -48,7 +51,7 @@ struct ThreadView: View {
 
     private var canSend: Bool {
         guard let conversation else { return false }
-        return conversation.active && !conversation.leaving
+        return conversation.active && !conversation.leaving && !conversation.fellBehind
     }
 
     var body: some View {
@@ -82,19 +85,31 @@ struct ThreadView: View {
                 .modifier(StaysAtEnd(end: end) { proxy.scrollTo("end", anchor: .bottom) })
             }
             .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                if alsoInChat { AlsoInChatBar { alsoInChat = false } }
                 MessageComposer(
                     text: $draft,
                     placeholder: canSend ? "Reply in thread" : "You can't reply here",
                     tray: tray,
                     mentionable: isGroup ? { await model.mentionable(in: ref.conversationId, thread: true) } : nil,
                     links: links,
-                    onSend: send,
+                    onSend: { send() },
                     onVoiceNote: sendVoiceNote,
                     onPoll: { poll in
-                        Task { await model.sendPoll(poll, to: ref.conversationId, replyTo: ref.rootId, inThread: true) }
-                    }
+                        let way = nextWay()
+                        Task { await model.sendPoll(poll, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+                    },
+                    more: SendMenu(
+                        silently: { send(silent: true) },
+                        later: conversation?.vanishMode == true || !tray.isEmpty ? nil : { pickingTime = true },
+                        alsoInChat: $alsoInChat
+                    )
                 )
+                }
                 .disabled(!canSend)
+                .sheet(isPresented: $pickingTime) {
+                    WhenSheet(title: "Send later", use: .sending) { sendLater(at: $0) }
+                }
                 .messagesFadeBehind(into: Palette.sheet)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { end.bottom = $0 }
             }
@@ -169,22 +184,43 @@ struct ThreadView: View {
         .id(message.id)
     }
 
-    private func send() {
+    /// How the next one goes, with what was asked for it.
+    private func nextWay(silent: Bool = false, atMs: Int64? = nil) -> SendWay {
+        defer { alsoInChat = false }
+        return SendWay(silent: silent, atMs: atMs, alsoInChat: alsoInChat)
+    }
+
+    private func sendLater(at ms: Int64) {
+        let typed = draft
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let way = nextWay(atMs: ms)
+        let preview = links.take(for: text)
+        draft = ""
+        Task {
+            let waits = await model.sendLater(text, to: ref.conversationId, replyTo: ref.rootId, inThread: true, preview: preview, way: way)
+            if !waits, draft.isEmpty { (draft, alsoInChat) = (typed, way.alsoInChat) }
+        }
+    }
+
+    private func send(silent: Bool = false) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = tray.take()
         guard !text.isEmpty || !files.isEmpty else { return }
         let preview = links.take(for: text)
+        let way = nextWay(silent: silent)
         draft = ""
         if files.isEmpty {
-            Task { await model.replyInThread(text, to: ref, preview: preview) }
+            Task { await model.replyInThread(text, to: ref, preview: preview, way: way) }
         } else {
-            Task { await model.sendMedia(files, caption: text, to: ref.conversationId, replyTo: ref.rootId, inThread: true) }
+            Task { await model.sendMedia(files, caption: text, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
         }
     }
 
     private func sendVoiceNote(_ note: VoiceNote) {
         let attachment = MediaPreparation.voiceNote(note)
-        Task { await model.sendMedia([attachment], caption: "", to: ref.conversationId, replyTo: ref.rootId, inThread: true) }
+        let way = nextWay()
+        Task { await model.sendMedia([attachment], caption: "", to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
     }
 }
 

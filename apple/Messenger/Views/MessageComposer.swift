@@ -2,6 +2,15 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The other ways to send a message, in the menu of a held send button.
+struct SendMenu {
+    let silently: () -> Void
+    /// Nil where nothing can wait: files, and in vanish mode.
+    let later: (() -> Void)?
+    /// In a thread: the reply shows in the chat too. Nil elsewhere.
+    var alsoInChat: Binding<Bool>?
+}
+
 /// The box under a chat or a thread: text, the files going with it, and a
 /// button to hold for a voice message.
 struct MessageComposer: View {
@@ -20,6 +29,8 @@ struct MessageComposer: View {
     var onVoiceNote: ((VoiceNote) -> Void)?
     /// A poll was made: send it.
     var onPoll: ((NewPoll) -> Void)?
+    /// What holding the send button offers.
+    var more: SendMenu?
 
     @Environment(AppModel.self) private var model
     @State private var recorder = VoiceRecorder()
@@ -144,6 +155,7 @@ struct MessageComposer: View {
                             .opacity(canSend ? 1 : 0.45)
                     }
                     .buttonStyle(PressScale())
+                    .modifier(MoreWaysToSend(more: more) { tray?.panel = nil })
                     .disabled(!canSend)
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityLabel("Send")
@@ -271,6 +283,59 @@ struct MessageComposer: View {
             try? await Task.sleep(for: .seconds(3))
             if hint == message { hint = nil }
         }
+    }
+}
+
+/// The menu of a held send button (a right click on the Mac).
+private struct MoreWaysToSend: ViewModifier {
+    let more: SendMenu?
+    /// Before any of them: what's open under the composer goes.
+    let willSend: () -> Void
+
+    func body(content: Content) -> some View {
+        if let more {
+            content
+                #if os(iOS)
+                .contentShape(.contextMenuPreview, Circle())
+                #endif
+                .contextMenu {
+                    Button { willSend(); more.silently() } label: { Label("Send without a sound", systemImage: "bell.slash") }
+                    if let later = more.later {
+                        Button { willSend(); later() } label: { Label("Send later", systemImage: "clock") }
+                    }
+                    if let also = more.alsoInChat {
+                        Button { also.wrappedValue.toggle() } label: {
+                            Label(also.wrappedValue ? "Only in the thread" : "Show in the chat too",
+                                  systemImage: also.wrappedValue ? "bubble.left.and.text.bubble.right" : "bubble.left.and.bubble.right")
+                        }
+                    }
+                }
+                .accessibilityHint("Hold for more ways to send")
+        } else {
+            content
+        }
+    }
+}
+
+/// Over the box in a thread, once the reply is to show in the chat too.
+struct AlsoInChatBar: View {
+    let stop: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "bubble.left.and.bubble.right").foregroundStyle(Palette.marigold)
+            Text("Shows in the chat too").font(.caption.bold())
+            Spacer()
+            Button(action: stop) { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Only in the thread")
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .background(Color.incomingBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
     }
 }
 

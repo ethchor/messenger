@@ -48,6 +48,8 @@ final class MessageNotifications: NSObject {
     @ObservationIgnored var onPush: (() -> Void)?
     /// A call's notification was used: its id, and whether to answer it.
     @ObservationIgnored var onCall: ((String, Bool) -> Void)?
+    /// The reminders the system had are gone: it needs them again.
+    @ObservationIgnored var onRemindersDropped: (() -> Void)?
     /// Apple handed out a device token, for the server.
     @ObservationIgnored var onToken: ((Data) -> Void)?
 
@@ -91,18 +93,25 @@ final class MessageNotifications: NSObject {
         if !on {
             push = .unknown
             clearAll()
+            center.removeAllPendingNotificationRequests()
         }
     }
 
     func setPreviews(_ on: Bool) {
         previews = on
         UserDefaults.standard.set(on, forKey: Self.previewsKey)
+        // Those that wait with the system say what they said before.
+        Task {
+            await dropWaitingReminders()
+            onRemindersDropped?()
+        }
     }
 
-    /// The account left this device: nothing on screen, settings back to the start.
+    /// The account left this device: nothing on screen or to come, settings back to the start.
     func forget() {
         push = .unknown
         clearAll()
+        center.removeAllPendingNotificationRequests()
         UserDefaults.standard.removeObject(forKey: Self.enabledKey)
         UserDefaults.standard.removeObject(forKey: Self.previewsKey)
         enabled = true
@@ -110,6 +119,9 @@ final class MessageNotifications: NSObject {
     }
 
     // MARK: - Permission and push
+
+    /// Notifications are switched on here, and the system lets us show them.
+    var canShow: Bool { enabled && (authorization == .authorized || authorization == .provisional) }
 
     func refreshAuthorization() async {
         authorization = await center.notificationSettings().authorizationStatus
@@ -191,6 +203,67 @@ final class MessageNotifications: NSObject {
             center.add(UNNotificationRequest(identifier: note.messageId, content: content, trigger: nil))
         }
     }
+
+    // MARK: - Reminders
+
+    /// Their ids start with this, which the core sees to.
+    private static let reminderPrefix = "reminder-"
+    /// The system keeps 64 notifications to come for an app, and drops the rest.
+    private static let mostToCome = 40
+
+    /// The reminders on screen or waiting with the system, and how many more
+    /// may be given to it. None where they can't be shown: the core isn't to
+    /// think that they were.
+    func reminders() async -> (has: [String], room: Int) {
+        let toCome = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(Self.reminderPrefix) }
+        let shown = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(Self.reminderPrefix) }
+        let status = await center.notificationSettings().authorizationStatus
+        let allowed = enabled && (status == .authorized || status == .provisional)
+        return (toCome + shown, allowed ? max(0, Self.mostToCome - toCome.count) : 0)
+    }
+
+    /// Shows a reminder at its time, or at once if that has passed, in place
+    /// of the one that's there for it.
+    func show(_ reminder: Reminder) async {
+        let content = UNMutableNotificationContent()
+        // Nothing about who or what, for a locked chat or with that switched off.
+        if reminder.locked || !previews {
+            content.title = "Qchat"
+            switch reminder.kind {
+            case .saved: content.body = "Reminder"
+            case .readyToSend: content.body = "A message is ready to send"
+            case .notSent: content.body = "A message didn't go out"
+            }
+        } else {
+            switch reminder.kind {
+            case .saved: content.title = "Reminder: \(reminder.title)"
+            case .readyToSend: content.title = "Your message to \(reminder.title) is ready to send"
+            case .notSent: content.title = "Your message to \(reminder.title) didn't go out"
+            }
+            content.body = reminder.text
+        }
+        content.sound = .default
+        // Apart from the chat's own, which go once it's read.
+        content.threadIdentifier = "reminders"
+        content.userInfo = ["reminderChat": reminder.conversationId]
+        let wait = Date(ms: reminder.atMs).timeIntervalSinceNow
+        let trigger = wait > 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil
+        try? await center.add(UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger))
+    }
+
+    /// Takes reminders back, shown or not.
+    func withdraw(reminders ids: [String]) {
+        guard !ids.isEmpty else { return }
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+    }
+
+    private func dropWaitingReminders() async {
+        let ids = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(Self.reminderPrefix) }
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+    }
+
+    // MARK: - Calls, and clearing
 
     /// Someone's calling while the app isn't in front; in front, the call itself shows.
     func showCall(_ ongoing: OngoingCall) {
@@ -276,6 +349,10 @@ extension MessageNotifications: UNUserNotificationCenterDelegate {
                 if action == Self.answerAction { self.onCall?(callId, true) }
                 if action == Self.declineAction { self.onCall?(callId, false) }
             }
+            return
+        }
+        if let chat = info["reminderChat"] as? String {
+            await MainActor.run { self.onOpen?(chat, nil) }
             return
         }
         let conversationId = info["conversationId"] as? String

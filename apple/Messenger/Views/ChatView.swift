@@ -50,6 +50,9 @@ struct ChatView: View {
     @State private var askingEveryone = false
     @State private var everyoneCount = 0
     @State private var countingEveryone = false
+    /// How the message goes that the question is about.
+    @State private var everyoneWay = SendWay()
+    @State private var pickingTime = false
 
     private var inVanish: Bool { conversation?.vanishMode == true }
 
@@ -546,16 +549,23 @@ struct ChatView: View {
                 conversationId: conversationId,
                 mentionable: conversation?.kind == .group ? { await model.mentionable(in: conversationId) } : nil,
                 links: links,
-                onSend: askThenSend,
+                onSend: { askThenSend() },
                 onVoiceNote: sendVoiceNote,
-                onPoll: sendPoll
+                onPoll: sendPoll,
+                more: SendMenu(
+                    silently: { askThenSend(SendWay(silent: true)) },
+                    later: inVanish || !tray.isEmpty ? nil : { pickingTime = true }
+                )
             )
+            .sheet(isPresented: $pickingTime) {
+                WhenSheet(title: "Send later", use: .sending) { askThenSend(SendWay(atMs: $0)) }
+            }
             .confirmationDialog(
                 "Notify all \(everyoneCount)?",
                 isPresented: $askingEveryone,
                 titleVisibility: .visible
             ) {
-                Button("Send to everyone") { send() }
+                Button("Send to everyone") { send(everyoneWay) }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("@everyone notifies everyone here, also those who only hear about mentions.")
@@ -565,9 +575,10 @@ struct ChatView: View {
     }
 
     /// Sends, after a question when `@everyone` is a lot of people.
-    private func askThenSend() {
-        guard conversation?.kind == .group, draft.contains("@") else {
-            send()
+    private func askThenSend(_ way: SendWay = SendWay()) {
+        // Without a sound, it notifies nobody.
+        guard conversation?.kind == .group, draft.contains("@"), !way.silent else {
+            send(way)
             return
         }
         guard !countingEveryone else { return }
@@ -577,14 +588,16 @@ struct ChatView: View {
             countingEveryone = false
             if let people {
                 everyoneCount = people
+                everyoneWay = way
                 askingEveryone = true
             } else {
-                send()
+                send(way)
             }
         }
     }
 
-    private func send() {
+    private func send(_ way: SendWay) {
+        if way.atMs != nil { return sendLater(way) }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = tray.take()
         guard !text.isEmpty || !files.isEmpty else { return }
@@ -593,9 +606,22 @@ struct ChatView: View {
         let reply = replyTo?.id
         replyTo = nil
         if files.isEmpty {
-            Task { await model.send(text, to: conversationId, replyTo: reply, preview: preview) }
+            Task { await model.send(text, to: conversationId, replyTo: reply, preview: preview, way: way) }
         } else {
-            Task { await model.sendMedia(files, caption: text, to: conversationId, replyTo: reply) }
+            Task { await model.sendMedia(files, caption: text, to: conversationId, replyTo: reply, way: way) }
+        }
+    }
+
+    private func sendLater(_ way: SendWay) {
+        let (typed, answered) = (draft, replyTo)
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let preview = links.take(for: text)
+        draft = ""
+        replyTo = nil
+        Task {
+            let waits = await model.sendLater(text, to: conversationId, replyTo: answered?.id, preview: preview, way: way)
+            if !waits, draft.isEmpty { (draft, replyTo) = (typed, answered) }
         }
     }
 
@@ -1023,6 +1049,9 @@ struct MessageRow: View {
             if let via = message.via, !message.deleted { Text("with \(via)") }
             // In its thread: it's in the chat as well.
             if message.alsoInChat && onOpenThread == nil { Text("also in the chat") }
+            if message.silent && message.outgoing && !message.deleted {
+                Image(systemName: "bell.slash.fill").accessibilityLabel("Sent without a sound")
+            }
             if message.outgoing && message.status == .failed {
                 Text("Couldn't send. Tap to retry").foregroundStyle(Color(rgb: 0xFF8A7A)).fontWeight(.semibold)
             } else if message.outgoing && message.status == .sending && !model.isOnline {

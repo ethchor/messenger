@@ -4,6 +4,20 @@ import Observation
 import UIKit
 #endif
 
+/// How a message goes out, when there's more to it than sending.
+struct SendWay {
+    /// Nobody's device makes a sound for it.
+    var silent = false
+    /// Not now but at this time.
+    var atMs: Int64?
+    /// A reply in a thread that shows in the chat too.
+    var alsoInChat = false
+
+    func options(replyTo: String?, inThread: Bool) -> SendOptions {
+        SendOptions(replyTo: replyTo, inThread: inThread, alsoInChat: inThread && alsoInChat, silent: silent, atMs: atMs)
+    }
+}
+
 /// App state for the views. The Rust core owns the real state (keys, groups,
 /// messages); this mirrors what's on screen and runs the sync loop.
 @MainActor
@@ -100,6 +114,7 @@ final class AppModel {
     @ObservationIgnored private var sendingOver = 0
     @ObservationIgnored private var network: NetworkWatch?
     @ObservationIgnored private let readChats = Rereading()
+    @ObservationIgnored private let readReminders = Rereading()
     @ObservationIgnored private var readMessages: [String: Rereading] = [:]
     /// Uploads go one round at a time; asking during one asks for another.
     @ObservationIgnored private var uploading = false
@@ -120,6 +135,7 @@ final class AppModel {
         calls.onError = { [weak self] message in self?.errorMessage = message }
         calls.nameOfChat = { [weak self] id in self?.conversations.first { $0.id == id }?.title }
         network = NetworkWatch { [weak self] isOnline in self?.networkChanged(isOnline) }
+        notifications.onRemindersDropped = { [weak self] in Task { await self?.refreshReminders() } }
         notifications.onToken = { [weak self] token in self?.sendPushToken(token) }
         // iOS can launch the app in the background for a location update,
         // without any window: start here rather than from a view.
@@ -712,6 +728,7 @@ final class AppModel {
         }
         await showNotifications()
         await clearReadNotifications()
+        await refreshReminders()
         if report.unsentMedia > 0 {
             sendPendingMedia()
         }
@@ -971,6 +988,7 @@ final class AppModel {
             // The server forgets this device, and the chats stop waking it.
             _ = try? await core.run { try client.clearPushTarget() }
         }
+        await refreshReminders()
     }
 
     private func sendPushToken(_ token: Data) {
@@ -1027,6 +1045,20 @@ final class AppModel {
         notifications.clear(messageIds: shown.filter { !unread.contains($0) })
     }
 
+    /// What's to be shown at a time of its own. Neither iOS nor macOS wakes
+    /// the app for it, so the system has each ahead of time. Call it after a
+    /// sync, and after changing what waits or what's saved.
+    func refreshReminders() async {
+        await readReminders { [weak self] in
+            guard let self, let client = self.client, self.phase == .ready else { return }
+            let (has, room) = await self.notifications.reminders()
+            guard let changes = try? await self.core.run({ try client.remindersToShow(has: has, wakesUp: false, limit: UInt32(room)) })
+            else { return }
+            self.notifications.withdraw(reminders: changes.withdraw)
+            for reminder in changes.show { await self.notifications.show(reminder) }
+        }
+    }
+
     /// A message notification was tapped.
     func openFromNotification(_ conversationId: String, thread: String? = nil) {
         guard phase == .ready else {
@@ -1060,12 +1092,32 @@ final class AppModel {
 
     // MARK: - Messages
 
-    func send(_ text: String, to conversationId: String, replyTo: String?, preview: NewPreview? = nil) async {
-        let how = SendOptions(replyTo: replyTo)
+    func send(_ text: String, to conversationId: String, replyTo: String?, preview: NewPreview? = nil, way: SendWay = SendWay()) async {
+        let how = way.options(replyTo: replyTo, inThread: false)
         let sent = await perform { _ = try $0.sendText(conversationId: conversationId, text: text, options: how, preview: preview) }
         await loadMessages(conversationId)
         if sent { soundSent() }
         sendNow()
+        await refreshConversations()
+    }
+
+    /// Puts a message aside until its time (`way` has it). Returns whether
+    /// that worked: if not, its words belong back in the text box.
+    func sendLater(
+        _ text: String, to conversationId: String, replyTo: String?, inThread: Bool = false, preview: NewPreview?, way: SendWay
+    ) async -> Bool {
+        let how = way.options(replyTo: replyTo, inThread: inThread)
+        let waits = await perform { _ = try $0.sendText(conversationId: conversationId, text: text, options: how, preview: preview) }
+        if waits, let at = way.atMs { showToast("It goes out \(dayAndTime(at, within: true))") }
+        await laterChanged()
+        return waits
+    }
+
+    /// What waits is different now: the other devices hear of it, and the
+    /// system has something to show at its time.
+    private func laterChanged() async {
+        sendNow()
+        await refreshReminders()
         await refreshConversations()
     }
 
@@ -1091,9 +1143,10 @@ final class AppModel {
         return Int(people)
     }
 
-    /// Replies in a thread; the reply shows there, not in the chat.
-    func replyInThread(_ text: String, to ref: ThreadRef, preview: NewPreview? = nil) async {
-        let how = SendOptions(replyTo: ref.rootId, inThread: true)
+    /// Replies in a thread; the reply shows there, and in the chat only if
+    /// `way` says so.
+    func replyInThread(_ text: String, to ref: ThreadRef, preview: NewPreview? = nil, way: SendWay = SendWay()) async {
+        let how = way.options(replyTo: ref.rootId, inThread: true)
         let sent = await perform { _ = try $0.sendText(conversationId: ref.conversationId, text: text, options: how, preview: preview) }
         await loadThread(ref)
         if sent { soundSent() }
@@ -1121,8 +1174,8 @@ final class AppModel {
         await refreshConversations()
     }
 
-    func sendPoll(_ poll: NewPoll, to conversationId: String, replyTo: String?, inThread: Bool = false) async {
-        let how = SendOptions(replyTo: replyTo, inThread: inThread)
+    func sendPoll(_ poll: NewPoll, to conversationId: String, replyTo: String?, inThread: Bool = false, way: SendWay = SendWay()) async {
+        let how = way.options(replyTo: replyTo, inThread: inThread)
         let sent = await perform {
             _ = try $0.sendPoll(
                 conversationId: conversationId,
@@ -1177,14 +1230,16 @@ final class AppModel {
         caption: String,
         to conversationId: String,
         replyTo: String?,
-        inThread: Bool = false
+        inThread: Bool = false,
+        way: SendWay = SendWay()
     ) async {
+        let how = way.options(replyTo: replyTo, inThread: inThread)
         let sent = await perform {
             _ = try $0.sendMedia(
                 conversationId: conversationId,
                 caption: caption,
                 attachments: attachments,
-                options: SendOptions(replyTo: replyTo, inThread: inThread)
+                options: how
             )
         }
         AppFiles.remove(attachments)
