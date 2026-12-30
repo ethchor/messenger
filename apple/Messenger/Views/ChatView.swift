@@ -142,18 +142,38 @@ struct ChatView: View {
             onOpenAttachment: { opened.open($0, of: message, in: conversationId) }
         )
         .modifier(LitUp(id: message.id, found: found))
-        .onAppear { lookFurther(from: index, message.id) }
+        .onAppear {
+            found.appeared(message.id)
+            lookFurther(from: index)
+        }
+        .onDisappear { found.disappeared(message.id) }
         .id(message.id)
         }
     }
 
     /// Gets more of the chat as one nears the end of what's there of it.
-    private func lookFurther(from index: Int, _ id: String) {
+    private func lookFurther(from index: Int) {
         guard let around = model.around else { return }
         let before = index < 10 && around.moreBefore
         guard before || (index >= messages.count - 10 && around.moreAfter) else { return }
+        guard before else {
+            // What comes below moves nothing.
+            Task { await model.lookFurther(before: false) }
+            return
+        }
+        guard !found.looksUp else { return }
+        found.looksUp = true
         Task {
-            if await model.lookFurther(before: before) { found.kept = Found.Kept(id: id, anchor: before ? .top : .bottom) }
+            defer { found.looksUp = false }
+            await found.atRest()
+            // Gone back down meanwhile: it's asked for again up here.
+            guard let top = messages.firstIndex(where: { found.inSight.contains($0.id) }), top < 10 else { return }
+            // The first in sight may be under the chat's name, unless it's the first of all.
+            found.kept = messages[top == 0 ? 0 : min(top + 1, messages.count - 1)].id
+            await model.lookFurther(before: true)
+            // Used by then, if there was more.
+            try? await Task.sleep(for: .milliseconds(100))
+            found.kept = nil
         }
     }
 

@@ -9,15 +9,32 @@ import SwiftUI
 @MainActor
 @Observable
 final class Found {
-    struct Kept: Equatable {
-        let id: String
-        let anchor: UnitPoint
-    }
-
     /// The message that lights up.
     var id: String?
-    /// The message that stays where it is, with more above or below it now.
-    var kept: Kept?
+    /// The message at the top, which stays there when there's more above it.
+    @ObservationIgnored var kept: String?
+    /// The messages in sight, and when one last came into it.
+    @ObservationIgnored private(set) var inSight: Set<String> = []
+    @ObservationIgnored private var moved = Date.distantPast
+    /// More from further up is on its way.
+    @ObservationIgnored var looksUp = false
+
+    func appeared(_ id: String) {
+        inSight.insert(id)
+        moved = .now
+    }
+
+    func disappeared(_ id: String) {
+        inSight.remove(id)
+    }
+
+    /// Waits for the list to come to rest: while it still rolls, it can't be
+    /// kept where it is.
+    func atRest() async {
+        while moved.timeIntervalSinceNow > -0.15 {
+            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return }
+        }
+    }
 }
 
 /// Brings the message that's looked for into view, once it's there, and lights
@@ -50,10 +67,15 @@ struct LooksBack: ViewModifier {
                     model.focused(focus)
                 }
             }
-            .onChange(of: found.kept) { _, kept in
-                guard let kept else { return }
-                proxy.scrollTo(kept.id, anchor: kept.anchor)
+            .onChange(of: messages.first?.id) {
+                guard let kept = found.kept else { return }
                 found.kept = nil
+                proxy.scrollTo(kept, anchor: .top)
+                Task {
+                    // Again once those above it are there.
+                    try? await Task.sleep(for: .milliseconds(30))
+                    proxy.scrollTo(kept, anchor: .top)
+                }
             }
             .overlay(alignment: .bottomTrailing) {
                 if !isThread, model.around != nil {

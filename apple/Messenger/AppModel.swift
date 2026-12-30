@@ -880,6 +880,7 @@ final class AppModel {
 
     /// More of the open chat, before what's there of it or after. Returns
     /// whether there was any to get.
+    @discardableResult
     func lookFurther(before: Bool) async -> Bool {
         guard let id = selectedConversationId, focus == nil, !looking, let now = around,
               before ? now.moreBefore : now.moreAfter
@@ -1222,6 +1223,10 @@ final class AppModel {
             if let saved, !saved.alsoInChat { thread = saved.threadRoot }
         }
         arrivals += 1
+        // A message that's in the open chat as it is: nothing to read for it.
+        let isHere = selectedConversationId == id && place.message.map { message in
+            messages[id]?.contains { $0.id == message } == true
+        } == true
         if selectedConversationId != id { selectedConversationId = id }
         // What's open over the chat goes, unless it's what's asked for.
         let ref = thread.map { ThreadRef(conversationId: id, rootId: $0) }
@@ -1238,6 +1243,7 @@ final class AppModel {
         if let ref {
             await loadThread(ref)
         } else if place.message != nil {
+            guard !isHere else { return }
             around = nil
             await loadMessages(id)
         } else if !place.waiting {
