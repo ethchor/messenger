@@ -104,7 +104,7 @@ internal fun WhenSheet(title: String, use: TimeFor, picked: Long? = null, onNone
     val context = LocalContext.current
     val ideas = remember { timeIdeas(use) }
     var own by rememberSaveable { mutableStateOf(picked != null) }
-    var at by rememberSaveable { mutableLongStateOf(picked?.takeIf { it > System.currentTimeMillis() } ?: ideas.last().ms) }
+    var at by rememberSaveable { mutableLongStateOf(picked?.takeIf { it > System.currentTimeMillis() } ?: (System.currentTimeMillis() + 60 * 60 * 1000)) }
     var pickingDay by remember { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }
     val then = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())
