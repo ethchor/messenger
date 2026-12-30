@@ -294,8 +294,11 @@ class MainActivity : FragmentActivity() {
         intent.removeExtra(Notifier.EXTRA_CONVERSATION)
         intent.removeExtra(Notifier.EXTRA_THREAD)
         val waiting = intent.getBooleanExtra(Reminders.EXTRA_WAITING, false)
-        intent.removeExtra(Reminders.EXTRA_WAITING)
-        model.openFromNotification(Destination(id, thread, waiting))
+        val message = intent.getStringExtra(Reminders.EXTRA_MESSAGE)
+        val later = intent.getBooleanExtra(Reminders.EXTRA_LATER, false)
+        listOf(Reminders.EXTRA_WAITING, Reminders.EXTRA_MESSAGE, Reminders.EXTRA_LATER).forEach(intent::removeExtra)
+        if (later && message != null) return model.postpone(id, message)
+        model.openFromNotification(Destination(id, thread, waiting, message))
     }
 
     /**

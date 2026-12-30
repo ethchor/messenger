@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.push.Reminders
 import java.time.DayOfWeek
 import java.time.Instant
@@ -96,9 +97,9 @@ private fun soon(): Long = LocalDate.now().plusDays(2).atStartOfDay(ZoneId.syste
 /** The furthest ahead a time can be, in days. */
 private const val FURTHEST = 365L
 
-/** Asks when: a few times to tap, or a day and a time of one's own. */
+/** Asks when: a few times to tap, or a day and a time of one's own. [onNone]: no reminder after all. */
 @Composable
-internal fun WhenSheet(title: String, use: TimeFor, picked: Long? = null, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+internal fun WhenSheet(title: String, use: TimeFor, picked: Long? = null, onNone: (() -> Unit)? = null, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
     val t = tones()
     val context = LocalContext.current
     val ideas = remember { timeIdeas(use) }
@@ -128,6 +129,12 @@ internal fun WhenSheet(title: String, use: TimeFor, picked: Long? = null, onPick
                 ideas.forEach { idea ->
                     KitRow(idea.title, modifier = Modifier.clickable(role = Role.Button) { pick(idea.ms) }) { KitValueText(dayAndTime(idea.ms)) }
                 }
+                if (onNone != null) {
+                    KitRow("No reminder", modifier = Modifier.clickable(role = Role.Button) {
+                        onDismiss()
+                        onNone()
+                    })
+                }
                 if (!own) KitRow("Pick a day and time", modifier = Modifier.clickable(role = Role.Button) { own = true }) { KitChevron() }
             }
             if (own) {
@@ -149,6 +156,9 @@ internal fun WhenSheet(title: String, use: TimeFor, picked: Long? = null, onPick
                         modifier = Modifier.clickable(role = Role.Button) { Reminders.askForExact(context) },
                     ) { KitChevron() }
                 }
+            }
+            if (use == TimeFor.Reminding && !Notifier.allowed(context)) {
+                KitFoot("Android doesn't let Qchat show notifications. The message still goes to the top of your saved ones then.")
             }
             if (use == TimeFor.Sending) {
                 KitFoot("One of your devices has to be on then, and online. The server can't keep a message for you, as it can't read it.")

@@ -20,6 +20,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
@@ -379,6 +380,23 @@ private fun MediaTile(
                 Text("+$more", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+/** A small picture of a photo or video, for a list. One that isn't on this phone is a blur. */
+@Composable
+internal fun Thumbnail(attachment: AttachmentView, messageId: String, modifier: Modifier = Modifier) {
+    val blurred = remember(messageId, attachment.position, attachment.thumbnail) {
+        attachment.thumbnail?.let { Pictures.thumbnail(it, "$messageId/${attachment.position}") }
+    }
+    val video = attachment.kind == AttachmentKind.VIDEO
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+        val path = attachment.localPath
+        when {
+            path != null -> LocalPicture(path, video, constraints.maxWidth, blurred, Modifier.matchParentSize())
+            blurred != null -> BlurredThumbnail(blurred, Modifier.matchParentSize())
+        }
+        if (video) Icon(Glyphs.Play, contentDescription = null, tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(6.dp).size(16.dp))
     }
 }
 

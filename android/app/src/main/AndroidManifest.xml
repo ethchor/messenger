@@ -109,6 +109,9 @@
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".push.ReminderDoneReceiver"
+            android:exported="false" />
         <!-- Pushes from the UnifiedPush distributor, an app or Google Play
              services. They carry nothing but "wake up"; the app fetches and
              decrypts what's new. -->

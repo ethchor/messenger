@@ -254,6 +254,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         if (conversation?.kind == ConversationKind.GROUP && goingOn == null) ringEveryone = video else callActions.call(conversationId, video)
     }
     val polls = remember(conversationId) { model.pollActions(conversationId) }
+    val saving = rememberSaveActions(model, conversationId)
     // `@everyone` is a lot of people here: how many, while we ask.
     var notifyingAll by remember { mutableStateOf<Pair<Int, SendWay>?>(null) }
     var pickingTime by remember { mutableStateOf(false) }
@@ -303,8 +304,11 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     }
 
     BackHandler { model.closeConversation() }
-    LaunchedEffect(state.messages.size) {
-        if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.lastIndex)
+    val found = rememberFound(state, model, listState) { id -> state.messages.indexOfFirst { it.id == id } }
+    LooksFurther(state, model, listState)
+    LaunchedEffect(state.messages.size, state.around == null) {
+        // Not away from a message that's looked for, or looked at further up.
+        if (state.messages.isNotEmpty() && state.focus == null && state.around == null) listState.animateScrollToItem(state.messages.lastIndex)
     }
     // Typing indicators expire on their own; look again after a while.
     LaunchedEffect(conversationId, typingNames) {
@@ -463,6 +467,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             if (!note.folded) NotePill(message.text)
                             return@itemsIndexed
                         }
+                        Box(Modifier.litUp(message.id == found.id) { found.id = null }) {
                         MessageRow(
                             message = message,
                             conversationId = conversationId,
@@ -484,7 +489,14 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             onForward = { forwarding = message },
                             onRetry = { model.retrySending(); model.showToast(if (state.online) "Sending" else "It’ll go as soon as you’re online") },
                             polls = polls,
+                            saving = saving,
                         )
+                        }
+                    }
+                }
+                if (state.around != null) {
+                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp)) {
+                        RoundButton(Glyphs.Down, "Back to the latest messages", onClick = model::showLatest)
                     }
                 }
             }
@@ -671,6 +683,7 @@ internal fun MessageRow(
     onForward: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
     polls: PollActions? = null,
+    saving: SaveActions? = null,
 ) {
     if (message.system) {
         NotePill(message.text)
@@ -945,6 +958,11 @@ internal fun MessageRow(
                             MenuAction("Select text", Glyphs.SelectText) { selecting = true }
                         }
                         if (!message.vanish) onForward?.let { forward -> MenuAction("Forward", Glyphs.Share) { menuOpen = false; forward() } }
+                        if (saving != null && message.canBeSaved) {
+                            if (message.saved) MenuAction("Remove from saved", Glyphs.BookmarkFilled) { menuOpen = false; saving.unsave(message) }
+                            else MenuAction("Save", Glyphs.Bookmark) { menuOpen = false; saving.save(message) }
+                            MenuAction(if (message.remindAtMs == null) "Remind me" else "Change reminder", Glyphs.Bell) { menuOpen = false; saving.remind(message) }
+                        }
                         if (polls != null && message.canClosePoll) {
                             MenuAction("Close poll", Glyphs.Lock) { menuOpen = false; closingPoll = true }
                         }
@@ -1048,6 +1066,9 @@ private fun MessageFooter(message: MessageView, color: Color, modifier: Modifier
         if (message.silent && message.outgoing && !message.deleted) {
             Icon(Glyphs.BellSlash, contentDescription = "Sent without a sound", tint = color.copy(alpha = 0.7f), modifier = Modifier.size(12.dp).align(Alignment.CenterVertically))
         }
+        if (message.saved && !message.deleted) {
+            Icon(Glyphs.BookmarkFilled, contentDescription = "Saved", tint = color.copy(alpha = 0.7f), modifier = Modifier.size(11.dp).align(Alignment.CenterVertically))
+        }
         if (message.alsoInChat && inThread) Text("also in the chat", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
         when {
             message.outgoing && message.status == MessageStatus.FAILED ->
@@ -1099,6 +1120,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     var muteMenu by remember { mutableStateOf(false) }
     var addingPeople by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<MemberView?>(null) }
+    var showsSaved by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun reload() {
@@ -1168,6 +1190,9 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                             InfoAction("Message", Glyphs.Chats, filled = true, modifier = Modifier.weight(1f), onClick = onDismiss)
                             InfoAction("Map", Glyphs.Map, modifier = Modifier.weight(1f)) { onDismiss(); model.openMap() }
                             InfoAction(if (c.archived) "Unarchive" else "Archive", Glyphs.Archive, modifier = Modifier.weight(1f)) { model.setArchived(c.id, !c.archived) }
+                        }
+                        KitCard(radius = 24.dp) {
+                            KitRow("Saved messages", modifier = Modifier.clickable(role = Role.Button) { showsSaved = true }) { KitChevron() }
                         }
                         InfoCard {
                             Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1336,6 +1361,16 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
         ChatConfirmDialog(c, model) {
             confirm = null
             if (c is ChatConfirm.Delete) onDismiss()
+        }
+    }
+
+    fun open(to: com.qwantarc.messenger.Destination) {
+        onDismiss()
+        model.go(to)
+    }
+    if (showsSaved) {
+        ScreenDialog({ showsSaved = false }, lightTop = !isDark()) {
+            SavedPage(state, model, conversationId, back = "Info", onBack = { showsSaved = false }, onOpen = ::open)
         }
     }
 
@@ -1998,7 +2033,8 @@ private fun MessageMenu(
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss),
         ) {
             Column(
-                Modifier.padding(start = 14.dp, end = 14.dp, top = 170.dp).fillMaxWidth(),
+                // More actions than fit a small phone scroll.
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 170.dp, bottom = 14.dp),
                 horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

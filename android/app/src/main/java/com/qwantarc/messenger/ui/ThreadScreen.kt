@@ -128,10 +128,14 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
         }
     }
 
+    val saving = rememberSaveActions(model, conversationId)
+    // The first message and the line under it come before the replies.
+    val found = rememberFound(state, model, listState) { id -> if (id == rootId && root != null) 0 else replies.indexOfFirst { it.id == id }.let { if (it < 0 || root == null) it else it + 2 } }
+
     BackHandler { model.closeThread() }
     LaunchedEffect(state.threadMessages.size) {
         val items = listState.layoutInfo.totalItemsCount
-        if (items > 0) listState.animateScrollToItem(items - 1)
+        if (items > 0 && state.focus == null) listState.animateScrollToItem(items - 1)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -196,6 +200,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                                 },
                                 onDownload = { ref -> model.download(ref, first = true) },
                                 polls = polls,
+                                saving = saving,
                             )
                         }
                         item(key = "replies") {
@@ -215,6 +220,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                         }
                     }
                     itemsIndexed(replies, key = { _, message -> message.id }) { index, reply ->
+                        Box(Modifier.litUp(reply.id == found.id) { found.id = null }) {
                         MessageRow(
                             message = reply,
                             conversationId = conversationId,
@@ -230,7 +236,9 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                             },
                             onDownload = { ref -> model.download(ref, first = true) },
                             polls = polls,
+                            saving = saving,
                         )
+                        }
                     }
                 }
             }

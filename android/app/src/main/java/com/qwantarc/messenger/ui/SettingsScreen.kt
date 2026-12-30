@@ -113,6 +113,7 @@ private const val CONNECTOR = "connector:" // + its id
 private const val RESET_IDENTITY = "reset-identity"
 private const val INVITE = "invite"
 private const val LATER = "later"
+private const val SAVED = "saved"
 private const val STATUS = "status:" // + the page it was opened from
 
 private fun pageOf(place: SettingsPlace): String = when (place) {
@@ -130,6 +131,7 @@ private fun pageOf(place: SettingsPlace): String = when (place) {
     SettingsPlace.RecoveryKey -> RECOVERY
     SettingsPlace.Invite -> INVITE
     SettingsPlace.Later -> LATER
+    SettingsPlace.Saved -> SAVED
     SettingsPlace.ResetIdentity -> RESET_IDENTITY
     SettingsPlace.Delete -> DELETE_ACCOUNT
     // Not pages: one's asked about, the others are on the server.
@@ -175,6 +177,7 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
         page.startsWith(CONNECTOR) -> ConnectorPage(page.removePrefix(CONNECTOR), state, model) { page = LINKED_DEVICES }
         page == RESET_IDENTITY -> ResetIdentityPage(model, above(ACCOUNT))
         page == INVITE -> InvitePage(state, model) { page = MAIN }
+        page == SAVED -> SavedPage(state, model, conversationId = null, back = "You", onBack = { page = MAIN }, onOpen = model::go)
         page == LATER -> LaterPage(state, model, conversationId = null, back = "You") { page = MAIN }
         page.startsWith(STATUS) -> {
             val from = page.removePrefix(STATUS)
@@ -369,6 +372,7 @@ private fun MainPage(
                 MeCard(account.username, state.online, onEdit = { open(PROFILE) }, onStatus = { open(STATUS + MAIN) })
                 KitCard(radius = 24.dp, inset = 64.dp) {
                     val later = state.conversations.sumOf { if (it.locked) 0 else it.later.toInt() }
+                    CategoryRow("Saved messages", "What you kept, and reminders", "", Glyphs.Bookmark, Palette.TileYellow) { open(SAVED) }
                     CategoryRow("Messages to send later", "What waits for its time", if (later > 0) "$later" else "", Glyphs.Clock, Palette.TilePeach) { open(LATER) }
                 }
                 KitLabel("Settings")

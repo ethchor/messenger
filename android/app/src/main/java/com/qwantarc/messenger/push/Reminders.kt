@@ -25,6 +25,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.qwantarc.messenger.MainActivity
 import com.qwantarc.messenger.MessengerCore
 import com.qwantarc.messenger.R
@@ -46,6 +47,12 @@ import kotlinx.coroutines.withContext
 object Reminders {
     /** With [Notifier.EXTRA_CONVERSATION]: show the messages that wait there. */
     const val EXTRA_WAITING = "com.qwantarc.messenger.WAITING"
+
+    /** With [Notifier.EXTRA_CONVERSATION]: the message to open it at. */
+    const val EXTRA_MESSAGE = "com.qwantarc.messenger.MESSAGE"
+
+    /** With [EXTRA_MESSAGE]: ask for another time to be reminded of it, instead. */
+    const val EXTRA_LATER = "com.qwantarc.messenger.LATER"
     private const val CHANNEL = "reminders"
     private const val TAG = "reminder"
     private const val EXTRA_ID = "com.qwantarc.messenger.REMINDER"
@@ -103,6 +110,7 @@ object Reminders {
         context.getSystemService(AlarmManager::class.java).cancel(alarm(context))
         WorkManager.getInstance(context).cancelUniqueWork(WakeUpWorker.NAME)
         WorkManager.getInstance(context).cancelUniqueWork(WakeUpWorker.ONLINE)
+        WorkManager.getInstance(context).cancelUniqueWork(WakeUpWorker.DONE)
     }
 
     // ---- notifications ----
@@ -140,8 +148,8 @@ object Reminders {
         ReminderKind.NOT_SENT -> "Your message to ${reminder.title} didn't go out"
     }
 
-    private fun builder(context: Context, reminder: Reminder) =
-        NotificationCompat.Builder(context, CHANNEL)
+    private fun builder(context: Context, reminder: Reminder): NotificationCompat.Builder {
+        val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -150,14 +158,44 @@ object Reminders {
             .setShowWhen(true)
             .addExtras(Bundle().apply { putString(EXTRA_ID, reminder.id) })
             .setContentIntent(open(context, reminder))
+        if (reminder.kind == ReminderKind.SAVED) {
+            builder.addAction(0, "Done", done(context, reminder)).addAction(0, "Later", later(context, reminder))
+        }
+        return builder
+    }
+
+    /** Takes the message off what's saved, which is what a reminder is of. */
+    private fun done(context: Context, reminder: Reminder): PendingIntent {
+        val intent = Intent(context, ReminderDoneReceiver::class.java)
+            .setData(Uri.fromParts("reminder", reminder.id, null))
+            .putExtra(EXTRA_ID, reminder.id)
+            .putExtra(EXTRA_MESSAGE, reminder.messageId)
+        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    internal fun onDone(context: Context, intent: Intent) {
+        val message = intent.getStringExtra(EXTRA_MESSAGE) ?: return
+        NotificationManagerCompat.from(context).cancel(TAG, intent.getStringExtra(EXTRA_ID).hashCode())
+        WakeUpWorker.enqueueDone(context, message)
+    }
+
+    /** Opens the app to ask for when. The notification stays until there's a new time. */
+    private fun later(context: Context, reminder: Reminder): PendingIntent =
+        activity(context, reminder, "later") { putExtra(EXTRA_MESSAGE, reminder.messageId).putExtra(EXTRA_LATER, true) }
 
     /** Opens the chat, at what it's about. */
-    private fun open(context: Context, reminder: Reminder): PendingIntent {
+    private fun open(context: Context, reminder: Reminder): PendingIntent = activity(context, reminder, "open") {
+        if (reminder.kind != ReminderKind.SAVED) return@activity putExtra(EXTRA_WAITING, true)
+        reminder.threadRoot?.let { putExtra(Notifier.EXTRA_THREAD, it) }
+        putExtra(EXTRA_MESSAGE, reminder.messageId)
+    }
+
+    private fun activity(context: Context, reminder: Reminder, what: String, extras: Intent.() -> Intent): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
-            // Its own, next to those of other notifications.
-            .setData(Uri.fromParts("reminder", reminder.id, null))
+            // Its own, next to those of other notifications and its other button.
+            .setData(Uri.fromParts("reminder", reminder.id, what))
             .putExtra(Notifier.EXTRA_CONVERSATION, reminder.conversationId)
-            .putExtra(EXTRA_WAITING, reminder.kind != ReminderKind.SAVED)
+            .extras()
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
@@ -171,12 +209,19 @@ class WakeUpReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = WakeUpWorker.enqueue(context, online = false)
 }
 
+/** "Done" on a reminder. */
+class ReminderDoneReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = Reminders.onDone(context, intent)
+}
+
 /** Sends the messages whose time has come, shows what's due, and sets the next alarm. */
 class WakeUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val client = runCatching { MessengerCore.openExisting(applicationContext) }.getOrNull()
             ?: return@withContext Result.success()
         if (runCatching { client.account() }.getOrNull() == null) return@withContext Result.success()
+        // Kept even offline: the other devices hear of it when they can.
+        inputData.getString(DONE)?.let { runCatching { client.unsaveMessage(it) } }
         // A sync sends what's due, once it knows that no other device has.
         val offline = try {
             client.sync(0u)
@@ -212,6 +257,18 @@ class WakeUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
         /** The one that waits for a network. An alarm meanwhile has its own. */
         const val ONLINE = "wake-up-online"
+
+        /** One was done with. Its input says which message under the same name. */
+        const val DONE = "reminder-done"
+
+        fun enqueueDone(context: Context, messageId: String) {
+            val request = OneTimeWorkRequestBuilder<WakeUpWorker>()
+                .setInputData(workDataOf(DONE to messageId))
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            // After one that was done with just before, not instead.
+            WorkManager.getInstance(context).enqueueUniqueWork(DONE, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        }
 
         fun enqueue(context: Context, online: Boolean) {
             val request = OneTimeWorkRequestBuilder<WakeUpWorker>().apply {
