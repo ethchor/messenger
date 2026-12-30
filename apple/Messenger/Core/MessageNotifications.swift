@@ -360,43 +360,60 @@ extension MessageNotifications: UNUserNotificationCenterDelegate {
         return []
     }
 
+    /// Not the `async` one: that says it's done from any thread, and iOS ends
+    /// the app when it isn't the main one.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler done: @escaping () -> Void
+    ) {
         let info = response.notification.request.content.userInfo
-        if let callId = info["callId"] as? String {
-            let action = response.actionIdentifier
-            await MainActor.run {
-                // A plain tap only opens the app, where the call shows.
-                if action == Self.answerAction { self.onCall?(callId, true) }
-                if action == Self.declineAction { self.onCall?(callId, false) }
-            }
-            return
+        let answer = Answer(
+            action: response.actionIdentifier,
+            callId: info["callId"] as? String,
+            reminderChat: info["reminderChat"] as? String,
+            reminderMessage: info["reminderMessage"] as? String,
+            waits: info["waits"] as? Bool == true,
+            conversationId: info["conversationId"] as? String,
+            thread: info["threadRoot"] as? String
+        )
+        nonisolated(unsafe) let done = done
+        Task { @MainActor in
+            await self.took(answer)
+            done()
         }
-        if let chat = info["reminderChat"] as? String {
-            let message = info["reminderMessage"] as? String
-            if let message, response.actionIdentifier == Self.doneAction {
-                let done = await MainActor.run { self.onReminderDone }
-                await done?(message)
-            } else if let message, response.actionIdentifier == Self.laterAction {
-                await MainActor.run { self.onReminderLater?(chat, message) }
-            } else if info["waits"] as? Bool == true {
-                await MainActor.run { self.onOpen?(Place(conversationId: chat, waiting: true)) }
+    }
+
+    /// What was done with a notification, and what it's about.
+    private struct Answer: Sendable {
+        let action: String
+        let callId: String?
+        let reminderChat: String?
+        let reminderMessage: String?
+        let waits: Bool
+        let conversationId: String?
+        let thread: String?
+    }
+
+    private func took(_ answer: Answer) async {
+        if let callId = answer.callId {
+            // A plain tap only opens the app, where the call shows.
+            if answer.action == Self.answerAction { onCall?(callId, true) }
+            if answer.action == Self.declineAction { onCall?(callId, false) }
+        } else if let chat = answer.reminderChat {
+            if let message = answer.reminderMessage, answer.action == Self.doneAction {
+                await onReminderDone?(message)
+            } else if let message = answer.reminderMessage, answer.action == Self.laterAction {
+                onReminderLater?(chat, message)
+            } else if answer.waits {
+                onOpen?(Place(conversationId: chat, waiting: true))
             } else {
-                let place = Place(conversationId: chat, thread: info["threadRoot"] as? String, message: message)
-                await MainActor.run { self.onOpen?(place) }
+                onOpen?(Place(conversationId: chat, thread: answer.thread, message: answer.reminderMessage))
             }
-            return
-        }
-        let conversationId = info["conversationId"] as? String
-        let thread = info["threadRoot"] as? String
-        await MainActor.run {
-            if let conversationId {
-                self.onOpen?(Place(conversationId: conversationId, thread: thread))
-            } else {
-                self.onPush?()
-            }
+        } else if let conversationId = answer.conversationId {
+            onOpen?(Place(conversationId: conversationId, thread: answer.thread))
+        } else {
+            onPush?()
         }
     }
 }
