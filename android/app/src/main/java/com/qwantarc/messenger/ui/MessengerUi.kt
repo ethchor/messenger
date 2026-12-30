@@ -275,6 +275,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val q = query.trim()
+    val found = rememberMessageSearch(model, q, conversationId = null)
     // Pinned chats get cards of their own while nothing narrows the list.
     val showsPinned = filter == ChatFilter.All && q.isEmpty()
     val pins = if (showsPinned) state.conversations.filter { it.pinned && !it.archived } else emptyList()
@@ -330,7 +331,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
         // The big title, the round buttons, and the filter chips.
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             if (searching) {
-                SearchBar("Search names", query, { query = it }, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp)) { searching = false; query = "" }
+                SearchBar("Search names and messages", query, { query = it }, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp)) { searching = false; query = "" }
             } else Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -450,9 +451,9 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             }
                         }
                     }
-                    item(key = "title") {
+                    if (q.isEmpty() || shown.isNotEmpty()) item(key = "title") {
                         Text(
-                            if (q.isEmpty()) filter.listTitle else "Results",
+                            if (q.isEmpty()) filter.listTitle else "Chats",
                             style = displayStyle(22.sp),
                             color = t.text,
                             modifier = Modifier.padding(start = 20.dp, top = if (pins.isEmpty()) 0.dp else 6.dp, bottom = 6.dp).semantics { heading() },
@@ -478,7 +479,12 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             )
                         }
                     }
-                    val filterEmpty = shown.isEmpty() && pins.isEmpty()
+                    if (q.isNotEmpty() && found.hits.isNotEmpty()) {
+                        item(key = "messages-title") { FoundTitle("Messages") }
+                        messageHits(found, chatOf = { hit -> state.conversations.firstOrNull { it.id == hit.conversationId }?.let(state.profiles::nameOf) }, onOpen = model::go)
+                    }
+                    // Not while it's still being looked for.
+                    val filterEmpty = shown.isEmpty() && pins.isEmpty() && (q.isEmpty() || (found.hits.isEmpty() && found.typed == q))
                     if (filterEmpty) {
                         // Nothing under this filter: the stickers and words in
                         // the middle, the lock line at the foot.
@@ -491,7 +497,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                                     ShapeSticker(ShapeKind.Sparkle, Modifier.offset(y = 7.dp), size = 27.dp, delayMs = 340, phase = -1f)
                                 }
                                 Text(
-                                    if (q.isEmpty()) filter.emptyText else "Nobody called “$q” yet.",
+                                    if (q.isEmpty()) filter.emptyText else found.note ?: "No chats or messages with “$q”.",
                                     color = t.secondary,
                                     fontSize = 15.sp,
                                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp, start = 20.dp, end = 20.dp),

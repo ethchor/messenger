@@ -1121,6 +1121,8 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     var addingPeople by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<MemberView?>(null) }
     var showsSaved by remember { mutableStateOf(false) }
+    var searches by remember { mutableStateOf(false) }
+    var showsShared by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun reload() {
@@ -1192,6 +1194,8 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                             InfoAction(if (c.archived) "Unarchive" else "Archive", Glyphs.Archive, modifier = Modifier.weight(1f)) { model.setArchived(c.id, !c.archived) }
                         }
                         KitCard(radius = 24.dp) {
+                            KitRow("Search this chat", modifier = Modifier.clickable(role = Role.Button) { searches = true }) { KitChevron() }
+                            KitRow("Photos, files and links", modifier = Modifier.clickable(role = Role.Button) { showsShared = true }) { KitChevron() }
                             KitRow("Saved messages", modifier = Modifier.clickable(role = Role.Button) { showsSaved = true }) { KitChevron() }
                         }
                         InfoCard {
@@ -1367,6 +1371,16 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     fun open(to: com.qwantarc.messenger.Destination) {
         onDismiss()
         model.go(to)
+    }
+    if (searches) {
+        ScreenDialog({ searches = false }, lightTop = !isDark()) {
+            ChatSearchPage(state, model, conversationId, onBack = { searches = false }, onOpen = ::open)
+        }
+    }
+    if (showsShared) {
+        ScreenDialog({ showsShared = false }, lightTop = !isDark()) {
+            SharedPage(model, conversationId, onBack = { showsShared = false }, onOpen = ::open)
+        }
     }
     if (showsSaved) {
         ScreenDialog({ showsSaved = false }, lightTop = !isDark()) {

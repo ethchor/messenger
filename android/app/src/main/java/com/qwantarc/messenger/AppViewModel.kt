@@ -40,7 +40,10 @@ import com.qwantarc.messenger.core.PrivacySettings
 import com.qwantarc.messenger.core.ReportReason
 import com.qwantarc.messenger.core.SafetyNumber
 import com.qwantarc.messenger.core.SavedMessage
+import com.qwantarc.messenger.core.SearchPage
 import com.qwantarc.messenger.core.SendOptions
+import com.qwantarc.messenger.core.SharedKind
+import com.qwantarc.messenger.core.SharedPage
 import com.qwantarc.messenger.core.SharedLocation
 import com.qwantarc.messenger.core.SyncReport
 import com.qwantarc.messenger.core.mutedForever
@@ -1304,6 +1307,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Shows the messages that wait in the open chat, or the chat again. */
     fun showWaiting(open: Boolean) = _state.update { it.copy(waitingOpen = open && it.openConversationId != null) }
+
+    // ---- finding ----
+
+    /** The messages that fit what's [typed], the latest first: in one chat, or in all of them but locked ones. */
+    suspend fun search(typed: String, conversationId: String?, after: String?): SearchPage? =
+        runCatching { core { it.search(typed, conversationId, after, 40u) } }.getOrNull()
+
+    /** The messages in a chat with something of a [kind] in them, the latest first, from [before] on. */
+    suspend fun shared(conversationId: String, kind: SharedKind, before: String?): SharedPage? =
+        runCatching { core { it.shared(conversationId, kind, before, 60u) } }.getOrNull()
 
     // ---- saved messages and reminders ----
 
