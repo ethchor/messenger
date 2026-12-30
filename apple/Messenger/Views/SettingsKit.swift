@@ -22,7 +22,6 @@ struct DesignPage<Content: View>: View {
     let title: String
     var back = "You"
     @ViewBuilder var content: Content
-    @Environment(\.dismiss) private var dismiss
 
     init(_ title: String, back: String = "You", @ViewBuilder content: () -> Content) {
         self.title = title
@@ -40,7 +39,7 @@ struct DesignPage<Content: View>: View {
         }
         .background { HomeGround().ignoresSafeArea() }
         #if os(iOS)
-        .pageHeader { header }
+        .pageHeader { KitHeader(title: title, back: back) }
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .background(PopGesture())
@@ -48,8 +47,15 @@ struct DesignPage<Content: View>: View {
         .navigationTitle(title)
         #endif
     }
+}
 
-    private var header: some View {
+/// The top of a page: "‹ You" and its title.
+struct KitHeader: View {
+    let title: String
+    let back: String
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
         ZStack {
             Text(title)
                 .font(.system(size: 17, weight: .semibold))
@@ -77,6 +83,33 @@ struct DesignPage<Content: View>: View {
         .padding(.leading, 4)
         .padding(.trailing, 8)
         .padding(.top, 4)
+    }
+}
+
+/// A page with a long list: only what's in sight of it is made. It brings its
+/// own top.
+struct ListPage<Header: View, Content: View>: View {
+    let title: String
+    @ViewBuilder var header: Header
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) { content }
+                .padding(.bottom, 40)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .background { HomeGround().ignoresSafeArea() }
+        .pageHeader { header }
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .background(PopGesture())
+        #else
+        .navigationTitle(title)
+        #endif
     }
 }
 

@@ -1299,6 +1299,20 @@ final class AppModel {
         return waits
     }
 
+    /// Messages that fit what was typed, in one chat or in all that aren't
+    /// locked. Nil if that can't be read.
+    func search(_ typed: String, in conversationId: String?, after: String?, limit: UInt32) async -> SearchPage? {
+        guard let client else { return nil }
+        return try? await core.run { try client.search(typed: typed, conversationId: conversationId, after: after, limit: limit) }
+    }
+
+    /// The chat's messages with photos and videos, files or links, the latest
+    /// first: those from before the message `before`.
+    func shared(in conversationId: String, _ kind: SharedKind, before: String?) async -> SharedPage? {
+        guard let client else { return nil }
+        return try? await core.run { try client.shared(conversationId: conversationId, kind: kind, before: before, limit: 60) }
+    }
+
     /// The messages we saved, in one chat or in all that aren't locked. Nil
     /// if that can't be read.
     func savedMessages(in conversationId: String?) async -> [SavedMessage]? {

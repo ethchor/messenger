@@ -406,6 +406,12 @@ private struct ChatPagesSection: View {
 
     var body: some View {
         Section {
+            NavigationLink { ChatSearchPage(conversationId: conversationId) } label: {
+                Label("Search this chat", systemImage: "magnifyingglass")
+            }
+            NavigationLink { SharedPageView(conversationId: conversationId, back: back) } label: {
+                Label("Photos, files and links", systemImage: "photo.on.rectangle")
+            }
             NavigationLink {
                 DesignPage("Saved messages", back: back) { SavedList(conversationId: conversationId) }
             } label: { Label("Saved messages", systemImage: "bookmark") }

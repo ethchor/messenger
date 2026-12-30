@@ -32,6 +32,8 @@ struct ConversationListView: View {
     private var wide: Bool { sizeClass == .regular }
     #endif
     @State private var query = ""
+    /// The messages with what's typed.
+    @State private var found = MessageSearch()
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
     /// Pinned chats get cards of their own while nothing narrows the list.
     private var showsPinned: Bool { filter == .all && trimmedQuery.isEmpty }
@@ -52,7 +54,9 @@ struct ConversationListView: View {
                 && model.isCalled(chat, trimmedQuery)
                 && !(showsPinned && chat.pinned && !pins.isEmpty)
         }
-        let filterEmpty = shown.isEmpty && !model.conversations.isEmpty && !(showsPinned && !pins.isEmpty)
+        let filterEmpty = shown.isEmpty && !model.conversations.isEmpty && !(showsPinned && !pins.isEmpty) && found.hits.isEmpty
+        // Still being looked for: it doesn't say yet that there's nothing.
+        let looking = found.typed != trimmedQuery
         NavigationSplitView {
             // A locked chat opens only after Face ID, Touch ID or the passcode.
             List(selection: listSelection) {
@@ -82,16 +86,8 @@ struct ConversationListView: View {
                 }
                 // Plain rows, not section headers and footers: those draw
                 // the system's bands over the grid.
-                if !model.conversations.isEmpty {
-                    Text(trimmedQuery.isEmpty ? filter.listTitle : "Results")
-                        .font(.display(22))
-                        .displayTracking(22)
-                        .foregroundStyle(Palette.text)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.leading, 20)
-                        .padding(.top, pins.isEmpty ? 0 : 14)
-                        .padding(.bottom, 4)
-                        .clearRow()
+                if !model.conversations.isEmpty, trimmedQuery.isEmpty || !shown.isEmpty {
+                    listTitle(trimmedQuery.isEmpty ? filter.listTitle : "Chats", top: pins.isEmpty ? 0 : 14)
                 }
                 if !model.isOnline {
                     // As in a chat: the design's yellow pill.
@@ -113,6 +109,7 @@ struct ConversationListView: View {
                         .listRowSeparator(.hidden)
                         .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
                 }
+                if !found.hits.isEmpty { messageResults(under: !shown.isEmpty) }
                 if !model.conversations.isEmpty && !filterEmpty {
                     VStack(spacing: 8) {
                         if showingArchived {
@@ -141,7 +138,7 @@ struct ConversationListView: View {
                             ShapeSticker(kind: .sparkle, size: 27, delay: 0.34, phase: -1).offset(x: 0, y: -22)
                         }
                         .frame(width: 170, height: 122, alignment: .bottomLeading)
-                        Text(trimmedQuery.isEmpty ? filter.emptyText : "Nobody called “\(trimmedQuery)” yet.")
+                        Text(trimmedQuery.isEmpty ? filter.emptyText : looking ? "" : found.note ?? "No chats or messages with “\(trimmedQuery)”.")
                             .font(.system(size: 15))
                             .foregroundStyle(Palette.secondary)
                             .multilineTextAlignment(.center)
@@ -188,6 +185,7 @@ struct ConversationListView: View {
             .contentMargins(.bottom, 90, for: .scrollContent)
             #endif
             .refreshable { await model.syncNow() }
+            .task(id: trimmedQuery) { await found.start(trimmedQuery, in: nil, model) }
             // The header sits on top and the list starts right under it.
             .pageHeader { listHeader }
             #if os(iOS)
@@ -200,7 +198,7 @@ struct ConversationListView: View {
             }
             .navigationTitle(showingArchived ? "Archived" : "Chats")
             #if os(macOS)
-            .searchable(text: $query, isPresented: $searching, placement: .sidebar, prompt: "Search names")
+            .searchable(text: $query, isPresented: $searching, placement: .sidebar, prompt: "Search names and messages")
             #endif
             .environment(\.wideLayout, wide)
             .modifier(SidebarWidth())
@@ -380,12 +378,44 @@ extension ConversationListView {
     }
     #endif
 
+    /// A line over what's under it in the list.
+    private func listTitle(_ title: String, top: CGFloat) -> some View {
+        Text(title)
+            .font(.display(22))
+            .displayTracking(22)
+            .foregroundStyle(Palette.text)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.leading, 20)
+            .padding(.top, top)
+            .padding(.bottom, 4)
+            .clearRow()
+    }
+
+    /// The messages that were found, under the chats that were. More come as
+    /// one gets to the end.
+    @ViewBuilder
+    private func messageResults(under chats: Bool) -> some View {
+        listTitle("Messages", top: chats ? 14 : 0)
+        ForEach(found.hits) { hit in
+            HitRow(hit: hit, chat: model.conversations.first { $0.id == hit.conversationId }.map { model.name(of: $0) })
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+        }
+        if let next = found.next {
+            Color.clear
+                .frame(height: 1)
+                .task(id: next) { await found.more(in: nil, model) }
+                .clearRow()
+        }
+    }
+
     /// The big title, the round buttons, and the filter chips.
     private var listHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
             #if os(iOS)
             if searching {
-                SearchBar(prompt: "Search names", query: $query) {
+                SearchBar(prompt: "Search names and messages", query: $query) {
                     withAnimation(.easeOut(duration: 0.2)) { searching = false; query = "" }
                 }
                 .padding(.horizontal, 16)
