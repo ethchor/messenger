@@ -17,7 +17,8 @@ struct PollCard<Foot: View>: View {
     var most = 10
     /// The message's time, beside how many voted.
     @ViewBuilder let foot: Foot
-    /// What we chose just now, until the chat has it.
+    /// What we chose just now, until the chat has it. Someone else's vote
+    /// coming in meanwhile doesn't undo it.
     @State private var chosen: [Int]?
     /// Goes up with each vote, to be felt.
     @State private var votes = 0
@@ -65,7 +66,6 @@ struct PollCard<Foot: View>: View {
         .padding(.bottom, 2)
         .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.8), value: shown)
         .sensoryFeedback(.selection, trigger: votes)
-        .onChange(of: poll) { chosen = nil }
         .sheet(isPresented: $showsVotes) { PollVotes(poll: poll) }
     }
 
