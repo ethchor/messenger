@@ -613,6 +613,15 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
                 if (muted) Icon(Glyphs.BellSlash, null, Modifier.padding(start = 6.dp).size(13.dp), tint = t.secondary)
                 if (conversation.blocked) Icon(Glyphs.Hand, null, Modifier.padding(start = 6.dp).size(13.dp), tint = t.secondary)
                 if (conversation.pinned) Icon(Glyphs.Pin, null, Modifier.padding(start = 6.dp).size(13.dp), tint = t.secondary)
+                // A locked chat keeps this to itself too.
+                if (conversation.later > 0u && !conversation.locked) {
+                    Icon(
+                        Glyphs.Clock,
+                        if (conversation.laterStuck) "A message didn't go out" else "A message waits to go out",
+                        Modifier.padding(start = 6.dp).size(13.dp),
+                        tint = if (conversation.laterStuck) t.danger else t.secondary,
+                    )
+                }
               }
                 Spacer(Modifier.width(8.dp))
                 Text(

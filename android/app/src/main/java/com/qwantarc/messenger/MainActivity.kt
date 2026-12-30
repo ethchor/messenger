@@ -34,6 +34,7 @@ import com.qwantarc.messenger.calls.OngoingCall
 import com.qwantarc.messenger.media.MediaLimits
 import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.push.Push
+import com.qwantarc.messenger.push.Reminders
 import com.qwantarc.messenger.ui.CallActions
 import com.qwantarc.messenger.ui.FloatingCall
 import com.qwantarc.messenger.ui.FloatingShape
@@ -292,7 +293,9 @@ class MainActivity : FragmentActivity() {
         val thread = intent.getStringExtra(Notifier.EXTRA_THREAD)
         intent.removeExtra(Notifier.EXTRA_CONVERSATION)
         intent.removeExtra(Notifier.EXTRA_THREAD)
-        model.openFromNotification(id, thread)
+        val waiting = intent.getBooleanExtra(Reminders.EXTRA_WAITING, false)
+        intent.removeExtra(Reminders.EXTRA_WAITING)
+        model.openFromNotification(Destination(id, thread, waiting))
     }
 
     /**
@@ -364,7 +367,7 @@ class MainActivity : FragmentActivity() {
                     chatUnlock.value = true
                     window.decorView.postDelayed({
                         chatUnlock.value = null
-                        model.openConversation(id)
+                        model.openUnlocked(id)
                     }, 500)
                 }
 

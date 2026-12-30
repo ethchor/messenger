@@ -488,6 +488,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 }
             }
             if (conversation?.kind == ConversationKind.DIRECT && conversation.active && !conversation.blocked) WritingToThem(conversation.title)
+            if (conversation != null && conversation.later > 0u) {
+                WaitingBar(conversation.later.toInt(), conversation.laterStuck) { model.showWaiting(true) }
+            }
             replyTo?.let { reply ->
                 Row(
                     Modifier
@@ -618,6 +621,12 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             },
             dismissButton = { TextButton(onClick = { ringEveryone = null }) { Text("Cancel") } },
         )
+    }
+
+    if (state.waitingOpen) {
+        ScreenDialog({ model.showWaiting(false) }, lightTop = !isDark()) {
+            LaterPage(state, model, conversationId, back = "Chat") { model.showWaiting(false) }
+        }
     }
 
     if (showInfo) {

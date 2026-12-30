@@ -20,6 +20,7 @@ import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.GroupPicture
 import com.qwantarc.messenger.core.Invite
 import com.qwantarc.messenger.core.LinkCheck
+import com.qwantarc.messenger.core.LaterMessage
 import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.core.LinkSite
 import com.qwantarc.messenger.core.LinkedDevice
@@ -76,6 +77,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -106,6 +108,14 @@ const val CAMERA_TRAY = "camera"
 /** What Claude may see and do on one computer. */
 data class ConnectorChoice(val chats: Set<String> = emptySet(), val maySend: Boolean = false, val withEarlier: Boolean = true)
 
+/** Where a notification leads: a chat, and what to show in it. */
+data class Destination(
+    val conversationId: String,
+    val thread: String? = null,
+    /** The messages that wait to go out there. */
+    val waiting: Boolean = false,
+)
+
 /** How a message goes out, when there's more to it than sending. */
 data class SendWay(
     /** Nobody's device makes a sound for it. */
@@ -127,6 +137,8 @@ data class UiState(
     val openThread: String? = null,
     /** That message, then the replies, oldest first. */
     val threadMessages: List<MessageView> = emptyList(),
+    /** Over the open chat: its messages that wait to go out. */
+    val waitingOpen: Boolean = false,
     val online: Boolean = true,
     val busy: Boolean = false,
     val error: String? = null,
@@ -210,8 +222,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The activity is on screen. With the lock, decides whether messages count as read. */
     private var foreground = false
 
-    /** A chat, and maybe a thread in it, to open once the app is ready (its notification was tapped while starting). */
-    private var pendingOpen: Pair<String, String?>? = null
+    /** Where to go once the app is ready (a notification was tapped while starting). */
+    private var pendingOpen: Destination? = null
+
+    /** What to show in a locked chat, once it's unlocked. */
+    private var afterUnlock: Destination? = null
 
     /** Typing updates go out one at a time, in order. */
     private val typingUpdates = MutableSharedFlow<Pair<String, Boolean>>(
@@ -343,9 +358,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(phase = Phase.Ready) }
         viewModelScope.launch {
             refreshConversations()
-            pendingOpen?.let { (conversation, thread) ->
+            pendingOpen?.let { to ->
                 pendingOpen = null
-                showConversation(conversation, thread)
+                viewModelScope.launch { show(to) }
             }
             loadSettings()
             refreshLocations()
@@ -1042,7 +1057,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openConversation(id: String) {
         trays.keys.filter { it != id && !it.startsWith("$id/") }.forEach(::dropTray)
-        _state.update { it.copy(openConversationId = id, messages = emptyList(), openThread = null, threadMessages = emptyList()) }
+        _state.update { it.copy(openConversationId = id, messages = emptyList(), openThread = null, threadMessages = emptyList(), waitingOpen = false) }
         Notifier.cancel(getApplication<Application>(), id)
         if (_state.value.callsOffered) Calls.warmUp(getApplication<Application>())
         viewModelScope.launch {
@@ -1051,29 +1066,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** A message notification was tapped: its chat, and its thread if it's a reply in one. */
-    fun openFromNotification(conversationId: String, thread: String? = null) {
+    /** A notification was tapped. */
+    fun openFromNotification(to: Destination) {
         if (_state.value.phase != Phase.Ready) {
-            pendingOpen = conversationId to thread
+            pendingOpen = to
             return
         }
         viewModelScope.launch {
             // The push may have brought a chat this screen hasn't seen yet.
             refreshConversations()
-            showConversation(conversationId, thread)
+            show(to)
         }
     }
 
-    private fun showConversation(id: String, thread: String? = null) {
-        if (_state.value.conversations.none { it.id == id }) return
+    private suspend fun show(to: Destination) {
+        val chat = _state.value.conversations.firstOrNull { it.id == to.conversationId } ?: return
         _state.update { it.copy(mapOpen = false, settingsOpen = false) }
-        openConversation(id)
-        thread?.let { openThread(it) }
+        if (chat.locked && to.waiting && _state.value.openConversationId != chat.id) {
+            // One question at a time: the app's own lock first.
+            lock.state.first { !it.locked }
+            openChat(chat)
+            afterUnlock = to
+        } else {
+            arrive(to)
+        }
+    }
+
+    private fun arrive(to: Destination) {
+        if (_state.value.openConversationId != to.conversationId || !to.waiting) openConversation(to.conversationId)
+        to.thread?.let { openThread(it) }
+        if (to.waiting) {
+            if (_state.value.openThread != null) closeThread()
+            showWaiting(true)
+        }
+    }
+
+    /** A locked chat was unlocked: opens it, at what it was unlocked for. */
+    fun openUnlocked(id: String) {
+        val to = afterUnlock?.takeIf { it.conversationId == id }
+        afterUnlock = null
+        if (to != null) arrive(to) else openConversation(id)
     }
 
     fun closeConversation() {
         trays.keys.toList().forEach(::dropTray)
-        _state.update { it.copy(openConversationId = null, messages = emptyList(), openThread = null, threadMessages = emptyList()) }
+        _state.update { it.copy(openConversationId = null, messages = emptyList(), openThread = null, threadMessages = emptyList(), waitingOpen = false) }
         viewModelScope.launch { refreshConversations() }
     }
 
@@ -1128,6 +1165,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             laterChanged()
         }
     }
+
+    /** The messages that wait to go out, the next one first; in every chat but locked ones if [conversationId] is null. */
+    suspend fun laterMessages(conversationId: String?): List<LaterMessage>? =
+        runCatching { core { it.laterMessages(conversationId) } }.getOrNull()
+
+    suspend fun changeLater(message: LaterMessage, text: String? = null, atMs: Long? = null) = withLater { it.changeLater(message.id, text, atMs) }
+
+    suspend fun sendLaterNow(message: LaterMessage) = withLater { it.sendLaterNow(message.id) }
+
+    suspend fun cancelLater(message: LaterMessage) = withLater { it.cancelLater(message.id) }
+
+    private suspend fun withLater(work: (MessengerClient) -> Unit) = detached {
+        try {
+            core(work)
+        } catch (e: Exception) {
+            _state.update { it.copy(error = e.userMessage) }
+        }
+        laterChanged()
+        // One that went out is in the chat now.
+        _state.value.openConversationId?.let { readMessages(it) }
+        if (_state.value.openThread != null) readingThread()
+    }
+
+    /** Shows the messages that wait in the open chat, or the chat again. */
+    fun showWaiting(open: Boolean) = _state.update { it.copy(waitingOpen = open && it.openConversationId != null) }
 
     /** What waits is different now: the other devices hear of it, and the phone wakes up for it. */
     private suspend fun laterChanged() {
@@ -1470,6 +1532,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Opens a chat; a locked one asks for the fingerprint, face or screen lock first. */
     fun openChat(conversation: ConversationSummary) {
+        afterUnlock = null
         if (conversation.locked) lock.askToOpenChat(conversation.id, _state.value.profiles.nameOf(conversation)) else openConversation(conversation.id)
     }
 

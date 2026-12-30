@@ -26,7 +26,7 @@ import java.text.Normalizer
 /** Where a setting is. */
 internal enum class SettingsPlace {
     Profile, Status, Look, Notifications, Keywords, Privacy, Blocked, Security, SafetyNumbers, Devices, Account,
-    RecoveryKey, Invite, ResetIdentity, PrivacyPolicy, Terms, Remove, Delete,
+    RecoveryKey, Invite, Later, ResetIdentity, PrivacyPolicy, Terms, Remove, Delete,
 }
 
 /** A page of the settings, as it looks on the first one. */
@@ -85,6 +85,7 @@ internal class SettingsEntry(
             SettingsEntry("Server", SettingsArea.Account, SettingsPlace.Account, "address host"),
             SettingsEntry("Reset identity", SettingsArea.Account, SettingsPlace.ResetIdentity, "stolen lost device"),
             SettingsEntry("Invite someone", SettingsArea.You, SettingsPlace.Invite, "friend code sign up add people"),
+            SettingsEntry("Messages to send later", SettingsArea.You, SettingsPlace.Later, "scheduled schedule send later waiting timed"),
             SettingsEntry("Privacy policy", SettingsArea.You, SettingsPlace.PrivacyPolicy, "data legal"),
             SettingsEntry("Terms", SettingsArea.You, SettingsPlace.Terms, "rules conditions legal"),
             SettingsEntry("Remove from this device", SettingsArea.You, SettingsPlace.Remove, "log out sign out logout leave"),

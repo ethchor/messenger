@@ -157,7 +157,7 @@ object Reminders {
             // Its own, next to those of other notifications.
             .setData(Uri.fromParts("reminder", reminder.id, null))
             .putExtra(Notifier.EXTRA_CONVERSATION, reminder.conversationId)
-            .putExtra(EXTRA_WAITING, true)
+            .putExtra(EXTRA_WAITING, reminder.kind != ReminderKind.SAVED)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
