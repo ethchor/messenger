@@ -387,14 +387,19 @@ internal fun StaysAtEnd(list: LazyListState) {
     LaunchedEffect(list) {
         var tall = 0
         var count = 0
+        var first = 0
         var atEnd = false
         snapshotFlow { Triple(list.layoutInfo.viewportSize.height, list.layoutInfo.totalItemsCount, !list.canScrollForward) }
             .collect { (now, items, end) ->
                 val lost = tall - now
                 // A new message is scrolled to by the chat.
-                val grew = items == count && !list.isScrollInProgress
+                // One that grows leaves what's at the top there; going to a
+                // message further up doesn't.
+                val top = list.firstVisibleItemIndex
+                val grew = items == count && top == first && !list.isScrollInProgress
                 tall = now
                 count = items
+                first = top
                 when {
                     !atEnd || end -> atEnd = end
                     lost > 0 -> list.scrollBy(lost.toFloat())

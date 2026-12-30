@@ -72,7 +72,7 @@ internal fun timeIdeas(use: TimeFor, now: ZonedDateTime = ZonedDateTime.now()): 
     if (now.hour < 5) add(TimeIdea("This morning", today.withHour(9))) else add(TimeIdea("Tomorrow morning", today.plusDays(1).withHour(9)))
     val monday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)).withHour(9)
     if (now.dayOfWeek != DayOfWeek.SUNDAY) add(TimeIdea("Monday morning", monday))
-}
+}.sortedBy { it.at }
 
 /** "Today, 14:05", "Tomorrow, 9:00", "Mon 4 Jan, 9:00". */
 internal fun dayAndTime(ms: Long, now: Long = System.currentTimeMillis()): String {
