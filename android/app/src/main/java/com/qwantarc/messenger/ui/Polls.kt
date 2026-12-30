@@ -132,8 +132,9 @@ internal fun PollCard(
     /** The message's time, beside how many voted. */
     foot: @Composable () -> Unit,
 ) {
-    // What we chose just now, until the chat has it.
-    var chosen by remember(poll) { mutableStateOf<List<Int>?>(null) }
+    // What we chose just now, until the chat has it. Someone else's vote
+    // coming in meanwhile doesn't undo it.
+    var chosen by remember(message.id) { mutableStateOf<List<Int>?>(null) }
     var showsVotes by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
