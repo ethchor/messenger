@@ -20,6 +20,7 @@ import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.core.GroupPicture
 import com.qwantarc.messenger.core.Invite
 import com.qwantarc.messenger.core.LinkCheck
+import com.qwantarc.messenger.core.Draft
 import com.qwantarc.messenger.core.LaterMessage
 import com.qwantarc.messenger.core.LinkDraft
 import com.qwantarc.messenger.core.LinkSite
@@ -1140,6 +1141,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun closeSettings() = _state.update { it.copy(settingsOpen = false) }
 
     fun dismissError() = _state.update { it.copy(error = null) }
+
+    // ---- drafts ----
+
+    /** One at a time and in order: the last one kept is the one that stays. */
+    private val keepingDrafts = Mutex()
+
+    suspend fun draft(conversationId: String, thread: String?): Draft? =
+        keepingDrafts.withLock { runCatching { core { it.draft(conversationId, thread) } }.getOrNull() }
+
+    fun keepDraft(conversationId: String, thread: String?, text: String, replyTo: String?) {
+        viewModelScope.launch {
+            keepingDrafts.withLock { runCatching { core { it.setDraft(conversationId, thread, text, replyTo) } } }
+            // The list says so.
+            if (thread == null && _state.value.openConversationId != conversationId) refreshConversations()
+        }
+    }
 
     // ---- messages ----
 

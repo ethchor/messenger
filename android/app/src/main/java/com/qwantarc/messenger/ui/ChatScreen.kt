@@ -225,8 +225,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             if (conversation.kind == ConversationKind.DIRECT) "This chat has ended" else "You're no longer in this group"
         else -> "Message"
     }
-    var draft by remember { mutableStateOf("") }
-    var replyTo by remember { mutableStateOf<MessageView?>(null) }
+    val writing = rememberDraft(model, conversationId, thread = null)
+    var draft by writing::text
+    var replyTo by writing::replyTo
     var forwarding by remember { mutableStateOf<MessageView?>(null) }
     var editing by remember { mutableStateOf<MessageView?>(null) }
     var reactingTo by remember { mutableStateOf<MessageView?>(null) }
@@ -476,7 +477,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                                 openAttachment(context, attachment, message, conversationId) { viewing = it }
                             },
                             onDownload = { ref -> model.download(ref, first = true) },
-                            onReply = { replyTo = message },
+                            onReply = { replyTo = message.asAnswered },
                             // Of a reply that shows here too, the thread it's in.
                             onReplyInThread = { model.openThread(message.threadRoot ?: message.id) },
                             onOpenThread = { model.openThread(message.threadRoot ?: message.id) },
@@ -504,12 +505,12 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Replying to ${if (reply.outgoing) "yourself" else state.profiles.nameOf(reply.sender)}",
+                            "Replying to ${if (reply.sender == state.account?.username) "yourself" else state.profiles.nameOf(reply.sender)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = Palette.Marigold,
                         )
-                        Text(reply.previewText, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(reply.text, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     IconButton(onClick = { replyTo = null }) { Icon(Glyphs.Close, contentDescription = "Cancel reply") }
                 }
@@ -589,7 +590,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     }
 
     viewing?.let { selection ->
-        MediaViewer(selection, state, onDownload = { model.download(it, first = true) }, onDismiss = { viewing = null }, model = model, onReply = { replyTo = it })
+        MediaViewer(selection, state, onDownload = { model.download(it, first = true) }, onDismiss = { viewing = null }, model = model, onReply = { replyTo = it.asAnswered })
     }
 
     editing?.let { message ->

@@ -78,6 +78,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -147,7 +148,8 @@ internal fun MessageComposer(
     val voiceNote by rememberUpdatedState(onVoiceNote)
     // The text with where its cursor is: a name is picked where it's typed.
     var typed by remember { mutableStateOf(TextFieldValue(draft)) }
-    val field = typed.copy(text = draft)
+    // One that's put there, not typed, has the cursor at its end.
+    val field = if (typed.text == draft) typed else TextFieldValue(draft, TextRange(draft.length))
     SideEffect { if (typed.text != field.text) typed = field }
 
     DisposableEffect(recorder) {

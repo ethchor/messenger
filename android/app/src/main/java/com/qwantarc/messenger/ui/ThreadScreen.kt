@@ -80,7 +80,8 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     val canSend = conversation?.active == true && !conversation.leaving && !conversation.fellBehind
     val root = state.threadMessages.firstOrNull { it.id == rootId }
     val replies = state.threadMessages.filter { it.id != rootId }
-    var draft by remember(rootId) { mutableStateOf("") }
+    val writing = rememberDraft(model, conversationId, rootId)
+    var draft by writing::text
     // The next reply shows in the chat too. Asked for each time.
     var alsoInChat by remember(rootId) { mutableStateOf(false) }
     var pickingTime by remember { mutableStateOf(false) }

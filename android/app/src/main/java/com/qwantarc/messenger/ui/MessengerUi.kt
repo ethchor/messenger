@@ -212,7 +212,8 @@ private fun Screens(state: UiState, model: AppViewModel, lock: AppLock.State, on
         is Phase.RecoveryKey -> RecoveryKeyScreen(phase.key, state.busy, model = model, state = state, lock = lock, onTurnOnLock = onTurnOnLock, onConfirm = model::confirmRecoveryKeySaved)
         Phase.Ready -> when {
             state.openConversationId != null && state.openThread != null -> ThreadScreen(state, model)
-            state.openConversationId != null -> ChatScreen(state, model)
+            // Nothing of one chat, such as an open menu, belongs in the next.
+            state.openConversationId != null -> key(state.openConversationId) { ChatScreen(state, model) }
             // The tab roots, with the tab bar floating over their foot.
             else -> Box(Modifier.fillMaxSize()) {
                 var taking by remember { mutableStateOf<MediaSide?>(null) }
@@ -557,10 +558,12 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
     val name = profiles.nameOf(conversation)
     // How someone is: their status's emoji, behind their name.
     val mood = if (conversation.kind == ConversationKind.DIRECT) profiles.statusOf(conversation.title)?.emoji.orEmpty() else ""
+    val draft = conversation.draftInList
     val preview = when {
         conversation.leaving -> "Leaving…"
         // A locked chat keeps what's in it to itself.
         conversation.locked -> "Locked chat"
+        draft != null -> draft
         lastMessage == null -> if (conversation.active) "No messages yet" else "This chat has ended"
         conversation.kind == ConversationKind.GROUP && !conversation.lastSender.isNullOrEmpty() -> {
             val sender = profiles.nameOf(conversation.lastSender!!)
@@ -637,10 +640,15 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
-                    if (callGoingOn) "Call going on: tap to join" else preview,
+                    buildAnnotatedString {
+                        if (draft != null && !callGoingOn && !conversation.leaving) {
+                            withStyle(SpanStyle(color = t.danger, fontWeight = FontWeight.SemiBold)) { append("Draft: ") }
+                        }
+                        append(if (callGoingOn) "Call going on: tap to join" else preview)
+                    },
                     fontSize = 15.sp,
                     fontWeight = if (unread || callGoingOn) FontWeight.SemiBold else FontWeight.Normal,
-                    fontStyle = if (lastMessage == null && !callGoingOn) FontStyle.Italic else FontStyle.Normal,
+                    fontStyle = if (lastMessage == null && draft == null && !callGoingOn) FontStyle.Italic else FontStyle.Normal,
                     color = if (callGoingOn) t.typing else if (unread) t.text else t.secondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -904,6 +912,7 @@ private fun PinnedCards(
             val last = chat.lastMessage
             val preview = when {
                 chat.locked -> "Locked chat"
+                chat.draftInList != null -> "Draft: ${chat.draftInList}"
                 last == null -> if (chat.active) "No messages yet" else "This chat has ended"
                 chat.kind == ConversationKind.GROUP && !chat.lastSender.isNullOrEmpty() -> "${state.profiles.nameOf(chat.lastSender!!)}: $last"
                 else -> last
