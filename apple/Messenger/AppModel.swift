@@ -18,6 +18,18 @@ struct SendWay {
     }
 }
 
+/// Somewhere to go: a chat, or something in it.
+struct Place: Equatable {
+    let conversationId: String
+    /// The message its thread hangs off.
+    var thread: String?
+    /// The chat's messages to send later.
+    var waiting = false
+
+    /// More than the chat's name and its newest messages.
+    var isInside: Bool { waiting }
+}
+
 /// App state for the views. The Rust core owns the real state (keys, groups,
 /// messages); this mirrors what's on screen and runs the sync loop.
 @MainActor
@@ -78,6 +90,11 @@ final class AppModel {
     @ObservationIgnored private var fetchingPhotos: Set<String> = []
     /// A short confirmation at the foot of the screen, gone after 1.7 s.
     var toast: String?
+    /// The chat whose messages to send later are on screen, over it.
+    var showingWaiting: String?
+    /// Somewhere in a locked chat, once whoever holds the device has shown
+    /// it's them (see RootView).
+    var lockedPlace: Place?
     /// A message to reply to, asked for from outside the chat (the viewer).
     var replyRequest: String?
     /// File › New Chat on the Mac: the chat list opens New chat.
@@ -97,9 +114,9 @@ final class AppModel {
     /// False while the app is in the background or locked. Messages only
     /// count as read (and send read receipts) while someone could see them.
     @ObservationIgnored private var isVisible = true
-    /// A chat (and maybe a thread in it) to open once the app is ready: its
-    /// notification was tapped while starting.
-    @ObservationIgnored private var pendingOpen: (conversation: String, thread: String?)?
+    /// Where to go once the app is ready: a notification was tapped while
+    /// starting.
+    @ObservationIgnored private var pendingOpen: Place?
     /// Called once the account has left this device, to reset what the views keep.
     @ObservationIgnored var onSignedOut: (() -> Void)?
     /// Files waiting for one of the few fetches that run at once.
@@ -129,7 +146,7 @@ final class AppModel {
         calls = Calls(core: core)
         serverURL = UserDefaults.standard.string(forKey: Self.serverURLKey) ?? Self.defaultServerURL
         location.onFix = { [weak self] fix in self?.sendLocation(fix) }
-        notifications.onOpen = { [weak self] id, thread in self?.openFromNotification(id, thread: thread) }
+        notifications.onOpen = { [weak self] place in self?.go(to: place) }
         notifications.onPush = { [weak self] in Task { await self?.syncNow() } }
         notifications.onCall = { [weak self] id, answer in Task { await self?.calls.respond(to: id, answer: answer) } }
         calls.onError = { [weak self] message in self?.errorMessage = message }
@@ -212,7 +229,7 @@ final class AppModel {
             await refreshConversations()
             if let open = pendingOpen {
                 pendingOpen = nil
-                showConversation(open.conversation, thread: open.thread)
+                arrive(at: open)
             }
             await loadSettings()
             await refreshLocations()
@@ -491,6 +508,8 @@ final class AppModel {
         openThread = nil
         threads = [:]
         typing = [:]
+        showingWaiting = nil
+        lockedPlace = nil
         selectedConversationId = nil
         EmojiCatalog.reset()
         unconfirmedRecoveryKey = nil
@@ -1059,23 +1078,33 @@ final class AppModel {
         }
     }
 
-    /// A message notification was tapped.
-    func openFromNotification(_ conversationId: String, thread: String? = nil) {
+    /// Goes to a chat, or somewhere in it: a notification was tapped, say.
+    func go(to place: Place) {
         guard phase == .ready else {
-            pendingOpen = (conversationId, thread)
+            pendingOpen = place
             return
         }
         Task {
             // The push may have brought a chat this screen hasn't seen yet.
             await refreshConversations()
-            showConversation(conversationId, thread: thread)
+            arrive(at: place)
         }
     }
 
-    private func showConversation(_ id: String, thread: String? = nil) {
-        guard conversations.contains(where: { $0.id == id }) else { return }
-        selectedConversationId = id
-        openThread = thread.map { ThreadRef(conversationId: id, rootId: $0) }
+    private func arrive(at place: Place) {
+        guard let chat = conversations.first(where: { $0.id == place.conversationId }) else { return }
+        // What a locked chat has inside stays there until it's unlocked.
+        if place.isInside, chat.locked, selectedConversationId != chat.id {
+            lockedPlace = place
+        } else {
+            show(place)
+        }
+    }
+
+    func show(_ place: Place) {
+        selectedConversationId = place.conversationId
+        openThread = place.thread.map { ThreadRef(conversationId: place.conversationId, rootId: $0) }
+        showingWaiting = place.waiting ? place.conversationId : nil
     }
 
     #if os(iOS)
@@ -1111,6 +1140,36 @@ final class AppModel {
         if waits, let at = way.atMs { showToast("It goes out \(dayAndTime(at, within: true))") }
         await laterChanged()
         return waits
+    }
+
+    /// The messages that wait for their time, in one chat or in all that
+    /// aren't locked. Nil if that can't be read.
+    func laterMessages(in conversationId: String?) async -> [LaterMessage]? {
+        guard let client else { return nil }
+        return try? await core.run { try client.laterMessages(conversationId: conversationId) }
+    }
+
+    /// Other words for a message that waits, or another time.
+    func changeLater(_ message: LaterMessage, text: String? = nil, at ms: Int64? = nil) async {
+        let id = message.id
+        let changed = await perform { try $0.changeLater(messageId: id, text: text, atMs: ms) }
+        if changed, let ms { showToast("It goes out \(dayAndTime(ms, within: true))") }
+        await laterChanged()
+    }
+
+    /// Doesn't wait any more. That's also our OK for one that can't go by itself.
+    func sendLaterNow(_ message: LaterMessage) async {
+        let id = message.id
+        let sent = await perform { try $0.sendLaterNow(messageId: id) }
+        await reload(message.conversationId)
+        if sent { soundSent() }
+        await laterChanged()
+    }
+
+    func cancelLater(_ message: LaterMessage) async {
+        let id = message.id
+        await perform { try $0.cancelLater(messageId: id) }
+        await laterChanged()
     }
 
     /// What waits is different now: the other devices hear of it, and the

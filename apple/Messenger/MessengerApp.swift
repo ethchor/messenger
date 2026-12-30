@@ -203,6 +203,15 @@ struct RootView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        // Something in a locked chat: once the app itself is open, and
+        // whoever holds the device has shown it's them.
+        .onChange(of: lock.locked ? nil : model.lockedPlace, initial: true) { _, place in
+            guard let place, let chat = model.conversations.first(where: { $0.id == place.conversationId }) else { return }
+            model.lockedPlace = nil
+            Task {
+                if await lock.unlockChat(named: model.name(of: chat)) { model.show(place) }
+            }
+        }
         // Read receipts only for what someone could have seen.
         .onChange(of: scenePhase == .active && !lock.locked, initial: true) { _, visible in
             model.setVisible(visible)

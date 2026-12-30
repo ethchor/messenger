@@ -243,6 +243,11 @@ struct ChatView: View {
                         .padding(.vertical, 4)
                         .transition(.opacity)
                 }
+                if let conversation, conversation.later > 0 {
+                    WaitingBar(count: Int(conversation.later), stuck: conversation.laterStuck) {
+                        model.showingWaiting = conversationId
+                    }
+                }
                 composer
             }
             .messagesFadeBehind(into: inVanish ? Palette.vanishSheet : Palette.chatSheet)
@@ -403,6 +408,9 @@ struct ChatView: View {
         .sheet(item: threadShown) { ref in
             ThreadView(ref: ref)
         }
+        .sheet(isPresented: waitingShown) {
+            KitSheet(title: "Messages to send later", close: "Done") { LaterList(conversationId: conversationId) }
+        }
         .sheet(item: $reactingTo) { message in
             EmojiPicker { emoji in
                 Task { await model.react(to: message, in: conversationId, emoji: emoji) }
@@ -477,6 +485,10 @@ struct ChatView: View {
             get: { model.openThread?.conversationId == conversationId ? model.openThread : nil },
             set: { model.openThread = $0 }
         )
+    }
+
+    private var waitingShown: Binding<Bool> {
+        Binding(get: { model.showingWaiting == conversationId }, set: { if !$0 { model.showingWaiting = nil } })
     }
 
     private var ringEveryoneShown: Binding<Bool> {

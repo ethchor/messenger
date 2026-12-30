@@ -104,6 +104,10 @@ struct SettingsView: View {
                 MeCard(username: account.username, online: model.isOnline) {
                     profilePage
                 }
+                KitCard(radius: 24) {
+                    HomeRow(title: "Messages to send later", hint: "What waits for its time", value: waitingCount,
+                            systemImage: "clock.fill", tint: Palette.tilePeach, last: true) { laterPage }
+                }
                 KitLabel("Settings").padding(.horizontal, 2)
                 KitCard(radius: 24) {
                     HomeRow(title: "Chats and appearance", hint: "Theme, ink, paper", value: appearance.ink.name,
@@ -202,6 +206,7 @@ struct SettingsView: View {
         case .account: accountPage(account)
         case .recoveryKey: RecoveryKeyPage()
         case .invite: InvitePage()
+        case .later: laterPage
         // Not pages: they're asked about, or in the browser (see `ask`).
         case .resetIdentity, .remove, .delete, .privacyPolicy, .terms: EmptyView()
         }
@@ -251,6 +256,16 @@ struct SettingsView: View {
         } else {
             KitPill(text: "Written down")
         }
+    }
+
+    /// How many wait, but not that a locked chat has some.
+    private var waitingCount: String {
+        let n = model.conversations.reduce(0) { $0 + ($1.locked ? 0 : Int($1.later)) }
+        return n > 0 ? "\(n)" : ""
+    }
+
+    private var laterPage: some View {
+        DesignPage("Messages to send later") { LaterList() }
     }
 
     private var profilePage: some View {

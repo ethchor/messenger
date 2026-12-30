@@ -699,6 +699,12 @@ struct ConversationRow: View {
             if conversation.locked {
                 Image(systemName: "lock.fill").font(.caption).foregroundStyle(Palette.secondary)
             }
+            if conversation.later > 0, !conversation.locked {
+                Image(systemName: conversation.laterStuck ? "exclamationmark.triangle" : "clock")
+                    .font(.caption)
+                    .foregroundStyle(conversation.laterStuck ? Palette.danger : Palette.secondary)
+                    .accessibilityLabel(conversation.laterStuck ? "A message didn't go out" : "A message waits to go out")
+            }
             if conversation.mutedUntilMs != nil {
                 Image(systemName: "bell.slash.fill").font(.caption).foregroundStyle(Palette.secondary)
             }
@@ -906,6 +912,10 @@ struct MainTabs: View {
             }
             .toolbar(.hidden, for: .tabBar)
             .tag(MainTab.you)
+        }
+        // To a chat from somewhere else: a notification, or a page of You.
+        .onChange(of: model.selectedConversationId) { _, id in
+            if id != nil { tab = .chats }
         }
         .overlay(alignment: .bottom) {
             if !(tab == .chats && model.selectedConversationId != nil) {

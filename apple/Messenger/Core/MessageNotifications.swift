@@ -41,9 +41,9 @@ final class MessageNotifications: NSObject {
     private(set) var authorization: UNAuthorizationStatus = .notDetermined
     private(set) var push: Push = .unknown
 
-    /// Opens the chat of a tapped notification.
-    /// A notification was tapped: the chat, and the thread if it's a reply in one.
-    @ObservationIgnored var onOpen: ((String, String?) -> Void)?
+    /// A notification was tapped: the chat, and the thread if it's a reply in
+    /// one, or what a reminder is about.
+    @ObservationIgnored var onOpen: ((Place) -> Void)?
     /// A push arrived while the app runs: time to sync.
     @ObservationIgnored var onPush: (() -> Void)?
     /// A call's notification was used: its id, and whether to answer it.
@@ -245,7 +245,7 @@ final class MessageNotifications: NSObject {
         content.sound = .default
         // Apart from the chat's own, which go once it's read.
         content.threadIdentifier = "reminders"
-        content.userInfo = ["reminderChat": reminder.conversationId]
+        content.userInfo = ["reminderChat": reminder.conversationId, "waits": reminder.kind != .saved]
         let wait = Date(ms: reminder.atMs).timeIntervalSinceNow
         let trigger = wait > 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil
         try? await center.add(UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger))
@@ -352,14 +352,15 @@ extension MessageNotifications: UNUserNotificationCenterDelegate {
             return
         }
         if let chat = info["reminderChat"] as? String {
-            await MainActor.run { self.onOpen?(chat, nil) }
+            let waits = info["waits"] as? Bool == true
+            await MainActor.run { self.onOpen?(Place(conversationId: chat, waiting: waits)) }
             return
         }
         let conversationId = info["conversationId"] as? String
         let thread = info["threadRoot"] as? String
         await MainActor.run {
             if let conversationId {
-                self.onOpen?(conversationId, thread)
+                self.onOpen?(Place(conversationId: conversationId, thread: thread))
             } else {
                 self.onPush?()
             }

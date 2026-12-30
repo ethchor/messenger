@@ -3,22 +3,26 @@ import SwiftUI
 /// Changes one of our messages: every line of it, as it was typed.
 struct EditMessageSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let message: MessageView
+    private let before: String
     let onSave: (String) -> Void
     @State private var text: String
     @State private var selecting = false
     @FocusState private var typing: Bool
 
     init(message: MessageView, onSave: @escaping (String) -> Void) {
-        self.message = message
+        self.init(text: message.text, onSave: onSave)
+    }
+
+    init(text: String, onSave: @escaping (String) -> Void) {
+        before = text
         self.onSave = onSave
-        _text = State(initialValue: message.text)
+        _text = State(initialValue: text)
     }
 
     /// What there is to save.
     private var changed: String? {
         let new = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return new.isEmpty || new == message.text ? nil : new
+        return new.isEmpty || new == before ? nil : new
     }
 
     var body: some View {
