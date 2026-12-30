@@ -48,6 +48,7 @@ import com.qwantarc.messenger.media.VoiceNote
 import com.qwantarc.messenger.media.VoicePlayer
 import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.push.Push
+import com.qwantarc.messenger.push.Reminders
 import com.qwantarc.messenger.ui.Appearance
 import com.qwantarc.messenger.ui.AvatarDrawing
 import com.qwantarc.messenger.ui.EmojiCatalog
@@ -57,6 +58,7 @@ import com.qwantarc.messenger.ui.Mentionable
 import com.qwantarc.messenger.ui.NewPoll
 import com.qwantarc.messenger.ui.PollActions
 import com.qwantarc.messenger.ui.ReportTarget
+import com.qwantarc.messenger.ui.dayAndTimeWithin
 import com.qwantarc.messenger.ui.nameOf
 import java.io.File
 import java.util.concurrent.Executors
@@ -103,6 +105,16 @@ const val CAMERA_TRAY = "camera"
 
 /** What Claude may see and do on one computer. */
 data class ConnectorChoice(val chats: Set<String> = emptySet(), val maySend: Boolean = false, val withEarlier: Boolean = true)
+
+/** How a message goes out, when there's more to it than sending. */
+data class SendWay(
+    /** Nobody's device makes a sound for it. */
+    val silent: Boolean = false,
+    /** Not now but at this time. */
+    val atMs: Long? = null,
+    /** A reply in a thread that shows in the chat too. */
+    val alsoInChat: Boolean = false,
+)
 
 data class UiState(
     val phase: Phase = Phase.Starting,
@@ -523,6 +535,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         serverAsked = false
         Calls.forget()
         Push.forget(getApplication<Application>())
+        Reminders.forget(getApplication<Application>())
         Notifier.cancelAll(getApplication<Application>())
         VoicePlayer.stop()
         trays.values.forEach { it.clear() }
@@ -720,6 +733,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.openThread != null) loadThread()
         showNotifications()
         clearReadNotifications()
+        refreshReminders()
         unsentMedia = report.unsentMedia
         if (report.unsentMedia > 0u) sendPendingMedia()
         if (report.newMessages > 0u) fetchNewMedia(report.updatedConversations.filter { it != _state.value.openConversationId })
@@ -743,6 +757,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             state.settingsOpen -> Notifier.show(app, notes)
             else -> Unit
         }
+    }
+
+    /** What's due at a time of its own, and when the phone is to wake up for the next. */
+    private suspend fun refreshReminders() {
+        client?.let { Reminders.refresh(getApplication<Application>(), it) }
     }
 
     /** Takes down the notifications of messages read on another device, or deleted. */
@@ -1087,8 +1106,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- messages ----
 
-    fun send(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = null) = perform(conversationId, isMessage = true) {
-        it.sendText(conversationId, text, SendOptions(replyTo = replyTo), preview)
+    fun send(conversationId: String, text: String, replyTo: String?, preview: NewPreview? = null, way: SendWay = SendWay()) =
+        perform(conversationId, isMessage = true) { it.sendText(conversationId, text, options(replyTo, inThread = false, way), preview) }
+
+    private fun options(replyTo: String?, inThread: Boolean, way: SendWay) =
+        SendOptions(replyTo = replyTo, inThread = inThread, alsoInChat = inThread && way.alsoInChat, silent = way.silent, atMs = way.atMs)
+
+    /**
+     * Puts a message aside until its time ([way] has it). Returns whether that
+     * worked: if not, its words belong back in the text box.
+     */
+    suspend fun sendLater(conversationId: String, text: String, replyTo: String?, inThread: Boolean, preview: NewPreview?, way: SendWay): Boolean = detached {
+        try {
+            core { it.sendText(conversationId, text, options(replyTo, inThread, way), preview) }
+            way.atMs?.let { showToast("It goes out ${dayAndTimeWithin(it)}") }
+            true
+        } catch (e: Exception) {
+            _state.update { it.copy(error = e.userMessage) }
+            false
+        } finally {
+            laterChanged()
+        }
+    }
+
+    /** What waits is different now: the other devices hear of it, and the phone wakes up for it. */
+    private suspend fun laterChanged() {
+        Sending.now()
+        refreshReminders()
+        refreshConversations()
     }
 
     /**
@@ -1104,10 +1149,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun everyoneToAskAbout(conversationId: String, text: String): Int? =
         runCatching { core { it.everyoneToAskAbout(conversationId, text) } }.getOrNull()?.toInt()
 
-    /** Replies in the thread under [rootId]; the reply shows there, not in the chat. */
-    fun replyInThread(conversationId: String, rootId: String, text: String, preview: NewPreview? = null) = perform(conversationId, isMessage = true) {
-        it.sendText(conversationId, text, SendOptions(replyTo = rootId, inThread = true), preview)
-    }
+    /** Replies in the thread under [rootId]; the reply shows there, and in the chat only if [way] says so. */
+    fun replyInThread(conversationId: String, rootId: String, text: String, preview: NewPreview? = null, way: SendWay = SendWay()) =
+        perform(conversationId, isMessage = true) { it.sendText(conversationId, text, options(rootId, inThread = true, way), preview) }
 
     fun react(conversationId: String, messageId: String, emoji: String?) = perform(conversationId) {
         it.react(conversationId, messageId, emoji)
@@ -1121,8 +1165,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.deleteMessage(conversationId, messageId)
     }
 
-    fun sendPoll(conversationId: String, poll: NewPoll, replyTo: String?, inThread: Boolean) = perform(conversationId, isMessage = true) {
-        it.sendPoll(conversationId, poll.question, poll.answers, poll.multiple, SendOptions(replyTo = replyTo, inThread = inThread))
+    fun sendPoll(conversationId: String, poll: NewPoll, replyTo: String?, inThread: Boolean, way: SendWay = SendWay()) = perform(conversationId, isMessage = true) {
+        it.sendPoll(conversationId, poll.question, poll.answers, poll.multiple, options(replyTo, inThread, way))
     }
 
     /** What one can do with the polls in a chat. */
@@ -1191,10 +1235,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * once; the files go up in the background. The core moves the files, and
      * any it didn't take are deleted.
      */
-    fun sendMedia(conversationId: String, caption: String, files: List<NewAttachment>, replyTo: String?, inThread: Boolean) {
+    fun sendMedia(conversationId: String, caption: String, files: List<NewAttachment>, replyTo: String?, inThread: Boolean, way: SendWay = SendWay()) {
         viewModelScope.launch {
             try {
-                core { it.sendMedia(conversationId, caption, files, SendOptions(replyTo = replyTo, inThread = inThread)) }
+                core { it.sendMedia(conversationId, caption, files, options(replyTo, inThread, way)) }
                 SentSound.play(getApplication<Application>())
                 if (unsentMedia == 0u) unsentMedia = 1u
                 sendPendingMedia()
@@ -1208,8 +1252,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun sendVoiceNote(conversationId: String, note: VoiceNote, replyTo: String?, inThread: Boolean) =
-        sendMedia(conversationId, "", listOf(Preparation.voiceNote(note)), replyTo, inThread)
+    fun sendVoiceNote(conversationId: String, note: VoiceNote, replyTo: String?, inThread: Boolean, way: SendWay = SendWay()) =
+        sendMedia(conversationId, "", listOf(Preparation.voiceNote(note)), replyTo, inThread, way)
 
     /**
      * Uploads files waiting to go and sends their messages. Network errors

@@ -21,6 +21,11 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- A call lights up a locked phone (Android 14 and later: if allowed). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Messages that go out at a time someone picked, and reminders. Someone
+         may have to allow the first (Android 14 and later); without it Android
+         takes its time. After a restart they're set again. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- The screen goes dark at the ear. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Vanish mode tells the other person when a screenshot is taken (Android 14 and later). -->
@@ -95,6 +100,15 @@
         <service
             android:name="io.livekit.android.room.track.screencapture.ScreenCaptureService"
             tools:node="remove" />
+        <receiver
+            android:name=".push.WakeUpReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- Pushes from the UnifiedPush distributor, an app or Google Play
              services. They carry nothing but "wake up"; the app fetches and
              decrypts what's new. -->

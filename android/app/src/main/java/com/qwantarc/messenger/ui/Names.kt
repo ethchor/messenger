@@ -527,7 +527,7 @@ fun StatusPage(state: UiState, model: AppViewModel, back: String, onBack: () -> 
 
 /** A day or a time in a row; a tap picks another. */
 @Composable
-private fun PickedValue(value: String, action: String, onClick: () -> Unit) {
+internal fun PickedValue(value: String, action: String, onClick: () -> Unit) {
     val t = tones()
     val shape = RoundedCornerShape(12.dp)
     Text(
@@ -541,7 +541,7 @@ private fun PickedValue(value: String, action: String, onClick: () -> Unit) {
 /** Today or later. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PickDay(day: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun PickDay(day: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
     val today = remember { LocalDate.now() }
     // The picker counts whole days from 1970, whatever the time zone.
     val state = rememberDatePickerState(
@@ -567,11 +567,11 @@ private fun PickDay(day: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PickTime(time: LocalTime, onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
+internal fun PickTime(time: LocalTime, title: String = "Until", onDismiss: () -> Unit, onPick: (LocalTime) -> Unit) {
     val state = rememberTimePickerState(initialHour = time.hour, initialMinute = time.minute)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Until") },
+        title = { Text(title) },
         text = { TimePicker(state) },
         confirmButton = {
             TextButton(onClick = {

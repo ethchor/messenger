@@ -60,6 +60,8 @@ class PushSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
         val notes = runCatching { client.takeNotifications(50u) }.getOrDefault(emptyList())
         Notifier.show(applicationContext, notes)
         runCatching { Notifier.clearRead(applicationContext) { client.stillUnread(it) } }
+        // Another device may have done with a reminder, or sent what waited.
+        Reminders.refresh(applicationContext, client)
     }
 
     // Before Android 12, urgent work runs as a foreground service and needs a notification.

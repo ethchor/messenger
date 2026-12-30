@@ -149,6 +149,18 @@ internal object Glyphs {
         line("M11,12H20.5M17.5,9 20.5,12 17.5,15")
     }
 
+    /** clock */
+    val Clock = glyph("Clock") {
+        line(circle(12f, 12f, 9f))
+        line("M12,6.8V12l3.6,2.2")
+    }
+
+    /** bookmark */
+    val Bookmark = glyph("Bookmark") { line("M7.5,3.5h9A1.5,1.5 0 0 1 18,5v15.5l-6,-4.6 -6,4.6V5a1.5,1.5 0 0 1 1.5,-1.5z") }
+
+    /** bookmark.fill */
+    val BookmarkFilled = glyph("BookmarkFilled") { fill("M7.5,3.5h9A1.5,1.5 0 0 1 18,5v15.5l-6,-4.6 -6,4.6V5a1.5,1.5 0 0 1 1.5,-1.5z") }
+
     /** info.circle */
     val Info = glyph("Info") {
         line(circle(12f, 12f, 9f))

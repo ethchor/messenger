@@ -6,7 +6,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.spring
@@ -37,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -98,10 +101,21 @@ interface Pickers {
 
 val LocalPickers = staticCompositionLocalOf<Pickers> { error("MainActivity provides the pickers") }
 
+/** The other ways to send a message, in the menu of a held send button. */
+internal class SendMenu(
+    val silently: () -> Unit,
+    /** Null where nothing can wait: files, and in vanish mode. */
+    val later: (() -> Unit)?,
+    /** In a thread: whether the reply shows in the chat too. Null elsewhere. */
+    val alsoInChat: Boolean? = null,
+    val onAlsoInChat: (Boolean) -> Unit = {},
+)
+
 /**
  * The box under a chat or a thread: text, the files going with it, and a
  * button to hold for a voice message. Without a [tray], it's only text.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MessageComposer(
     draft: String,
@@ -117,6 +131,8 @@ internal fun MessageComposer(
     links: LinkTyping,
     /** Reads the page behind a link. Null with link previews off. */
     readLink: (suspend (String) -> LinkDraft?)? = null,
+    /** What holding the send button offers. */
+    more: SendMenu? = null,
 ) {
     val context = LocalContext.current
     val pickers = LocalPickers.current
@@ -291,20 +307,31 @@ internal fun MessageComposer(
                 }
             } else {
                 val source = remember { MutableInteractionSource() }
-                Box(
-                    Modifier
-                        .pressScale(source)
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(Palette.Marigold.copy(alpha = if (canSend) 1f else 0.45f))
-                        .clickable(enabled = canSend, interactionSource = source, indication = null, role = Role.Button) {
-                            tray?.panel = null
-                            onSend()
-                        }
-                        .semantics { contentDescription = "Send" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Glyphs.ArrowUp, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(21.dp))
+                var choosing by remember { mutableStateOf(false) }
+                Box {
+                    Box(
+                        Modifier
+                            .pressScale(source)
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Palette.Marigold.copy(alpha = if (canSend) 1f else 0.45f))
+                            .combinedClickable(
+                                enabled = canSend,
+                                interactionSource = source,
+                                indication = null,
+                                role = Role.Button,
+                                onLongClickLabel = if (more == null) null else "More ways to send",
+                                onLongClick = if (more == null) null else ({ choosing = true }),
+                            ) {
+                                tray?.panel = null
+                                onSend()
+                            }
+                            .semantics { contentDescription = "Send" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Glyphs.ArrowUp, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(21.dp))
+                    }
+                    if (more != null) SendChoices(choosing, more, onDismiss = { choosing = false })
                 }
             }
         }
@@ -318,6 +345,33 @@ internal fun MessageComposer(
         if (!enabled) return@LaunchedEffect
         text.requestFocus()
         keyboard?.show()
+    }
+}
+
+/** What the held send button offers. The keyboard stays under it. */
+@Composable
+private fun SendChoices(open: Boolean, more: SendMenu, onDismiss: () -> Unit) {
+    PopMenu(open, onDismissRequest = onDismiss, whileTyping = true) {
+        PopMenuItem("Send without a sound", Glyphs.BellSlash, first = true) { onDismiss(); more.silently() }
+        more.later?.let { later -> PopMenuItem("Send later", Glyphs.Clock) { onDismiss(); later() } }
+        more.alsoInChat?.let { on ->
+            PopMenuItem(if (on) "Only in the thread" else "Show in the chat too", if (on) Glyphs.Thread else Glyphs.Chats) { onDismiss(); more.onAlsoInChat(!on) }
+        }
+    }
+}
+
+/** Over the box in a thread, once the reply is to show in the chat too. */
+@Composable
+internal fun AlsoInChatBar(onStop: () -> Unit) {
+    Row(
+        Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp).fillMaxWidth()
+            .background(incomingBubble(isDark()), RoundedCornerShape(18.dp)).padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Glyphs.Chats, contentDescription = null, tint = Palette.Marigold, modifier = Modifier.size(18.dp))
+        Text("Shows in the chat too", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        IconButton(onClick = onStop) { Icon(Glyphs.Close, contentDescription = "Only in the thread") }
     }
 }
 

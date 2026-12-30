@@ -44,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,10 +58,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.AppViewModel
+import com.qwantarc.messenger.SendWay
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.core.ThreadSummary
+import kotlinx.coroutines.launch
 
 /**
  * A thread on its own: the message it hangs off, the replies under it, and a
@@ -74,10 +77,14 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     val rootId = state.openThread ?: return
     val conversation = state.openConversation
     val isGroup = conversation?.kind == ConversationKind.GROUP
-    val canSend = conversation?.active == true && !conversation.leaving
+    val canSend = conversation?.active == true && !conversation.leaving && !conversation.fellBehind
     val root = state.threadMessages.firstOrNull { it.id == rootId }
     val replies = state.threadMessages.filter { it.id != rootId }
     var draft by remember(rootId) { mutableStateOf("") }
+    // The next reply shows in the chat too. Asked for each time.
+    var alsoInChat by remember(rootId) { mutableStateOf(false) }
+    var pickingTime by remember { mutableStateOf(false) }
+    val sending = rememberCoroutineScope()
     val polls = remember(conversationId) { model.pollActions(conversationId) }
     var editing by remember { mutableStateOf<MessageView?>(null) }
     var reactingTo by remember { mutableStateOf<MessageView?>(null) }
@@ -89,6 +96,36 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     val appearance = LocalAppearance.current
     val listState = rememberLazyListState()
     StaysAtEnd(listState)
+
+    /** How the next one goes, with what was asked for it. */
+    fun way(silent: Boolean = false, atMs: Long? = null): SendWay = SendWay(silent, atMs, alsoInChat).also { alsoInChat = false }
+
+    fun send(silent: Boolean = false) {
+        val text = draft.trim()
+        val files = tray.take()
+        val preview = links.take(text)
+        val way = way(silent)
+        draft = ""
+        if (files.isEmpty()) {
+            if (text.isNotEmpty()) model.replyInThread(conversationId, rootId, text, preview, way)
+        } else {
+            model.sendMedia(conversationId, text, files, rootId, inThread = true, way)
+        }
+    }
+
+    fun sendLater(atMs: Long) {
+        val typed = draft
+        val way = way(atMs = atMs)
+        val preview = links.take(typed.trim())
+        draft = ""
+        sending.launch {
+            val waits = model.sendLater(conversationId, typed.trim(), rootId, inThread = true, preview, way)
+            if (!waits && draft.isEmpty()) {
+                draft = typed
+                alsoInChat = way.alsoInChat
+            }
+        }
+    }
 
     BackHandler { model.closeThread() }
     LaunchedEffect(state.threadMessages.size) {
@@ -196,24 +233,21 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                     }
                 }
             }
+            if (alsoInChat) AlsoInChatBar { alsoInChat = false }
             MessageComposer(
                 draft = draft,
                 onDraftChange = { draft = it },
                 placeholder = if (canSend) "Reply in thread" else "You can't reply here",
                 enabled = canSend,
-                onSend = {
-                    val text = draft.trim()
-                    val files = tray.take()
-                    val preview = links.take(text)
-                    draft = ""
-                    if (files.isEmpty()) {
-                        model.replyInThread(conversationId, rootId, text, preview)
-                    } else {
-                        model.sendMedia(conversationId, text, files, rootId, inThread = true)
-                    }
-                },
+                onSend = { send() },
+                more = SendMenu(
+                    silently = { send(silent = true) },
+                    later = if (conversation?.vanishMode == true || tray.items.isNotEmpty()) null else ({ pickingTime = true }),
+                    alsoInChat = alsoInChat,
+                    onAlsoInChat = { alsoInChat = it },
+                ),
                 tray = tray,
-                onVoiceNote = { note -> model.sendVoiceNote(conversationId, note, rootId, inThread = true) },
+                onVoiceNote = { note -> model.sendVoiceNote(conversationId, note, rootId, inThread = true, way()) },
                 whoIsHere = if (isGroup) ({ model.mentionable(conversationId, thread = true) }) else null,
                 links = links,
                 readLink = if (state.linkPreviews) model::readLink else null,
@@ -223,8 +257,10 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
         }
         }
     }
-    ComposerMediaSheet(tray, onPoll = if (canSend) ({ poll -> model.sendPoll(conversationId, poll, rootId, inThread = true) }) else null)
+    ComposerMediaSheet(tray, onPoll = if (canSend) ({ poll -> model.sendPoll(conversationId, poll, rootId, inThread = true, way()) }) else null)
     }
+
+    if (pickingTime) WhenSheet("Send later", TimeFor.Sending, onPick = ::sendLater) { pickingTime = false }
 
     editing?.let { message ->
         var text by remember(message.id) { mutableStateOf(message.text) }

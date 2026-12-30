@@ -8,22 +8,16 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -314,43 +308,13 @@ internal fun ClosePollDialog(onClose: () -> Unit, onDismiss: () -> Unit) {
 /** Whoever made a poll can close it, once. */
 internal val MessageView.canClosePoll: Boolean get() = outgoing && !deleted && poll?.closed == false
 
-/** A sheet from the bottom with a title and something to close it with. */
-@Composable
-private fun PollSheet(title: String, close: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val t = tones()
-    ScreenDialog(onDismiss) {
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
-                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onDismiss),
-        ) {
-            Column(
-                Modifier.align(Alignment.BottomCenter).statusBarsPadding().fillMaxWidth()
-                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(t.home)
-                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
-                    .navigationBarsPadding().imePadding().padding(top = 10.dp, bottom = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp).clip(CircleShape).background(t.line))
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, style = displayStyle(22.sp), color = t.text, modifier = Modifier.weight(1f))
-                    Text(
-                        close, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = t.secondary,
-                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onDismiss).padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
-                }
-                content()
-            }
-        }
-    }
-}
-
 /** Who chose what in a poll. */
 @Composable
 private fun PollVotes(poll: PollView, me: String, onDismiss: () -> Unit) {
     val t = tones()
     val profiles = LocalProfiles.current
     val pressed = remember { PressedLink() }
-    PollSheet("Votes", close = "Done", onDismiss) {
+    BottomSheet("Votes", close = "Done", onDismiss) {
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -394,7 +358,7 @@ internal fun NewPollSheet(onSend: (NewPoll) -> Unit, onDismiss: () -> Unit) {
     val ready = question.isNotBlank() && filled.size >= limits.minOptions.toInt() && !doubles
     val focus = remember { FocusRequester() }
 
-    PollSheet("New poll", close = "Cancel", onDismiss) {
+    BottomSheet("New poll", close = "Cancel", onDismiss) {
         // In the sheet, which has the field to focus.
         LaunchedEffect(Unit) { focus.requestFocus() }
         Column(

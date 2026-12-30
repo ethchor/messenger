@@ -138,6 +138,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.AttachmentRef
 import com.qwantarc.messenger.LocationSharingService
+import com.qwantarc.messenger.SendWay
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.calls.Calls
 import com.qwantarc.messenger.core.AttachmentKind
@@ -253,33 +254,50 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     }
     val polls = remember(conversationId) { model.pollActions(conversationId) }
     // `@everyone` is a lot of people here: how many, while we ask.
-    var notifyingAll by remember { mutableStateOf<Int?>(null) }
+    var notifyingAll by remember { mutableStateOf<Pair<Int, SendWay>?>(null) }
+    var pickingTime by remember { mutableStateOf(false) }
     var countingEveryone by remember { mutableStateOf(false) }
     val sending = rememberCoroutineScope()
 
-    fun send() {
+    fun send(way: SendWay = SendWay()) {
         val text = draft.trim()
+        if (way.atMs != null) {
+            val typed = draft
+            val answered = replyTo
+            val preview = links.take(text)
+            draft = ""
+            replyTo = null
+            sending.launch {
+                val waits = model.sendLater(conversationId, text, answered?.id, inThread = false, preview, way)
+                if (!waits && draft.isEmpty()) {
+                    draft = typed
+                    replyTo = answered
+                }
+            }
+            return
+        }
         val files = tray.take()
         val preview = links.take(text)
         draft = ""
         val reply = replyTo?.id
         replyTo = null
         if (files.isEmpty()) {
-            if (text.isNotEmpty()) model.send(conversationId, text, reply, preview)
+            if (text.isNotEmpty()) model.send(conversationId, text, reply, preview, way)
         } else {
-            model.sendMedia(conversationId, text, files, reply, inThread = false)
+            model.sendMedia(conversationId, text, files, reply, inThread = false, way)
         }
     }
 
     /** Sends, after a question when `@everyone` is a lot of people. */
-    fun askThenSend() {
-        if (conversation?.kind != ConversationKind.GROUP || '@' !in draft) return send()
+    fun askThenSend(way: SendWay = SendWay()) {
+        // Without a sound, it notifies nobody.
+        if (conversation?.kind != ConversationKind.GROUP || '@' !in draft || way.silent) return send(way)
         if (countingEveryone) return
         countingEveryone = true
         sending.launch {
             val people = model.everyoneToAskAbout(conversationId, draft)
             countingEveryone = false
-            if (people != null) notifyingAll = people else send()
+            if (people != null) notifyingAll = people to way else send(way)
         }
     }
 
@@ -519,7 +537,11 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 },
                 placeholder = placeholder,
                 enabled = canSend,
-                onSend = ::askThenSend,
+                onSend = { askThenSend() },
+                more = SendMenu(
+                    silently = { askThenSend(SendWay(silent = true)) },
+                    later = if (inVanish || tray.items.isNotEmpty()) null else ({ pickingTime = true }),
+                ),
                 tray = tray,
                 onVoiceNote = { note ->
                     val reply = replyTo?.id
@@ -549,7 +571,11 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         )
     }
 
-    notifyingAll?.let { people -> NotifyAllDialog(people, onSend = ::send) { notifyingAll = null } }
+    notifyingAll?.let { (people, way) -> NotifyAllDialog(people, onSend = { send(way) }) { notifyingAll = null } }
+
+    if (pickingTime) {
+        WhenSheet("Send later", TimeFor.Sending, onPick = { askThenSend(SendWay(atMs = it)) }) { pickingTime = false }
+    }
 
     forwarding?.let { message ->
         ForwardSheet(conversationId, message, state, model) { forwarding = null }
@@ -1009,6 +1035,9 @@ private fun MessageFooter(message: MessageView, color: Color, modifier: Modifier
         // Written by Claude for its sender (docs/TEAMS.md).
         val via = message.via
         if (via != null && !message.deleted) Text("with $via", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
+        if (message.silent && message.outgoing && !message.deleted) {
+            Icon(Glyphs.BellSlash, contentDescription = "Sent without a sound", tint = color.copy(alpha = 0.7f), modifier = Modifier.size(12.dp).align(Alignment.CenterVertically))
+        }
         if (message.alsoInChat && inThread) Text("also in the chat", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
         when {
             message.outgoing && message.status == MessageStatus.FAILED ->
