@@ -1191,8 +1191,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             // From within the chat: what's being written there stays.
             isOpen && message != null && thread == null -> {
-                _state.update { it.copy(openThread = null, threadMessages = emptyList(), waitingOpen = false, focus = Focus(message), around = null) }
-                loadMessages(id)
+                // One that's in the chat as it is: nothing to read for it.
+                val isHere = _state.value.messages.any { it.id == message }
+                _state.update {
+                    it.copy(
+                        openThread = null, threadMessages = emptyList(), waitingOpen = false,
+                        focus = Focus(message), around = it.around.takeIf { isHere },
+                    )
+                }
+                if (!isHere) loadMessages(id)
             }
             else -> {
                 if (!isOpen || message == null) openConversation(id, at = message.takeIf { thread == null })
