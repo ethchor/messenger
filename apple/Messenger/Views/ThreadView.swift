@@ -29,6 +29,7 @@ struct ThreadView: View {
     /// The next reply shows in the chat too. Asked for each time.
     @State private var alsoInChat = false
     @State private var pickingTime = false
+    @State private var found = Found()
 
     private var conversation: ConversationSummary? {
         model.conversations.first { $0.id == ref.conversationId }
@@ -83,7 +84,10 @@ struct ThreadView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                 }
-                .modifier(StaysAtEnd(end: end) { proxy.scrollTo("end", anchor: .bottom) })
+                .modifier(StaysAtEnd(end: end) {
+                    if model.focus == nil { proxy.scrollTo("end", anchor: .bottom) }
+                })
+                .modifier(LooksBack(found: found, messages: messages, isThread: true, proxy: proxy))
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
@@ -186,6 +190,7 @@ struct ThreadView: View {
             onDelete: { Task { await model.delete(message, in: ref.conversationId) } },
             onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) }
         )
+        .modifier(LitUp(id: message.id, found: found))
         .id(message.id)
     }
 

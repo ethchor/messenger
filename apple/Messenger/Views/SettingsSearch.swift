@@ -6,7 +6,7 @@ import SwiftUI
 /// Where a setting is.
 enum SettingsPlace: Hashable {
     case profile, status, look, notifications, keywords, privacy, blocked, security, safetyNumbers, devices, account,
-         recoveryKey, invite, later
+         recoveryKey, invite, saved, later
     // These ask first, over the page that's there.
     case resetIdentity, remove, delete
     // These are on the server, and open in the browser.
@@ -109,6 +109,7 @@ struct SettingsEntry: Identifiable {
             SettingsEntry("Recovery key", .account, .recoveryKey, "backup restore password sign in new phone"),
             SettingsEntry("Server", .account, .account, "address host"),
             SettingsEntry("Reset identity", .account, .resetIdentity, "stolen lost device"),
+            SettingsEntry("Saved messages", .you, .saved, "bookmarks reminders remind kept starred later"),
             SettingsEntry("Messages to send later", .you, .later, "scheduled schedule send later waiting timed"),
             SettingsEntry("Invite someone", .you, .invite, "friend code sign up add people"),
         ] + (terms ? [

@@ -203,13 +203,16 @@ struct RootView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
+        .sheet(item: remindLater) { item in
+            RemindSheet(message: item.message, conversationId: item.conversationId, title: "Remind me later")
+        }
         // Something in a locked chat: once the app itself is open, and
         // whoever holds the device has shown it's them.
         .onChange(of: lock.locked ? nil : model.lockedPlace, initial: true) { _, place in
             guard let place, let chat = model.conversations.first(where: { $0.id == place.conversationId }) else { return }
             model.lockedPlace = nil
             Task {
-                if await lock.unlockChat(named: model.name(of: chat)) { model.show(place) }
+                if await lock.unlockChat(named: model.name(of: chat)) { await model.show(place) }
             }
         }
         // Read receipts only for what someone could have seen.
@@ -231,6 +234,11 @@ struct RootView: View {
             },
             set: { if !$0 { notificationsPrompted = true } }
         )
+    }
+
+    /// Not over the lock.
+    private var remindLater: Binding<SavedMessage?> {
+        Binding(get: { lock.locked ? nil : model.remindLater }, set: { if !lock.locked { model.remindLater = $0 } })
     }
 
     private var errorShown: Binding<Bool> {

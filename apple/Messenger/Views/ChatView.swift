@@ -38,6 +38,8 @@ struct ChatView: View {
     /// The message being held: its reactions and actions are open over the chat.
     @State private var held: MessageView?
     @State private var forwardingHeld: MessageView?
+    @State private var remindingHeld: MessageView?
+    @State private var found = Found()
     @State private var reporting: ReportTarget?
     @State private var end = ChatEnd()
     /// The swipe up past the last message.
@@ -139,7 +141,19 @@ struct ChatView: View {
             onHold: { held = message },
             onOpenAttachment: { opened.open($0, of: message, in: conversationId) }
         )
+        .modifier(LitUp(id: message.id, found: found))
+        .onAppear { lookFurther(from: index, message.id) }
         .id(message.id)
+        }
+    }
+
+    /// Gets more of the chat as one nears the end of what's there of it.
+    private func lookFurther(from index: Int, _ id: String) {
+        guard let around = model.around else { return }
+        let before = index < 10 && around.moreBefore
+        guard before || (index >= messages.count - 10 && around.moreAfter) else { return }
+        Task {
+            if await model.lookFurther(before: before) { found.kept = Found.Kept(id: id, anchor: before ? .top : .bottom) }
         }
     }
 
@@ -168,7 +182,7 @@ struct ChatView: View {
                         // Decided once, at the start: at the end of the chat,
                         // and going up more than sideways.
                         if pull.counts == nil {
-                            pull.counts = canVanish && end.inSight && value.translation.height < 0
+                            pull.counts = canVanish && end.inSight && model.around == nil && value.translation.height < 0
                                 && abs(value.translation.height) > abs(value.translation.width) * 1.5
                         }
                         if pull.counts == true { pull.move(to: -value.translation.height) }
@@ -204,7 +218,8 @@ struct ChatView: View {
                 }
             }
             .onChange(of: messages.last?.id) { before, last in
-                guard let last else { return }
+                // One is looked for, or further up.
+                guard let last, model.focus == nil, model.around == nil else { return }
                 if before != nil {
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
                     return
@@ -214,12 +229,13 @@ struct ChatView: View {
                 proxy.scrollTo(last, anchor: .bottom)
                 Task {
                     try? await Task.sleep(for: .milliseconds(150))
-                    proxy.scrollTo(last, anchor: .bottom)
+                    if model.focus == nil, model.around == nil { proxy.scrollTo(last, anchor: .bottom) }
                 }
             }
             .modifier(StaysAtEnd(end: end) {
-                if let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
+                if model.focus == nil, let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
             })
+            .modifier(LooksBack(found: found, messages: messages, isThread: false, proxy: proxy))
         }
     }
 
@@ -320,6 +336,8 @@ struct ChatView: View {
                     reply: { replyTo = message.asAnswered },
                     thread: { openThread(message) },
                     forward: { forwardingHeld = message },
+                    save: { Task { await toggleSaved(message) } },
+                    remind: { remindingHeld = message },
                     edit: { editing = message },
                     closePoll: { closingPoll = message },
                     delete: { Task { await model.delete(message, in: conversationId) } },
@@ -329,9 +347,7 @@ struct ChatView: View {
                 .transition(.opacity)
             }
         }
-        .sheet(item: $forwardingHeld) { message in
-            ForwardSheet(conversationId: conversationId, message: message)
-        }
+        .modifier(HeldSheets(conversationId: conversationId, forwarding: $forwardingHeld, reminding: $remindingHeld))
         .sheet(item: $reporting) { ReportSheet(target: $0) }
         .underBar { notices }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.isOnline)
@@ -401,6 +417,8 @@ struct ChatView: View {
         .sheet(isPresented: $showInfo) {
             ConversationInfoView(conversationId: conversationId)
         }
+        // From one of its pages to a message of the chat.
+        .onChange(of: model.arrivals) { showInfo = false }
         #endif
     }
 
@@ -488,6 +506,10 @@ struct ChatView: View {
             get: { model.openThread?.conversationId == conversationId ? model.openThread : nil },
             set: { model.openThread = $0 }
         )
+    }
+
+    private func toggleSaved(_ message: MessageView) async {
+        if message.saved { await model.unsave(message.id) } else { await model.save(message.id, in: conversationId, remindAt: nil) }
     }
 
     private var waitingShown: Binding<Bool> {
@@ -756,6 +778,7 @@ extension MessageRun {
 struct MessageRow: View {
     @State private var forwarding = false
     @State private var reporting: ReportTarget?
+    @State private var reminding = false
     @State private var retrying = false
     @Environment(AppModel.self) private var model
     @Environment(Appearance.self) private var appearance
@@ -1056,6 +1079,7 @@ struct MessageRow: View {
             ForwardSheet(conversationId: conversationId, message: message)
         }
         .sheet(item: $reporting) { ReportSheet(target: $0) }
+        .sheet(isPresented: $reminding) { RemindSheet(message: message, conversationId: conversationId) }
     }
 
     private var footer: some View {
@@ -1067,6 +1091,9 @@ struct MessageRow: View {
             if message.alsoInChat && onOpenThread == nil { Text("also in the chat") }
             if message.silent && message.outgoing && !message.deleted {
                 Image(systemName: "bell.slash.fill").accessibilityLabel("Sent without a sound")
+            }
+            if message.saved && !message.deleted {
+                Image(systemName: "bookmark.fill").accessibilityLabel("Saved")
             }
             if message.outgoing && message.status == .failed {
                 Text("Couldn't send. Tap to retry").foregroundStyle(Color(rgb: 0xFF8A7A)).fontWeight(.semibold)
@@ -1130,6 +1157,16 @@ struct MessageRow: View {
             }
             if !message.vanish && !message.system {
                 Button { forwarding = true } label: { Label("Forward", systemImage: "arrowshape.turn.up.right") }
+            }
+            if message.canBeSaved {
+                Button {
+                    Task {
+                        if message.saved { await model.unsave(message.id) } else { await model.save(message.id, in: conversationId, remindAt: nil) }
+                    }
+                } label: {
+                    Label(message.saved ? "Remove from saved" : "Save", systemImage: message.saved ? "bookmark.fill" : "bookmark")
+                }
+                Button { reminding = true } label: { Label(message.remindTitle, systemImage: "bell") }
             }
             if message.outgoing && !message.readBy.isEmpty {
                 Text("Read by \(message.readBy.map { model.name($0) }.joined(separator: ", "))")
@@ -1814,6 +1851,9 @@ struct MessageHoldOverlay: View {
     let reply: () -> Void
     let thread: () -> Void
     let forward: () -> Void
+    /// Saves it, or takes it from the saved ones.
+    let save: () -> Void
+    let remind: () -> Void
     let edit: () -> Void
     let closePoll: () -> Void
     let delete: () -> Void
@@ -1852,24 +1892,44 @@ struct MessageHoldOverlay: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close message menu")
 
-            VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 10) {
-                if !selecting { reactionPill.transition(.opacity) }
-                words
-                    .foregroundStyle(onBubble)
-                    .padding(.vertical, 9)
-                    .padding(.horizontal, 12)
-                    .background(bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .black.opacity(0.18), radius: 15, y: 10)
-                    .frame(maxWidth: 300, alignment: message.outgoing ? .trailing : .leading)
-                    .scaleEffect(shown ? 1.02 : 0.94)
-                    .animation(.timingCurve(0.2, 0.9, 0.3, 1.2, duration: 0.26), value: shown)
-                if !selecting { actionCard }
+            if selecting {
+                lifted(top: 170)
+            } else {
+                // Further up where there isn't room for every action, and on a
+                // small screen they scroll.
+                ViewThatFits(in: .vertical) {
+                    lifted(top: 170)
+                    lifted(top: 90)
+                    ScrollView {
+                        lifted(top: 60)
+                            .padding(.bottom, 20)
+                            .background { Color.clear.contentShape(Rectangle()).onTapGesture(perform: close) }
+                    }
+                    .scrollIndicators(.hidden)
+                }
             }
-            .frame(maxWidth: .infinity, alignment: message.outgoing ? .trailing : .leading)
-            .padding(.horizontal, 14)
-            .padding(.top, 170)
         }
         .onAppear { shown = true }
+    }
+
+    /// The message with what can be done about it.
+    private func lifted(top: CGFloat) -> some View {
+        VStack(alignment: message.outgoing ? .trailing : .leading, spacing: 10) {
+            if !selecting { reactionPill.transition(.opacity) }
+            words
+                .foregroundStyle(onBubble)
+                .padding(.vertical, 9)
+                .padding(.horizontal, 12)
+                .background(bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .shadow(color: .black.opacity(0.18), radius: 15, y: 10)
+                .frame(maxWidth: 300, alignment: message.outgoing ? .trailing : .leading)
+                .scaleEffect(shown ? 1.02 : 0.94)
+                .animation(.timingCurve(0.2, 0.9, 0.3, 1.2, duration: 0.26), value: shown)
+            if !selecting { actionCard }
+        }
+        .frame(maxWidth: .infinity, alignment: message.outgoing ? .trailing : .leading)
+        .padding(.horizontal, 14)
+        .padding(.top, top)
     }
 
     @ViewBuilder private var words: some View {
@@ -1959,6 +2019,10 @@ struct MessageHoldOverlay: View {
             }
             if !message.vanish && !message.system {
                 row("Forward", "arrowshape.turn.up.right") { forward() }
+            }
+            if message.canBeSaved {
+                row(message.saved ? "Remove from saved" : "Save", message.saved ? "bookmark.fill" : "bookmark") { save() }
+                row(message.remindTitle, "bell") { remind() }
             }
             if message.canClosePoll {
                 row("Close poll", "lock") { closePoll() }

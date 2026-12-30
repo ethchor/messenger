@@ -25,9 +25,33 @@ struct Place: Equatable {
     var thread: String?
     /// The chat's messages to send later.
     var waiting = false
+    /// To this message, in `thread` if that's set.
+    var message: String?
+    /// From a page that may be in a sheet, which has to go first.
+    var fromPage = false
 
     /// More than the chat's name and its newest messages.
-    var isInside: Bool { waiting }
+    var isInside: Bool { waiting || message != nil }
+}
+
+/// The message to bring into view in the open chat or thread. Each asking is
+/// its own: the same one can be asked for again.
+struct Focus: Equatable {
+    let messageId: String
+    let asked = UUID()
+}
+
+/// What the open chat shows when that isn't its latest messages: those around
+/// one further up.
+struct Around: Equatable {
+    /// How many messages at a time, when looking back through a chat.
+    static let step: UInt32 = 60
+
+    let messageId: String
+    var earlier = Around.step
+    var later = Around.step
+    var moreBefore = false
+    var moreAfter = false
 }
 
 /// App state for the views. The Rust core owns the real state (keys, groups,
@@ -51,7 +75,21 @@ final class AppModel {
     var phase: Phase = .starting
     var account: AccountInfo?
     var conversations: [ConversationSummary] = []
-    var selectedConversationId: String?
+    var selectedConversationId: String? {
+        didSet {
+            guard selectedConversationId != oldValue else { return }
+            (focus, around) = (nil, nil)
+        }
+    }
+    /// The message to bring into view in the open chat or thread.
+    private(set) var focus: Focus?
+    /// Set while the open chat shows what's around a message further up.
+    private(set) var around: Around?
+    @ObservationIgnored private var looking = false
+    /// Goes up with each going somewhere: what's in the way makes room.
+    private(set) var arrivals = 0
+    /// A message to be reminded of later, asked for from its notification.
+    var remindLater: SavedMessage?
     /// Your profile and settings, in the Mac window's detail pane in place of a chat.
     var showingSettings = false
     /// A photo or video from the chats' camera button, waiting for its chat to open.
@@ -154,6 +192,8 @@ final class AppModel {
         calls.onError = { [weak self] message in self?.errorMessage = message }
         calls.nameOfChat = { [weak self] id in self?.conversations.first { $0.id == id }?.title }
         network = NetworkWatch { [weak self] isOnline in self?.networkChanged(isOnline) }
+        notifications.onReminderDone = { [weak self] id in await self?.reminderDone(id) }
+        notifications.onReminderLater = { [weak self] chat, id in Task { await self?.askRemindLater(id, in: chat) } }
         notifications.onRemindersDropped = { [weak self] in Task { await self?.refreshReminders() } }
         notifications.onToken = { [weak self] token in self?.sendPushToken(token) }
         // iOS can launch the app in the background for a location update,
@@ -231,7 +271,7 @@ final class AppModel {
             await refreshConversations()
             if let open = pendingOpen {
                 pendingOpen = nil
-                arrive(at: open)
+                await arrive(at: open)
             }
             await loadSettings()
             await refreshLocations()
@@ -512,6 +552,7 @@ final class AppModel {
         typing = [:]
         showingWaiting = nil
         lockedPlace = nil
+        remindLater = nil
         selectedConversationId = nil
         EmojiCatalog.reset()
         unconfirmedRecoveryKey = nil
@@ -788,12 +829,79 @@ final class AppModel {
     private func rereadMessages(_ conversationId: String) async {
         guard let client else { return }
         do {
-            let list = try await core.run { try client.messages(conversationId: conversationId, limit: 500) }
+            let asked = selectedConversationId == conversationId ? around : nil
+            let (list, now) = try await readPage(client, conversationId)
+            if selectedConversationId == conversationId {
+                // Gone elsewhere in it meanwhile: that's read next.
+                guard around == asked else { return }
+                if around != now { around = now }
+            }
             if list != messages[conversationId] { messages[conversationId] = list }
             fetchAutomatically(list, in: conversationId)
         } catch {
             errorMessage = error.userMessage
         }
+    }
+
+    /// A chat's latest messages, or those around the one that's looked for or at.
+    private func readPage(_ client: MessengerClient, _ conversationId: String) async throws -> ([MessageView], Around?) {
+        func read(_ asked: Around) async -> ([MessageView], Around?)? {
+            let page = try? await core.run {
+                try client.messagesAround(
+                    conversationId: conversationId, messageId: asked.messageId, earlier: asked.earlier, later: asked.later)
+            }
+            guard let page else { return nil }
+            var now = asked
+            now.moreBefore = page.moreBefore
+            now.moreAfter = page.moreAfter
+            return (page.messages, now)
+        }
+
+        let isOpen = selectedConversationId == conversationId
+        if isOpen, let around, let page = await read(around) { return page }
+        let latest = try await core.run { try client.messages(conversationId: conversationId, limit: 500) }
+        guard isOpen, openThread == nil, let focus, !latest.contains(where: { $0.id == focus.messageId }) else {
+            return (latest, nil)
+        }
+        if let page = await read(Around(messageId: focus.messageId)) { return page }
+        notHere(focus)
+        return (latest, nil)
+    }
+
+    private func notHere(_ focus: Focus) {
+        showToast("That message isn’t here any more")
+        focused(focus)
+    }
+
+    /// The message is in view, or there's none to show.
+    func focused(_ focus: Focus) {
+        if self.focus == focus { self.focus = nil }
+    }
+
+    /// More of the open chat, before what's there of it or after. Returns
+    /// whether there was any to get.
+    func lookFurther(before: Bool) async -> Bool {
+        guard let id = selectedConversationId, focus == nil, !looking, let now = around,
+              before ? now.moreBefore : now.moreAfter
+        else { return false }
+        looking = true
+        defer { looking = false }
+        if before { around?.earlier += Around.step } else { around?.later += Around.step }
+        await loadMessages(id)
+        return true
+    }
+
+    /// Back to the end of the open chat, from further up.
+    func showLatest() async {
+        guard let id = selectedConversationId, around != nil else { return }
+        leaveLookingBack(id)
+        await loadMessages(id)
+    }
+
+    /// What's read next are the chat's latest messages: something of ours
+    /// is about to be there.
+    private func leaveLookingBack(_ conversationId: String) {
+        if selectedConversationId == conversationId { (focus, around) = (nil, nil) }
     }
 
     func loadThread(_ ref: ThreadRef) async {
@@ -809,6 +917,7 @@ final class AppModel {
                 try client.threadMessages(conversationId: ref.conversationId, messageId: ref.rootId, limit: 500)
             }
             if list != threads[ref.rootId] { threads[ref.rootId] = list }
+            if openThread == ref, let focus, !list.contains(where: { $0.id == focus.messageId }) { notHere(focus) }
             fetchAutomatically(list, in: ref.conversationId)
         } catch {
             errorMessage = error.userMessage
@@ -1089,24 +1198,51 @@ final class AppModel {
         Task {
             // The push may have brought a chat this screen hasn't seen yet.
             await refreshConversations()
-            arrive(at: place)
+            await arrive(at: place)
         }
     }
 
-    private func arrive(at place: Place) {
+    private func arrive(at place: Place) async {
         guard let chat = conversations.first(where: { $0.id == place.conversationId }) else { return }
         // What a locked chat has inside stays there until it's unlocked.
         if place.isInside, chat.locked, selectedConversationId != chat.id {
             lockedPlace = place
         } else {
-            show(place)
+            await show(place)
         }
     }
 
-    func show(_ place: Place) {
-        selectedConversationId = place.conversationId
-        openThread = place.thread.map { ThreadRef(conversationId: place.conversationId, rootId: $0) }
-        showingWaiting = place.waiting ? place.conversationId : nil
+    /// Opens a place, in a chat that isn't locked, or was unlocked for it.
+    func show(_ place: Place) async {
+        let id = place.conversationId
+        var thread = place.thread
+        if thread == nil, let message = place.message {
+            // A reminder from a locked chat doesn't say that it's in a thread.
+            let saved = await savedMessages(in: id)?.first { $0.message.id == message }?.message
+            if let saved, !saved.alsoInChat { thread = saved.threadRoot }
+        }
+        arrivals += 1
+        if selectedConversationId != id { selectedConversationId = id }
+        // What's open over the chat goes, unless it's what's asked for.
+        let ref = thread.map { ThreadRef(conversationId: id, rootId: $0) }
+        if openThread != ref { openThread = nil }
+        if !place.waiting { showingWaiting = nil }
+        #if os(iOS)
+        // A sheet comes up only once the one before it has gone.
+        if place.fromPage, ref != nil || place.waiting { try? await Task.sleep(for: .milliseconds(600)) }
+        #endif
+        guard selectedConversationId == id else { return }
+        openThread = ref
+        if place.waiting { showingWaiting = id }
+        if let message = place.message { focus = Focus(messageId: message) }
+        if let ref {
+            await loadThread(ref)
+        } else if place.message != nil {
+            around = nil
+            await loadMessages(id)
+        } else if !place.waiting {
+            await showLatest()
+        }
     }
 
     #if os(iOS)
@@ -1126,6 +1262,7 @@ final class AppModel {
     func send(_ text: String, to conversationId: String, replyTo: String?, preview: NewPreview? = nil, way: SendWay = SendWay()) async {
         let how = way.options(replyTo: replyTo, inThread: false)
         let sent = await perform { _ = try $0.sendText(conversationId: conversationId, text: text, options: how, preview: preview) }
+        leaveLookingBack(conversationId)
         await loadMessages(conversationId)
         if sent { soundSent() }
         sendNow()
@@ -1160,6 +1297,52 @@ final class AppModel {
         if waits, let at = way.atMs { showToast("It goes out \(dayAndTime(at, within: true))") }
         await laterChanged()
         return waits
+    }
+
+    /// The messages we saved, in one chat or in all that aren't locked. Nil
+    /// if that can't be read.
+    func savedMessages(in conversationId: String?) async -> [SavedMessage]? {
+        guard let client else { return nil }
+        return try? await core.run { try client.savedMessages(conversationId: conversationId) }
+    }
+
+    /// Saves a message for ourselves, with a reminder at a time or without one.
+    func save(_ messageId: String, in conversationId: String, remindAt ms: Int64?) async {
+        await changeSaved(ms.map { "Reminder set for \(dayAndTime($0, within: true))" } ?? "Saved") {
+            try $0.saveMessage(conversationId: conversationId, messageId: messageId, remindAtMs: ms)
+        }
+    }
+
+    func unsave(_ messageId: String) async {
+        await changeSaved("Removed from saved messages") { try $0.unsaveMessage(messageId: messageId) }
+    }
+
+    private func changeSaved(_ done: String, _ action: @escaping @Sendable (MessengerClient) throws -> Void) async {
+        if await perform(action) { showToast(done) }
+        sendNow()
+        await refreshReminders()
+        // The message says that it's saved.
+        if let id = selectedConversationId { await reload(id) }
+    }
+
+    /// "Done" on a reminder. The app may have been started for it, and goes
+    /// back to sleep after.
+    private func reminderDone(_ messageId: String) async {
+        for _ in 0..<20 where phase == .starting {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        guard phase == .ready else { return }
+        await unsave(messageId)
+    }
+
+    /// "Later" on a reminder: asks until when.
+    private func askRemindLater(_ messageId: String, in conversationId: String) async {
+        for _ in 0..<20 where phase == .starting {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        guard phase == .ready else { return }
+        remindLater = await savedMessages(in: conversationId)?.first { $0.message.id == messageId }
+        if remindLater == nil { showToast("That message isn’t here any more") }
     }
 
     /// The messages that wait for their time, in one chat or in all that
@@ -1264,6 +1447,7 @@ final class AppModel {
                 options: how
             )
         }
+        if !inThread { leaveLookingBack(conversationId) }
         await reload(conversationId)
         if sent { soundSent() }
         sendNow()
@@ -1322,6 +1506,7 @@ final class AppModel {
             )
         }
         AppFiles.remove(attachments)
+        if !inThread { leaveLookingBack(conversationId) }
         await reload(conversationId)
         if sent {
             soundSent()

@@ -305,6 +305,11 @@ struct ConversationListView: View {
         .onChange(of: model.selectedConversationId) { _, id in
             if id != nil { model.showingSettings = false }
         }
+        // To a message, from a page in one of these or from a notification.
+        .onChange(of: model.arrivals) {
+            sheet = nil
+            model.showingSettings = false
+        }
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .newChat:
@@ -920,6 +925,7 @@ struct MainTabs: View {
         .onChange(of: model.selectedConversationId) { _, id in
             if id != nil { tab = .chats }
         }
+        .onChange(of: model.arrivals) { tab = .chats }
         .overlay(alignment: .bottom) {
             if !(tab == .chats && model.selectedConversationId != nil) {
                 FloatingTabBar(tab: $tab, unread: AppModel.badge(model.conversations))

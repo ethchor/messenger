@@ -65,6 +65,7 @@ struct ConversationInfoView: View {
                 }
 
                 if let conversation {
+                    ChatPagesSection(conversationId: conversationId, back: conversation.kind == .group ? "Group" : "Contact")
                     ChatSettingsSection(conversation: conversation)
                 }
 
@@ -394,6 +395,22 @@ struct InfoAction: View {
             .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(PressScale())
+    }
+}
+
+/// The pages of a chat, from its info.
+private struct ChatPagesSection: View {
+    let conversationId: String
+    /// The title of the page these go back to.
+    let back: String
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                DesignPage("Saved messages", back: back) { SavedList(conversationId: conversationId) }
+            } label: { Label("Saved messages", systemImage: "bookmark") }
+        }
+        .foregroundStyle(Palette.text)
     }
 }
 

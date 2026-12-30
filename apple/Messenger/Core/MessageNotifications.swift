@@ -48,6 +48,11 @@ final class MessageNotifications: NSObject {
     @ObservationIgnored var onPush: (() -> Void)?
     /// A call's notification was used: its id, and whether to answer it.
     @ObservationIgnored var onCall: ((String, Bool) -> Void)?
+    /// "Done" on a reminder, with its message. Waited for: the app may be
+    /// asleep again right after.
+    @ObservationIgnored var onReminderDone: (@MainActor (String) async -> Void)?
+    /// "Later" on a reminder: its chat and its message.
+    @ObservationIgnored var onReminderLater: ((String, String) -> Void)?
     /// The reminders the system had are gone: it needs them again.
     @ObservationIgnored var onRemindersDropped: (() -> Void)?
     /// Apple handed out a device token, for the server.
@@ -77,6 +82,14 @@ final class MessageNotifications: NSObject {
         center.setNotificationCategories([
             category(Self.callCategory, answer: "Answer", decline: "Decline"),
             category(Self.groupCallCategory, answer: "Join", decline: "Not now"),
+            UNNotificationCategory(
+                identifier: Self.reminderCategory,
+                actions: [
+                    UNNotificationAction(identifier: Self.doneAction, title: "Done"),
+                    UNNotificationAction(identifier: Self.laterAction, title: "Later", options: [.foreground]),
+                ],
+                intentIdentifiers: []
+            ),
         ])
     }
 
@@ -84,6 +97,9 @@ final class MessageNotifications: NSObject {
     private static let groupCallCategory = "group-call"
     nonisolated private static let answerAction = "answer"
     nonisolated private static let declineAction = "decline"
+    nonisolated private static let doneAction = "done"
+    nonisolated private static let laterAction = "later"
+    private static let reminderCategory = "reminder"
 
     // MARK: - Settings
 
@@ -245,7 +261,14 @@ final class MessageNotifications: NSObject {
         content.sound = .default
         // Apart from the chat's own, which go once it's read.
         content.threadIdentifier = "reminders"
-        content.userInfo = ["reminderChat": reminder.conversationId, "waits": reminder.kind != .saved]
+        var info: [String: Any] = ["reminderChat": reminder.conversationId, "reminderMessage": reminder.messageId]
+        if reminder.kind == .saved {
+            content.categoryIdentifier = Self.reminderCategory
+            if let thread = reminder.threadRoot { info["threadRoot"] = thread }
+        } else {
+            info["waits"] = true
+        }
+        content.userInfo = info
         let wait = Date(ms: reminder.atMs).timeIntervalSinceNow
         let trigger = wait > 1 ? UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false) : nil
         try? await center.add(UNNotificationRequest(identifier: reminder.id, content: content, trigger: trigger))
@@ -352,8 +375,18 @@ extension MessageNotifications: UNUserNotificationCenterDelegate {
             return
         }
         if let chat = info["reminderChat"] as? String {
-            let waits = info["waits"] as? Bool == true
-            await MainActor.run { self.onOpen?(Place(conversationId: chat, waiting: waits)) }
+            let message = info["reminderMessage"] as? String
+            if let message, response.actionIdentifier == Self.doneAction {
+                let done = await MainActor.run { self.onReminderDone }
+                await done?(message)
+            } else if let message, response.actionIdentifier == Self.laterAction {
+                await MainActor.run { self.onReminderLater?(chat, message) }
+            } else if info["waits"] as? Bool == true {
+                await MainActor.run { self.onOpen?(Place(conversationId: chat, waiting: true)) }
+            } else {
+                let place = Place(conversationId: chat, thread: info["threadRoot"] as? String, message: message)
+                await MainActor.run { self.onOpen?(place) }
+            }
             return
         }
         let conversationId = info["conversationId"] as? String

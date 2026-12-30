@@ -105,6 +105,8 @@ struct SettingsView: View {
                     profilePage
                 }
                 KitCard(radius: 24) {
+                    HomeRow(title: "Saved messages", hint: "What you kept, and reminders",
+                            systemImage: "bookmark.fill", tint: Palette.tileYellow) { savedPage }
                     HomeRow(title: "Messages to send later", hint: "What waits for its time", value: waitingCount,
                             systemImage: "clock.fill", tint: Palette.tilePeach, last: true) { laterPage }
                 }
@@ -206,6 +208,7 @@ struct SettingsView: View {
         case .account: accountPage(account)
         case .recoveryKey: RecoveryKeyPage()
         case .invite: InvitePage()
+        case .saved: savedPage
         case .later: laterPage
         // Not pages: they're asked about, or in the browser (see `ask`).
         case .resetIdentity, .remove, .delete, .privacyPolicy, .terms: EmptyView()
@@ -262,6 +265,10 @@ struct SettingsView: View {
     private var waitingCount: String {
         let n = model.conversations.reduce(0) { $0 + ($1.locked ? 0 : Int($1.later)) }
         return n > 0 ? "\(n)" : ""
+    }
+
+    private var savedPage: some View {
+        DesignPage("Saved messages") { SavedList() }
     }
 
     private var laterPage: some View {
