@@ -38,7 +38,7 @@ struct TimeIdea: Identifiable {
         if calendar.component(.weekday, from: now) != 1, let monday {
             ideas.append(TimeIdea(title: "Monday morning", at: at(9, on: monday)))
         }
-        return ideas
+        return ideas.sorted { $0.at < $1.at }
     }
 }
 

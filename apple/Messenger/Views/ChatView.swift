@@ -233,7 +233,7 @@ struct ChatView: View {
                 }
             }
             .modifier(StaysAtEnd(end: end) {
-                if model.focus == nil, let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
+                if model.focus == nil, found.id == nil, let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
             })
             .modifier(LooksBack(found: found, messages: messages, isThread: false, proxy: proxy))
         }

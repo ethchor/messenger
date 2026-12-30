@@ -85,7 +85,7 @@ struct ThreadView: View {
                     .padding(.vertical, 8)
                 }
                 .modifier(StaysAtEnd(end: end) {
-                    if model.focus == nil { proxy.scrollTo("end", anchor: .bottom) }
+                    if model.focus == nil, found.id == nil { proxy.scrollTo("end", anchor: .bottom) }
                 })
                 .modifier(LooksBack(found: found, messages: messages, isThread: true, proxy: proxy))
             }
