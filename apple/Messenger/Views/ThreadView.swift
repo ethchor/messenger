@@ -18,6 +18,7 @@ struct ThreadView: View {
     let ref: ThreadRef
 
     @State private var draft = ""
+    @State private var keeper = DraftKeeper()
     @State private var editing: MessageView?
     @State private var closingPoll: MessageView?
     @State private var reactingTo: MessageView?
@@ -107,6 +108,10 @@ struct ThreadView: View {
                 )
                 }
                 .disabled(!canSend)
+                .modifier(KeepsDraft(
+                    keeper: keeper, conversationId: ref.conversationId, thread: ref.rootId,
+                    text: $draft, replyTo: .constant(nil)
+                ))
                 .sheet(isPresented: $pickingTime) {
                     WhenSheet(title: "Send later", use: .sending) { sendLater(at: $0) }
                 }

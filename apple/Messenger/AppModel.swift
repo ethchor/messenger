@@ -133,6 +133,8 @@ final class AppModel {
     @ObservationIgnored private let readChats = Rereading()
     @ObservationIgnored private let readReminders = Rereading()
     @ObservationIgnored private var readMessages: [String: Rereading] = [:]
+    /// Drafts are kept one after the other: the last one typed counts.
+    @ObservationIgnored private var keepingDrafts: Task<Void, Never>?
     /// Uploads go one round at a time; asking during one asks for another.
     @ObservationIgnored private var uploading = false
     @ObservationIgnored private var uploadAgain = false
@@ -1128,6 +1130,24 @@ final class AppModel {
         if sent { soundSent() }
         sendNow()
         await refreshConversations()
+    }
+
+    /// What was left in the box of a chat, or of a thread in it.
+    func draft(in conversationId: String, thread: String?) async -> Draft? {
+        await keepingDrafts?.value
+        guard let client else { return nil }
+        return try? await core.run { try client.draft(conversationId: conversationId, thread: thread) }
+    }
+
+    func keepDraft(_ text: String, replyTo: String?, in conversationId: String, thread: String?) {
+        guard let client else { return }
+        let before = keepingDrafts
+        keepingDrafts = Task {
+            await before?.value
+            _ = try? await core.run { try client.setDraft(conversationId: conversationId, thread: thread, text: text, replyTo: replyTo) }
+            // The list says so.
+            if thread == nil { await refreshConversations() }
+        }
     }
 
     /// Puts a message aside until its time (`way` has it). Returns whether

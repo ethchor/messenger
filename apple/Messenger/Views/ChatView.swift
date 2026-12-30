@@ -26,7 +26,8 @@ struct ChatView: View {
     @State private var people: String?
 
     @State private var draft = ""
-    @State private var replyTo: MessageView?
+    @State private var replyTo: ReplyPreview?
+    @State private var keeper = DraftKeeper()
     @State private var editing: MessageView?
     @State private var closingPoll: MessageView?
     @State private var showInfo = false
@@ -127,7 +128,7 @@ struct ChatView: View {
             conversationId: conversationId,
             isGroup: conversation?.kind == .group,
             run: MessageRun(at: index, in: messages),
-            onReply: { replyTo = message },
+            onReply: { replyTo = message.asAnswered },
             onReplyInThread: { openThread(message) },
             onOpenThread: { openThread(message) },
             onReact: { emoji in Task { await model.react(to: message, in: conversationId, emoji: emoji) } },
@@ -316,7 +317,7 @@ struct ChatView: View {
                     onBubble: message.outgoing ? appearance.ink.onBubble : Palette.text,
                     react: { emoji in Task { await model.react(to: message, in: conversationId, emoji: emoji) } },
                     more: { reactingTo = message },
-                    reply: { replyTo = message },
+                    reply: { replyTo = message.asAnswered },
                     thread: { openThread(message) },
                     forward: { forwardingHeld = message },
                     edit: { editing = message },
@@ -419,7 +420,7 @@ struct ChatView: View {
         .attachmentViewers($opened)
             .onChange(of: model.replyRequest) { _, id in
                 guard let id, let message = model.message(id, in: conversationId) else { return }
-                replyTo = message
+                replyTo = message.asAnswered
                 model.replyRequest = nil
             }
         // Vanish mode is dark, as on Instagram.
@@ -448,6 +449,8 @@ struct ChatView: View {
             Task { await model.markRead(conversationId) }
         }
         .onChange(of: draft) { _, text in
+            // Not for what was left here before.
+            guard keeper.isTyped(text) else { return }
             model.setTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, in: conversationId)
         }
         .onDisappear {
@@ -535,10 +538,10 @@ struct ChatView: View {
                     Image(systemName: "arrowshape.turn.up.left.fill")
                         .foregroundStyle(Palette.marigold)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Replying to \(replyTo.outgoing ? "yourself" : model.name(replyTo.sender))")
+                        Text("Replying to \(replyTo.sender == model.account?.username ? "yourself" : model.name(replyTo.sender))")
                             .font(.caption.bold())
                             .foregroundStyle(Palette.marigold)
-                        Text(replyTo.previewText)
+                        Text(replyTo.text)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -584,6 +587,7 @@ struct ChatView: View {
             }
         }
         .disabled(!canSend)
+        .modifier(KeepsDraft(keeper: keeper, conversationId: conversationId, text: $draft, replyTo: $replyTo))
     }
 
     /// Sends, after a question when `@everyone` is a lot of people.

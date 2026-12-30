@@ -656,6 +656,9 @@ struct ConversationRow: View {
                             Label("Call going on: tap to join", systemImage: "phone.fill")
                                 .labelStyle(CallMark())
                                 .foregroundStyle(Palette.goingOn)
+                        } else if let draft = conversation.draftInList {
+                            (Text("Draft: ").foregroundStyle(Palette.danger).fontWeight(.semibold) + Text(draft))
+                                .foregroundStyle(Palette.secondary)
                         } else {
                             Text(preview)
                                 .foregroundStyle(hasUnread ? Palette.text : Palette.secondary)
@@ -1231,6 +1234,7 @@ struct PinnedCard: View {
 
     private var preview: String {
         if chat.locked { return "Locked chat" }
+        if let draft = chat.draftInList { return "Draft: \(draft)" }
         guard let text = chat.lastMessage else { return chat.active ? "No messages yet" : "This chat has ended" }
         if chat.kind == .group, let sender = chat.lastSender, !sender.isEmpty { return "\(model.name(sender)): \(text)" }
         return text
