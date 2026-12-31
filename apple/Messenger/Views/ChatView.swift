@@ -104,6 +104,7 @@ struct ChatView: View {
         guard let conversation else { return "Message" }
         if conversation.fellBehind { return "This device fell behind in this chat" }
         if conversation.leaving { return "Leaving this chat…" }
+        if conversation.restored { return "From your backup" }
         if !conversation.active {
             return conversation.kind == .direct ? "This chat has ended" : "You're no longer in this group"
         }
@@ -559,8 +560,9 @@ struct ChatView: View {
                 .font(.subheadline)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
-            } else if let conversation, conversation.fellBehind {
+            } else if let conversation, conversation.fellBehind || conversation.restored {
                 FellBehindCard(direct: conversation.kind == .direct, comesBack: conversation.comesBack,
+                               restored: conversation.restored,
                                problem: startOverProblem) {
                     Task {
                         do {
@@ -1722,6 +1724,7 @@ struct ChatHeader: View {
         if typing { return "typing…" }
         if conversation.vanishMode { return "Vanish mode" }
         if conversation.kind == .group { return people ?? "Group" }
+        if conversation.restored { return "From your backup" }
         if !conversation.active { return "This chat has ended" }
         return pill ? model.status(conversation.title)?.line() ?? "" : "End-to-end encrypted"
     }
@@ -2096,16 +2099,23 @@ struct MessageHoldOverlay: View {
 
 /// In place of the composer, in a chat this device fell behind in: it was
 /// away longer than the server keeps messages and missed changes to the
-/// chat, so it can't follow it any more.
+/// chat, so it can't follow it any more. Also for a chat from the backup,
+/// which this device isn't in yet.
 struct FellBehindCard: View {
     let direct: Bool
     /// Another of our devices lets this one back in.
     let comesBack: Bool
+    var restored = false
     var problem: String?
     let startAgain: () -> Void
 
     private var explanation: String {
-        switch (direct, comesBack) {
+        if restored {
+            return direct
+                ? "Your messages are here. Carry on, and new ones go in this chat too."
+                : "Your messages are here. Ask someone in the group to add you again to carry on."
+        }
+        return switch (direct, comesBack) {
         case (true, false):
             "It was away too long and missed changes to this chat. Start it again to carry on: what's here comes along."
         case (false, false):
@@ -2119,7 +2129,7 @@ struct FellBehindCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("This device fell behind")
+            Text(restored ? "Back from your backup" : "This device fell behind")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Palette.text)
             Text(explanation)
@@ -2128,7 +2138,7 @@ struct FellBehindCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if direct {
                 Button(action: startAgain) {
-                    Text("Start again").font(.system(size: 15, weight: .semibold))
+                    Text(restored ? "Carry on" : "Start again").font(.system(size: 15, weight: .semibold))
                 }
                 .buttonStyle(.borderedProminent)
             }

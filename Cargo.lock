@@ -2097,6 +2097,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "ed25519-dalek",
+ "flate2",
  "getrandom 0.3.4",
  "hex",
  "hkdf 0.12.4",

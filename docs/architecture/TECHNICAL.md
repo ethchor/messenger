@@ -36,6 +36,7 @@ The product is called Qchat. In the code it's still `messenger`, and the package
 
 | Where | What it owns |
 |---|---|
+| `core/backup.rs` | The chat backup: sealing it, when it's made, bringing it back |
 | `core/client.rs` | `Client`, its lock and transactions, sign-up, recovery, chats, sending |
 | `core/engine.rs` | Outbox, sync rounds, commits, everything that arrives |
 | `core/store.rs` | The app's tables, migrations, queries |
@@ -260,7 +261,8 @@ A call is a short MLS group of its own (`kind` 4), so commits and the outbox wor
 |---|---|
 | `messenger delivery id v1` | MLS exporter, 32 bytes: the epoch's mailbox |
 | `messenger call v1`, `messenger call v1 sender` | MLS exporter for a call, then HKDF for each sender's media key |
-| `messenger recovery v1` | HKDF salt: recovery key to Ed25519 key |
+| `messenger recovery v1` | HKDF salt: recovery key to Ed25519 key, and (`chat backup key`) to the key that seals chat backups |
+| `messenger backup v1` | Associated data for a chat backup's header, with the account id |
 | `messenger attachment v1` | Associated data for each 64 KiB chunk of a file |
 | `messenger link v1` | HPKE info for the bundle a new device gets |
 | `messenger place v1`, `messenger back v1`, `messenger back v1 secret` | Coming back into chats |
@@ -283,6 +285,7 @@ The ordering rule is all in `server/db.rs::post_message`: a repeat returns the f
 | `GET /v1/health`, `GET /v1/server`, `GET /v1/push` | Anyone | No |
 | `POST /v1/accounts`, `/v1/accounts/recover`, `/v1/accounts/delete` | Proof of the keys, or the recovery key | Yes |
 | `DELETE /v1/accounts/me`, `POST /v1/accounts/me/recovery-key` | Signed | |
+| `GET`, `PUT`, `DELETE /v1/backup` | Signed | One per account |
 | `POST /v1/invites` | Signed | Open codes per account |
 | `GET /v1/directory/{username}`, `…/devices` | Anyone | Yes |
 | `POST /v1/directory/{username}/key-package`, `…/device-key-packages`, `…/devices/{device_id}/key-package` | Anyone | Yes, also per device |

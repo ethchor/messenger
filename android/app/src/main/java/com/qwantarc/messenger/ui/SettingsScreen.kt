@@ -105,6 +105,7 @@ private const val NOTIFICATIONS = "notifications"
 private const val KEYWORDS = "keywords"
 private const val SECURITY = "security"
 private const val RECOVERY = "recovery"
+private const val BACKUP = "backup"
 private const val BLOCKED = "blocked"
 private const val LINKED_DEVICES = "devices"
 private const val LINK_DEVICE = "link-device"
@@ -129,6 +130,7 @@ private fun pageOf(place: SettingsPlace): String = when (place) {
     SettingsPlace.Devices -> LINKED_DEVICES
     SettingsPlace.Account -> ACCOUNT
     SettingsPlace.RecoveryKey -> RECOVERY
+    SettingsPlace.Backup -> BACKUP
     SettingsPlace.Invite -> INVITE
     SettingsPlace.Later -> LATER
     SettingsPlace.Saved -> SAVED
@@ -163,6 +165,7 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
             SafetyNumberScreen(id, title, state, model) { page = SAFETY_NUMBERS }
         }
         page == RECOVERY -> RecoveryKeySettings(state, model) { page = MAIN }
+        page == BACKUP -> ChatBackupPage(state, model) { page = MAIN }
         page == BLOCKED -> BlockedScreen(model, above(PRIVACY))
         page == KEYWORDS -> KeywordsScreen(model, back = if (page == found) "You" else "Notifications", onBack = above(NOTIFICATIONS))
         page == DELETE_ACCOUNT -> DeleteAccountPage(account.username, model) { page = MAIN }
@@ -258,6 +261,15 @@ private fun MainPage(
     val context = LocalContext.current
     // The server's own, in the browser.
     fun openPage(page: String) = openLink(context, serverPage(account.serverUrl, page))
+    LaunchedEffect(Unit) { model.refreshBackup() }
+    val backupRow: @Composable () -> Unit = {
+        if (state.backupsOffered) {
+            KitRow("Chat backup", modifier = Modifier.clickable(role = Role.Button) { open(BACKUP) }) {
+                backupPill(state.backup)?.let { (text, fine) -> if (fine) KitPill(text) else KitPill(text, Kit.NotOk) }
+                KitChevron()
+            }
+        }
+    }
     val recoveryPill: @Composable () -> Unit = {
         if (state.unconfirmedRecoveryKey != null) KitPill("Not written down", Kit.NotOk) else KitPill("Written down")
     }
@@ -317,7 +329,7 @@ private fun MainPage(
                     model.lock.setPanicWipe(it)
                 }
             }
-            KitFoot("No confirmation, no network, nothing sent. Your recovery key brings the account back, without the old messages.")
+            KitFoot("No confirmation, no network, nothing sent. Your recovery key brings the account back, and the chats that are in your chat backup.")
             KitCard {
                 KitRow("Safety numbers", modifier = Modifier.clickable(role = Role.Button) { open(SAFETY_NUMBERS) }) {
                     KitValueText(safetyCount)
@@ -330,6 +342,7 @@ private fun MainPage(
             KitCard {
                 KitRow("Username", hint = "Yours for good. Deleting the account frees it") { KitValueText("@${account.username}") }
                 KitRow("Recovery key", modifier = Modifier.clickable(role = Role.Button) { open(RECOVERY) }) { recoveryPill(); KitChevron() }
+                backupRow()
                 ValueRow("Server", host)
                 ValueRow("Account ID", account.accountId, monospace = true)
             }
@@ -346,7 +359,7 @@ private fun MainPage(
         ) { top ->
             HomeGround(Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().verticalScroll(top.scroll).imePadding().padding(top).padding(start = 16.dp, end = 16.dp, bottom = 120.dp)) {
-                SettingsResults(query, state.terms) { place ->
+                SettingsResults(query, state.terms, state.backupsOffered) { place ->
                     when (place) {
                         SettingsPlace.Remove -> confirmRemove = true
                         SettingsPlace.Expenses -> model.openExpenses()
@@ -384,11 +397,12 @@ private fun MainPage(
                     CategoryRow("Privacy", "Read receipts, typing, links", "", Glyphs.Eye, Palette.TileLavender) { open(PRIVACY) }
                     CategoryRow("Security", "App lock, panic wipe", if (lock.enabled) "On" else "Off", Glyphs.Lock, Palette.TileMint) { open(SECURITY) }
                     CategoryRow("Linked devices", "Your phone, computer, and Claude", "", Glyphs.Devices, Palette.TileApricot) { open(LINKED_DEVICES) }
-                    CategoryRow("Account", "Username, recovery key", "", Glyphs.Key, Palette.TileSky) { open(ACCOUNT) }
+                    CategoryRow("Account", "Username, recovery key, chat backup", "", Glyphs.Key, Palette.TileSky) { open(ACCOUNT) }
                 }
                 KitLabel("Account")
                 KitCard(radius = 24.dp) {
                     KitRow("Recovery key", modifier = Modifier.clickable(role = Role.Button) { open(RECOVERY) }) { recoveryPill(); KitChevron() }
+                    backupRow()
                     ValueRow("Server", host)
                     KitRow("Invite someone", hint = "A code to sign up with", modifier = Modifier.clickable(role = Role.Button) { open(INVITE) }) {
                         KitChevron()
@@ -447,7 +461,7 @@ private fun MainPage(
         AlertDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove your account from this device?") },
-            text = { Text("You'll leave all your chats on this device. To sign in again you need your recovery key, and old messages won't come back.") },
+            text = { Text("You'll leave all your chats on this device. To sign in again you need your recovery key. Only messages in your chat backup come back.") },
             confirmButton = {
                 TextButton(
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),

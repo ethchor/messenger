@@ -43,7 +43,7 @@ const RECOVERY_SECRET_LEN: usize = 40;
 /// The account recovery key: 40 random bytes shown to the user once as 64
 /// base32 characters. It never stays on the device; an Ed25519 key derived
 /// from it is registered with the server and can move the account to a new
-/// device.
+/// device. Another one derived from it opens the chat backup (backup.rs).
 pub struct RecoveryKey {
     secret: [u8; RECOVERY_SECRET_LEN],
 }
@@ -104,6 +104,15 @@ impl RecoveryKey {
         let mut seed = [0u8; 32];
         hk.expand(b"recovery signing key", &mut seed).expect("32 bytes is a valid HKDF length");
         SigningKey::from_bytes(&seed)
+    }
+
+    /// Opens the chat backup. A device keeps this, not the recovery key,
+    /// which can't be worked out from it.
+    pub fn backup_key(&self) -> [u8; 32] {
+        let hk = Hkdf::<Sha256>::new(Some(b"messenger recovery v1"), &self.secret);
+        let mut key = [0u8; 32];
+        hk.expand(b"chat backup key", &mut key).expect("32 bytes is a valid HKDF length");
+        key
     }
 
     pub fn public_key(&self) -> Vec<u8> {

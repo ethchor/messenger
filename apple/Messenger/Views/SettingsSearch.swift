@@ -6,7 +6,7 @@ import SwiftUI
 /// Where a setting is.
 enum SettingsPlace: Hashable {
     case profile, status, look, notifications, keywords, privacy, blocked, security, safetyNumbers, devices, account,
-         recoveryKey, invite, saved, later, expenses
+         recoveryKey, backup, invite, saved, later, expenses
     // These ask first, over the page that's there.
     case resetIdentity, remove, delete
     // These are on the server, and open in the browser.
@@ -73,7 +73,7 @@ struct SettingsEntry: Identifiable {
     }
 
     /// Everything there is, in the order of the pages.
-    static func all(lock: String, terms: Bool) -> [SettingsEntry] {
+    static func all(lock: String, terms: Bool, backups: Bool) -> [SettingsEntry] {
         #if os(macOS)
         let hiding = SettingsEntry("Block screenshots and screen sharing", .security, .security, "capture record hide")
         #else
@@ -107,7 +107,10 @@ struct SettingsEntry: Identifiable {
             SettingsEntry("Claude", .devices, .devices, "connector ai assistant connect"),
             SettingsEntry("Account", .account, .account),
             SettingsEntry("Username", .account, .account, "name handle"),
-            SettingsEntry("Recovery key", .account, .recoveryKey, "backup restore password sign in new phone"),
+            SettingsEntry("Recovery key", .account, .recoveryKey, "password sign in new phone"),
+        ] + (backups ? [
+            SettingsEntry("Chat backup", .account, .backup, "back up restore history messages reinstall new phone"),
+        ] : []) + [
             SettingsEntry("Server", .account, .account, "address host"),
             SettingsEntry("Reset identity", .account, .resetIdentity, "stolen lost device"),
             SettingsEntry("Saved messages", .you, .saved, "bookmarks reminders remind kept starred later"),
@@ -125,8 +128,8 @@ struct SettingsEntry: Identifiable {
 
     /// What fits every word of `query`: names that start with it first, then
     /// names with it, then the rest.
-    static func matching(_ query: String, lock: String, terms: Bool) -> [SettingsEntry] {
-        let all = all(lock: lock, terms: terms)
+    static func matching(_ query: String, lock: String, terms: Bool, backups: Bool) -> [SettingsEntry] {
+        let all = all(lock: lock, terms: terms, backups: backups)
         let asked = parts(query)
         guard !asked.isEmpty else { return all }
         func rank(_ entry: SettingsEntry) -> Int? {
@@ -154,12 +157,13 @@ struct SettingsResults<Page: View>: View {
     let query: String
     let lock: String
     let terms: Bool
+    let backups: Bool
     /// For the ones that ask first, and those in the browser.
     let ask: (SettingsPlace) -> Void
     @ViewBuilder let page: (SettingsPlace) -> Page
 
     var body: some View {
-        let found = SettingsEntry.matching(query, lock: lock, terms: terms)
+        let found = SettingsEntry.matching(query, lock: lock, terms: terms, backups: backups)
         ScrollView {
             Group {
                 if found.isEmpty {

@@ -508,7 +508,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | The same, but it's your only device | Next: it asks people it has a working 1:1 chat with to put it back where it was, and their devices do. Until then, a 1:1 chat is started again, and in a group someone removes you and adds you again. |
 | You were taken out of a group and added again while your phone was off | It reads both and is in. Before, it took the invitation for one to a chat it was in already, and stayed out. |
 | Someone starts a chat with you at the moment you link a new device | The new device may not hear of it. An hour later it asks your others whether it's missing from any chat. |
-| You lost every device and used the recovery key | You have a new account key, so to your chats you're someone new, and no longer an admin. Adding you again takes the old you out in the same step, so a phone you lost stops reading along; in a chat with rules only an admin can. Friends you write to are told which groups still have your old devices. What someone writes in an old 1:1 chat goes to the devices you lost until you've written to them from the new one. |
+| You lost every device and used the recovery key | You have a new account key, so to your chats you're someone new, and no longer an admin. Adding you again takes the old you out in the same step, so a phone you lost stops reading along; in a chat with rules only an admin can. Friends you write to are told which groups still have your old devices. What someone writes in an old 1:1 chat goes to the devices you lost until you've written to them from the new one. Your old messages are there if you had [chat backup](ARCHITECTURE.md#chat-backup) on. |
 
 **Names and statuses**
 
@@ -517,7 +517,7 @@ With notifications on, the server already learns who is in a chat with whom. Qui
 | Two people go by the same name | Both show with their username: "Maya Rao (@maya)". So does someone who takes another's username as their name. |
 | Two of your devices change your profile at once | Both count if they changed different parts, and the later one if it was the same part. The others hear the two put together. |
 | One of your devices has an older app | It shows, and sends, the picture it knew. That undoes nothing newer. Once updated, it takes your profile from your other devices, and tells them of a picture you changed on it after they last did. |
-| You used the recovery key, or Reset identity | Recovery brings back the account, not the profile: you fill it in again, and until then people see what they had. Reset identity keeps it. |
+| You used the recovery key, or Reset identity | Recovery brings back the account, and the profile only from a [chat backup](ARCHITECTURE.md#chat-backup). Without one you fill it in again, and until then people see what they had. Reset identity keeps it. |
 | A status runs out while a device is off | It isn't shown when the device is back: each looks at its own clock. |
 | Someone in a group brings in a device that says it's a friend of yours | If you have a 1:1 chat with that friend, you know their key, and the name and picture from the other device are dropped. Without one there's nothing to compare, until chats have rules (every member then checks every device). |
 

@@ -106,6 +106,8 @@ pub struct ServerInfo {
     /// The server has a media server for calls: without it, show no call
     /// buttons.
     pub calls: bool,
+    /// It keeps chat backups: without it, don't offer them.
+    pub backups: bool,
     /// People accept the terms and the privacy policy by signing up: show
     /// both, at the server's `/terms` and `/privacy`.
     pub terms: bool,
@@ -255,8 +257,40 @@ pub struct SyncReport {
     pub profiles_changed: bool,
     /// Our messages whose files haven't gone up yet: call `send_pending`.
     pub unsent_media: u32,
+    /// It's time for a chat backup, or to bring one back: call
+    /// `send_pending`.
+    pub backup_due: bool,
     /// Calls that changed: read each with `call`.
     pub calls_changed: Vec<String>,
+}
+
+/// Why there's no chat backup, although it's on or was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BackupTrouble {
+    /// The recovery key was replaced on another device: this one needs the
+    /// new one.
+    NeedsKey,
+    /// Another device of ours makes the backups now.
+    Elsewhere,
+    /// The chats are more than the server takes.
+    TooBig,
+    /// There was one, but it couldn't be opened.
+    NotOpened,
+}
+
+/// The chat backup, as far as this device knows.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BackupStatus {
+    pub on: bool,
+    /// It can be turned on without typing the recovery key.
+    pub has_key: bool,
+    /// When this device last made sure there's one of all that's here.
+    pub last_at_ms: Option<i64>,
+    /// How big it is on the server, in bytes.
+    pub size: u64,
+    /// The chats are still to come back from it.
+    pub restoring: bool,
+    pub trouble: Option<BackupTrouble>,
 }
 
 /// Where a call is, for this device.
@@ -598,6 +632,10 @@ pub struct ConversationSummary {
     /// If it did: we have another device, which lets this one back in the
     /// next time it's online.
     pub comes_back: bool,
+    /// It came back from a chat backup, and this device isn't in it yet: a
+    /// 1:1 chat can be started again (`start_over`); in a group, someone has
+    /// to add us again.
+    pub restored: bool,
 }
 
 /// What a group shows for a face.
@@ -1721,6 +1759,7 @@ impl From<core::ConversationSummary> for ConversationSummary {
             safety_changed_ms: c.safety_changed_ms,
             fell_behind: c.fell_behind,
             comes_back: c.comes_back,
+            restored: c.restored,
         }
     }
 }
@@ -1931,6 +1970,7 @@ impl MessengerClient {
         Ok(ServerInfo {
             invite_only: info.invite_only,
             calls: info.calls,
+            backups: info.backups,
             terms: info.terms,
             reports_to: info.reports_to,
             android: info.apps.android.into(),
@@ -2074,6 +2114,42 @@ impl MessengerClient {
     /// one, then call `confirm_recovery_key_saved`.
     pub fn new_recovery_key(&self) -> Result<String> {
         Ok(self.inner.new_recovery_key()?)
+    }
+
+    /// The chat backup. Doesn't ask the server.
+    pub fn backup_status(&self) -> Result<BackupStatus> {
+        let status = self.inner.backup_status()?;
+        Ok(BackupStatus {
+            on: status.on,
+            has_key: status.has_key,
+            last_at_ms: status.last_at_ms,
+            size: status.size,
+            restoring: status.restoring,
+            trouble: status.trouble.map(|t| match t {
+                core::BackupTrouble::NeedsKey => BackupTrouble::NeedsKey,
+                core::BackupTrouble::Elsewhere => BackupTrouble::Elsewhere,
+                core::BackupTrouble::TooBig => BackupTrouble::TooBig,
+                core::BackupTrouble::NotOpened => BackupTrouble::NotOpened,
+            }),
+        })
+    }
+
+    /// Backs the chats up from now on, once a day, and right away. Without
+    /// `has_key` the recovery key has to be typed. Slow: run it in the
+    /// background.
+    pub fn turn_on_backup(&self, recovery_key: Option<String>) -> Result<()> {
+        Ok(self.inner.turn_on_backup(recovery_key.as_deref())?)
+    }
+
+    /// Stops backing up, and deletes the backup on the server.
+    pub fn turn_off_backup(&self) -> Result<()> {
+        Ok(self.inner.turn_off_backup()?)
+    }
+
+    /// Makes a backup now, or tries again to bring one back (`restoring`).
+    /// Slow: run it in the background.
+    pub fn back_up_now(&self) -> Result<()> {
+        Ok(self.inner.back_up_now()?)
     }
 
     /// Leaves every conversation, deletes the account on the server (the
@@ -2712,6 +2788,7 @@ impl MessengerClient {
             locations_changed: r.locations_changed,
             profiles_changed: r.profiles_changed,
             unsent_media: r.unsent_media,
+            backup_due: r.backup_due,
             calls_changed: r.calls_changed,
         })
     }

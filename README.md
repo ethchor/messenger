@@ -17,6 +17,7 @@ One Rust core runs on every platform. Native apps sit on top of it: SwiftUI for 
 This is Phase 0 plus the v0.1 apps. Working today:
 
 - signing up with an invite code (whoever runs the server makes the first ones; anyone signed up can make more), a recovery key, recovery onto a new device, and replacing a lost recovery key;
+- an encrypted chat backup that only the recovery key opens, so chats come back after losing the phone or reinstalling;
 - one account on up to five devices: a new phone, Mac or tablet shows a QR code, one you have approves it, and the chats and their history come across; Settings lists and removes them, and Reset identity signs out every other device;
 - 1:1 and group chats, with replies, threads, reactions with any emoji, edits and delete-for-everyone;
 - bold, italic, lists, quotes and code in messages, typed as in WhatsApp;
@@ -103,7 +104,7 @@ flowchart TB
 ### Identity
 
 - An account is a random 128-bit id, a username, and an Ed25519 account key; each of its devices (up to five) has a device key of its own, signed by the account key. There are no passwords: requests are signed by a device key, with a timestamp window and a replay cache. Safety numbers come from account keys, so adding a device changes nothing for contacts.
-- Signing up takes an invite code unless the server lets anyone in. At sign-up the app makes a 64-character recovery key, which can later move the account to a new device. Contacts then see a new safety number, and old history isn't restored. A lost recovery key can be replaced from Settings.
+- Signing up takes an invite code unless the server lets anyone in. At sign-up the app makes a 64-character recovery key, which can later move the account to a new device. Contacts then see a new safety number. With chat backup on, the chats come back too ([how](docs/ARCHITECTURE.md#chat-backup)). A lost recovery key can be replaced from Settings.
 - Each MLS credential carries `{account_id, username}`, and a linked device's carries its certificate from the account key. Key packages are checked when they're uploaded, and again by whoever adds the person. Whoever is invited checks that it's from who it says: the server has to have the inviter's key under their name. [docs/LINKED-DEVICES.md](docs/LINKED-DEVICES.md) has how linking works.
 
 ### Conversations are MLS groups
@@ -277,11 +278,12 @@ JSON over HTTPS, with binary fields as base64url. Calls that act for an account 
 
 | Call | What it does |
 |---|---|
-| `GET /v1/server` | Whether signing up needs an invite code, and whether calls are on |
+| `GET /v1/server` | Whether signing up needs an invite code, and whether calls are on and chat backups are kept |
 | `POST /v1/accounts` | Register a username, device key, recovery key and intro inbox, with an invite code if the server asks for one |
 | `POST /v1/invites` | A new invite code, which works once, for a week |
 | `POST /v1/accounts/recover` | Move the account to a new device key, signed with the recovery key |
-| `POST /v1/accounts/me/recovery-key` | Replace the recovery key |
+| `POST /v1/accounts/me/recovery-key` | Replace the recovery key. The chat backup made for the old one is deleted |
+| `GET`, `PUT`, `DELETE /v1/backup` | The account's encrypted chat backup: find it, replace it with an uploaded file, or delete it |
 | `DELETE /v1/accounts/me` | Delete the account, its key packages, its intro inbox and its files |
 | `GET /v1/directory/{username}` | Look someone up: account id, device key, intro inbox |
 | `POST /v1/directory/{username}/key-package` | Take one of their key packages, to add them to a group |
@@ -375,7 +377,7 @@ Every command explains itself with `--help`.
 
 | | |
 |---|---|
-| Account | `register`, `invite`, `recover`, `whoami`, `new-recovery-key`, `privacy`, `profile`, `profiles`, `status`, `sign-out`, `delete-account`, `wipe` |
+| Account | `register`, `invite`, `recover`, `whoami`, `new-recovery-key`, `backup`, `privacy`, `profile`, `profiles`, `status`, `sign-out`, `delete-account`, `wipe` |
 | Devices | `link-code`, `link-wait` (on the new device), `approve`, `devices`, `remove-device`, `reset-identity` |
 | Chats | `chat`, `group`, `group-look`, `add`, `remove`, `leave`, `members`, `safety`, `check`, `list`, `show`, `thread`, `search`, `start-over` |
 | Chat actions | `pin`, `archive`, `mute`, `lock`, `unread`, `block`, `blocked`, `clear`, `delete-chat`, `vanish` |

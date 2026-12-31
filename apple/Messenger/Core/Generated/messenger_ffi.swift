@@ -688,6 +688,17 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func askAboutAllSites() throws 
     
     /**
+     * Makes a backup now, or tries again to bring one back (`restoring`).
+     * Slow: run it in the background.
+     */
+    func backUpNow() throws 
+    
+    /**
+     * The chat backup. Doesn't ask the server.
+     */
+    func backupStatus() throws  -> BackupStatus
+    
+    /**
      * Calls the other person in a 1:1 chat, or starts a call in a group;
      * if one is going there, answers or joins it. Returns the call's id.
      * It's the first half: the call shows as `calling` at once, and nobody
@@ -1469,6 +1480,18 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func trustedSites() throws  -> [String]
     
     /**
+     * Stops backing up, and deletes the backup on the server.
+     */
+    func turnOffBackup() throws 
+    
+    /**
+     * Backs the chats up from now on, once a day, and right away. Without
+     * `has_key` the recovery key has to be typed. Slow: run it in the
+     * background.
+     */
+    func turnOnBackup(recoveryKey: String?) throws 
+    
+    /**
      * Who is typing in a conversation right now.
      */
     func typingUsers(conversationId: String) throws  -> [String]
@@ -1714,6 +1737,30 @@ open func askAboutAllSites()throws   {try rustCallWithError(FfiConverterTypeMess
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Makes a backup now, or tries again to bring one back (`restoring`).
+     * Slow: run it in the background.
+     */
+open func backUpNow()throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_back_up_now(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The chat backup. Doesn't ask the server.
+     */
+open func backupStatus()throws  -> BackupStatus  {
+    return try  FfiConverterTypeBackupStatus_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_backup_status(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -3630,6 +3677,31 @@ open func trustedSites()throws  -> [String]  {
 }
     
     /**
+     * Stops backing up, and deletes the backup on the server.
+     */
+open func turnOffBackup()throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_turn_off_backup(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Backs the chats up from now on, once a day, and right away. Without
+     * `has_key` the recovery key has to be typed. Slow: run it in the
+     * background.
+     */
+open func turnOnBackup(recoveryKey: String?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_turn_on_backup(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(recoveryKey),uniffiCallStatus
+    )
+}
+}
+    
+    /**
      * Who is typing in a conversation right now.
      */
 open func typingUsers(conversationId: String)throws  -> [String]  {
@@ -4174,6 +4246,103 @@ public func FfiConverterTypeAttachmentView_lift(_ buf: RustBuffer) throws -> Att
 #endif
 public func FfiConverterTypeAttachmentView_lower(_ value: AttachmentView) -> RustBuffer {
     return FfiConverterTypeAttachmentView.lower(value)
+}
+
+
+/**
+ * The chat backup, as far as this device knows.
+ */
+public struct BackupStatus: Equatable, Hashable {
+    public var on: Bool
+    /**
+     * It can be turned on without typing the recovery key.
+     */
+    public var hasKey: Bool
+    /**
+     * When this device last made sure there's one of all that's here.
+     */
+    public var lastAtMs: Int64?
+    /**
+     * How big it is on the server, in bytes.
+     */
+    public var size: UInt64
+    /**
+     * The chats are still to come back from it.
+     */
+    public var restoring: Bool
+    public var trouble: BackupTrouble?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(on: Bool, 
+        /**
+         * It can be turned on without typing the recovery key.
+         */hasKey: Bool, 
+        /**
+         * When this device last made sure there's one of all that's here.
+         */lastAtMs: Int64?, 
+        /**
+         * How big it is on the server, in bytes.
+         */size: UInt64, 
+        /**
+         * The chats are still to come back from it.
+         */restoring: Bool, trouble: BackupTrouble?) {
+        self.on = on
+        self.hasKey = hasKey
+        self.lastAtMs = lastAtMs
+        self.size = size
+        self.restoring = restoring
+        self.trouble = trouble
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BackupStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBackupStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BackupStatus {
+        return
+            try BackupStatus(
+                on: FfiConverterBool.read(from: &buf), 
+                hasKey: FfiConverterBool.read(from: &buf), 
+                lastAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                size: FfiConverterUInt64.read(from: &buf), 
+                restoring: FfiConverterBool.read(from: &buf), 
+                trouble: FfiConverterOptionTypeBackupTrouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BackupStatus, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.on, into: &buf)
+        FfiConverterBool.write(value.hasKey, into: &buf)
+        FfiConverterOptionInt64.write(value.lastAtMs, into: &buf)
+        FfiConverterUInt64.write(value.size, into: &buf)
+        FfiConverterBool.write(value.restoring, into: &buf)
+        FfiConverterOptionTypeBackupTrouble.write(value.trouble, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBackupStatus_lift(_ buf: RustBuffer) throws -> BackupStatus {
+    return try FfiConverterTypeBackupStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBackupStatus_lower(_ value: BackupStatus) -> RustBuffer {
+    return FfiConverterTypeBackupStatus.lower(value)
 }
 
 
@@ -5068,6 +5237,12 @@ public struct ConversationSummary: Equatable, Hashable {
      * next time it's online.
      */
     public var comesBack: Bool
+    /**
+     * It came back from a chat backup, and this device isn't in it yet: a
+     * 1:1 chat can be started again (`start_over`); in a group, someone has
+     * to add us again.
+     */
+    public var restored: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -5157,7 +5332,12 @@ public struct ConversationSummary: Equatable, Hashable {
         /**
          * If it did: we have another device, which lets this one back in the
          * next time it's online.
-         */comesBack: Bool) {
+         */comesBack: Bool, 
+        /**
+         * It came back from a chat backup, and this device isn't in it yet: a
+         * 1:1 chat can be started again (`start_over`); in a group, someone has
+         * to add us again.
+         */restored: Bool) {
         self.id = id
         self.kind = kind
         self.title = title
@@ -5191,6 +5371,7 @@ public struct ConversationSummary: Equatable, Hashable {
         self.safetyChangedMs = safetyChangedMs
         self.fellBehind = fellBehind
         self.comesBack = comesBack
+        self.restored = restored
     }
 
     
@@ -5241,7 +5422,8 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
                 picture: FfiConverterOptionTypeGroupPicture.read(from: &buf), 
                 safetyChangedMs: FfiConverterOptionInt64.read(from: &buf), 
                 fellBehind: FfiConverterBool.read(from: &buf), 
-                comesBack: FfiConverterBool.read(from: &buf)
+                comesBack: FfiConverterBool.read(from: &buf), 
+                restored: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -5279,6 +5461,7 @@ public struct FfiConverterTypeConversationSummary: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.safetyChangedMs, into: &buf)
         FfiConverterBool.write(value.fellBehind, into: &buf)
         FfiConverterBool.write(value.comesBack, into: &buf)
+        FfiConverterBool.write(value.restored, into: &buf)
     }
 }
 
@@ -10062,6 +10245,10 @@ public struct ServerInfo: Equatable, Hashable {
      */
     public var calls: Bool
     /**
+     * It keeps chat backups: without it, don't offer them.
+     */
+    public var backups: Bool
+    /**
      * People accept the terms and the privacy policy by signing up: show
      * both, at the server's `/terms` and `/privacy`.
      */
@@ -10089,6 +10276,9 @@ public struct ServerInfo: Equatable, Hashable {
          * buttons.
          */calls: Bool, 
         /**
+         * It keeps chat backups: without it, don't offer them.
+         */backups: Bool, 
+        /**
          * People accept the terms and the privacy policy by signing up: show
          * both, at the server's `/terms` and `/privacy`.
          */terms: Bool, 
@@ -10101,6 +10291,7 @@ public struct ServerInfo: Equatable, Hashable {
          */android: AppVersions, iphone: AppVersions, mac: AppVersions) {
         self.inviteOnly = inviteOnly
         self.calls = calls
+        self.backups = backups
         self.terms = terms
         self.reportsTo = reportsTo
         self.android = android
@@ -10126,6 +10317,7 @@ public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
             try ServerInfo(
                 inviteOnly: FfiConverterBool.read(from: &buf), 
                 calls: FfiConverterBool.read(from: &buf), 
+                backups: FfiConverterBool.read(from: &buf), 
                 terms: FfiConverterBool.read(from: &buf), 
                 reportsTo: FfiConverterOptionString.read(from: &buf), 
                 android: FfiConverterTypeAppVersions.read(from: &buf), 
@@ -10137,6 +10329,7 @@ public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
     public static func write(_ value: ServerInfo, into buf: inout [UInt8]) {
         FfiConverterBool.write(value.inviteOnly, into: &buf)
         FfiConverterBool.write(value.calls, into: &buf)
+        FfiConverterBool.write(value.backups, into: &buf)
         FfiConverterBool.write(value.terms, into: &buf)
         FfiConverterOptionString.write(value.reportsTo, into: &buf)
         FfiConverterTypeAppVersions.write(value.android, into: &buf)
@@ -10345,6 +10538,11 @@ public struct SyncReport: Equatable, Hashable {
      */
     public var unsentMedia: UInt32
     /**
+     * It's time for a chat backup, or to bring one back: call
+     * `send_pending`.
+     */
+    public var backupDue: Bool
+    /**
      * Calls that changed: read each with `call`.
      */
     public var callsChanged: [String]
@@ -10365,6 +10563,10 @@ public struct SyncReport: Equatable, Hashable {
          * Our messages whose files haven't gone up yet: call `send_pending`.
          */unsentMedia: UInt32, 
         /**
+         * It's time for a chat backup, or to bring one back: call
+         * `send_pending`.
+         */backupDue: Bool, 
+        /**
          * Calls that changed: read each with `call`.
          */callsChanged: [String]) {
         self.newMessages = newMessages
@@ -10375,6 +10577,7 @@ public struct SyncReport: Equatable, Hashable {
         self.locationsChanged = locationsChanged
         self.profilesChanged = profilesChanged
         self.unsentMedia = unsentMedia
+        self.backupDue = backupDue
         self.callsChanged = callsChanged
     }
 
@@ -10402,6 +10605,7 @@ public struct FfiConverterTypeSyncReport: FfiConverterRustBuffer {
                 locationsChanged: FfiConverterSequenceString.read(from: &buf), 
                 profilesChanged: FfiConverterBool.read(from: &buf), 
                 unsentMedia: FfiConverterUInt32.read(from: &buf), 
+                backupDue: FfiConverterBool.read(from: &buf), 
                 callsChanged: FfiConverterSequenceString.read(from: &buf)
         )
     }
@@ -10415,6 +10619,7 @@ public struct FfiConverterTypeSyncReport: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.locationsChanged, into: &buf)
         FfiConverterBool.write(value.profilesChanged, into: &buf)
         FfiConverterUInt32.write(value.unsentMedia, into: &buf)
+        FfiConverterBool.write(value.backupDue, into: &buf)
         FfiConverterSequenceString.write(value.callsChanged, into: &buf)
     }
 }
@@ -11232,6 +11437,102 @@ public func FfiConverterTypeAttachmentState_lift(_ buf: RustBuffer) throws -> At
 #endif
 public func FfiConverterTypeAttachmentState_lower(_ value: AttachmentState) -> RustBuffer {
     return FfiConverterTypeAttachmentState.lower(value)
+}
+
+
+
+/**
+ * Why there's no chat backup, although it's on or was.
+ */
+
+public enum BackupTrouble: Equatable, Hashable {
+    
+    /**
+     * The recovery key was replaced on another device: this one needs the
+     * new one.
+     */
+    case needsKey
+    /**
+     * Another device of ours makes the backups now.
+     */
+    case elsewhere
+    /**
+     * The chats are more than the server takes.
+     */
+    case tooBig
+    /**
+     * There was one, but it couldn't be opened.
+     */
+    case notOpened
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension BackupTrouble: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBackupTrouble: FfiConverterRustBuffer {
+    typealias SwiftType = BackupTrouble
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BackupTrouble {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .needsKey
+        
+        case 2: return .elsewhere
+        
+        case 3: return .tooBig
+        
+        case 4: return .notOpened
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: BackupTrouble, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .needsKey:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .elsewhere:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .tooBig:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .notOpened:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBackupTrouble_lift(_ buf: RustBuffer) throws -> BackupTrouble {
+    return try FfiConverterTypeBackupTrouble.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBackupTrouble_lower(_ value: BackupTrouble) -> RustBuffer {
+    return FfiConverterTypeBackupTrouble.lower(value)
 }
 
 
@@ -14040,6 +14341,30 @@ fileprivate struct FfiConverterOptionTypeThreadSummary: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeBackupTrouble: FfiConverterRustBuffer {
+    typealias SwiftType = BackupTrouble?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeBackupTrouble.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeBackupTrouble.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeCallEndReason: FfiConverterRustBuffer {
     typealias SwiftType = CallEndReason?
 
@@ -15505,6 +15830,12 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites() != 24370) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_back_up_now() != 5968) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_backup_status() != 23693) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_begin_call() != 61712) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15932,6 +16263,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites() != 61951) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_turn_off_backup() != 14131) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_turn_on_backup() != 13579) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() != 37456) {

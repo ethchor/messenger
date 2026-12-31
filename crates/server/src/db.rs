@@ -161,6 +161,17 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE push_targets_by_purpose RENAME TO push_targets;
     CREATE INDEX IF NOT EXISTS push_targets_by_account ON push_targets(account_id);
     "#,
+    // 4: chat backups (see backups.rs), one per account. The file is one of
+    // `blobs`, which stays for as long as it's named here.
+    r#"
+    CREATE TABLE IF NOT EXISTS backups (
+        account_id BLOB PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,
+        device_id  BLOB NOT NULL,
+        blob_id    BLOB NOT NULL,
+        sealed     BLOB NOT NULL,
+        created_at INTEGER NOT NULL
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// How long a link bundle waits for the new device.
@@ -395,6 +406,7 @@ pub fn delete_account(conn: &mut Connection, account: &Account) -> rusqlite::Res
     tx.execute("DELETE FROM push_targets WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM wake_tokens WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM invites WHERE created_by = ?1", params![account.account_id])?;
+    tx.execute("DELETE FROM backups WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM accounts WHERE account_id = ?1", params![account.account_id])?;
     tx.execute("DELETE FROM messages WHERE mailbox = ?1", params![account.intro_inbox])?;
     tx.execute("DELETE FROM mailboxes WHERE mailbox = ?1", params![account.intro_inbox])?;
@@ -407,9 +419,107 @@ pub fn delete_key_packages(conn: &Connection, account_id: &[u8]) -> rusqlite::Re
     conn.execute("DELETE FROM key_packages WHERE account_id = ?1", params![account_id])
 }
 
-pub fn set_recovery_key(conn: &Connection, account_id: &[u8], recovery_key: &[u8]) -> rusqlite::Result<()> {
-    conn.execute("UPDATE accounts SET recovery_key = ?2 WHERE account_id = ?1", params![account_id, recovery_key])?;
-    Ok(())
+/// The old key may be in someone's hands, so the backup it opens goes with
+/// it. Returns the files to delete.
+pub fn set_recovery_key(
+    conn: &mut Connection,
+    account_id: &[u8],
+    recovery_key: &[u8],
+) -> rusqlite::Result<Vec<Vec<u8>>> {
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE accounts SET recovery_key = ?2 WHERE account_id = ?1", params![account_id, recovery_key])?;
+    let gone = drop_backup(&tx, account_id)?;
+    tx.commit()?;
+    Ok(gone)
+}
+
+/// An account's chat backup.
+pub struct Backup {
+    pub device_id: Vec<u8>,
+    pub blob_id: Vec<u8>,
+    pub sealed: Vec<u8>,
+    pub size: u64,
+    pub created_at: i64,
+}
+
+pub fn backup(conn: &Connection, account_id: &[u8]) -> rusqlite::Result<Option<Backup>> {
+    conn.query_row(
+        "SELECT k.device_id, k.blob_id, k.sealed, b.size, k.created_at FROM backups k JOIN blobs b ON b.id = k.blob_id \
+         WHERE k.account_id = ?1",
+        params![account_id],
+        |r| {
+            Ok(Backup {
+                device_id: r.get(0)?,
+                blob_id: r.get(1)?,
+                sealed: r.get(2)?,
+                size: r.get::<_, i64>(3)?.max(0) as u64,
+                created_at: r.get(4)?,
+            })
+        },
+    )
+    .optional()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PutBackup {
+    /// In place; these files, of the one before, are to be deleted.
+    Done(Vec<Vec<u8>>),
+    /// No such finished upload of this account.
+    NoFile,
+    /// Another device of the account makes the backups.
+    Elsewhere,
+}
+
+/// Makes an uploaded file the account's backup. Another device's is only
+/// replaced if that device is gone, or with `take_over`.
+pub fn put_backup(
+    conn: &mut Connection,
+    account: &Account,
+    blob_id: &[u8],
+    sealed: &[u8],
+    take_over: bool,
+) -> rusqlite::Result<PutBackup> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let uploaded: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM blobs WHERE id = ?1 AND account_id = ?2 AND completed_at IS NOT NULL)",
+        params![blob_id, account.account_id],
+        |r| r.get(0),
+    )?;
+    if !uploaded {
+        return Ok(PutBackup::NoFile);
+    }
+    let elsewhere: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM backups k JOIN devices d ON d.device_id = k.device_id \
+         WHERE k.account_id = ?1 AND k.device_id != ?2)",
+        params![account.account_id, account.device_id],
+        |r| r.get(0),
+    )?;
+    if elsewhere && !take_over {
+        return Ok(PutBackup::Elsewhere);
+    }
+    let before: Option<Vec<u8>> = tx
+        .query_row("SELECT blob_id FROM backups WHERE account_id = ?1", params![account.account_id], |r| r.get(0))
+        .optional()?;
+    // Asked for twice, it's the same file.
+    let gone = if before.as_deref() == Some(blob_id) { Vec::new() } else { drop_backup(&tx, &account.account_id)? };
+    tx.execute(
+        "INSERT OR REPLACE INTO backups (account_id, device_id, blob_id, sealed, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![account.account_id, account.device_id, blob_id, sealed, now_ms()],
+    )?;
+    tx.commit()?;
+    Ok(PutBackup::Done(gone))
+}
+
+/// Forgets an account's backup and its file. Returns the files to delete.
+pub fn drop_backup(conn: &Connection, account_id: &[u8]) -> rusqlite::Result<Vec<Vec<u8>>> {
+    let file: Option<Vec<u8>> = conn
+        .query_row("SELECT blob_id FROM backups WHERE account_id = ?1", params![account_id], |r| r.get(0))
+        .optional()?;
+    conn.execute("DELETE FROM backups WHERE account_id = ?1", params![account_id])?;
+    if let Some(file) = &file {
+        conn.execute("DELETE FROM blobs WHERE id = ?1", params![file])?;
+    }
+    Ok(file.into_iter().collect())
 }
 
 pub fn store_key_packages(
@@ -933,8 +1043,11 @@ pub fn complete_blob(conn: &Connection, id: &[u8]) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Forgets files older than `cutoff_ms`, and uploads never finished since
-/// `pending_cutoff_ms`. Returns their ids, for deleting the files.
+const OLD_BLOBS: &str = "(created_at < ?1 OR (completed_at IS NULL AND created_at < ?2)) \
+                         AND id NOT IN (SELECT blob_id FROM backups)";
+
+/// Forgets files older than `cutoff_ms`, but for chat backups, and uploads
+/// never finished since `pending_cutoff_ms`. Returns their ids, for deleting the files.
 pub fn delete_blobs_before(
     conn: &mut Connection,
     cutoff_ms: i64,
@@ -942,15 +1055,11 @@ pub fn delete_blobs_before(
 ) -> rusqlite::Result<Vec<Vec<u8>>> {
     let tx = conn.transaction()?;
     let ids = {
-        let mut stmt =
-            tx.prepare("SELECT id FROM blobs WHERE created_at < ?1 OR (completed_at IS NULL AND created_at < ?2)")?;
+        let mut stmt = tx.prepare(&format!("SELECT id FROM blobs WHERE {OLD_BLOBS}"))?;
         let rows = stmt.query_map(params![cutoff_ms, pending_cutoff_ms], |r| r.get(0))?;
         rows.collect::<rusqlite::Result<Vec<Vec<u8>>>>()?
     };
-    tx.execute(
-        "DELETE FROM blobs WHERE created_at < ?1 OR (completed_at IS NULL AND created_at < ?2)",
-        params![cutoff_ms, pending_cutoff_ms],
-    )?;
+    tx.execute(&format!("DELETE FROM blobs WHERE {OLD_BLOBS}"), params![cutoff_ms, pending_cutoff_ms])?;
     tx.commit()?;
     Ok(ids)
 }
@@ -984,6 +1093,31 @@ mod tests {
         conn.execute_batch(SCHEMA).unwrap();
         migrate(&conn).unwrap();
         conn
+    }
+
+    #[test]
+    fn a_backup_outlives_other_files() {
+        let mut conn = memory();
+        let account = Account {
+            account_id: vec![1; 16],
+            username: "alice".into(),
+            identity_key: vec![2; 32],
+            recovery_key: vec![3; 32],
+            intro_inbox: vec![4; 32],
+            device_id: vec![5; 16],
+        };
+        sign_up(&mut conn, &account, None).unwrap();
+        for id in [[1u8; 16], [2; 16]] {
+            assert!(reserve_blob(&mut conn, &id, &account.account_id, 10, &[0; 32], 0, 1000).unwrap());
+            complete_blob(&conn, &id).unwrap();
+        }
+        assert_eq!(put_backup(&mut conn, &account, &[1; 16], b"x", false).unwrap(), PutBackup::Done(Vec::new()));
+        let later = now_ms() + 1000;
+        assert_eq!(delete_blobs_before(&mut conn, later, later).unwrap(), [vec![2; 16]]);
+        assert_eq!(backup(&conn, &account.account_id).unwrap().unwrap().blob_id, [1; 16]);
+        // Not once it isn't the backup any more.
+        assert_eq!(drop_backup(&conn, &account.account_id).unwrap(), [vec![1; 16]]);
+        assert!(blob(&conn, &[1; 16]).unwrap().is_none());
     }
 
     #[test]

@@ -735,6 +735,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_back_up_now(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_backup_status(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_begin_call(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_begin_link(
@@ -1021,6 +1025,10 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_turn_off_backup(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_turn_on_backup(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_typing_users(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_unpin_message(
@@ -1101,6 +1109,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_ask_about_all_sites(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_back_up_now(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_backup_status(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_call(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`video`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_begin_link(`ptr`: Long,`deviceName`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1387,6 +1399,10 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_trusted_sites(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_turn_off_backup(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_turn_on_backup(`ptr`: Long,`recoveryKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_typing_users(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_unpin_message(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1678,6 +1694,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_ask_about_all_sites() and 0xFFFF) != 24370) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_back_up_now() and 0xFFFF) != 5968) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_backup_status() and 0xFFFF) != 23693) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_begin_call() and 0xFFFF) != 61712) {
@@ -2107,6 +2129,12 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_trusted_sites() and 0xFFFF) != 61951) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_turn_off_backup() and 0xFFFF) != 14131) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_turn_on_backup() and 0xFFFF) != 13579) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_typing_users() and 0xFFFF) != 37456) {
@@ -2700,6 +2728,17 @@ public interface MessengerClientInterface {
      * Asks about every site again.
      */
     fun `askAboutAllSites`()
+    
+    /**
+     * Makes a backup now, or tries again to bring one back (`restoring`).
+     * Slow: run it in the background.
+     */
+    fun `backUpNow`()
+    
+    /**
+     * The chat backup. Doesn't ask the server.
+     */
+    fun `backupStatus`(): BackupStatus
     
     /**
      * Calls the other person in a 1:1 chat, or starts a call in a group;
@@ -3483,6 +3522,18 @@ public interface MessengerClientInterface {
     fun `trustedSites`(): List<kotlin.String>
     
     /**
+     * Stops backing up, and deletes the backup on the server.
+     */
+    fun `turnOffBackup`()
+    
+    /**
+     * Backs the chats up from now on, once a day, and right away. Without
+     * `has_key` the recovery key has to be typed. Slow: run it in the
+     * background.
+     */
+    fun `turnOnBackup`(`recoveryKey`: kotlin.String?)
+    
+    /**
      * Who is typing in a conversation right now.
      */
     fun `typingUsers`(`conversationId`: kotlin.String): List<kotlin.String>
@@ -3813,6 +3864,40 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 }
     }
     
+    
+
+    
+    /**
+     * Makes a backup now, or tries again to bring one back (`restoring`).
+     * Slow: run it in the background.
+     */
+    @Throws(MessengerException::class)override fun `backUpNow`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_back_up_now(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The chat backup. Doesn't ask the server.
+     */
+    @Throws(MessengerException::class)override fun `backupStatus`(): BackupStatus {
+            return FfiConverterTypeBackupStatus.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_backup_status(
+        it,
+        _status)
+}
+    }
+    )
+    }
     
 
     
@@ -6442,6 +6527,41 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * Stops backing up, and deletes the backup on the server.
+     */
+    @Throws(MessengerException::class)override fun `turnOffBackup`()
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_turn_off_backup(
+        it,
+        _status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Backs the chats up from now on, once a day, and right away. Without
+     * `has_key` the recovery key has to be typed. Slow: run it in the
+     * background.
+     */
+    @Throws(MessengerException::class)override fun `turnOnBackup`(`recoveryKey`: kotlin.String?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_turn_on_backup(
+        it,
+        
+        FfiConverterOptionalString.lower(`recoveryKey`),_status)
+}
+    }
+    
+    
+
+    
+    /**
      * Who is typing in a conversation right now.
      */
     @Throws(MessengerException::class)override fun `typingUsers`(`conversationId`: kotlin.String): List<kotlin.String> {
@@ -7013,6 +7133,79 @@ public object FfiConverterTypeAttachmentView: FfiConverterRustBuffer<AttachmentV
             FfiConverterTypeAttachmentState.write(value.`state`, buf)
             FfiConverterOptionalString.write(value.`path`, buf)
             FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
+
+/**
+ * The chat backup, as far as this device knows.
+ */
+data class BackupStatus (
+    var `on`: kotlin.Boolean
+    , 
+    /**
+     * It can be turned on without typing the recovery key.
+     */
+    var `hasKey`: kotlin.Boolean
+    , 
+    /**
+     * When this device last made sure there's one of all that's here.
+     */
+    var `lastAtMs`: kotlin.Long?
+    , 
+    /**
+     * How big it is on the server, in bytes.
+     */
+    var `size`: kotlin.ULong
+    , 
+    /**
+     * The chats are still to come back from it.
+     */
+    var `restoring`: kotlin.Boolean
+    , 
+    var `trouble`: BackupTrouble?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBackupStatus: FfiConverterRustBuffer<BackupStatus> {
+    override fun read(buf: ByteBuffer): BackupStatus {
+        return BackupStatus(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeBackupTrouble.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BackupStatus) = (
+            FfiConverterBoolean.allocationSize(value.`on`) +
+            FfiConverterBoolean.allocationSize(value.`hasKey`) +
+            FfiConverterOptionalLong.allocationSize(value.`lastAtMs`) +
+            FfiConverterULong.allocationSize(value.`size`) +
+            FfiConverterBoolean.allocationSize(value.`restoring`) +
+            FfiConverterOptionalTypeBackupTrouble.allocationSize(value.`trouble`)
+    )
+
+    override fun write(value: BackupStatus, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`on`, buf)
+            FfiConverterBoolean.write(value.`hasKey`, buf)
+            FfiConverterOptionalLong.write(value.`lastAtMs`, buf)
+            FfiConverterULong.write(value.`size`, buf)
+            FfiConverterBoolean.write(value.`restoring`, buf)
+            FfiConverterOptionalTypeBackupTrouble.write(value.`trouble`, buf)
     }
 }
 
@@ -7762,6 +7955,13 @@ data class ConversationSummary (
      * next time it's online.
      */
     var `comesBack`: kotlin.Boolean
+    , 
+    /**
+     * It came back from a chat backup, and this device isn't in it yet: a
+     * 1:1 chat can be started again (`start_over`); in a group, someone has
+     * to add us again.
+     */
+    var `restored`: kotlin.Boolean
     
 ){
     
@@ -7811,6 +8011,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalLong.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
         )
     }
 
@@ -7847,7 +8048,8 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalTypeGroupPicture.allocationSize(value.`picture`) +
             FfiConverterOptionalLong.allocationSize(value.`safetyChangedMs`) +
             FfiConverterBoolean.allocationSize(value.`fellBehind`) +
-            FfiConverterBoolean.allocationSize(value.`comesBack`)
+            FfiConverterBoolean.allocationSize(value.`comesBack`) +
+            FfiConverterBoolean.allocationSize(value.`restored`)
     )
 
     override fun write(value: ConversationSummary, buf: ByteBuffer) {
@@ -7884,6 +8086,7 @@ public object FfiConverterTypeConversationSummary: FfiConverterRustBuffer<Conver
             FfiConverterOptionalLong.write(value.`safetyChangedMs`, buf)
             FfiConverterBoolean.write(value.`fellBehind`, buf)
             FfiConverterBoolean.write(value.`comesBack`, buf)
+            FfiConverterBoolean.write(value.`restored`, buf)
     }
 }
 
@@ -11568,6 +11771,11 @@ data class ServerInfo (
     var `calls`: kotlin.Boolean
     , 
     /**
+     * It keeps chat backups: without it, don't offer them.
+     */
+    var `backups`: kotlin.Boolean
+    , 
+    /**
      * People accept the terms and the privacy policy by signing up: show
      * both, at the server's `/terms` and `/privacy`.
      */
@@ -11606,6 +11814,7 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterTypeAppVersions.read(buf),
             FfiConverterTypeAppVersions.read(buf),
@@ -11616,6 +11825,7 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
     override fun allocationSize(value: ServerInfo) = (
             FfiConverterBoolean.allocationSize(value.`inviteOnly`) +
             FfiConverterBoolean.allocationSize(value.`calls`) +
+            FfiConverterBoolean.allocationSize(value.`backups`) +
             FfiConverterBoolean.allocationSize(value.`terms`) +
             FfiConverterOptionalString.allocationSize(value.`reportsTo`) +
             FfiConverterTypeAppVersions.allocationSize(value.`android`) +
@@ -11626,6 +11836,7 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
     override fun write(value: ServerInfo, buf: ByteBuffer) {
             FfiConverterBoolean.write(value.`inviteOnly`, buf)
             FfiConverterBoolean.write(value.`calls`, buf)
+            FfiConverterBoolean.write(value.`backups`, buf)
             FfiConverterBoolean.write(value.`terms`, buf)
             FfiConverterOptionalString.write(value.`reportsTo`, buf)
             FfiConverterTypeAppVersions.write(value.`android`, buf)
@@ -11799,6 +12010,12 @@ data class SyncReport (
     var `unsentMedia`: kotlin.UInt
     , 
     /**
+     * It's time for a chat backup, or to bring one back: call
+     * `send_pending`.
+     */
+    var `backupDue`: kotlin.Boolean
+    , 
+    /**
      * Calls that changed: read each with `call`.
      */
     var `callsChanged`: List<kotlin.String>
@@ -11826,6 +12043,7 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
             FfiConverterSequenceString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterUInt.read(buf),
+            FfiConverterBoolean.read(buf),
             FfiConverterSequenceString.read(buf),
         )
     }
@@ -11839,6 +12057,7 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
             FfiConverterSequenceString.allocationSize(value.`locationsChanged`) +
             FfiConverterBoolean.allocationSize(value.`profilesChanged`) +
             FfiConverterUInt.allocationSize(value.`unsentMedia`) +
+            FfiConverterBoolean.allocationSize(value.`backupDue`) +
             FfiConverterSequenceString.allocationSize(value.`callsChanged`)
     )
 
@@ -11851,6 +12070,7 @@ public object FfiConverterTypeSyncReport: FfiConverterRustBuffer<SyncReport> {
             FfiConverterSequenceString.write(value.`locationsChanged`, buf)
             FfiConverterBoolean.write(value.`profilesChanged`, buf)
             FfiConverterUInt.write(value.`unsentMedia`, buf)
+            FfiConverterBoolean.write(value.`backupDue`, buf)
             FfiConverterSequenceString.write(value.`callsChanged`, buf)
     }
 }
@@ -12399,6 +12619,58 @@ public object FfiConverterTypeAttachmentState: FfiConverterRustBuffer<Attachment
     override fun allocationSize(value: AttachmentState) = 4UL
 
     override fun write(value: AttachmentState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
+ * Why there's no chat backup, although it's on or was.
+ */
+
+enum class BackupTrouble {
+    
+    /**
+     * The recovery key was replaced on another device: this one needs the
+     * new one.
+     */
+    NEEDS_KEY,
+    /**
+     * Another device of ours makes the backups now.
+     */
+    ELSEWHERE,
+    /**
+     * The chats are more than the server takes.
+     */
+    TOO_BIG,
+    /**
+     * There was one, but it couldn't be opened.
+     */
+    NOT_OPENED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBackupTrouble: FfiConverterRustBuffer<BackupTrouble> {
+    override fun read(buf: ByteBuffer) = try {
+        BackupTrouble.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: BackupTrouble) = 4UL
+
+    override fun write(value: BackupTrouble, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -14464,6 +14736,38 @@ public object FfiConverterOptionalTypeThreadSummary: FfiConverterRustBuffer<Thre
         } else {
             buf.put(1)
             FfiConverterTypeThreadSummary.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeBackupTrouble: FfiConverterRustBuffer<BackupTrouble?> {
+    override fun read(buf: ByteBuffer): BackupTrouble? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeBackupTrouble.read(buf)
+    }
+
+    override fun allocationSize(value: BackupTrouble?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeBackupTrouble.allocationSize(value)
+        }
+    }
+
+    override fun write(value: BackupTrouble?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeBackupTrouble.write(value, buf)
         }
     }
 }

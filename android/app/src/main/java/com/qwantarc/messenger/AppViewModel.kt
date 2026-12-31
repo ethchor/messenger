@@ -1,5 +1,6 @@
 package com.qwantarc.messenger
 
+import com.qwantarc.messenger.core.BackupStatus
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -217,6 +218,10 @@ data class UiState(
     val toast: String? = null,
     /** The server has what calls need: without it, there are no call buttons. */
     val callsOffered: Boolean = false,
+    /** It keeps chat backups. */
+    val backupsOffered: Boolean = false,
+    /** The chat backup, as this device last knew. */
+    val backup: BackupStatus? = null,
     /** It has terms and a privacy policy, as pages of its own. */
     val terms: Boolean = false,
     /** The account that takes reports about people, if there is one. */
@@ -466,7 +471,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().putInt(KEY_OLDEST, info.android.oldest?.toInt() ?: 0).apply()
             _state.update { it.copy(update = updateFor(info.android, version), latestVersion = info.android.latest?.toInt() ?: 0) }
             prefs.edit().putBoolean(KEY_CALLS, info.calls).apply()
-            _state.update { it.copy(callsOffered = info.calls, terms = info.terms, reportsTo = info.reportsTo) }
+            _state.update { it.copy(callsOffered = info.calls, backupsOffered = info.backups, terms = info.terms, reportsTo = info.reportsTo) }
         }
     }
 
@@ -599,6 +604,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val key = core { it.newRecoveryKey() }
         _state.update { it.copy(unconfirmedRecoveryKey = key) }
         key
+    }
+
+    // ---- the chat backup ----
+
+    /** What there is to say about the backup, for the settings. */
+    suspend fun refreshBackup() {
+        val status = runCatching { core { it.backupStatus() } }.getOrNull() ?: return
+        _state.update { it.copy(backup = status) }
+    }
+
+    /** Whether the server keeps backups, before the first sync says so. */
+    fun askAboutBackups() {
+        viewModelScope.launch { askServer() }
+    }
+
+    /** At sign-up, when nothing has to be typed. It's in Settings if this doesn't work. */
+    fun startBackups() {
+        viewModelScope.launch { runCatching { turnOnBackup(null) } }
+    }
+
+    /** Needs the recovery key if this phone doesn't have what comes from it. */
+    suspend fun turnOnBackup(recoveryKey: String?) = changeBackup { it.turnOnBackup(recoveryKey) }
+
+    /** Also deletes the backup on the server. */
+    suspend fun turnOffBackup() = changeBackup { it.turnOffBackup() }
+
+    /** Makes one now, or tries again to bring the chats back. */
+    suspend fun backUpNow() = changeBackup { it.backUpNow() }
+
+    private suspend fun changeBackup(change: (MessengerClient) -> Unit) = detached {
+        try {
+            core(change)
+        } finally {
+            refreshBackup()
+        }
+        // Chats may have come from the backup.
+        refreshConversations()
     }
 
     /** Leaves every chat, deletes the account on the server and erases this device. */
@@ -895,7 +937,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         clearReadNotifications()
         refreshReminders()
         unsentMedia = report.unsentMedia
-        if (report.unsentMedia > 0u) sendPendingMedia()
+        if (report.unsentMedia > 0u || report.backupDue) sendPendingMedia()
         if (report.newMessages > 0u) fetchNewMedia(report.updatedConversations.filter { it != _state.value.openConversationId })
     }
 
@@ -1727,6 +1769,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _state.value.openConversationId?.let { loadMessages(it) }
                 if (_state.value.openThread != null) loadThread()
                 refreshConversations()
+                refreshBackup()
             } while (uploadAgain)
             uploading = false
         }

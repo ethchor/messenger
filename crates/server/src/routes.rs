@@ -77,6 +77,10 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/v1/directory/{username}/devices/{device_id}/key-package",
             post(crate::devices::claim_device_key_package).route_layer(limited(Kind::Claim)),
         )
+        .route(
+            "/v1/backup",
+            get(crate::backups::get_backup).put(crate::backups::put_backup).delete(crate::backups::delete_backup),
+        )
         .route("/v1/devices", get(crate::devices::list_devices).post(crate::devices::register_device))
         .route("/v1/devices/{device_id}", delete(crate::devices::remove_device))
         .route(
@@ -227,7 +231,7 @@ async fn new_recovery_key(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Empty>, ApiError> {
-    state
+    let gone = state
         .with_db(move |conn, state| {
             let account = auth::authenticate(conn, &state.replay, &method, &uri, &headers, &body)?;
             let req: NewRecoveryKeyRequest =
@@ -238,11 +242,12 @@ async fn new_recovery_key(
             if !auth::verify(&req.recovery_key, &payload, &req.recovery_signature) {
                 return Err(ApiError::unauthorized("recovery signature does not verify"));
             }
-            db::set_recovery_key(conn, &account.account_id, &req.recovery_key)?;
-            tracing::info!("recovery key replaced");
-            Ok(Json(Empty {}))
+            Ok(db::set_recovery_key(conn, &account.account_id, &req.recovery_key)?)
         })
-        .await
+        .await?;
+    state.blobs.remove(&gone).await;
+    tracing::info!("recovery key replaced");
+    Ok(Json(Empty {}))
 }
 
 async fn delete_key_packages(

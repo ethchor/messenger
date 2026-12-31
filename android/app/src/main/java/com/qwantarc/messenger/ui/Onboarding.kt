@@ -659,7 +659,7 @@ private fun RecoverStep(t: OnboardTones, state: UiState, model: AppViewModel) {
             AccentHeadline("Welcome back.", "back.", 36.sp, t.text)
         }
         Text(
-            "Enter your username and the recovery key you wrote down. Old messages can't come back, and your contacts will see a new safety number for you.",
+            "Enter your username and the recovery key you wrote down. If you had chat backup on, your chats come back too. Your contacts will see a new safety number for you.",
             fontSize = 15.5.sp, lineHeight = 22.sp, color = t.sub,
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -828,7 +828,10 @@ internal fun RecoveryKeyScreen(
     var copied by remember { mutableStateOf(false) }
     var done by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
+    var backUp by rememberSaveable { mutableStateOf(true) }
+    val offersBackup = !isReplacement && state?.backupsOffered == true
     val groups = recoveryKey.split(" ").filter { it.isNotEmpty() }
+    LaunchedEffect(Unit) { if (!isReplacement) model?.askAboutBackups() }
     onBack?.let { BackHandler(onBack = it) }
     // The face picked at sign-up goes out as the profile, once.
     LaunchedEffect(Unit) {
@@ -909,12 +912,24 @@ internal fun RecoveryKeyScreen(
                         Text("I've written it down", fontSize = 16.sp, color = t.text, modifier = Modifier.weight(1f))
                         GreenSwitch(t, "I've written my recovery key down", wroteItDown) { wroteItDown = it }
                     }
+                    if (offersBackup) Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(t.field).border(1.5.dp, t.text, RoundedCornerShape(22.dp))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Back up my chats", fontSize = 16.sp, color = t.text)
+                            Text("Encrypted, once a day. Only this key opens it.", fontSize = 13.5.sp, lineHeight = 18.sp, color = t.sub)
+                        }
+                        GreenSwitch(t, "Back up my chats", backUp) { backUp = it }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "Lose it later? Make a new one in Settings and the old one stops working at once.",
                         fontSize = 13.sp, color = t.sub, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
                     )
                     BigButton(t, "Continue", enabled = wroteItDown, busy = busy) {
+                        if (offersBackup && backUp) model?.startBackups()
                         if (isReplacement) onConfirm() else done = true
                     }
                 }

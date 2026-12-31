@@ -11,6 +11,7 @@
 //! can replace it without touching the handlers.
 
 mod auth;
+mod backups;
 pub mod blobs;
 pub mod calls;
 mod db;

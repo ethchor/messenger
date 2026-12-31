@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha512};
 
 use crate::{
-    chats,
+    backup, chats,
     client::{leaving, parse_id, Client},
     disappearing, drafts,
     expenses::{Ledger, MoneyView},
@@ -96,6 +96,9 @@ pub struct SyncReport {
     pub profiles_changed: bool,
     /// Our messages whose files haven't gone up yet: call `send_pending`.
     pub unsent_media: u32,
+    /// It's time for a chat backup, or to bring one back: call
+    /// `send_pending`.
+    pub backup_due: bool,
     /// Calls that changed (hex ids): read each with `Client::call`.
     pub calls_changed: Vec<String>,
 }
@@ -179,6 +182,10 @@ pub struct ConversationSummary {
     /// If it did: we have another device, which lets this one back in the
     /// next time it's online.
     pub comes_back: bool,
+    /// It came back from a chat backup, and this device isn't in it yet: a
+    /// 1:1 chat can be started again (`start_over`); in a group, someone has
+    /// to add us again.
+    pub restored: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -415,6 +422,7 @@ impl Client {
         let merged = store::merged_ids(conn)?;
         let behind = store::fell_behind_ids(conn)?;
         let comes_back = !behind.is_empty() && sync::has_other_devices(conn, &Provider::new(&self.crypto, conn))?;
+        let restored = backup::restored(conn)?;
         let names = Names::of(conn)?;
         let me = state.account.as_ref().map(|a| a.account_id.as_slice()).unwrap_or_default();
         let waiting = later::by_chat(conn, me, self.caught_up_at())?;
@@ -511,6 +519,7 @@ impl Client {
                 safety_changed_ms: if direct { safety_changed_ms } else { None },
                 fell_behind: behind.contains(&c.id),
                 comes_back: comes_back && behind.contains(&c.id),
+                restored: c.not_joined_yet() && restored.contains(&hex::encode(&c.id)),
             });
             if let Some(at) = prefs.pinned_at {
                 pinned_at.insert(hex::encode(&c.id), at);

@@ -330,7 +330,11 @@ pub(crate) async fn download_blob(
     };
     let file = tokio::fs::File::open(BlobStore::path(dir, &id))
         .await
-        .map_err(|_| ApiError::not_found("no such file; it may have expired"))?;
+        // Only what's really gone is said to be: apps give up on those.
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => ApiError::not_found("no such file; it may have expired"),
+            _ => ApiError::from(e),
+        })?;
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/octet-stream")

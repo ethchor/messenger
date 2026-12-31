@@ -16,6 +16,7 @@
 
 mod api;
 mod back;
+mod backup;
 mod calls;
 mod chats;
 mod client;
@@ -61,6 +62,7 @@ mod sync;
 mod vanish;
 mod views;
 
+pub use backup::{BackupStatus, BackupTrouble};
 pub use calls::{CallMedia, CallPerson, CallState, CallView, EndReason};
 pub use chats::{MAX_PINNED, MUTED_FOREVER};
 pub use client::{Client, SendOptions};

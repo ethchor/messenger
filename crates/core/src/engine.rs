@@ -246,6 +246,7 @@ impl Client {
         }
         report.pending_outbox = store::outbox_len(&self.lock()?.conn)?;
         report.unsent_media = store::unsent_media(&self.lock()?.conn)?.len() as u32;
+        report.backup_due = self.backup_is_due()?;
         for list in [&mut report.updated_conversations, &mut report.typing_changed, &mut report.locations_changed] {
             list.sort();
             list.dedup();

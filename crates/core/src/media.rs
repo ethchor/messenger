@@ -659,7 +659,8 @@ impl Client {
         Ok(hex::encode(content_id))
     }
 
-    /// Uploads the files of messages waiting to go, then sends them. Network
+    /// Uploads the files of messages waiting to go, then sends them, and makes
+    /// or brings back the chat backup if it's time (backup.rs). Network
     /// errors leave the rest for the next call; a file the server refuses
     /// (too big, too much today) fails its message. Safe to call from several
     /// threads: each message is uploaded once.
@@ -687,6 +688,8 @@ impl Client {
         if queued {
             self.flush()?;
         }
+        // After the files: people wait for those.
+        self.see_to_backup();
         Ok(())
     }
 
