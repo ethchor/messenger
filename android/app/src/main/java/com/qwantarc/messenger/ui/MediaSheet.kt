@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -110,7 +112,7 @@ import kotlin.math.roundToInt
 
 /** The card for a chat's or a thread's composer, which sits right above it. */
 @Composable
-internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -> Unit)? = null, onPoll: ((NewPoll) -> Unit)? = null) {
+internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -> Unit)? = null, onPoll: ((NewPoll) -> Unit)? = null, onExpense: (() -> Unit)? = null) {
     val pickers = LocalPickers.current
     var makingPoll by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(tray) { onDispose { tray.panel = null } }
@@ -132,6 +134,7 @@ internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -
             }
         },
         onPoll = if (onPoll != null) ({ makingPoll = true }) else null,
+        onExpense = onExpense,
         onHeight = { tray.cardHeight = it },
     )
     if (makingPoll && onPoll != null) {
@@ -170,6 +173,7 @@ internal fun BoxScope.MediaSheet(
     onLocation: (() -> Unit)? = null,
     /** Makes a poll. Null elsewhere. */
     onPoll: (() -> Unit)? = null,
+    onExpense: (() -> Unit)? = null,
     /** How much of the screen the small card takes, in pixels. */
     onHeight: (Float) -> Unit = {},
     /** Darkens what's behind it; a tap there closes it. */
@@ -275,7 +279,7 @@ internal fun BoxScope.MediaSheet(
                 ),
         ) {
             when (shown) {
-                MediaSide.Choices -> ChoicesSide(free, onClose, onPhotos, onCamera = { onSide(MediaSide.Camera) }, onFiles, onLocation, onPoll, Modifier.nestedScroll(withCard))
+                MediaSide.Choices -> ChoicesSide(free, onClose, onPhotos, onCamera = { onSide(MediaSide.Camera) }, onFiles, onLocation, onPoll, onExpense, Modifier.nestedScroll(withCard))
                 MediaSide.Camera -> CameraSide(
                     free,
                     onClose,
@@ -303,6 +307,7 @@ private const val FULL = "${MediaLimits.FILES} is the most in one message"
 
 // ---- what there is to add ----
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoxScope.ChoicesSide(
     free: Int,
@@ -312,6 +317,7 @@ private fun BoxScope.ChoicesSide(
     onFiles: () -> Unit,
     onLocation: (() -> Unit)?,
     onPoll: (() -> Unit)?,
+    onExpense: (() -> Unit)?,
     scrolls: Modifier,
 ) {
     val context = LocalContext.current
@@ -322,12 +328,17 @@ private fun BoxScope.ChoicesSide(
         Modifier.fillMaxSize().then(scrolls).verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 84.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Six don't fit in a row: then two of three.
+        FlowRow(
+            Modifier.fillMaxWidth(), maxItemsInEachRow = if (camera && onExpense != null) 3 else 5,
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             Choice("Photos", Glyphs.Photos, 0xFFFFD9E6) { if (free > 0) onPhotos() else showToast(FULL) }
             if (camera) Choice("Camera", Glyphs.Camera, 0xFFFFE58A, onCamera)
             Choice("File", Glyphs.Doc, 0xFFD9D2FF) { if (free > 0) onFiles() else showToast(FULL) }
             if (onLocation != null) Choice("Location", Glyphs.Location, 0xFFBDEBCB, onLocation)
             if (onPoll != null) Choice("Poll", Glyphs.Poll, 0xFFB9D3FF, onPoll)
+            if (onExpense != null) Choice("Expense", Glyphs.Rupee, 0xFFFFD0A8, onExpense)
         }
         Text(
             "Up to ${MediaLimits.FILES} at once. Photos and videos lose where, when and on what they were taken.",

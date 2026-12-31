@@ -28,7 +28,13 @@ import com.qwantarc.messenger.core.LinkedDevice
 import com.qwantarc.messenger.core.LocationShare
 import com.qwantarc.messenger.core.MemberView
 import com.qwantarc.messenger.core.MessageView
+import com.qwantarc.messenger.core.ExpenseHome
+import com.qwantarc.messenger.core.ExpenseList
 import com.qwantarc.messenger.core.MessengerClient
+import com.qwantarc.messenger.core.MoneyView
+import com.qwantarc.messenger.core.NewExpense
+import com.qwantarc.messenger.core.PaymentView
+import com.qwantarc.messenger.ui.MoneyActions
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
 import com.qwantarc.messenger.core.NewGroupPicture
@@ -184,6 +190,8 @@ data class UiState(
     /** The chats we share our own location in. */
     val locationShares: List<LocationShare> = emptyList(),
     val mapOpen: Boolean = false,
+    /** The home for the expenses of all chats. */
+    val expensesOpen: Boolean = false,
     /** A photo or video from the chat list's camera button, waiting for a chat to go to. */
     val waitsForAChat: Boolean = false,
     /** Everyone's avatar and ink we know of, by username (ours too). */
@@ -792,7 +800,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val state = _state.value
         when {
-            !foreground || lock.state.value.locked || state.mapOpen -> Notifier.show(app, notes)
+            !foreground || lock.state.value.locked || state.mapOpen || (state.expensesOpen && state.openConversationId == null) -> Notifier.show(app, notes)
             // A reply in a thread that isn't open still gets one.
             state.openConversationId != null -> Notifier.show(app, notes) { note ->
                 note.conversationId == state.openConversationId && (note.threadRoot == null || note.threadRoot == state.openThread)
@@ -839,6 +847,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun readConversations() {
         runCatching { core { it.conversations() } }.onSuccess { list ->
             _state.update { it.copy(conversations = list) }
+            _moneyTurns.value++
             fetchGroupPhotos(list)
         }
         // A chat open on screen that was merged into another with the same
@@ -1012,6 +1021,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { refreshLocations() }
     }
 
+    fun openExpenses() = _state.update { it.copy(expensesOpen = true) }
+
+    fun closeExpenses() = _state.update { it.copy(expensesOpen = false) }
+
     fun closeMap() = _state.update { it.copy(mapOpen = false) }
 
     // ---- profile ----
@@ -1165,7 +1178,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun show(to: Destination) {
         val chat = _state.value.conversations.firstOrNull { it.id == to.conversationId } ?: return
-        _state.update { it.copy(mapOpen = false, settingsOpen = false) }
+        _state.update { it.copy(mapOpen = false, settingsOpen = false, expensesOpen = false) }
         if (chat.locked && (to.waiting || to.message != null) && _state.value.openConversationId != chat.id) {
             // One question at a time: the app's own lock first.
             lock.state.first { !it.locked }
@@ -1409,6 +1422,65 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         me = _state.value.account?.username.orEmpty(),
         vote = { message, choices -> perform(conversationId) { it.vote(conversationId, message.id, choices.map(Int::toUInt)) }.join() },
         close = { message -> perform(conversationId) { it.closePoll(conversationId, message.id) } },
+    )
+
+    // ---- shared expenses ----
+
+    private val _moneyTurns = MutableStateFlow(0)
+
+    /** Goes up whenever a balance may be another: what shows one reads it again. */
+    val moneyTurns = _moneyTurns.asStateFlow()
+
+    suspend fun expenses(conversationId: String): ExpenseList? = runCatching { core { it.expenses(conversationId) } }.getOrNull()
+
+    suspend fun expenseHome(): ExpenseHome? = runCatching { core { it.expenseHome() } }.getOrNull()
+
+    suspend fun lastUpi(): String? = runCatching { core { it.lastUpi() } }.getOrNull()
+
+    /** Does something about an expense. The chat shows it, then it goes. Whether it went well. */
+    private suspend fun money(conversationId: String?, isMessage: Boolean = false, action: (MessengerClient) -> Unit): Boolean {
+        val went = try {
+            core(action)
+            if (isMessage) SentSound.play(getApplication<Application>())
+            if (isMessage && conversationId != null) showsNew(conversationId)
+            true
+        } catch (e: Exception) {
+            _state.update { it.copy(error = e.userMessage) }
+            false
+        }
+        if (conversationId != null && conversationId == _state.value.openConversationId) readMessages(conversationId)
+        Sending.now()
+        refreshConversations()
+        return went
+    }
+
+    suspend fun addExpense(conversationId: String, expense: NewExpense) = money(conversationId, isMessage = true) { it.addExpense(conversationId, expense) }
+
+    /** Null deletes it. */
+    suspend fun changeExpense(conversationId: String, id: String, now: NewExpense?) = money(conversationId) { it.changeExpense(conversationId, id, now) }
+
+    suspend fun restoreExpense(conversationId: String, id: String) = money(conversationId) { it.restoreExpense(conversationId, id) }
+
+    suspend fun recordPayment(conversationId: String, other: String, iPaid: Boolean, currency: String, amount: ULong) =
+        money(conversationId, isMessage = true) { it.recordPayment(conversationId, other, iPaid, currency, amount) }
+
+    suspend fun settleWith(other: String, currency: String) = money(null, isMessage = true) { it.settleWith(other, currency) }
+
+    suspend fun confirmPayment(conversationId: String, id: String, arrived: Boolean) = money(conversationId) { it.confirmPayment(conversationId, id, arrived) }
+
+    suspend fun takeBackPayment(conversationId: String, id: String) = money(conversationId) { it.takeBackPayment(conversationId, id) }
+
+    suspend fun shareUpi(conversationId: String, upi: String) = money(conversationId) { it.shareUpi(conversationId, upi) }
+
+    suspend fun sendBalances(conversationId: String) = money(conversationId) { it.sendBalances(conversationId) }
+
+    suspend fun askForBalances(conversationId: String, username: String) = money(conversationId) { it.askForBalances(conversationId, username) }
+
+    /** What one can do with the expenses in a chat's messages. */
+    internal fun moneyActions(conversationId: String, open: (MoneyView) -> Unit) = MoneyActions(
+        me = _state.value.account?.username.orEmpty(),
+        open = open,
+        answer = { payment, arrived -> viewModelScope.launch { confirmPayment(conversationId, payment.id, arrived) } },
     )
 
     // ---- files ----

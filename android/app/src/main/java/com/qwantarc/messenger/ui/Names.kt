@@ -538,18 +538,19 @@ internal fun PickedValue(value: String, action: String, onClick: () -> Unit) {
     )
 }
 
-/** Today or later. */
+/** Today or later; with [past], a day that was, up to today. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PickDay(day: LocalDate, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
+internal fun PickDay(day: LocalDate, past: Boolean = false, onDismiss: () -> Unit, onPick: (LocalDate) -> Unit) {
     val today = remember { LocalDate.now() }
     // The picker counts whole days from 1970, whatever the time zone.
     val state = rememberDatePickerState(
         initialSelectedDateMillis = day.toEpochDay() * DAY,
         selectableDates = remember {
             object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= today.toEpochDay() * DAY
-                override fun isSelectableYear(year: Int) = year >= today.year
+                override fun isSelectableDate(utcTimeMillis: Long) =
+                    if (past) utcTimeMillis <= today.toEpochDay() * DAY else utcTimeMillis >= today.toEpochDay() * DAY
+                override fun isSelectableYear(year: Int) = if (past) year <= today.year else year >= today.year
             }
         },
     )

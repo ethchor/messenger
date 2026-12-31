@@ -219,6 +219,7 @@ private fun Screens(state: UiState, model: AppViewModel, lock: AppLock.State, on
                 var taking by remember { mutableStateOf<MediaSide?>(null) }
                 when {
                     state.mapOpen -> MapScreen(state, model)
+                    state.expensesOpen -> ExpensesScreen(state, model)
                     state.settingsOpen -> SettingsScreen(state, model, lock, onTurnOnLock)
                     else -> ChatListScreen(state, model, lock.panicWipe) { taking = MediaSide.Camera }
                 }

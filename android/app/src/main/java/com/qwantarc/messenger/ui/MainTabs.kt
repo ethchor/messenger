@@ -63,11 +63,12 @@ import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
 import kotlin.math.absoluteValue
 
-/** The tabs at the bottom, as on iPhone: chats, the map, and you. */
-enum class MainTab { Chats, Map, You }
+/** The tabs at the bottom, as on iPhone: chats, expenses, the map, and you. */
+enum class MainTab { Chats, Expenses, Map, You }
 
 fun UiState.currentTab(): MainTab = when {
     mapOpen -> MainTab.Map
+    expensesOpen -> MainTab.Expenses
     settingsOpen -> MainTab.You
     else -> MainTab.Chats
 }
@@ -117,9 +118,10 @@ fun MainTabBar(state: UiState, model: AppViewModel, modifier: Modifier = Modifie
         if (tab != current) {
             going = tab
             when (tab) {
-                MainTab.Chats -> { model.closeMap(); model.closeSettings() }
-                MainTab.Map -> { model.closeSettings(); model.openMap() }
-                MainTab.You -> { model.closeMap(); model.openSettings() }
+                MainTab.Chats -> { model.closeMap(); model.closeExpenses(); model.closeSettings() }
+                MainTab.Expenses -> { model.closeMap(); model.closeSettings(); model.openExpenses() }
+                MainTab.Map -> { model.closeSettings(); model.closeExpenses(); model.openMap() }
+                MainTab.You -> { model.closeMap(); model.closeExpenses(); model.openSettings() }
             }
         }
     }
@@ -222,6 +224,7 @@ private fun TabItem(item: MainTab, chosen: Boolean, badge: Int, modifier: Modifi
         Box {
             val icon = when (item) {
                 MainTab.Chats -> Glyphs.ChatsFilled
+                MainTab.Expenses -> Glyphs.RupeeFilled
                 MainTab.Map -> Glyphs.MapFilled
                 MainTab.You -> Glyphs.Profile
             }

@@ -254,6 +254,10 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         if (conversation?.kind == ConversationKind.GROUP && goingOn == null) ringEveryone = video else callActions.call(conversationId, video)
     }
     val polls = remember(conversationId) { model.pollActions(conversationId) }
+    var openedMoney by remember(conversationId) { mutableStateOf<com.qwantarc.messenger.core.MoneyView?>(null) }
+    var addingExpense by remember(conversationId) { mutableStateOf(false) }
+    var showsExpenses by remember(conversationId) { mutableStateOf(false) }
+    val money = remember(conversationId) { model.moneyActions(conversationId) { openedMoney = it } }
     val saving = rememberSaveActions(model, conversationId)
     // `@everyone` is a lot of people here: how many, while we ask.
     var notifyingAll by remember { mutableStateOf<Pair<Int, SendWay>?>(null) }
@@ -392,6 +396,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     Text("No connection. Messages send when you're back", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF5A3E00))
                 }
             }
+            if (!inVanish) ChatOwes(conversationId, model) { showsExpenses = true }
             if (inVanish) VanishBanner { model.setVanishMode(conversationId, false) }
         }
     }
@@ -489,6 +494,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             onForward = { forwarding = message },
                             onRetry = { model.retrySending(); model.showToast(if (state.online) "Sending" else "It’ll go as soon as you’re online") },
                             polls = polls,
+                            money = money,
                             saving = saving,
                         )
                         }
@@ -584,8 +590,13 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 replyTo = null
                 model.sendPoll(conversationId, poll, reply, inThread = false)
             }) else null,
+            onExpense = if (conversation?.takesExpenses == true) ({ addingExpense = true }) else null,
         )
     }
+
+    if (addingExpense) ExpenseForm(conversationId, state, model, onDone = { tray.panel = null }) { addingExpense = false }
+    openedMoney?.let { MoneySheet(it, conversationId, state, model) { openedMoney = null } }
+    if (showsExpenses) ChatExpensesSheet(conversationId, "Expenses", state, model) { showsExpenses = false }
 
     notifyingAll?.let { (people, way) -> NotifyAllDialog(people, onSend = { send(way) }) { notifyingAll = null } }
 
@@ -683,6 +694,7 @@ internal fun MessageRow(
     onForward: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
     polls: PollActions? = null,
+    money: MoneyActions? = null,
     saving: SaveActions? = null,
 ) {
     if (message.system) {
@@ -690,6 +702,8 @@ internal fun MessageRow(
         return
     }
     val poll = message.poll
+    // An expense or a payment, which has the time beside what's ours of it.
+    val paid = message.money.takeUnless { message.deleted }
     var menuOpen by remember { mutableStateOf(false) }
     var closingPoll by remember { mutableStateOf(false) }
     if (closingPoll) ClosePollDialog(onClose = { polls?.close?.invoke(message) }) { closingPoll = false }
@@ -811,6 +825,8 @@ internal fun MessageRow(
                                     openLink(link)
                                 } else if (message.outgoing && message.status == MessageStatus.FAILED) {
                                     retrying = true
+                                } else if (paid != null) {
+                                    money?.open?.invoke(paid)
                                 }
                             },
                             onLongClick = {
@@ -820,7 +836,7 @@ internal fun MessageRow(
                             // Double-tap: a heart, with a little burst of them.
                             // On a poll, it's someone choosing two answers.
                             onDoubleClick = {
-                                if (!message.deleted && poll == null) {
+                                if (!message.deleted && poll == null && paid == null) {
                                     if (mine != "❤️") onReact("❤️")
                                     hearts++
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -930,10 +946,18 @@ internal fun MessageRow(
                                 onLongPress = openMenu,
                                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 1.dp),
                             ) { MessageFooter(message, textColor, inThread = inThread) }
+                        } else if (paid != null) {
+                            MoneyCard(
+                                paid,
+                                PollColors(bubbleColor, textColor, message.outgoing),
+                                money,
+                                money?.me ?: polls?.me.orEmpty(),
+                                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 1.dp),
+                            ) { MessageFooter(message, textColor, inThread = inThread) }
                         } else if (message.text.isNotEmpty()) {
                             MessageParts(message.text, message.blocks, textColor, pressed, inBubble)
                         }
-                        if (!timeOnPictures && poll == null) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp), inThread)
+                        if (!timeOnPictures && poll == null && paid == null) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp), inThread)
                     }
                 }
                 HeartBurst(hearts, Modifier.align(Alignment.Center))
@@ -967,12 +991,13 @@ internal fun MessageRow(
                             MenuAction("Close poll", Glyphs.Lock) { menuOpen = false; closingPoll = true }
                         }
                         // Not a poll: people voted on what it says.
-                        if (message.outgoing && message.text.isNotEmpty() && poll == null) {
+                        if (message.outgoing && message.text.isNotEmpty() && poll == null && paid == null) {
                             MenuAction("Edit", Glyphs.Pencil) { menuOpen = false; onEdit() }
                         }
-                        if (message.outgoing) {
+                        // An expense is deleted from its own page: the card alone changes no balance.
+                        if (message.outgoing && paid == null) {
                             MenuAction("Delete for everyone", Glyphs.Trash, danger = true, last = true) { menuOpen = false; onDelete() }
-                        } else if (report != null && !message.system) {
+                        } else if (report != null && !message.system && !message.outgoing) {
                             MenuAction("Report", Glyphs.Warning, danger = true, last = true) { menuOpen = false; report(ReportTarget(message.sender, conversationId, message)) }
                         }
                     }
@@ -1121,6 +1146,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     var addingPeople by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<MemberView?>(null) }
     var showsSaved by remember { mutableStateOf(false) }
+    var showsExpenses by remember { mutableStateOf(false) }
     var searches by remember { mutableStateOf(false) }
     var showsShared by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -1194,6 +1220,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                             InfoAction(if (c.archived) "Unarchive" else "Archive", Glyphs.Archive, modifier = Modifier.weight(1f)) { model.setArchived(c.id, !c.archived) }
                         }
                         KitCard(radius = 24.dp) {
+                            KitRow("Expenses", modifier = Modifier.clickable(role = Role.Button) { showsExpenses = true }) { KitChevron() }
                             KitRow("Search this chat", modifier = Modifier.clickable(role = Role.Button) { searches = true }) { KitChevron() }
                             KitRow("Photos, files and links", modifier = Modifier.clickable(role = Role.Button) { showsShared = true }) { KitChevron() }
                             KitRow("Saved messages", modifier = Modifier.clickable(role = Role.Button) { showsSaved = true }) { KitChevron() }
@@ -1371,6 +1398,12 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
     fun open(to: com.qwantarc.messenger.Destination) {
         onDismiss()
         model.go(to)
+    }
+    if (showsExpenses) {
+        ScreenDialog({ showsExpenses = false }, lightTop = !isDark()) {
+            androidx.activity.compose.BackHandler { showsExpenses = false }
+            KitPage("Expenses", onBack = { showsExpenses = false }, back = if (isGroup) "Group" else "Contact") { ChatExpenses(conversationId, state, model) }
+        }
     }
     if (searches) {
         ScreenDialog({ searches = false }, lightTop = !isDark()) {
@@ -2085,7 +2118,7 @@ private fun MessageMenu(
                 // The bubble, lifted.
                 val poll = message.poll
                 Box(
-                    Modifier.widthIn(max = if (poll == null) 300.dp else PollWidth).graphicsLayer { scaleX = lift.value; scaleY = lift.value }
+                    Modifier.widthIn(max = if (poll == null && message.money == null) 300.dp else PollWidth).graphicsLayer { scaleX = lift.value; scaleY = lift.value }
                         .shadow(16.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(bubbleColor)
                         .padding(horizontal = 12.dp, vertical = 9.dp),
                 ) {
@@ -2099,6 +2132,7 @@ private fun MessageMenu(
                         onLongPress = {},
                         most = 3,
                     ) {}
+                    else if (message.money != null) message.money?.let { MoneyCard(it, PollColors(bubbleColor, textColor, message.outgoing), null, polls?.me.orEmpty()) {} }
                     else Text(
                         if (message.text.isNotEmpty()) {
                             message.words(LocalProfiles.current, textColor)

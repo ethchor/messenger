@@ -351,6 +351,14 @@ internal object Glyphs {
         fill(circle(12f, 12f, 10f) + "M6.9,12.5 8.4,11 10.7,13.3 15.6,8.4 17.1,9.9 10.7,16.3z", evenOdd = true)
     }
 
+    /** indianrupeesign */
+    val Rupee = glyph("Rupee") { line("M6.5,4.5h11M6.5,8.8h11M6.5,4.5h3.7a4.2,4.2 0 0 1 0,8.6H6.5l8,6.9", width = 2f) }
+
+    /** indianrupeesign.circle.fill */
+    val RupeeFilled = glyph("RupeeFilled") {
+        fill(circle(12f, 12f, 10f) + "M7.6,6.2H16.4V7.8H13.9Q14.5,8.4 14.7,9.2H16.4V10.8H14.7Q14.2,13.6 11,13.8L15.2,18H12.9L8.3,13.4V12.2H10.4Q12.6,12.2 13,10.8H7.6V9.2H13Q12.5,7.8 10.4,7.8H7.6z", evenOdd = true)
+    }
+
     /** chart.bar.xaxis */
     val Poll = glyph("Poll") {
         line("M6,16v-4M12,16V4.5M18,16V8.5", width = 3f)
