@@ -25,7 +25,7 @@ struct SettingsView: View {
         Group {
             if let account = model.account, model.phase == .ready {
                 if searching {
-                    SettingsResults(query: query, lock: lock.methodName, terms: model.hasTerms, ask: ask) { page($0, account) }
+                    SettingsResults(query: query, lock: lock.methodName, terms: model.hasTerms, backups: model.hasBackups, ask: ask) { page($0, account) }
                         #if os(iOS)
                         .contentMargins(.bottom, 90, for: .scrollContent)
                         #endif
@@ -74,7 +74,7 @@ struct SettingsView: View {
         .confirmationDialog("Remove your account from this device?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { Task { await removeFromDevice() } }
         } message: {
-            Text("You'll leave all your chats on this device. To sign in again you need your recovery key, and old messages won't come back.")
+            Text("You'll leave all your chats on this device. To sign in again you need your recovery key. Only messages in your chat backup come back.")
         }
         .sheet(item: newKeyItem) { item in
             NavigationStack {
@@ -122,7 +122,7 @@ struct SettingsView: View {
                             systemImage: "checkmark.shield.fill", tint: Palette.tileMint) { securityPage }
                     HomeRow(title: "Linked devices", hint: "Your phone, Mac, and Claude", systemImage: "laptopcomputer.and.iphone",
                             tint: Palette.tileApricot) { LinkedDevicesView() }
-                    HomeRow(title: "Account", hint: "Username, recovery key", systemImage: "key.fill", tint: Palette.tileSky, last: true) {
+                    HomeRow(title: "Account", hint: "Username, recovery key, chat backup", systemImage: "key.fill", tint: Palette.tileSky, last: true) {
                         accountPage(account)
                     }
                 }
@@ -139,6 +139,7 @@ struct SettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    backupRow
                     KitSeparator()
                     KitValue("Server", value: URL(string: account.serverUrl)?.host() ?? account.serverUrl)
                     KitSeparator()
@@ -205,6 +206,7 @@ struct SettingsView: View {
         case .devices: LinkedDevicesView()
         case .account: accountPage(account)
         case .recoveryKey: RecoveryKeyPage()
+        case .backup: ChatBackupPage()
         case .invite: InvitePage()
         case .saved: savedPage
         case .later: laterPage
@@ -250,6 +252,30 @@ struct SettingsView: View {
     private var safetyCount: String {
         let n = model.conversations.filter { $0.kind == .direct && $0.active }.count
         return n == 1 ? "1 chat" : "\(n) chats"
+    }
+
+    /// Under the recovery key, if the server keeps backups.
+    @ViewBuilder private var backupRow: some View {
+        if model.hasBackups {
+            KitSeparator()
+            NavigationLink { ChatBackupPage() } label: {
+                HStack(spacing: 12) {
+                    Text("Chat backup").font(.system(size: 16)).frame(maxWidth: .infinity, alignment: .leading)
+                    if let (text, fine) = backupPill(model.backup) {
+                        if fine { KitPill(text: text) } else { KitPill(text: text, dot: Color(rgb: 0xE5484D)) }
+                    }
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Palette.secondary)
+                }
+                .foregroundStyle(Palette.text)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 54)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .task { await model.refreshBackup() }
+        }
     }
 
     @ViewBuilder private var recoveryPill: some View {
@@ -335,7 +361,7 @@ struct SettingsView: View {
                 KitToggle("Panic wipe", hint: panicWipeShort, isOn: Binding(get: { lock.panicWipe }, set: { lock.setPanicWipe($0) }))
             }
             .padding(.top, 8)
-            KitFoot("No confirmation, no network, nothing sent. Your recovery key brings the account back, without the old messages.")
+            KitFoot("No confirmation, no network, nothing sent. Your recovery key brings the account back, and the chats that are in your chat backup.")
             KitCard {
                 KitLink(label: "Safety numbers", value: safetyCount) { SafetyNumbersView() }
             }
@@ -362,6 +388,7 @@ struct SettingsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                backupRow
                 KitSeparator()
                 KitValue("Server", value: URL(string: account.serverUrl)?.host() ?? account.serverUrl)
                 KitSeparator()
@@ -387,9 +414,9 @@ struct SettingsView: View {
 
     private var panicWipeHint: String {
         #if os(macOS)
-        return "Panic wipe: press ⌥⇧⌘⌫ to erase everything on this Mac at once. There's no confirmation and nothing is sent; your recovery key brings the account back, without the old messages."
+        return "Panic wipe: press ⌥⇧⌘⌫ to erase everything on this Mac at once. There's no confirmation and nothing is sent; your recovery key brings the account back, and the chats that are in your chat backup."
         #else
-        return "Panic wipe: triple-tap “Chats” to erase everything on this device at once. There's no confirmation and nothing is sent; your recovery key brings the account back, without the old messages."
+        return "Panic wipe: triple-tap “Chats” to erase everything on this device at once. There's no confirmation and nothing is sent; your recovery key brings the account back, and the chats that are in your chat backup."
         #endif
     }
 

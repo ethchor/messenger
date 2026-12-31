@@ -221,6 +221,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         conversation == null -> "Message"
         conversation.fellBehind -> "This device fell behind in this chat"
         conversation.leaving -> "Leaving this chat…"
+        conversation.restored -> "From your backup"
         !conversation.active ->
             if (conversation.kind == ConversationKind.DIRECT) "This chat has ended" else "You're no longer in this group"
         else -> "Message"
@@ -548,8 +549,8 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     Text("You blocked ${state.profiles.nameOf(conversation)}.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
                     TextButton(onClick = { model.setBlocked(conversation.title, false) }) { Text("Unblock") }
                 }
-            } else if (conversation?.fellBehind == true) {
-                FellBehindCard(direct = conversation.kind == ConversationKind.DIRECT, comesBack = conversation.comesBack) {
+            } else if (conversation?.fellBehind == true || conversation?.restored == true) {
+                FellBehindCard(direct = conversation.kind == ConversationKind.DIRECT, comesBack = conversation.comesBack, restored = conversation.restored) {
                     model.startOver(conversationId)
                 }
             } else {
@@ -1849,6 +1850,7 @@ private fun ChatHeader(conversation: ConversationSummary?, people: String?, typi
         typing -> "typing…"
         conversation.vanishMode -> "Vanish mode"
         conversation.kind == ConversationKind.GROUP -> people ?: "Group"
+        conversation.restored -> "From your backup"
         !conversation.active -> "This chat has ended"
         else -> profiles.statusOf(conversation.title)?.line().orEmpty()
     }
@@ -2221,9 +2223,10 @@ private fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.
  * In place of the composer, in a chat this device fell behind in: it was away
  * longer than the server keeps messages and missed changes to the chat, so it
  * can't follow it any more. [comesBack]: another of our devices lets it back in.
+ * Also for a chat from the backup ([restored]), which this device isn't in yet.
  */
 @Composable
-private fun FellBehindCard(direct: Boolean, comesBack: Boolean, startOver: suspend () -> Unit) {
+private fun FellBehindCard(direct: Boolean, comesBack: Boolean, restored: Boolean, startOver: suspend () -> Unit) {
     val t = tones()
     val scope = rememberCoroutineScope()
     var problem by remember { mutableStateOf<String?>(null) }
@@ -2232,9 +2235,11 @@ private fun FellBehindCard(direct: Boolean, comesBack: Boolean, startOver: suspe
         Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).clip(RoundedCornerShape(20.dp)).background(t.surface).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("This device fell behind", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (restored) "Back from your backup" else "This device fell behind", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Text(
             when {
+                restored && direct -> "Your messages are here. Carry on, and new ones go in this chat too."
+                restored -> "Your messages are here. Ask someone in the group to add you again to carry on."
                 direct && !comesBack ->
                     "It was away too long and missed changes to this chat. Start it again to carry on: what's here comes along."
                 !comesBack ->
@@ -2258,7 +2263,7 @@ private fun FellBehindCard(direct: Boolean, comesBack: Boolean, startOver: suspe
                         working = false
                     }
                 }
-            }) { Text("Start again", fontWeight = FontWeight.SemiBold) }
+            }) { Text(if (restored) "Carry on" else "Start again", fontWeight = FontWeight.SemiBold) }
         }
         problem?.let { Text(it, color = t.danger, fontSize = 13.sp) }
     }

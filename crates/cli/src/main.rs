@@ -39,6 +39,21 @@ struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
+enum BackupAction {
+    /// Back up once a day from now on, and right away.
+    On {
+        /// Needed if this device hasn't seen it: it was linked, or signed up
+        /// before there were backups.
+        #[arg(long)]
+        recovery_key: Option<String>,
+    },
+    /// Stop, and delete the backup on the server.
+    Off,
+    /// Back up now, or try again to bring the chats back.
+    Now,
+}
+
+#[derive(Debug, Subcommand)]
 enum Command {
     /// Create an account. Prints the recovery key once.
     Register {
@@ -55,6 +70,11 @@ enum Command {
     Whoami,
     /// Replace the recovery key; prints the new one. The old one stops working.
     NewRecoveryKey,
+    /// The encrypted chat backup, which only the recovery key opens.
+    Backup {
+        #[command(subcommand)]
+        action: Option<BackupAction>,
+    },
     /// Leave every conversation, delete the account and erase this device.
     DeleteAccount {
         /// Type the username again to confirm.
@@ -627,6 +647,23 @@ fn main() -> Result<()> {
             client.confirm_recovery_key_saved()?;
             println!("New recovery key (write it down; the old one no longer works):");
             println!("  {key}");
+        }
+        Command::Backup { action } => {
+            match action {
+                Some(BackupAction::On { recovery_key }) => client.turn_on_backup(recovery_key.as_deref())?,
+                Some(BackupAction::Off) => client.turn_off_backup()?,
+                Some(BackupAction::Now) => client.back_up_now()?,
+                None => {}
+            }
+            let status = client.backup_status()?;
+            match (status.restoring, status.on) {
+                (true, _) => println!("There's a backup to bring back; it's tried again while syncing."),
+                (_, true) => println!("On. {} bytes on the server.", status.size),
+                _ => println!("Off."),
+            }
+            if let Some(trouble) = status.trouble {
+                println!("Trouble: {trouble:?}");
+            }
         }
         Command::DeleteAccount { confirm } => {
             let account = client.account()?.context("no account on this device")?;

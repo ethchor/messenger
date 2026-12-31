@@ -776,7 +776,7 @@ private struct RecoverStep: View {
                         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(t.stampLine, lineWidth: 2))
                     AccentHeadline("Welcome back.", accent: "back.", size: 36, color: t.text)
                 }
-                Text("Enter your username and the recovery key you wrote down. Old messages can't come back, and your contacts will see a new safety number for you.")
+                Text("Enter your username and the recovery key you wrote down. If you had chat backup on, your chats come back too. Your contacts will see a new safety number for you.")
                     .font(.system(size: 15.5)).lineSpacing(3).foregroundStyle(t.sub)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Username").font(.system(size: 14, weight: .semibold)).foregroundStyle(t.text)
@@ -948,6 +948,7 @@ struct RecoveryKeyView: View {
     var isReplacement = false
     var onConfirmed: (() -> Void)?
     @State private var wroteItDown = false
+    @State private var backUp = true
     @State private var revealed = true
     @State private var copied = false
     @State private var done = false
@@ -971,6 +972,9 @@ struct RecoveryKeyView: View {
             }
         }
         .task {
+            if !isReplacement { await model.askAboutBackups() }
+        }
+        .task {
             // The face picked at sign-up goes out as the profile, once.
             if !isReplacement, PendingFace.set {
                 PendingFace.set = false
@@ -979,6 +983,8 @@ struct RecoveryKeyView: View {
             }
         }
     }
+
+    private var offersBackup: Bool { !isReplacement && model.hasBackups }
 
     private func keyPage(_ t: OnboardTones) -> some View {
         ScrollView {
@@ -1049,11 +1055,27 @@ struct RecoveryKeyView: View {
                 .background(t.field, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(t.text, lineWidth: 1.5))
 
+                if offersBackup {
+                    HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Back up my chats").font(.system(size: 16)).foregroundStyle(t.text)
+                            Text("Encrypted, once a day. Only this key opens it.").font(.system(size: 13.5)).foregroundStyle(t.sub)
+                        }
+                        Spacer()
+                        GreenSwitch(t: t, label: "Back up my chats", on: $backUp)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .background(t.field, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(t.text, lineWidth: 1.5))
+                }
+
                 Spacer(minLength: 10)
                 Text("Lose it later? Make a new one in Settings and the old one stops working at once.")
                     .font(.system(size: 13)).foregroundStyle(t.sub)
                     .multilineTextAlignment(.center).frame(maxWidth: .infinity)
                 BigButton(t: t, title: "Continue", enabled: wroteItDown, busy: model.busy) {
+                    if offersBackup && backUp { model.startBackups() }
                     if isReplacement {
                         Task {
                             await model.confirmRecoveryKeySaved()

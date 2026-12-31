@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     api::{Api, RequestSigner},
-    calls,
+    backup, calls,
     chats::check_can_send,
     connector, disappearing, drafts,
     error::mls,
@@ -78,6 +78,8 @@ pub(crate) mod meta_key {
     pub const LAST_RESORT_AT: &str = "last_resort_at";
     /// Recovery key kept until the user confirms they wrote it down.
     pub const PENDING_RECOVERY: &str = "pending_recovery";
+    /// What this device knows of the chat backup (see backup.rs).
+    pub const BACKUP: &str = "backup";
     /// Username of a registration that was sent but not yet confirmed.
     pub const PENDING_USERNAME: &str = "pending_username";
     /// Set once the server has deleted the account (or this device's key
@@ -359,6 +361,8 @@ pub struct Client {
     pub(crate) typing: Mutex<TypingState>,
     /// Files being uploaded or fetched right now.
     pub(crate) transfers: Mutex<crate::media::Transfers>,
+    /// Held while a chat backup is made or brought back: one at a time.
+    pub(crate) backing_up: Mutex<()>,
     pub(crate) data_dir: PathBuf,
     /// The database's key, if it's encrypted; a wipe makes the new one with it.
     db_key: Option<Vec<u8>>,
@@ -416,6 +420,7 @@ impl Client {
             crashed: Mutex::new(None),
             typing: Mutex::new(TypingState::default()),
             transfers: Mutex::new(Default::default()),
+            backing_up: Mutex::new(()),
             data_dir: dir.to_path_buf(),
             db_key: db_key.map(<[u8]>::to_vec),
             clock_ahead: AtomicI64::new(0),
@@ -636,6 +641,7 @@ impl Client {
             store::meta_set(conn, meta_key::ACCOUNT_ID, &account.account_id)?;
             store::meta_set(conn, meta_key::USERNAME, account.username.as_bytes())?;
             store::meta_set(conn, meta_key::SERVER_URL, self.api.base_url().as_bytes())?;
+            backup::keep_key(conn, &recovery)?;
             conn.execute("DELETE FROM meta WHERE key = ?1", [meta_key::PENDING_USERNAME])?;
             state.account = Some(account);
             state.signer = Some(Arc::new(signer));
@@ -682,8 +688,9 @@ impl Client {
         Ok(self.api.recover(&request)?.account_id)
     }
 
-    /// Moves an account to this (fresh) device with its recovery key. Old
-    /// conversations are not restored; contacts see a new safety number.
+    /// Moves an account to this (fresh) device with its recovery key. Its
+    /// chats come back if there's a backup of them (see backup.rs); contacts
+    /// see a new safety number.
     pub fn recover(&self, username: &str, recovery_key: &str) -> Result<AccountInfo> {
         let username = normalize_username(username).map_err(|e| Error::InvalidInput(e.to_string()))?;
         let recovery = RecoveryKey::parse(recovery_key)?;
@@ -704,11 +711,15 @@ impl Client {
             store::meta_set(conn, meta_key::USERNAME, username.as_bytes())?;
             store::meta_set(conn, meta_key::SERVER_URL, self.api.base_url().as_bytes())?;
             conn.execute("DELETE FROM meta WHERE key IN (?1, ?2)", [meta_key::DEVICE_CERT, meta_key::ACCOUNT_KEY])?;
+            backup::look_for_one(conn, &recovery)?;
             state.account = Some(Account { account_id, username, intro_inbox, device: None });
             state.signer = Some(Arc::new(signer));
         }
         if let Err(e) = self.top_up_key_packages(true) {
             log::warn!("key package upload failed, will retry on sync: {e}");
+        }
+        if let Err(e) = self.restore_backup() {
+            log::warn!("couldn't bring the chats back yet: {e}");
         }
         Ok(self.account()?.expect("just recovered"))
     }
@@ -747,7 +758,10 @@ impl Client {
             &RequestSigner { account_id: &account.account_id, device_id: account.device_id(), sign: &sign },
         )?;
         let display = recovery.display();
-        store::meta_set(&self.lock()?.conn, meta_key::PENDING_RECOVERY, display.as_bytes())?;
+        let state = self.lock()?;
+        store::meta_set(&state.conn, meta_key::PENDING_RECOVERY, display.as_bytes())?;
+        // The server dropped the backup the old key opened: the next one is due.
+        backup::keep_key(&state.conn, &recovery)?;
         Ok(display)
     }
 
@@ -1185,15 +1199,22 @@ impl Client {
         Ok(hex::encode(store::resolve_merged(&self.lock()?.conn, &id)?))
     }
 
-    /// Starts a 1:1 chat again after this device fell behind in it (see
-    /// `fell_behind` on the chat): a new chat with the same person, carrying
-    /// on from the old one, which their devices fold into the new one when
-    /// they see it. Returns the new chat's id.
+    /// Starts a 1:1 chat again after this device fell behind in it, or that
+    /// came back from a backup (see `fell_behind` and `restored` on the chat):
+    /// a new chat with the same person, carrying on from the old one, which
+    /// their devices fold into the new one when they see it. Returns the new
+    /// chat's id.
     pub fn start_over(&self, conversation_id: &str) -> Result<String> {
         let id = self.chat_id(conversation_id)?;
         let peer = {
             let state = self.lock()?;
             let conv = store::conversation(&state.conn, &id)?.ok_or(Error::ConversationNotFound)?;
+            if let (true, Some(peer)) = (backup::waits_to_go_on(&state.conn, &conv)?, &conv.peer_username) {
+                let peer = peer.clone();
+                drop(state);
+                // The old one folds into the new.
+                return self.start_direct_chat(&peer);
+            }
             if conv.kind != conversation_kind::DIRECT || !store::fell_behind(&state.conn, &id)? {
                 return Err(Error::InvalidInput(
                     "only a 1:1 chat this device fell behind in can be started again".into(),

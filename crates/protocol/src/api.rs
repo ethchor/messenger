@@ -24,6 +24,9 @@
 //! | PUT | `/v1/blobs/{id}` | none | the encrypted file → [`Empty`] (when the server keeps files itself) |
 //! | POST | `/v1/blobs/{id}/done` | none | → [`Empty`], once the file is in the bucket [`UploadTarget`] named |
 //! | GET | `/v1/blobs/{id}` | none | → the encrypted file, or a redirect to a short-lived link to it |
+//! | PUT | `/v1/backup` | signed | [`PutBackupRequest`] → [`Empty`], or 409 [`error_code::BACKUP_KEY`] / [`error_code::BACKUP_ELSEWHERE`] |
+//! | GET | `/v1/backup` | signed | → [`BackupResponse`] |
+//! | DELETE | `/v1/backup` | signed | → [`Empty`] |
 //! | GET | `/v1/directory/{username}/devices` | none | → [`DeviceList`] |
 //! | POST | `/v1/directory/{username}/device-key-packages` | none | → [`DeviceKeyPackages`] (consumes one per device) |
 //! | GET | `/v1/devices` | signed | → [`DeviceList`] (ours) |
@@ -433,6 +436,46 @@ pub struct NewBlobResponse {
     pub upload: Option<UploadTarget>,
 }
 
+/// Makes a finished upload the account's chat backup, in place of the one
+/// before (`PUT /v1/backup`). There's one per account. It stays until it's
+/// replaced, taken away, or the account or its recovery key goes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PutBackupRequest {
+    #[serde(with = "b64")]
+    pub blob_id: Vec<u8>,
+    /// What it takes to open the file, sealed for whoever has the recovery key.
+    #[serde(with = "b64")]
+    pub sealed: Vec<u8>,
+    /// The public half of the recovery key that opens it. The server refuses
+    /// one that isn't the account's any more: nobody could restore it.
+    #[serde(with = "b64")]
+    pub recovery_key: Vec<u8>,
+    /// Goes ahead even if another device of the account makes the backups.
+    #[serde(default)]
+    pub take_over: bool,
+}
+
+/// Longest `sealed` in a [`PutBackupRequest`].
+pub const MAX_BACKUP_HEADER: usize = 4096;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct BackupResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<StoredBackup>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoredBackup {
+    #[serde(with = "b64")]
+    pub blob_id: Vec<u8>,
+    #[serde(with = "b64")]
+    pub sealed: Vec<u8>,
+    pub size: u64,
+    pub at_ms: i64,
+    /// The device that asks made it.
+    pub ours: bool,
+}
+
 /// A signed link to put the file straight into storage (an S3-compatible
 /// bucket), and the headers the `PUT` has to carry.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -470,6 +513,10 @@ pub mod error_code {
     pub const CALLS_OFF: &str = "calls_off";
     /// The call server isn't answering; messages still work.
     pub const CALLS_UNAVAILABLE: &str = "calls_unavailable";
+    /// The backup is sealed for a recovery key that isn't the account's.
+    pub const BACKUP_KEY: &str = "backup_key";
+    /// Another device of the account makes its backups.
+    pub const BACKUP_ELSEWHERE: &str = "backup_elsewhere";
     pub const INTERNAL: &str = "internal";
 }
 
@@ -485,6 +532,9 @@ pub struct ServerInfo {
     /// Most wake tokens it takes with one post.
     #[serde(default = "old_max_wake_tokens")]
     pub max_wake_tokens: u32,
+    /// It keeps chat backups (`/v1/backup`).
+    #[serde(default)]
+    pub backups: bool,
     /// It has terms and a privacy policy, at `/terms` and `/privacy`, which
     /// people accept by signing up.
     #[serde(default)]
@@ -562,6 +612,7 @@ impl Default for ServerInfo {
         Self {
             invite_only: false,
             calls: false,
+            backups: false,
             max_wake_tokens: OLD_MAX_WAKE_TOKENS,
             terms: false,
             reports_to: None,

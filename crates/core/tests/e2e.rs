@@ -1521,14 +1521,17 @@ fn file(path: String, kind: AttachmentKind, content_type: &str, name: &str) -> N
 
 /// Every file the server holds, with its bytes.
 fn server_files(server: &TestServer) -> Vec<Vec<u8>> {
+    blob_paths(server).into_iter().map(|path| std::fs::read(path).unwrap()).collect()
+}
+
+/// Where the server keeps each of them.
+fn blob_paths(server: &TestServer) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();
     for folder in std::fs::read_dir(&server.blobs).unwrap().flatten() {
         if folder.file_name() == "incoming" || !folder.path().is_dir() {
             continue;
         }
-        for entry in std::fs::read_dir(folder.path()).unwrap().flatten() {
-            found.push(std::fs::read(entry.path()).unwrap());
-        }
+        found.extend(std::fs::read_dir(folder.path()).unwrap().flatten().map(|entry| entry.path()));
     }
     found
 }
@@ -3062,4 +3065,309 @@ fn a_links_preview_goes_where_its_message_goes() {
     // Clearing the chat takes the rest.
     bob.clear_conversation(&chat).unwrap();
     assert!(bob.preview_picture(&chat, &sent).unwrap().is_none());
+}
+
+// ---- the chat backup ----
+
+const DAY: i64 = 24 * 60 * 60 * 1000;
+
+/// Someone who loses their only phone, and has the recovery key and nothing
+/// else.
+#[test]
+fn a_reinstall_brings_the_chats_back() {
+    let net = Devices::new();
+    let old = net.open("alice-old");
+    let (bob, carol) = (net.open("bob"), net.open("carol"));
+    for client in [&old, &bob, &carol] {
+        client.play_knowing_rules(true);
+    }
+    let recovery_key = old.register("alice").unwrap().recovery_key;
+    bob.register("bob").unwrap();
+    carol.register("carol").unwrap();
+    // At sign-up nothing has to be typed.
+    assert!(old.backup_status().unwrap().has_key);
+    old.confirm_recovery_key_saved().unwrap();
+
+    let chat = old.start_direct_chat("bob").unwrap();
+    let trip = bob.create_group("Trip", &["alice".into(), "carol".into()], "").unwrap();
+    let left = carol.create_group("Left", &["alice".into(), "bob".into()], "").unwrap();
+    settle(&[&old, &bob, &carol]);
+    old.send_text(&chat, "remember this", None).unwrap();
+    carol.send_text(&trip, "ferry at nine", None).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let (path, photo) = made_up_file(scratch.path(), "IMG_1.jpg", 70_000, 2);
+    let picture = file(path, AttachmentKind::Photo, "image/jpeg", "IMG_1.jpg");
+    bob.send_media(&chat, "the jetty", vec![picture], &SendOptions::default()).unwrap();
+    bob.send_pending().unwrap();
+    old.leave_conversation(&left).unwrap();
+    settle(&[&old, &bob, &carol]);
+    old.set_locked(&trip, true).unwrap();
+    // What disappears isn't in a backup.
+    bob.set_message_timer(&trip, 3600).unwrap();
+    settle(&[&bob, &old, &carol]);
+    carol.send_text(&trip, "a secret", None).unwrap();
+    settle(&[&carol, &old, &bob]);
+    assert!(texts(&old, &trip).contains(&"a secret".into()));
+
+    old.turn_on_backup(None).unwrap();
+    let status = old.backup_status().unwrap();
+    assert!(status.on && status.last_at_ms.is_some() && status.size > 0 && status.trouble.is_none(), "{status:?}");
+    // The server has nothing that can be read.
+    for held in server_files(&net.server) {
+        for word in ["remember this", "ferry at nine", "bob"] {
+            assert!(!held.windows(word.len()).any(|w| w == word.as_bytes()));
+        }
+    }
+    drop(old);
+
+    let new = net.open("alice-new");
+    new.play_knowing_rules(true);
+    new.recover("alice", &recovery_key).unwrap();
+    let status = new.backup_status().unwrap();
+    assert!(status.on && !status.restoring && status.trouble.is_none(), "{status:?}");
+    assert_eq!(texts(&new, &chat), ["remember this", "the jetty"]);
+    assert_eq!(texts(&new, &trip), ["ferry at nine"]);
+    let find = |id: &str| new.conversation(id).unwrap();
+    assert!(find(&chat).restored && find(&trip).restored && find(&trip).locked);
+    // A group that was left isn't one to be let back into.
+    assert!(!find(&left).restored);
+    let with_photo = new.messages(&chat, 10).unwrap().into_iter().find(|m| m.text == "the jetty").unwrap();
+    let path = new.download_attachment(&chat, &with_photo.id, 0).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), photo);
+
+    // The 1:1 chat goes on, as one chat, for both.
+    let goes_on = new.start_over(&chat).unwrap();
+    new.send_text(&goes_on, "new phone", None).unwrap();
+    settle(&[&new, &bob, &carol]);
+    for client in [&new, &bob] {
+        let chat = client.current_conversation_id(&goes_on).unwrap();
+        assert_eq!(texts(client, &chat), ["remember this", "the jetty", "new phone"]);
+        let one = client.conversations().unwrap().into_iter().filter(|c| c.kind == ConversationKind::Direct).count();
+        assert_eq!(one, 1);
+    }
+    assert!(!new.conversation(&goes_on).unwrap().restored);
+
+    // The group goes on once someone adds her again, with what was said.
+    bob.add_members(&trip, &["alice".into()]).unwrap();
+    settle(&[&bob, &new, &carol]);
+    carol.send_text(&trip, "you're back", None).unwrap();
+    settle(&[&carol, &new]);
+    let trip = new.conversation(&trip).unwrap();
+    assert!(trip.active && !trip.restored && trip.locked);
+    let said = texts(&new, &trip.id);
+    assert!(said.contains(&"ferry at nine".into()) && said.contains(&"you're back".into()), "{said:?}");
+}
+
+#[test]
+fn backups_are_made_once_a_day_if_anything_changed() {
+    let net = Devices::new();
+    let alice = net.register("alice");
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    assert!(!alice.sync(0).unwrap().backup_due, "it's off until it's turned on");
+    alice.turn_on_backup(None).unwrap();
+    let first = server_files(&net.server);
+    assert_eq!(first.len(), 1);
+
+    alice.send_text(&chat, "one more", None).unwrap();
+    assert!(!alice.sync(0).unwrap().backup_due);
+    alice.skip_time(DAY);
+    assert!(alice.sync(0).unwrap().backup_due);
+    alice.send_pending().unwrap();
+    let second = server_files(&net.server);
+    assert_eq!(second.len(), 1, "the one before is gone");
+    assert_ne!(first, second);
+    assert!(!alice.sync(0).unwrap().backup_due);
+
+    // Nothing new: nothing goes up.
+    alice.skip_time(DAY);
+    alice.send_pending().unwrap();
+    assert_eq!(server_files(&net.server), second);
+    assert!(!alice.sync(0).unwrap().backup_due);
+
+    alice.turn_off_backup().unwrap();
+    assert!(server_files(&net.server).is_empty());
+    alice.skip_time(DAY);
+    assert!(!alice.sync(0).unwrap().backup_due);
+}
+
+/// With no signal just when the account is recovered, the chats come later,
+/// and no empty backup takes the place of the one that has them.
+#[test]
+fn a_backup_isnt_replaced_before_it_came_back() {
+    let net = Devices::new();
+    let old = net.open("old");
+    let recovery_key = old.register("alice").unwrap().recovery_key;
+    let bob = net.register("bob");
+    let chat = old.start_direct_chat("bob").unwrap();
+    old.send_text(&chat, "keep me", None).unwrap();
+    settle(&[&old, &bob]);
+    old.turn_on_backup(None).unwrap();
+
+    // The file can't be read for now.
+    let held = net.server.blobs.with_file_name("elsewhere");
+    let backup = blob_paths(&net.server).remove(0);
+    std::fs::rename(&backup, &held).unwrap();
+    std::fs::create_dir(&backup).unwrap();
+    let new = net.open("new");
+    new.recover("alice", &recovery_key).unwrap();
+    std::fs::remove_dir(&backup).unwrap();
+    std::fs::rename(&held, &backup).unwrap();
+
+    let status = new.backup_status().unwrap();
+    assert!(status.restoring || status.trouble.is_some(), "{status:?}");
+    if status.restoring {
+        assert!(matches!(new.turn_on_backup(None), Err(Error::InvalidInput(_))));
+        new.skip_time(DAY);
+        new.send_pending().unwrap();
+    } else {
+        new.turn_on_backup(None).unwrap();
+    }
+    assert_eq!(texts(&new, &chat), ["keep me"]);
+    assert!(new.backup_status().unwrap().on);
+}
+
+#[test]
+fn a_new_recovery_key_opens_the_next_backup() {
+    let net = Devices::new();
+    let alice = net.open("alice");
+    let first_key = alice.register("alice").unwrap().recovery_key;
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    alice.send_text(&chat, "hello", None).unwrap();
+    settle(&[&alice, &bob]);
+    alice.turn_on_backup(None).unwrap();
+
+    let second_key = alice.new_recovery_key().unwrap();
+    assert!(server_files(&net.server).is_empty(), "the old key opens nothing any more");
+    assert!(alice.sync(0).unwrap().backup_due);
+    alice.send_pending().unwrap();
+
+    let new = net.open("new");
+    assert!(matches!(new.recover("alice", &first_key), Err(Error::BadRecoveryKey)));
+    new.recover("alice", &second_key).unwrap();
+    assert_eq!(texts(&new, &chat), ["hello"]);
+}
+
+/// A phone that signed up before there were backups, or a linked one, has to
+/// be told the recovery key once.
+#[test]
+fn another_device_takes_the_backups_over_only_when_asked() {
+    let net = Devices::new();
+    let phone = net.open("phone");
+    let recovery_key = phone.register("alice").unwrap().recovery_key;
+    let bob = net.register("bob");
+    let laptop = link(&net, &phone, "laptop", "Laptop");
+    let chat = phone.start_direct_chat("bob").unwrap();
+    settle(&[&phone, &laptop, &bob]);
+    phone.turn_on_backup(None).unwrap();
+
+    assert!(!laptop.backup_status().unwrap().has_key);
+    assert!(matches!(laptop.turn_on_backup(None), Err(Error::BadRecoveryKey)));
+    let wrong = "abcd ".repeat(16);
+    assert!(matches!(laptop.turn_on_backup(Some(&wrong)), Err(Error::BadRecoveryKey)));
+    assert!(!laptop.backup_status().unwrap().on);
+    laptop.turn_on_backup(Some(&recovery_key)).unwrap();
+    assert!(laptop.backup_status().unwrap().on);
+
+    // The phone notices, and stops.
+    bob.send_text(&chat, "news", None).unwrap();
+    settle(&[&bob, &phone, &laptop]);
+    phone.skip_time(DAY);
+    phone.send_pending().unwrap();
+    let status = phone.backup_status().unwrap();
+    assert!(!status.on);
+    assert_eq!(status.trouble, Some(messenger_core::BackupTrouble::Elsewhere));
+
+    // A new key made on the phone: the laptop has to be told that too.
+    let new_key = phone.new_recovery_key().unwrap();
+    laptop.skip_time(DAY);
+    laptop.send_pending().unwrap();
+    let status = laptop.backup_status().unwrap();
+    assert!(!status.on && !status.has_key);
+    assert_eq!(status.trouble, Some(messenger_core::BackupTrouble::NeedsKey));
+    laptop.turn_on_backup(Some(&new_key)).unwrap();
+    assert_eq!(laptop.backup_status().unwrap().trouble, None);
+}
+
+/// Taking over brings in what the other device's backup has. If that can't be
+/// read just now, it isn't replaced either.
+#[test]
+fn a_backup_that_cant_be_read_for_now_isnt_replaced() {
+    let net = Devices::new();
+    let phone = net.open("phone");
+    let recovery_key = phone.register("alice").unwrap().recovery_key;
+    let bob = net.register("bob");
+    let chat = phone.start_direct_chat("bob").unwrap();
+    phone.send_text(&chat, "only on the phone", None).unwrap();
+    settle(&[&phone, &bob]);
+    phone.turn_on_backup(None).unwrap();
+    // A device that was linked without the history.
+    let laptop = net.open("laptop");
+    let code = laptop.begin_link("Laptop").unwrap();
+    phone.approve_link(&code, false).unwrap();
+    assert!(laptop.finish_link().unwrap());
+    settle(&[&phone, &laptop, &bob]);
+
+    let backup = blob_paths(&net.server).remove(0);
+    let aside = net.server.blobs.with_file_name("aside");
+    std::fs::rename(&backup, &aside).unwrap();
+    std::fs::create_dir(&backup).unwrap();
+    assert!(laptop.turn_on_backup(Some(&recovery_key)).is_err());
+    assert!(!laptop.backup_status().unwrap().on);
+    std::fs::remove_dir(&backup).unwrap();
+    std::fs::rename(&aside, &backup).unwrap();
+
+    laptop.turn_on_backup(Some(&recovery_key)).unwrap();
+    assert!(!backup.exists());
+    assert!(texts(&laptop, &chat).contains(&"only on the phone".into()));
+}
+
+/// Turned on with no signal, as may happen at sign-up: it's on, and the first
+/// one goes up later.
+#[test]
+fn a_backup_turned_on_offline_is_made_later() {
+    let net = Devices::new();
+    let line = Line::to(&net.server.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    line.cut();
+    alice.turn_on_backup(None).unwrap();
+    let status = alice.backup_status().unwrap();
+    assert!(status.on && status.last_at_ms.is_none());
+    // Turning it off means that the server deletes it, so that has to wait.
+    assert!(matches!(alice.turn_off_backup(), Err(Error::Network(_))));
+    line.mend();
+    assert!(alice.sync(0).unwrap().backup_due);
+    alice.send_pending().unwrap();
+    assert!(alice.backup_status().unwrap().last_at_ms.is_some());
+    assert_eq!(server_files(&net.server).len(), 1);
+}
+
+/// What's gone here isn't kept on the server, and what's to vanish neither.
+#[test]
+fn a_backup_leaves_out_deleted_chats_and_vanish_mode() {
+    let net = Devices::new();
+    let old = net.open("old");
+    let recovery_key = old.register("alice").unwrap().recovery_key;
+    let (bob, carol) = (net.register("bob"), net.register("carol"));
+    let chat = old.start_direct_chat("bob").unwrap();
+    let gone = old.start_direct_chat("carol").unwrap();
+    settle(&[&old, &bob, &carol]);
+    old.send_text(&chat, "stays", None).unwrap();
+    old.send_text(&gone, "deleted", None).unwrap();
+    settle(&[&old, &bob, &carol]);
+    old.set_vanish_mode(&chat, true).unwrap();
+    let secret = old.send_text(&chat, "vanishes", None).unwrap();
+    settle(&[&old, &bob]);
+    old.react(&chat, &secret, Some("👍")).unwrap();
+    old.delete_conversation(&gone).unwrap();
+    old.turn_on_backup(None).unwrap();
+
+    let new = net.open("new");
+    new.recover("alice", &recovery_key).unwrap();
+    assert_eq!(texts(&new, &chat), ["stays"]);
+    let titles: Vec<String> = new.conversations().unwrap().into_iter().map(|c| c.title).collect();
+    assert_eq!(titles, ["bob"]);
 }

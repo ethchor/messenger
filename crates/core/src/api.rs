@@ -8,11 +8,11 @@ use std::{
 
 use messenger_protocol::{
     api::{
-        error_code, header, CallJoined, CallStatus, ConflictResponse, DeviceKeyPackages, DeviceList, DirectoryEntry,
-        Empty, ErrorBody, FetchRequest, FetchResponse, InviteResponse, KeyPackageCount, KeyPackageResponse, LinkBundle,
-        NewBlobRequest, NewBlobResponse, NewCallResponse, NewRecoveryKeyRequest, PostMessage, PostResponse, PushInfo,
-        PushRegistered, PushRegistration, RecoverRequest, RegisterDeviceRequest, RegisterRequest, RegisterResponse,
-        ServerInfo, UploadKeyPackagesRequest,
+        error_code, header, BackupResponse, CallJoined, CallStatus, ConflictResponse, DeviceKeyPackages, DeviceList,
+        DirectoryEntry, Empty, ErrorBody, FetchRequest, FetchResponse, InviteResponse, KeyPackageCount,
+        KeyPackageResponse, LinkBundle, NewBlobRequest, NewBlobResponse, NewCallResponse, NewRecoveryKeyRequest,
+        PostMessage, PostResponse, PushInfo, PushRegistered, PushRegistration, PutBackupRequest, RecoverRequest,
+        RegisterDeviceRequest, RegisterRequest, RegisterResponse, ServerInfo, StoredBackup, UploadKeyPackagesRequest,
     },
     auth::request_payload,
     b64,
@@ -328,6 +328,25 @@ impl Api {
 
     pub fn new_recovery_key(&self, req: &NewRecoveryKeyRequest, signer: &RequestSigner<'_>) -> Result<()> {
         self.signed::<Empty>("POST", "/v1/accounts/me/recovery-key", Some(req), signer).map(|_| ())
+    }
+
+    /// Makes an uploaded file the account's chat backup.
+    pub fn put_backup(&self, req: &PutBackupRequest, signer: &RequestSigner<'_>) -> Result<()> {
+        self.signed::<Empty>("PUT", "/v1/backup", Some(req), signer).map(|_| ())
+    }
+
+    /// The account's chat backup, if the server has one. An older server
+    /// keeps none.
+    pub fn backup(&self, signer: &RequestSigner<'_>) -> Result<Option<StoredBackup>> {
+        match self.signed::<BackupResponse>("GET", "/v1/backup", None::<&()>, signer) {
+            Ok(response) => Ok(response.backup),
+            Err(Error::Server { status: 404, .. }) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn delete_backup(&self, signer: &RequestSigner<'_>) -> Result<()> {
+        self.signed::<Empty>("DELETE", "/v1/backup", None::<&()>, signer).map(|_| ())
     }
 
     pub fn push_info(&self) -> Result<PushInfo> {

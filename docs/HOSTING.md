@@ -32,7 +32,7 @@ Oracle Cloud's free machine was the first plan, but its sign-up refused the card
 | What the server does | stores, checks and serves them | signs an upload link for one file of an exact size and SHA-256, checks the bucket has it, and redirects downloads to a link that works for 10 minutes |
 | Moving hosts | copy the files with the database | nothing to copy |
 
-Any S3-compatible service works: Cloudflare R2, Backblaze B2, Wasabi, AWS S3, or one you run yourself. Changing service is a change to `.env`, but files already uploaded stay where they were, so switch before people start sending files, or copy the bucket across. Files expire after `MESSENGER_RETENTION_DAYS` either way; the server deletes them.
+Any S3-compatible service works: Cloudflare R2, Backblaze B2, Wasabi, AWS S3, or one you run yourself. Changing service is a change to `.env`, but files already uploaded stay where they were, so switch before people start sending files, or copy the bucket across. Files expire after `MESSENGER_RETENTION_DAYS` either way; the server deletes them. Don't give this bucket a lifecycle rule of its own that deletes old files: people's chat backups are in it too, and those stay.
 
 What the storage sees: encrypted files of padded sizes, and the IP addresses that upload and fetch them. Through the tunnel Cloudflare sees those addresses already.
 
@@ -48,6 +48,8 @@ What the storage sees: encrypted files of padded sizes, and the IP addresses tha
 | **Cloudflare Workers** | free tier | no machine at all | doesn't fit: the server needs a long-running process with SQLite, long polls and files on disk, so it would have to be rewritten around Durable Objects, D1 and R2 |
 
 ## Backups
+
+This is about the server's own. People's [chat backups](ARCHITECTURE.md#chat-backup) are files like the others, kept in the same place, but they stay until they're replaced: count on one per account, usually a few MB.
 
 `infra/backup.sh` runs nightly (the setup script schedules it). It takes a consistent copy of the live database with SQLite's online backup, checks it, adds the files if they're kept in the volume, and:
 

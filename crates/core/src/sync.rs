@@ -342,16 +342,20 @@ impl Client {
     }
 
     fn upload_archive(&self, archive: &Archive) -> Result<HistoryRef> {
+        // Sealed straight from memory: every chat's history is never on the
+        // disk in the clear, even if the app stops halfway.
+        self.upload_sealed(&serde_json::to_vec(archive)?)
+    }
+
+    /// Encrypts `plain` with a key of its own and uploads it.
+    pub(crate) fn upload_sealed(&self, plain: &[u8]) -> Result<HistoryRef> {
         let transit = self.transit_dir()?;
         let id = hex::encode(keys::random_bytes::<8>()?);
         let sealed = transit.join(format!("history-{id}.sealed"));
         let result = (|| {
-            // Sealed straight from memory: every chat's history is never on
-            // the disk in the clear, even if the app stops halfway.
-            let plain = serde_json::to_vec(archive)?;
             let size = plain.len() as u64;
             let key = keys::random_bytes::<32>()?.to_vec();
-            let digest = encrypt_bytes(&self.crypto, &key, &plain, &sealed)?;
+            let digest = encrypt_bytes(&self.crypto, &key, plain, &sealed)?;
             let length = encrypted_len(size);
             let (account, signer) = self.identity()?;
             let sign = |payload: &[u8]| keys::sign(&signer, payload);
@@ -371,18 +375,28 @@ impl Client {
     /// Fetches the archive another device left us and adds it to what's
     /// here. Running it twice changes nothing.
     pub(crate) fn import_history(&self, history: &HistoryRef) -> Result<()> {
+        let archive: Archive = serde_json::from_slice(&self.fetch_sealed(history)?)?;
+        self.take_in(&archive, |_| Ok(()))
+    }
+
+    /// Adds an archive to what's here, and does `also` with it.
+    pub(crate) fn take_in(&self, archive: &Archive, also: impl FnOnce(&Ctx<'_>) -> Result<()>) -> Result<()> {
+        self.with_tx(|ctx| {
+            import(ctx.conn, archive)?;
+            disappearing::taken_over(ctx)?;
+            profile::adopt_old(ctx.conn, &self.data_dir)?;
+            also(ctx)
+        })
+    }
+
+    /// Fetches what [`Self::upload_sealed`] uploaded, and opens it into
+    /// memory, never onto the disk.
+    pub(crate) fn fetch_sealed(&self, history: &HistoryRef) -> Result<Vec<u8>> {
         let transit = self.transit_dir()?;
         let sealed = transit.join(format!("history-{}.sealed", hex::encode(&history.blob_id)));
         let result = (|| {
             self.api.get_blob(&history.blob_id, &sealed, encrypted_len(history.size))?;
-            // Opened into memory, never onto the disk.
-            let bytes = decrypt_to_vec(&self.crypto, &history.key, &sealed, &history.digest, history.size)?;
-            let archive: Archive = serde_json::from_slice(&bytes)?;
-            self.with_tx(|ctx| {
-                import(ctx.conn, &archive)?;
-                disappearing::taken_over(ctx)?;
-                profile::adopt_old(ctx.conn, &self.data_dir)
-            })
+            decrypt_to_vec(&self.crypto, &history.key, &sealed, &history.digest, history.size)
         })();
         let _ = std::fs::remove_file(&sealed);
         result
@@ -393,7 +407,7 @@ impl Client {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct HistoryRef {
     #[serde(with = "b64")]
-    blob_id: Vec<u8>,
+    pub blob_id: Vec<u8>,
     #[serde(with = "b64")]
     key: Vec<u8>,
     #[serde(with = "b64")]
@@ -446,7 +460,7 @@ impl rusqlite::ToSql for Cell {
 /// The archive: the tables that make up the chats, as they are on the
 /// device that wrote it.
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct Archive {
+pub(crate) struct Archive {
     version: u32,
     tables: Vec<(String, Rows)>,
 }
@@ -461,6 +475,39 @@ const IN_CHATS: &str = "conversation_id IN (SELECT id FROM conversations WHERE k
 
 /// Votes the server has. The others arrive once it does.
 const CAST: &str = "seq IS NOT NULL";
+
+/// What goes into a chat backup. It stays on the server for as long as it
+/// takes, so messages that disappear aren't in it, whatever the app that opens
+/// it knows, nor anything about them. Nor are chats that were deleted, or that
+/// go on as another.
+pub(crate) fn for_backup(conn: &Connection) -> Result<Archive> {
+    let kept = "SELECT id FROM conversations WHERE merged_into IS NULL \
+                AND id NOT IN (SELECT conversation_id FROM conversation_prefs WHERE hidden = 1)";
+    let vanishing = "SELECT conversation_id, content_id FROM messages WHERE vanish = 1";
+    let stays = |(table, columns, filter): Table| {
+        let mut filter = format!("({filter})");
+        match table {
+            "conversations" => filter += &format!(" AND id IN ({kept})"),
+            // Leads from chats that are gone to those they go on as.
+            "carried_on" => filter += &format!(" AND into_id IN ({kept})"),
+            _ if columns.starts_with("conversation_id,") => filter += &format!(" AND conversation_id IN ({kept})"),
+            _ => {}
+        }
+        if let Some(id) = message_of(table) {
+            filter += &format!(" AND (conversation_id, {id}) NOT IN ({vanishing})");
+        }
+        (table, columns, filter)
+    };
+    export(conn, without_disappearing(archived_tables()).into_iter().map(stays).collect())
+}
+
+/// The column that says which message a row is about, if it's about one.
+fn message_of(table: &str) -> Option<&'static str> {
+    match table {
+        "messages" => Some("content_id"),
+        _ => store::ABOUT_MESSAGES.into_iter().find(|(about, _)| *about == table).map(|(_, message)| message),
+    }
+}
 
 /// What goes into the archive: (table, columns, which rows). Messages that
 /// vanish once seen stay behind, and so do files that never got uploaded.
@@ -555,11 +602,7 @@ fn archived_tables() -> Vec<Table> {
 /// says when, and keep them for good. So it doesn't get them, nor anything
 /// that's about them.
 fn without_disappearing(tables: Vec<Table>) -> Vec<Table> {
-    let message = |table: &str| match table {
-        "messages" => Some("content_id"),
-        _ => store::ABOUT_MESSAGES.into_iter().find(|(about, _)| *about == table).map(|(_, message)| message),
-    };
-    let stays = |(table, columns, filter): Table| match message(table) {
+    let stays = |(table, columns, filter): Table| match message_of(table) {
         Some(id) => {
             let going = "SELECT conversation_id, content_id FROM disappearing";
             (table, columns, format!("({filter}) AND (conversation_id, {id}) NOT IN ({going})"))

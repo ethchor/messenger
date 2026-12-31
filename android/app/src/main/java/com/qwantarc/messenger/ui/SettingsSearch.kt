@@ -26,7 +26,7 @@ import java.text.Normalizer
 /** Where a setting is. */
 internal enum class SettingsPlace {
     Profile, Status, Look, Notifications, Keywords, Privacy, Blocked, Security, SafetyNumbers, Devices, Account,
-    RecoveryKey, Invite, Saved, Later, Expenses, ResetIdentity, PrivacyPolicy, Terms, Remove, Delete,
+    RecoveryKey, Backup, Invite, Saved, Later, Expenses, ResetIdentity, PrivacyPolicy, Terms, Remove, Delete,
 }
 
 /** A page of the settings, as it looks on the first one. */
@@ -82,7 +82,8 @@ internal class SettingsEntry(
             SettingsEntry("Claude", SettingsArea.Devices, SettingsPlace.Devices, "connector ai assistant connect"),
             SettingsEntry("Account", SettingsArea.Account, SettingsPlace.Account),
             SettingsEntry("Username", SettingsArea.Account, SettingsPlace.Account, "name handle"),
-            SettingsEntry("Recovery key", SettingsArea.Account, SettingsPlace.RecoveryKey, "backup restore password sign in new phone"),
+            SettingsEntry("Recovery key", SettingsArea.Account, SettingsPlace.RecoveryKey, "password sign in new phone"),
+            SettingsEntry("Chat backup", SettingsArea.Account, SettingsPlace.Backup, "back up restore history messages reinstall new phone"),
             SettingsEntry("Server", SettingsArea.Account, SettingsPlace.Account, "address host"),
             SettingsEntry("Reset identity", SettingsArea.Account, SettingsPlace.ResetIdentity, "stolen lost device"),
             SettingsEntry("Invite someone", SettingsArea.You, SettingsPlace.Invite, "friend code sign up add people"),
@@ -123,9 +124,17 @@ internal class SettingsEntry(
 
 /** The settings that fit what's being looked for, each with the page it's on. */
 @Composable
-internal fun SettingsResults(query: String, terms: Boolean, onOpen: (SettingsPlace) -> Unit) {
+internal fun SettingsResults(query: String, terms: Boolean, backups: Boolean, onOpen: (SettingsPlace) -> Unit) {
     val t = tones()
-    val found = SettingsEntry.matching(query, SettingsEntry.all.filter { terms || it.place != SettingsPlace.Terms && it.place != SettingsPlace.PrivacyPolicy })
+    // What the server doesn't have isn't there to be found.
+    val offered = SettingsEntry.all.filter {
+        when (it.place) {
+            SettingsPlace.Terms, SettingsPlace.PrivacyPolicy -> terms
+            SettingsPlace.Backup -> backups
+            else -> true
+        }
+    }
+    val found = SettingsEntry.matching(query, offered)
     if (found.isEmpty()) {
         Text(
             "Nothing here called “${query.trim()}”", color = t.secondary, fontSize = 15.sp, textAlign = TextAlign.Center,

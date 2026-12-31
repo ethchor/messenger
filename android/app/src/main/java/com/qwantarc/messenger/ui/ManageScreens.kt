@@ -1,5 +1,12 @@
 package com.qwantarc.messenger.ui
 
+import android.text.format.DateUtils
+import android.text.format.Formatter
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import com.qwantarc.messenger.core.BackupStatus
+import com.qwantarc.messenger.core.BackupTrouble
 import androidx.compose.ui.draw.blur
 import android.Manifest
 import android.content.pm.PackageManager
@@ -360,7 +367,7 @@ fun RecoveryKeySettings(state: UiState, model: AppViewModel, onBack: () -> Unit)
                     try { model.newRecoveryKey(); error = null } catch (e: Exception) { error = e.userMessage } finally { working = false }
                 }
             }
-            KitFoot(error ?: "The new key works at once and the old one stops working. Your chats and safety number stay as they are.")
+            KitFoot(error ?: "The new key works at once and the old one stops working. Your chats and safety number stay as they are. A chat backup is made again for the new key.")
         }
     }
 }
@@ -410,6 +417,112 @@ private fun NewKeyCard(key: String, model: AppViewModel, showToast: (String) -> 
     BigButton("Done", enabled = saved, modifier = Modifier.padding(top = 6.dp)) {
         model.confirmRecoveryKeySaved()
         showToast("New key saved. The old one stopped working")
+    }
+}
+
+// ---- the chat backup ----
+
+/** For the row that leads there: what to say, and whether all is well. */
+internal fun backupPill(status: BackupStatus?): Pair<String, Boolean>? = when {
+    status == null -> null
+    status.restoring -> "Coming back" to true
+    status.trouble == BackupTrouble.NEEDS_KEY -> "Needs your key" to false
+    status.trouble == BackupTrouble.TOO_BIG -> "Too big" to false
+    status.on -> "On" to true
+    else -> "Off" to false
+}
+
+/** Turns the encrypted chat backup on and off, and says what's in it. */
+@Composable
+fun ChatBackupPage(state: UiState, model: AppViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val t = tones()
+    val scope = rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var typed by remember { mutableStateOf("") }
+    var askOff by remember { mutableStateOf(false) }
+    BackHandler(onBack = onBack)
+    LaunchedEffect(Unit) { model.refreshBackup() }
+    fun act(what: suspend () -> Unit) {
+        working = true
+        scope.launch {
+            try { what(); error = null; typed = "" } catch (e: Exception) { error = e.userMessage } finally { working = false }
+        }
+    }
+    KitPage("Chat backup", onBack) {
+        val status = state.backup ?: return@KitPage
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Palette.Ink).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                when {
+                    status.restoring -> "Bringing your chats back"
+                    status.on -> "Your chats are backed up"
+                    else -> "Keep your chats"
+                },
+                style = displayStyle(24.sp), color = Palette.Cream,
+            )
+            Text(
+                when {
+                    status.restoring -> "There's a backup, and it isn't here yet. It's tried again by itself while you're online."
+                    status.on && status.lastAtMs == null -> "The first one goes up as soon as you're online."
+                    status.on -> {
+                        val (at, now) = (status.lastAtMs ?: 0) to System.currentTimeMillis()
+                        val ago = if (now - at < DateUtils.MINUTE_IN_MILLIS) "just now" else DateUtils.getRelativeTimeSpanString(at, now, DateUtils.MINUTE_IN_MILLIS)
+                        "Last checked $ago. ${Formatter.formatShortFileSize(context, status.size.toLong())} on the server."
+                    }
+                    else -> "If you lose this phone or reinstall the app, your recovery key brings your chats back."
+                },
+                fontSize = 14.sp, lineHeight = 20.sp, color = Color(0xFFC9C6BC),
+            )
+        }
+        when (status.trouble) {
+            BackupTrouble.NEEDS_KEY -> "Your recovery key was replaced on another device. Type the new one to go on."
+            BackupTrouble.ELSEWHERE -> "Another of your devices makes the backups now. Turn it on here to make them from this phone instead."
+            BackupTrouble.TOO_BIG -> "Your chats are more than the server takes, so there's no new backup."
+            BackupTrouble.NOT_OPENED -> "There was a backup, but it couldn't be opened. If you turn this on, a new one takes its place."
+            null -> null
+        }?.let { KitFoot(it, t.danger) }
+        if (status.on || status.restoring) {
+            BigButton(if (status.restoring) "Try again now" else "Back up now", enabled = true, working = working, modifier = Modifier.padding(top = 6.dp)) {
+                act { model.backUpNow() }
+            }
+            KitGap()
+            KitCard { KitButton("Turn off chat backup", color = t.danger, centred = true, enabled = !working) { askOff = true } }
+        } else {
+            val ready = status.hasKey || typed.count { it.isLetterOrDigit() } == 64
+            if (!status.hasKey) {
+                val shape = RoundedCornerShape(20.dp)
+                Box(Modifier.fillMaxWidth().clip(shape).background(t.surface).border(1.dp, t.line, shape).padding(16.dp)) {
+                    if (typed.isEmpty()) Text("Your recovery key", fontSize = 16.sp, color = t.secondary)
+                    BasicTextField(
+                        value = typed, onValueChange = { typed = it }, minLines = 3,
+                        textStyle = TextStyle(fontSize = 16.sp, lineHeight = 25.sp, fontFamily = FontFamily.Monospace, color = t.text),
+                        cursorBrush = SolidColor(t.text),
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Your recovery key" },
+                    )
+                }
+                KitFoot("This phone doesn't keep your recovery key, so type it once. Lost it? Make a new one under Recovery key, then come back.")
+            }
+            BigButton("Turn on chat backup", enabled = ready, working = working, modifier = Modifier.padding(top = 6.dp)) {
+                act { model.turnOnBackup(typed.takeIf { !status.hasKey }) }
+            }
+        }
+        error?.let { KitFoot(it, t.danger) }
+        KitFoot("Backed up about once a day while you use the app. It's encrypted on this phone, and only your recovery key opens it: we can't. Anyone who has that key could read your old messages, so keep it safe.")
+        KitFoot("Disappearing messages are never in it. Photos and files come back only while the server still has them, about 30 days.")
+    }
+    if (askOff) {
+        AlertDialog(
+            onDismissRequest = { askOff = false },
+            title = { Text("Turn off chat backup?") },
+            text = { Text("The backup on the server is deleted. If you lose this phone, your chats can't come back.") },
+            confirmButton = { TextButton(onClick = { askOff = false; act { model.turnOffBackup() } }) { Text("Turn off", color = t.danger) } },
+            dismissButton = { TextButton(onClick = { askOff = false }) { Text("Cancel") } },
+        )
     }
 }
 

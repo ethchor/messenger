@@ -107,7 +107,7 @@ The removed device gets nothing new from then on and can't post. If you think a 
 | History by default | **On**, with a switch to start fresh |
 | Approval | A device you already have, with Face ID, fingerprint or passcode |
 | Contacts told about a new device | No message in their chats (as WhatsApp and Signal); the safety number stays the same |
-| Lost every device | The recovery key, as today: a new account key, and a new safety number for contacts |
+| Lost every device | The recovery key, as today: a new account key, and a new safety number for contacts. The chats come from the [chat backup](ARCHITECTURE.md#chat-backup), if it's on |
 | Phone required | No: any device can link or remove any other |
 
 ## Compatibility

@@ -122,6 +122,8 @@ final class AppModel {
     var unconfirmedRecoveryKey: String?
     /// What the server offers. Nil until it has said so.
     private(set) var server: ServerInfo?
+    /// The chat backup, as this device last knew.
+    private(set) var backup: BackupStatus?
     /// The latest position of everyone sharing their location with us.
     var sharedLocations: [SharedLocation] = []
     /// The chats we share our own location in.
@@ -343,6 +345,9 @@ final class AppModel {
         UserDefaults.standard.set(info.calls, forKey: Self.takesCallsKey)
     }
 
+    /// It keeps chat backups.
+    var hasBackups: Bool { server?.backups == true }
+
     /// It has terms and a privacy policy, as pages of its own.
     var hasTerms: Bool { server?.terms == true }
 
@@ -415,6 +420,55 @@ final class AppModel {
         let key = try await core.run { try client.newRecoveryKey() }
         unconfirmedRecoveryKey = key
         return key
+    }
+
+    // MARK: - The chat backup
+
+    /// What there is to say about the backup, for the settings.
+    func refreshBackup() async {
+        guard let client, let status = try? await core.run({ try client.backupStatus() }) else { return }
+        backup = status
+    }
+
+    /// Whether the server keeps backups, before the first sync says so.
+    func askAboutBackups() async { await askServer() }
+
+    /// At sign-up, when nothing has to be typed. It's in Settings if this
+    /// doesn't work.
+    func startBackups() {
+        Task { try? await turnOnBackup(recoveryKey: nil) }
+    }
+
+    /// Needs the recovery key if this device doesn't have what comes from it.
+    func turnOnBackup(recoveryKey: String?) async throws {
+        try await changeBackup { try $0.turnOnBackup(recoveryKey: recoveryKey) }
+    }
+
+    /// Also deletes the backup on the server.
+    func turnOffBackup() async throws {
+        try await changeBackup { try $0.turnOffBackup() }
+    }
+
+    /// Makes one now, or tries again to bring the chats back.
+    func backUpNow() async throws {
+        try await changeBackup { try $0.backUpNow() }
+    }
+
+    private func changeBackup(_ change: @escaping @Sendable (MessengerClient) throws -> Void) async throws {
+        let client = try requireClient()
+        #if os(iOS)
+        let background = BackgroundTime("Backing up chats")
+        defer { background.end() }
+        #endif
+        do {
+            try await core.run { try change(client) }
+        } catch {
+            await refreshBackup()
+            throw error
+        }
+        await refreshBackup()
+        // Chats may have come from the backup.
+        await refreshConversations()
     }
 
     /// Leaves every chat, deletes the account on the server and erases this
@@ -595,6 +649,7 @@ final class AppModel {
         EmojiCatalog.reset()
         unconfirmedRecoveryKey = nil
         server = nil
+        backup = nil
         privacy = PrivacySettings(readReceipts: true, typingIndicators: true)
         profiles = [:]
         phase = .onboarding
@@ -893,7 +948,7 @@ final class AppModel {
         await showNotifications()
         await clearReadNotifications()
         await refreshReminders()
-        if report.unsentMedia > 0 {
+        if report.unsentMedia > 0 || report.backupDue {
             sendPendingMedia()
         }
         if report.newMessages > 0 {
@@ -1705,6 +1760,7 @@ final class AppModel {
                 }
                 if let id = selectedConversationId { await reload(id) }
                 await refreshConversations()
+                await refreshBackup()
             } while uploadAgain
             uploading = false
         }
