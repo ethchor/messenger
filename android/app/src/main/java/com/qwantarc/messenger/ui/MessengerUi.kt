@@ -522,11 +522,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.weight(1f))
-                                Row(Modifier.padding(bottom = 110.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Glyphs.Lock, contentDescription = null, tint = t.secondary, modifier = Modifier.size(12.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Only the people in a chat can read it", color = t.secondary, fontSize = 12.5.sp)
-                                }
+                                PrivacyLine(Modifier.padding(bottom = 102.dp)) { dialog = "privacy" }
                             }
                         }
                     }
@@ -536,11 +532,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                                 Text("Archived chats stay here when new messages come.", color = t.secondary, fontSize = 13.sp)
                                 Spacer(Modifier.height(8.dp))
                             }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Glyphs.Lock, contentDescription = null, tint = t.secondary, modifier = Modifier.size(12.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Only the people in a chat can read it", color = t.secondary, fontSize = 12.5.sp)
-                            }
+                            PrivacyLine { dialog = "privacy" }
                         }
                     }
                 }
@@ -552,6 +544,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
     when (dialog) {
         "chat" -> NewChatScreen(state, model) { dialog = null }
         "group" -> NewGroupScreen(state, model) { dialog = null }
+        "privacy" -> PrivacySheet(state) { dialog = null }
     }
 }
 

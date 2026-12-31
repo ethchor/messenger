@@ -48,7 +48,7 @@ struct ConversationListView: View {
     #endif
 
     enum Sheet: String, Identifiable {
-        case newChat, newGroup, settings, map
+        case newChat, newGroup, settings, map, privacy
         var id: String { rawValue }
     }
 
@@ -127,7 +127,7 @@ struct ConversationListView: View {
                         if showingArchived {
                             Text("Archived chats stay here when new messages come.")
                         }
-                        PrivacyLine()
+                        PrivacyLine { sheet = .privacy }
                     }
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.secondary)
@@ -167,12 +167,11 @@ struct ConversationListView: View {
                         if showingArchived && !filterEmpty {
                             Text("Archived chats stay here when new messages come.")
                         }
-                        PrivacyLine()
+                        PrivacyLine { sheet = .privacy }
                     }
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.secondary)
-                    .padding(.bottom, wide ? 16 : 104)
-                    .allowsHitTesting(false)
+                    .padding(.bottom, wide ? 10 : 98)
                 }
             }
             .overlay {
@@ -346,6 +345,8 @@ struct ConversationListView: View {
                 NavigationStack { SettingsView() }
             case .map:
                 PeopleMapView()
+            case .privacy:
+                PrivacySheet()
             }
         }
     }
@@ -1450,13 +1451,23 @@ private struct AllFits: ViewModifier {
     }
 }
 
-/// Who can read what's here, under the chats.
+/// Who can read what's here, under the chats. Opens `PrivacySheet`.
 private struct PrivacyLine: View {
+    let open: () -> Void
+
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold))
-            Text("Only the people in a chat can read it")
+        Button(action: open) {
+            HStack(spacing: 6) {
+                Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold))
+                Text("Only the people in a chat can read it")
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityHint("Says how it works")
     }
 }
 
