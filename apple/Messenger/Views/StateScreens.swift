@@ -138,11 +138,9 @@ struct EmptyMapCard: View {
             ScrollView {
                 LiveLocationSetup(conversationId: box.id) { sharingWith = nil }
                     .padding(.top, 24)
+                    .padding(.bottom, Kit.sheetEnd)
             }
-            .background(Palette.home.ignoresSafeArea())
-            #if os(iOS)
-            .presentationDetents([.large])
-            #endif
+            .fittedSheet()
         }
     }
 
@@ -164,48 +162,41 @@ struct ChatPicker: View {
     }
 
     var body: some View {
-        ScrollView {
-            KitCard(radius: 24) {
-                ForEach(Array(chats.enumerated()), id: \.element.id) { i, chat in
-                    if i > 0 { KitSeparator() }
-                    Button { pick(chat.id) } label: {
-                        HStack(spacing: 14) {
-                            Avatar(chat: chat, size: 40, stamp: true)
-                            Text(model.name(of: chat)).font(.system(size: 16, weight: .semibold)).lineLimit(1)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
-                        }
-                        .foregroundStyle(Palette.text)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                    }
+        VStack(spacing: 12) {
+            HStack {
+                Text(title).font(.display(22)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.secondary)
                     .buttonStyle(.plain)
-                }
             }
-            .padding(.horizontal, 16)
-        }
-        .pageHeader {
-            VStack(spacing: 12) {
-                HStack {
-                    Text(title).font(.display(22))
-                    Spacer()
-                    Button("Cancel") { dismiss() }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Palette.secondary)
+            .padding(.horizontal, 20)
+            ComposeSearchField(text: $query, placeholder: "Search chats")
+            ScrollView {
+                KitCard(radius: 24) {
+                    ForEach(Array(chats.enumerated()), id: \.element.id) { i, chat in
+                        if i > 0 { KitSeparator() }
+                        Button { pick(chat.id) } label: {
+                            HStack(spacing: 14) {
+                                Avatar(chat: chat, size: 40, stamp: true)
+                                Text(model.name(of: chat)).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
+                            }
+                            .foregroundStyle(Palette.text)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
                         .buttonStyle(.plain)
+                    }
                 }
-                .padding(.horizontal, 20)
-                ComposeSearchField(text: $query, placeholder: "Search chats")
+                .padding(.horizontal, 16)
+                .padding(.bottom, Kit.sheetEnd)
             }
-            .padding(.top, 20)
         }
-        .background(Palette.home.ignoresSafeArea())
-        #if os(iOS)
-        .presentationDetents([.medium, .large])
-        .presentationCornerRadius(30)
-        #else
-        .frame(minWidth: 400, minHeight: 480)
-        #endif
+        .padding(.top, 20)
+        .fittedSheet(keepsTallest: true)
     }
 }

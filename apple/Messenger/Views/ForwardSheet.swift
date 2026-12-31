@@ -66,32 +66,38 @@ struct ForwardSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Kit.cardLine))
             .padding(.horizontal, 16)
             ComposeSearchField(text: $query, placeholder: "Search chats")
-            ScrollView {
-                KitCard(radius: 24) {
-                    ForEach(Array(chats.enumerated()), id: \.element.id) { i, chat in
-                        if i > 0 { KitSeparator() }
-                        let on = picked.contains(chat.id)
-                        Button { toggle(chat.id) } label: {
-                            HStack(spacing: 14) {
-                                Avatar(chat: chat, size: 40, stamp: true)
-                                Text(model.name(of: chat))
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                PickTick(on: on)
+            if chats.isEmpty {
+                Text(query.isEmpty ? "There’s no other chat to send it to." : "No chat is called that.")
+                    .font(.system(size: 14.5))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+            } else {
+                ScrollView {
+                    KitCard(radius: 24) {
+                        ForEach(Array(chats.enumerated()), id: \.element.id) { i, chat in
+                            if i > 0 { KitSeparator() }
+                            let on = picked.contains(chat.id)
+                            Button { toggle(chat.id) } label: {
+                                HStack(spacing: 14) {
+                                    Avatar(chat: chat, size: 40, stamp: true)
+                                    Text(model.name(of: chat))
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .lineLimit(1)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    PickTick(on: on)
+                                }
+                                .foregroundStyle(Palette.text)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
                             }
-                            .foregroundStyle(Palette.text)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
+                    .padding(.horizontal, 16)
                 }
-                .padding(.horizontal, 16)
             }
-            .frame(maxHeight: 300)
             VStack(spacing: 8) {
                 Button { Task { await send() } } label: {
                     Group {
@@ -108,20 +114,13 @@ struct ForwardSheet: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(error == nil ? Palette.secondary : Palette.danger)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 16)
         }
         .padding(.top, 20)
-        .padding(.bottom, 20)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Palette.home.ignoresSafeArea())
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(30)
-        #else
-        .frame(minWidth: 420, minHeight: 560)
-        #endif
+        .padding(.bottom, Kit.sheetEnd)
+        .fittedSheet(keepsTallest: true)
     }
 
     private func toggle(_ id: String) {

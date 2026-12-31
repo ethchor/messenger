@@ -61,17 +61,10 @@ struct EditMessageSheet: View {
             .keyboardShortcut(.return, modifiers: .command)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 20)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Palette.home.ignoresSafeArea())
+        .padding(.top, 20)
+        .padding(.bottom, Kit.sheetEnd)
         .onAppear { typing = true }
-        #if os(iOS)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(30)
-        #else
-        .frame(minWidth: 420, minHeight: 240)
-        #endif
+        .fittedSheet()
     }
 
     private func save() {

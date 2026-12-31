@@ -79,9 +79,6 @@ struct WhenSheet: View {
     let pick: (Int64) -> Void
     private let ideas: [TimeIdea]
     @State private var own: Bool
-    /// All of the screen's height once there's a time of one's own to pick:
-    /// that's under the others.
-    @State private var height: PresentationDetent
     @State private var at: Date
     @State private var now = Date.now
 
@@ -92,7 +89,6 @@ struct WhenSheet: View {
         self.pick = pick
         ideas = TimeIdea.all(for: use)
         _own = State(initialValue: picked != nil)
-        _height = State(initialValue: picked != nil ? .large : .medium)
         let before = picked.map { Date(ms: $0) }.flatMap { $0 > .now ? $0 : nil }
         _at = State(initialValue: before ?? .now.addingTimeInterval(3600))
     }
@@ -121,18 +117,12 @@ struct WhenSheet: View {
                     KitSeparator()
                     row("Pick a day and time") {
                         withAnimation(.easeOut(duration: 0.2)) { own = true }
-                        height = .large
                     }
                 }
             }
             if own { ownTime }
             KitFoot(foot)
         }
-        #if os(iOS)
-        .presentationDetents([.medium, .large], selection: $height)
-        #else
-        .frame(minHeight: own ? 660 : 460)
-        #endif
         .task {
             await model.notifications.refreshAuthorization()
             while !Task.isCancelled {
@@ -211,11 +201,13 @@ struct WhenSheet: View {
     }
 }
 
-/// A sheet with a title and something to close it with.
+/// A sheet with a title and something to close it with, as tall as what's in it.
 struct KitSheet<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
     var close = "Cancel"
+    /// While something is being done that closing it wouldn't stop.
+    var locked = false
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -228,21 +220,44 @@ struct KitSheet<Content: View>: View {
                     .foregroundStyle(Palette.secondary)
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
+                    .disabled(locked)
             }
             .padding(.horizontal, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) { content }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 20)
+                    .padding(.bottom, Kit.sheetEnd)
             }
         }
         .padding(.top, 20)
-        .background(Palette.home.ignoresSafeArea())
-        #if os(iOS)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(30)
-        #else
-        .frame(minWidth: 420, minHeight: 460)
-        #endif
+        .interactiveDismissDisabled(locked)
+        .fittedSheet()
+    }
+}
+
+/// The button at the end of a sheet for something that can't be undone.
+struct KitDanger: View {
+    let label: String
+    let working: Bool
+    let disabled: Bool
+    let action: () -> Void
+
+    init(_ label: String, working: Bool, disabled: Bool, action: @escaping () -> Void) {
+        (self.label, self.working, self.disabled, self.action) = (label, working, disabled, action)
+    }
+
+    var body: some View {
+        Button(role: .destructive, action: action) {
+            Group {
+                if working { ProgressView() } else { Text(label) }
+            }
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(disabled ? Palette.secondary : .white)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(disabled ? Palette.line : Color(rgb: 0xC8322B), in: Capsule())
+        }
+        .buttonStyle(PressScale())
+        .disabled(disabled || working)
+        .padding(.top, 4)
     }
 }

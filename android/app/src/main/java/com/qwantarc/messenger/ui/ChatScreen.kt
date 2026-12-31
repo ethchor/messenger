@@ -1986,8 +1986,12 @@ private fun ShareLocationSheet(conversationId: String, title: String, model: App
         pending = null
         if (LocationSharingService.hasLocationPermission(context)) start(choice) else error = "Allow location access to share your location."
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp), containerColor = t.surface) {
-        Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp), containerColor = t.surface,
+    ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, bottom = 34.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Share live location", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = t.text)
             Text("$title sees you move on the map. It's encrypted like a message, so the server never sees a place.", fontSize = 14.sp, lineHeight = 20.sp, color = t.secondary)
             val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)

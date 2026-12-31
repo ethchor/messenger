@@ -487,42 +487,31 @@ struct ResetIdentityView: View {
     @State private var error: String?
 
     var body: some View {
-        Form {
-            Section {
-                Text("If one of your devices was lost or stolen, this signs out every device except this one and takes them out of every chat.")
-                Text("Your chats end, and carry on when you or the other person start them again. Everyone sees a new safety number for you.")
-                    .foregroundStyle(.secondary)
+        KitSheet(title: "Reset identity", locked: working) {
+            KitCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("If one of your devices was lost or stolen, this signs out every device except this one and takes them out of every chat.")
+                        .foregroundStyle(Palette.text)
+                    Text("Your chats end, and carry on when you or the other person start them again. Everyone sees a new safety number for you.")
+                        .foregroundStyle(Palette.secondary)
+                }
+                .font(.system(size: 14.5))
             }
-            Section("Recovery key") {
+            KitLabel("Recovery key")
+            KitCard(padding: 14) {
                 TextField("64 characters", text: $recoveryKey, axis: .vertical)
                     .font(.body.monospaced())
+                    .foregroundStyle(Palette.text)
                     .lineLimit(2...4)
                     .autocorrectionDisabled()
+                    .designFields()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
             }
-            Section {
-                Button(role: .destructive) {
-                    Task { await reset() }
-                } label: {
-                    HStack {
-                        Spacer()
-                        if working { ProgressView() } else { Text("Reset identity").bold() }
-                        Spacer()
-                    }
-                }
-                .disabled(working || recoveryKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if let error {
-                    Text(error).foregroundStyle(.red).font(.footnote)
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .navigationTitle("Reset identity")
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+            if let error { KitFoot(error).foregroundStyle(Palette.danger) }
+            KitDanger("Reset identity", working: working, disabled: recoveryKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+                Task { await reset() }
             }
         }
     }

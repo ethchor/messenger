@@ -289,18 +289,11 @@ private struct PollVotes: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 20)
+                .padding(.bottom, Kit.sheetEnd)
             }
         }
         .padding(.top, 20)
-        .background(Palette.home.ignoresSafeArea())
-        #if os(iOS)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(30)
-        #else
-        .frame(minWidth: 380, minHeight: 420)
-        #endif
+        .fittedSheet()
     }
 
     @ViewBuilder
@@ -418,18 +411,12 @@ struct NewPollSheet: View {
             .keyboardShortcut(.return, modifiers: .command)
             .padding(.horizontal, 16)
         }
-        .padding(.vertical, 20)
-        .background(Palette.home.ignoresSafeArea())
+        .padding(.top, 20)
+        .padding(.bottom, Kit.sheetEnd)
         .onAppear { typing = -1 }
         .onChange(of: poll.question) { poll.tidy() }
         .onChange(of: poll.answers) { poll.tidy() }
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(30)
-        #else
-        .frame(minWidth: 420, minHeight: 520)
-        #endif
+        .fittedSheet()
     }
 
     private func field(_ hint: String, text: Binding<String>, place: Int) -> some View {

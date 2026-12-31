@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -87,9 +87,9 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onDismiss),
         ) {
             Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(t.home)
+                Modifier.align(Alignment.BottomCenter).statusBarsPadding().fillMaxWidth().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(t.home)
                     .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
-                    .navigationBarsPadding().imePadding().padding(top = 10.dp, bottom = 30.dp),
+                    .navigationBarsPadding().imePadding().padding(top = 10.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp).clip(CircleShape).background(t.line))
@@ -109,7 +109,7 @@ fun ForwardSheet(conversationId: String, message: MessageView, state: UiState, m
                     Text(quote, fontSize = 14.sp, lineHeight = 19.sp, color = t.secondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
                 ComposeSearchField(query, { query = it }, placeholder = "Search chats")
-                Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
                     KitCard(radius = 24.dp) {
                         chats.forEach { chat ->
                             val on = chat.id in picked

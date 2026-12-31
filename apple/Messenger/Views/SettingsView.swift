@@ -90,11 +90,7 @@ struct SettingsView: View {
             DeleteAccountView { lock.reset() }
         }
         .sheet(isPresented: $showReset) {
-            NavigationStack { ResetIdentityView() }
-                .softEdge()
-                #if os(macOS)
-                .frame(minWidth: 480, minHeight: 460)
-                #endif
+            ResetIdentityView()
         }
     }
 
@@ -575,50 +571,33 @@ struct DeleteAccountView: View {
     private var username: String { model.account?.username ?? "" }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
+        KitSheet(title: "Delete account", locked: working) {
+            KitCard(padding: 14) {
+                VStack(alignment: .leading, spacing: 8) {
                     Label("This can't be undone", systemImage: "exclamationmark.octagon.fill")
-                        .foregroundStyle(.red)
-                        .font(.headline)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Palette.danger)
                     Text("You'll leave every chat and group, your messages on this device are erased, and the username \(username) becomes free for anyone to take. Your recovery key stops working.")
-                }
-                Section {
-                    TextField("Username", text: $typed)
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never)
-                        #endif
-                } header: {
-                    Text("Type \(username) to confirm")
-                } footer: {
-                    if let error { Text(error).foregroundStyle(.red) }
-                }
-                Section {
-                    Button(role: .destructive) {
-                        Task { await delete() }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            if working { ProgressView() } else { Text("Delete account").bold() }
-                            Spacer()
-                        }
-                    }
-                    .disabled(working || typed.trimmingCharacters(in: .whitespaces).lowercased() != username)
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(Palette.text)
                 }
             }
-            .formStyle(.grouped)
-            .navigationTitle("Delete account")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }.disabled(working)
-                }
+            KitLabel("Type \(username) to confirm")
+            KitCard(padding: 14) {
+                TextField("Username", text: $typed)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Palette.text)
+                    .autocorrectionDisabled()
+                    .designFields()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+            }
+            if let error { KitFoot(error).foregroundStyle(Palette.danger) }
+            KitDanger("Delete account", working: working, disabled: typed.trimmingCharacters(in: .whitespaces).lowercased() != username) {
+                Task { await delete() }
             }
         }
-        .softEdge()
-        #if os(macOS)
-        .frame(minWidth: 460, minHeight: 420)
-        #endif
     }
 
     private func delete() async {

@@ -113,23 +113,16 @@ struct ReportSheet: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(Palette.danger)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 16)
         }
         .padding(.top, 20)
-        .padding(.bottom, 20)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Palette.home.ignoresSafeArea())
+        .padding(.bottom, Kit.sheetEnd)
         .interactiveDismissDisabled(working)
         .task { blocked = await model.blockedUsers().contains(target.username) }
-        #if os(iOS)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(30)
-        #else
-        .frame(minWidth: 420, minHeight: 620)
-        #endif
+        .fittedSheet()
     }
 
     private func quote(_ message: MessageView) -> some View {

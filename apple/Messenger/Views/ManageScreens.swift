@@ -184,16 +184,12 @@ struct OwnServerView: View {
     }
 
     var body: some View {
-        ScrollView {
+        KitSheet(title: "Your own server") {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Use your own server")
-                    .font(.display(32))
-                    .displayTracking(32)
-                    .padding(.horizontal, 20)
                 Text("Run Qchat's server yourself and sign up on it. Everyone you want to chat with needs an account on the same server.")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.secondary)
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, 6)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Server address").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.secondary)
                     HStack(spacing: 6) {
@@ -220,15 +216,12 @@ struct OwnServerView: View {
                     }
                     .frame(minHeight: 22)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
                 if state == .ok {
                     KitCard(radius: 22) {
                         KitValue("Server", value: cleaned)
                         KitSeparator()
                         KitValue("Connection", value: url.hasPrefix("https") ? "HTTPS" : "HTTP (this computer)")
                     }
-                    .padding(.horizontal, 16)
                 }
                 VStack(spacing: 8) {
                     Button { Task { await go() } } label: {
@@ -251,23 +244,16 @@ struct OwnServerView: View {
                     .buttonStyle(.plain)
                     .frame(minHeight: 44)
                 }
-                .padding(.horizontal, 16)
                 Text("Your server stores encrypted messages and files for up to 30 days and can't read them.")
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.secondary)
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, 6)
             }
-            .padding(.bottom, 30)
         }
-        .pageHeader { ScreenHeader(title: "Your server") { dismiss() } }
-        .background(Palette.home.ignoresSafeArea())
         .designFields()
         .onAppear {
             if model.serverURL != AppModel.defaultServerURL { address = model.serverURL }
         }
-        #if os(macOS)
-        .frame(minWidth: 440, minHeight: 560)
-        #endif
     }
 
     private var borderColour: Color {
