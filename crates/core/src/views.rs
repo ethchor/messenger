@@ -11,6 +11,7 @@ use crate::{
     chats,
     client::{leaving, parse_id, Client},
     disappearing, drafts,
+    expenses::{Ledger, MoneyView},
     formatting::{self, TextBlock},
     group_pictures::{self, GroupPicture},
     later, links,
@@ -327,6 +328,9 @@ pub struct MessageView {
     pub via: Option<String>,
     /// A poll: draw this instead of the text, which is the poll written out.
     pub poll: Option<PollView>,
+    /// An expense, a change to one, or a payment: draw this instead of the
+    /// text, which says the same (see expenses.rs).
+    pub money: Option<MoneyView>,
     /// A reply in a thread: the thread's first message.
     pub thread_root: Option<String>,
     /// Such a reply that shows in the chat too.
@@ -933,6 +937,8 @@ struct MessageViews<'a> {
     /// What messages were written with, for those that say.
     via: HashMap<Vec<u8>, i32>,
     polls: Polls<'a>,
+    /// The chat's expenses. `None` if it has none.
+    ledger: Option<Ledger>,
     /// Previews that came with messages. `None` while they're off.
     previews: Option<HashMap<Vec<u8>, previews::Kept>>,
     /// For notices.
@@ -986,6 +992,7 @@ impl<'a> MessageViews<'a> {
             pinned: pins::ids(conn, conversation_id)?,
             via,
             polls: Polls::of(conn, conversation_id)?,
+            ledger: Ledger::if_any(conn, conversation_id)?,
             previews: previews::in_chat(conn, conversation_id)?,
             names: Names::of(conn)?,
             me: me.to_vec(),
@@ -1083,8 +1090,12 @@ impl<'a> MessageViews<'a> {
         let blocks = if row.system { Vec::new() } else { parts(&row.text) };
         let asked = || parts(polls::asks(&row.text));
         let poll = self.polls.view(&row.content_id, &row.sender_account, &self.me, asked).unwrap_or_default();
+        let money = match &self.ledger {
+            Some(ledger) if row.deleted_by == 0 => ledger.view(&row.content_id, &self.me),
+            _ => None,
+        };
         let preview = match &self.previews {
-            Some(kept) if attachments.is_empty() && !row.system && poll.is_none() => {
+            Some(kept) if attachments.is_empty() && !row.system && poll.is_none() && money.is_none() => {
                 previews::shown(&previews::links_in(&row.text), kept.get(&row.content_id))
             }
             _ => None,
@@ -1097,6 +1108,7 @@ impl<'a> MessageViews<'a> {
             remind_at_ms: saved.and_then(|note| note.remind_at),
             blocks,
             poll,
+            money,
             also_in_chat: row.in_chat && thread_root.is_some(),
             thread_root,
             preview,

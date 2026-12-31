@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+mod expenses;
+
 use messenger_core as core;
 
 uniffi::setup_scaffolding!();
@@ -843,6 +845,8 @@ pub struct MessageView {
     pub via: Option<String>,
     /// A poll: draw this instead of the text.
     pub poll: Option<PollView>,
+    /// An expense, a change to one, or a payment: draw this instead of the text.
+    pub money: Option<expenses::MoneyView>,
     /// A reply in a thread: the thread's first message.
     pub thread_root: Option<String>,
     /// Such a reply that shows in the chat too.
@@ -1703,6 +1707,7 @@ impl From<core::MessageView> for MessageView {
             silent: m.silent,
             via: m.via,
             poll: m.poll.map(Into::into),
+            money: m.money.map(Into::into),
             thread_root: m.thread_root,
             also_in_chat: m.also_in_chat,
             preview: m.preview.map(Into::into),

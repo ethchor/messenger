@@ -35,7 +35,7 @@ use crate::{
     },
     connector, disappearing,
     error::mls,
-    group_pictures,
+    expenses, group_pictures,
     inviters::{self, Directory, NotTaken},
     judge, keys, later,
     location::apply_location,
@@ -393,6 +393,14 @@ impl Client {
                         notices.extend(notice.map(|notice| (conv.id, notice)));
                         continue;
                     }
+                };
+                let Some(plaintext) = expenses::last_word(ctx, &conv, &group, plaintext)? else {
+                    store::delete_outbox(ctx.conn, row.id)?;
+                    if let Some(content_id) = &row.content_id {
+                        store::set_message_status(ctx.conn, &conv.id, content_id, message_status::FAILED)?;
+                    }
+                    notices.insert((conv.id, "Not sent: someone in this expense isn’t in the chat any more"));
+                    continue;
                 };
                 let message = group.create_message(ctx.provider, ctx.signer, &plaintext).map_err(mls)?;
                 let bytes = message.tls_serialize_detached().map_err(mls)?;
@@ -817,6 +825,7 @@ impl Client {
 /// any more (it has fallen behind). Otherwise only those messages are lost,
 /// and it carries on. Returns whether it fell behind.
 fn note_missed(ctx: &Ctx<'_>, conv: &mut ConversationRow, batch: &MailboxBatch) -> Result<bool> {
+    expenses::may_lack(ctx.conn, &conv.id)?;
     let first = batch.messages.first().map(|m| m.seq);
     let missed_commit = batch.latest_commit_seq.is_some_and(|commit| {
         commit > conv.cursor
@@ -1328,6 +1337,7 @@ fn join_from_welcome(
         group_pictures::keep(conn, &id, &meta)?;
     }
     rules::keep(conn, &id, &group)?;
+    expenses::may_lack(conn, &id)?;
     // The keys we were added with may be from before an update.
     rules::speak_up(ctx, &conv)?;
     note_peer_key(ctx, &conv, &group)?;
@@ -1707,6 +1717,9 @@ fn enter_new_epoch(
             calls::share_abilities(ctx, conv)?;
         }
     }
+    if mine && !added.is_empty() {
+        expenses::tell_newcomers(ctx, conv, group, &added)?;
+    }
     if !let_in.gone.is_empty() && sync::device_group(ctx)?.is_some_and(|own| own.id == conv.id) {
         back::devices_left(ctx, &let_in.gone)?;
     }
@@ -1838,6 +1851,8 @@ fn apply_content(
     if conv.kind == conversation_kind::CALL {
         return Ok(Effects::default());
     }
+    // What someone we blocked spent counts too, or our balances would be wrong.
+    let money = !from_connector && expenses::heard(ctx, conv, sender, &content, seq)?;
     // Messages are held against the chat's rules by whoever gets them, as
     // changes to it are (see rules.rs).
     let rules = rules::of(ctx.conn, &conv.id)?;
@@ -1847,7 +1862,7 @@ fn apply_content(
     // everyone, though.
     let blocked = store::is_blocked(ctx.conn, &sender.username)? || connector::is_blocked(ctx, &sender.username)?;
     if blocked && !(rules.may_delete(by) && matches!(content.body, Some(Body::Delete(_)))) {
-        return Ok(Effects::default());
+        return Ok(Effects { changed: money, ..Effects::default() });
     }
     // From another of our own devices, or a connector of ours. One that only
     // says so can write (it shows as a message we got), but not edit, delete
@@ -1894,7 +1909,7 @@ fn apply_content(
             };
             // Where only admins write, the others do in threads, and in none
             // that we don't have: we'd have nowhere to show it but the chat.
-            if !rules.may_post(by) {
+            if !rules.may_post(by) && !expenses::is_open_to_all(&text) {
                 if !root_known {
                     log::warn!("passing over a message only admins may send there");
                     return Ok(Effects::default());
@@ -2000,6 +2015,8 @@ fn apply_content(
         }
         // People voted on what a poll said: it stays as it is.
         Some(Body::Edit(edit)) if polls::is_poll(ctx.conn, &conv.id, &edit.target)? => Ok(Effects::default()),
+        // An expense changes by a message of its own.
+        Some(Body::Edit(edit)) if expenses::is_one(ctx.conn, &conv.id, &edit.target)? => Ok(Effects::default()),
         Some(Body::Edit(mut edit)) if valid_target(&edit.target) && edit.text.len() <= MAX_TEXT_BYTES => {
             if !rules.may_mention_everyone(by) {
                 edit.mentions.retain(|m| !m.everyone);
@@ -2093,6 +2110,8 @@ fn apply_content(
             store::touch_conversation(ctx.conn, &conv.id, 0)?;
             Ok(Effects { new_messages: 1, ..Effects::default() })
         }
+        // What's about expenses was kept above.
+        _ if money => Ok(Effects::changed()),
         // Malformed, or a kind of content from a newer version.
         _ => Ok(Effects::default()),
     }

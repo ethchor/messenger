@@ -40,6 +40,7 @@ use crate::{
     chats::check_can_send,
     connector, disappearing, drafts,
     error::mls,
+    expenses,
     group_pictures::{self, NewGroupPicture},
     keys::{self, RecoveryKey, CIPHERSUITE},
     later, mentions,
@@ -1432,6 +1433,9 @@ impl Client {
             if polls::is_poll(ctx.conn, &conv.id, &target)? {
                 return Err(Error::InvalidInput("a poll can't be edited: people voted on what it says".into()));
             }
+            if expenses::is_one(ctx.conn, &conv.id, &target)? {
+                return Err(Error::InvalidInput("change the expense itself, not its message".into()));
+            }
             if !store::edit_message(ctx.conn, &conv.id, &target, &ctx.account.account_id, text)? {
                 return Err(Error::InvalidInput("you can only edit your own messages".into()));
             }
@@ -1734,6 +1738,7 @@ pub(crate) fn make_chat(ctx: &Ctx<'_>, meta: &GroupMeta, peer: Option<&str>) -> 
         store::set_conversation_meta(ctx.conn, &id, &meta.title, &meta.colour)?;
     }
     group_pictures::keep(ctx.conn, &id, meta)?;
+    expenses::starts(ctx.conn, &id)?;
     Ok(id)
 }
 

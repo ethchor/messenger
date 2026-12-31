@@ -39,6 +39,8 @@ mod back;
 mod directs;
 #[path = "teams/disappearing.rs"]
 mod disappearing;
+#[path = "teams/expenses.rs"]
+mod expenses;
 #[path = "teams/invitations.rs"]
 mod invitations;
 #[path = "teams/new_keys.rs"]

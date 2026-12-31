@@ -26,6 +26,7 @@ mod disappearing;
 mod drafts;
 mod engine;
 mod error;
+mod expenses;
 mod formatting;
 mod group_pictures;
 mod inviters;
@@ -68,6 +69,11 @@ pub use devices::LinkedDevice;
 pub use disappearing::{timer_words, MESSAGE_TIMERS};
 pub use drafts::Draft;
 pub use error::{Error, Result};
+pub use expenses::{
+    currency_digits, money_text, parse_money, split_expense, BalanceView, ExpenseEntry, ExpenseHistory, ExpenseHome,
+    ExpenseList, ExpensePart, ExpenseSplit, ExpenseView, HistoryKind, HomeChat, HomePerson, MoneyAmount, MoneyView,
+    NewExpense, PaymentState, PaymentView, SplitKind, TotalView, Transfer, MAX_EXPENSE_PEOPLE, MAX_EXPENSE_WHAT,
+};
 pub use formatting::{mark_selection, BlockKind, TextBlock, TextChange, TextMark};
 pub use group_pictures::{GroupPicture, NewGroupPicture};
 pub use later::{LaterMessage, LaterProblem, MAX_LATER, MAX_LATER_MS};

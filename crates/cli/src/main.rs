@@ -18,10 +18,11 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use clap::{Parser, Subcommand};
 use messenger_core::{
-    is_connector_code, link_to_preview, timer_words, AttachmentKind, AttachmentState, CallState, CallView, Client,
-    ConversationKind, ConversationSummary, GroupPicture, LaterMessage, LaterProblem, LinkDraft, LocationFix,
-    MessageStatus, MessageView, NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission,
-    PinnedMessage, PrivacySettings, PushTarget, Reminder, ReminderKind, RulesView, SavedMessage, SendOptions,
+    is_connector_code, link_to_preview, money_text, parse_money, timer_words, AttachmentKind, AttachmentState,
+    CallState, CallView, Client, ConversationKind, ConversationSummary, ExpensePart, ExpenseSplit, GroupPicture,
+    LaterMessage, LaterProblem, LinkDraft, LocationFix, MessageStatus, MessageView, NewAttachment, NewExpense,
+    NewGroupPicture, NewPreview, NotificationLevel, Permission, PinnedMessage, PrivacySettings, PushTarget, Reminder,
+    ReminderKind, RulesView, SavedMessage, SendOptions, SplitKind,
 };
 
 #[derive(Debug, Parser)]
@@ -316,6 +317,54 @@ enum Command {
     },
     /// Close a poll of yours, so nobody can vote any more.
     ClosePoll { conversation: String, message: String },
+    /// Add an expense to a chat, split equally: `expense trip Dinner 1200`.
+    Expense {
+        conversation: String,
+        what: String,
+        amount: String,
+        #[arg(long, default_value = "INR")]
+        currency: String,
+        /// Who paid. You, if nobody's named.
+        #[arg(long)]
+        by: Option<String>,
+        /// Whom it was for. Everyone in the chat, if nobody's named.
+        #[arg(long = "for")]
+        for_whom: Vec<String>,
+        /// Money that came back.
+        #[arg(long)]
+        refund: bool,
+        /// Change this expense (id or prefix) instead of adding one.
+        #[arg(long)]
+        change: Option<String>,
+    },
+    /// Delete an expense, or bring it back.
+    DeleteExpense {
+        conversation: String,
+        message: String,
+        #[arg(long)]
+        restore: bool,
+    },
+    /// Record that you paid someone back, or with --received that they paid you.
+    Paid {
+        conversation: String,
+        username: String,
+        amount: String,
+        #[arg(long, default_value = "INR")]
+        currency: String,
+        #[arg(long)]
+        received: bool,
+    },
+    /// Say that a payment to you arrived, that it didn't (--no), or take back one you recorded (--undo).
+    Arrived {
+        conversation: String,
+        message: String,
+        #[arg(long)]
+        no: bool,
+        #[arg(long, conflicts_with = "no")]
+        undo: bool,
+    },
+    /// Who owes whom in a chat; without one, in all of them.
+    Expenses { conversation: Option<String> },
     /// Send files (photos, videos, voice notes, anything), maybe with a caption.
     SendFile {
         conversation: String,
@@ -924,6 +973,109 @@ fn main() -> Result<()> {
             let message = resolve_message(&client, &id, &message)?;
             client.close_poll(&id, &message)?;
             client.sync(0).ok();
+        }
+        Command::Expense { conversation, what, amount, currency, by, for_whom, refund, change } => {
+            let id = resolve(&client, &conversation)?;
+            let me = client.account()?.map(|a| a.username).unwrap_or_default();
+            let amount = parse_money(&amount, &currency).context("that isn't an amount")?;
+            let everyone =
+                || -> Result<Vec<String>> { Ok(client.members(&id)?.into_iter().map(|m| m.username).collect()) };
+            let for_whom = if for_whom.is_empty() { everyone()? } else { for_whom };
+            let expense = NewExpense {
+                what,
+                currency,
+                amount,
+                paid: vec![ExpensePart { username: by.unwrap_or(me), amount }],
+                split: ExpenseSplit {
+                    kind: SplitKind::Equal,
+                    parts: for_whom.into_iter().map(|username| ExpensePart { username, amount: 0 }).collect(),
+                },
+                day_ms: now_ms(),
+                refund,
+                ..Default::default()
+            };
+            match change {
+                Some(message) => {
+                    client.change_expense(&id, &resolve_message(&client, &id, &message)?, Some(&expense))?
+                }
+                None => println!("{}", client.add_expense(&id, &expense)?),
+            }
+            client.sync(0).ok();
+        }
+        Command::DeleteExpense { conversation, message, restore } => {
+            let id = resolve(&client, &conversation)?;
+            let message = resolve_message(&client, &id, &message)?;
+            if restore {
+                client.restore_expense(&id, &message)?;
+            } else {
+                client.change_expense(&id, &message, None)?;
+            }
+            client.sync(0).ok();
+        }
+        Command::Paid { conversation, username, amount, currency, received } => {
+            let id = resolve(&client, &conversation)?;
+            let amount = parse_money(&amount, &currency).context("that isn't an amount")?;
+            println!("{}", client.record_payment(&id, &username, !received, &currency, amount)?);
+            client.sync(0).ok();
+        }
+        Command::Arrived { conversation, message, no, undo } => {
+            let id = resolve(&client, &conversation)?;
+            let message = resolve_message(&client, &id, &message)?;
+            if undo {
+                client.take_back_payment(&id, &message)?;
+            } else {
+                client.confirm_payment(&id, &message, !no)?;
+            }
+            client.sync(0).ok();
+        }
+        Command::Expenses { conversation: Some(conversation) } => {
+            let id = resolve(&client, &conversation)?;
+            let list = client.expenses(&id)?;
+            for b in &list.balances {
+                let (does, amount) = owed(&b.currency, b.amount);
+                println!("{} {does} {amount}", b.username);
+            }
+            if list.balances.is_empty() {
+                println!("All settled up.");
+            }
+            for t in &list.plan {
+                println!("  {} → {}  {}", t.from, t.to, money_text(&t.currency, t.amount));
+            }
+            for entry in &list.entries {
+                if let Some(e) = &entry.money.expense {
+                    let gone = if e.deleted { " (deleted)" } else { "" };
+                    println!("{}  {}: {}{gone}", &e.id[..8], e.what, money_text(&e.currency, e.amount));
+                }
+                if let Some(p) = &entry.money.payment {
+                    let amount = money_text(&p.currency, p.amount);
+                    println!("{}  {} paid {} {amount} ({:?})", &p.id[..8], p.from, p.to, p.state);
+                }
+            }
+            if list.may_lack {
+                println!("Some may be missing here.");
+            }
+            for name in &list.doubts {
+                println!("{name} has other balances.");
+            }
+        }
+        Command::Expenses { conversation: None } => {
+            let home = client.expense_home()?;
+            for person in &home.people {
+                for a in &person.amounts {
+                    let (_, amount) = owed(&a.currency, a.amount);
+                    println!(
+                        "{} {} {amount}",
+                        person.username,
+                        if a.amount > 0 { "owes you" } else { "gets from you" }
+                    );
+                }
+            }
+            if home.people.is_empty() {
+                println!("All settled up.");
+            }
+            if home.some_locked {
+                println!("There are more in a locked chat.");
+            }
         }
         Command::SendFile { conversation, files, caption, thread, also_in_chat, silent } => {
             let id = resolve(&client, &conversation)?;
@@ -1744,4 +1896,9 @@ fn or_default(name: &str) -> &str {
     } else {
         name
     }
+}
+
+/// What someone's balance says, and how much it is.
+fn owed(currency: &str, amount: i64) -> (&'static str, String) {
+    (if amount > 0 { "gets" } else { "owes" }, money_text(currency, amount.unsigned_abs()))
 }

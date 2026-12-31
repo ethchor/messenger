@@ -34,6 +34,7 @@ use crate::{
     back,
     client::{meta_key, Client, Ctx, Invitee, Op, REFRESH_OP},
     disappearing::{timer_of, timer_words},
+    expenses,
     formatting::{self, TextBlock},
     judge::{self, Chat, Leaf, Rules},
     keys, links, mentions,
@@ -295,7 +296,7 @@ pub(crate) fn last_word<'a>(ctx: &Ctx<'_>, conversation_id: &[u8], plaintext: &'
         return Ok(as_it_is);
     }
     Ok(match &mut content.body {
-        Some(Body::Text(text)) if !rules.may_post(me) => {
+        Some(Body::Text(text)) if !rules.may_post(me) && !expenses::is_open_to_all(text) => {
             if !text.in_thread {
                 LastWord::Stays(Some("Not sent: only admins can send messages now"))
             } else if text.also_in_chat {

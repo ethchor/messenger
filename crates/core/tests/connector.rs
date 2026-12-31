@@ -15,8 +15,8 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    is_connector_code, AttachmentKind, Client, Error, Freshness, MessageView, MustUpdate, NewAttachment, Permission,
-    PushTarget, SendOptions, Status, MAX_CONNECTORS,
+    is_connector_code, AttachmentKind, Client, Error, ExpensePart, ExpenseSplit, Freshness, MessageView, MustUpdate,
+    NewAttachment, NewExpense, Permission, PushTarget, SendOptions, SplitKind, Status, MAX_CONNECTORS,
 };
 use messenger_protocol::{
     api::{header, PostMessage},
@@ -1728,4 +1728,34 @@ fn claude_knows_what_people_go_by() {
     // Nobody's photo comes to the computer, nor what it takes to open it.
     assert!(claude.profiles().unwrap().iter().all(|p| !p.has_photo));
     assert!(alice.profiles().unwrap().iter().any(|p| p.has_photo));
+}
+
+#[test]
+fn claude_reads_what_an_expense_says_and_nothing_more() {
+    let net = Net::new();
+    let [alice, bob] = net.people(["alice", "bob"]);
+    let trip = alice.create_group("Trip", &names(&["bob"]), "").unwrap();
+    settle(&[&alice, &bob]);
+    let (claude, _) = net.connect(&alice, "claude", &[&trip], true, true);
+    settle(&[&alice, &bob, &claude]);
+    let part = |name: &str, amount| ExpensePart { username: name.into(), amount };
+    let dinner = NewExpense {
+        what: "Dinner".into(),
+        currency: "INR".into(),
+        amount: 1_000,
+        paid: vec![part("bob", 1_000)],
+        split: ExpenseSplit { kind: SplitKind::Equal, parts: vec![part("alice", 0), part("bob", 0)] },
+        note: "with the neighbours".into(),
+        ..Default::default()
+    };
+    bob.add_expense(&trip, &dinner).unwrap();
+    bob.share_upi(&trip, "bob@okbank").unwrap();
+    settle(&[&alice, &bob, &claude]);
+    assert_eq!(texts(&claude, &trip), ["💸 Dinner, INR 10.00, paid by bob, split 2 ways"]);
+    assert!(claude.expenses(&trip).unwrap().entries.is_empty());
+    let count = |table: &str| -> i64 {
+        net.db("claude").query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+    };
+    assert_eq!((count("expense_events"), count("pay_to")), (0, 0));
+    assert!(claude.add_expense(&trip, &dinner).is_err());
 }

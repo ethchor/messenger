@@ -601,6 +601,38 @@ const MIGRATIONS: &[&str] = &[
     ) WITHOUT ROWID;
     CREATE INDEX disappearing_next ON disappearing (state, at_ms);
     "#,
+    // 29: shared expenses (see expenses.rs). What happens to messages changes
+    // nothing here, so it isn't one of `ABOUT_MESSAGES`.
+    r#"
+    CREATE TABLE expense_events (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        kind            INTEGER NOT NULL,      -- 1: expense; 2: change; 3: payment; 4: answer; 5: balances
+        account_id      BLOB NOT NULL,         -- who said it
+        username        TEXT NOT NULL,
+        body            BLOB NOT NULL,         -- the protocol's message, checked
+        absent          TEXT NOT NULL,         -- who in it wasn't in the chat, in hex
+        sent_at         INTEGER NOT NULL,
+        epoch           INTEGER,               -- NULL until the server has ours
+        seq             INTEGER,
+        PRIMARY KEY (conversation_id, content_id)
+    ) WITHOUT ROWID;
+    -- What this device knows of its own list. No row: it may lack some.
+    CREATE TABLE expense_lists (
+        conversation_id BLOB PRIMARY KEY,
+        may_lack        INTEGER NOT NULL DEFAULT 1,
+        asked_at        INTEGER,               -- when we last asked for the balances
+        doubts          TEXT NOT NULL DEFAULT '[]', -- whose balances differ from ours
+        asked_by        TEXT                   -- who wants ours, and has a new key
+    ) WITHOUT ROWID;
+    CREATE TABLE pay_to (
+        conversation_id BLOB NOT NULL,
+        username        TEXT NOT NULL,
+        upi             TEXT NOT NULL,
+        epoch           INTEGER NOT NULL,      -- when it was said
+        PRIMARY KEY (conversation_id, username)
+    ) WITHOUT ROWID;
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -641,6 +673,13 @@ fn follow_messages(conn: &Connection, from: &[u8], into: &[u8], epochs: i64) -> 
             params![from, into],
         )?;
     }
+    // Expenses outlive their messages, so they go by themselves.
+    conn.execute(
+        "UPDATE OR IGNORE expense_events SET conversation_id = ?2, epoch = epoch + ?3 WHERE conversation_id = ?1 \
+         AND (seq IS NOT NULL OR content_id IN (SELECT content_id FROM outbox WHERE conversation_id = ?2))",
+        params![from, into, epochs],
+    )?;
+    conn.execute("UPDATE OR IGNORE pay_to SET conversation_id = ?2 WHERE conversation_id = ?1", params![from, into])?;
     // So do the ids of those that disappeared, which are here no more.
     conn.execute(
         "UPDATE OR IGNORE disappearing SET conversation_id = ?2 WHERE conversation_id = ?1 AND state = 1",
@@ -1132,6 +1171,9 @@ pub fn purge_conversation(conn: &Connection, id: &[u8]) -> Result<Vec<String>> {
         "read_ahead",
         "connector_leaves",
         "chat_rules",
+        "expense_events",
+        "expense_lists",
+        "pay_to",
     ] {
         conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
     }
@@ -1208,6 +1250,9 @@ pub fn absorb_ended_direct(conn: &Connection, peer: &str, into: &[u8]) -> Result
             "conversation_prefs",
             "vanish_mode",
             "chat_rules",
+            "expense_events",
+            "expense_lists",
+            "pay_to",
         ]) {
             conn.execute(&format!("DELETE FROM {table} WHERE conversation_id = ?1"), params![id])?;
         }
@@ -1788,7 +1833,7 @@ pub fn set_message_position(
     epoch: u64,
     seq: u64,
 ) -> Result<()> {
-    for table in ["messages", "votes"] {
+    for table in ["messages", "votes", "expense_events"] {
         conn.execute(
             &format!(
                 "UPDATE {table} SET epoch = ?3, seq = ?4 WHERE conversation_id = ?1 AND content_id = ?2 \

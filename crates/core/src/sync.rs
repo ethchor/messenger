@@ -524,6 +524,14 @@ fn archived_tables() -> Vec<Table> {
         ("people", "space, username, account_id, account_key, profile, sent_at", "1".into()),
         // They go there when they'd go here.
         ("disappearing", GOING, IN_CHATS.into()),
+        // What each device knows of its own list stays here: the new one may
+        // miss some in between.
+        (
+            "expense_events",
+            "conversation_id, content_id, kind, account_id, username, body, absent, sent_at, epoch, seq",
+            format!("{IN_CHATS} AND {CAST}"),
+        ),
+        ("pay_to", "conversation_id, username, upi, epoch", IN_CHATS.into()),
     ]
 }
 
@@ -623,7 +631,7 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "attachments" => Some(("state", "2")),
         "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
         | "for_us" | "via" | "in_chat" | "silent" | "carried_on" | "polls" | "votes" | "link_previews" | "settings"
-        | "people" | "disappearing" => Some(("", "")),
+        | "people" | "disappearing" | "expense_events" | "pay_to" => Some(("", "")),
         _ => None,
     }
 }

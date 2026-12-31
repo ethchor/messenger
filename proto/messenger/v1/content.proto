@@ -44,6 +44,11 @@ message Content {
     Abilities abilities = 29;
     // 30 to 39 are kept for calls. Teams (docs/TEAMS.md):
     Vote vote = 40;
+    // Shared expenses (docs/EXPENSES.md):
+    PaymentAnswer payment_answer = 41;
+    PayTo pay_to = 42;
+    Balances balances = 43;
+    AskBalances ask_balances = 44;
   }
 }
 
@@ -86,6 +91,135 @@ message Text {
   // Sent without a sound: its sender's device woke nobody for it, and a
   // device that's awake doesn't notify. It's unread like any other.
   bool silent = 12;
+  // Shared expenses (docs/EXPENSES.md): at most one of these. The text says
+  // the same, which is what clients without them show. One that isn't well
+  // made, or that the text doesn't say, is ignored.
+  Expense expense = 13;
+  ExpenseChange expense_change = 14;
+  Payment payment = 15;
+  // Along with any of these: the sender's balances.
+  ListCheck list_check = 16;
+}
+
+// Someone in an expense. The name is theirs as it was, for whoever doesn't
+// know the account.
+message Person {
+  bytes account_id = 1;
+  string username = 2;
+}
+
+message Part {
+  Person person = 1;
+  // In the currency's smallest unit, never 0.
+  uint64 amount = 2;
+}
+
+// What some people spent, and who of them it was for.
+message Expense {
+  string what = 1;
+  // Three letters, ISO 4217.
+  string currency = 2;
+  // In the smallest unit: paise, cents.
+  uint64 amount = 3;
+  // Each adds up to the amount.
+  repeated Part paid = 4;
+  repeated Part owed = 5;
+  // When it was, by the sender's clock.
+  int64 day_ms = 6;
+  // How it was split, only to change it again. `owed` is what counts.
+  Split split = 7;
+  // Money that came back: the parts count the other way.
+  bool refund = 8;
+  // "food", "travel"… One a client doesn't know shows as other.
+  string category = 9;
+  string note = 10;
+}
+
+message Split {
+  enum Kind {
+    EQUAL = 0;
+    EXACT = 1;
+    // In hundredths of a percent, 10000 in all.
+    PERCENT = 2;
+    SHARES = 3;
+    // Equal, and the value on top.
+    EXTRA = 4;
+  }
+  Kind kind = 1;
+  repeated Part parts = 2;
+}
+
+// An expense says something else from now on.
+message ExpenseChange {
+  // The expense's message.
+  bytes target = 1;
+  // As it was for the sender, and who added it: for whoever came later.
+  Expense was = 2;
+  Person added_by = 3;
+  // None: it's deleted.
+  Expense now = 4;
+}
+
+// Someone paid someone back. From one of the two.
+message Payment {
+  Person from = 1;
+  Person to = 2;
+  string currency = 3;
+  uint64 amount = 4;
+}
+
+message PaymentAnswer {
+  // The payment's message.
+  bytes target = 1;
+  enum Answer {
+    NONE = 0;
+    // From whoever got it.
+    ARRIVED = 1;
+    NOT_ARRIVED = 2;
+    // From whoever recorded it. Final.
+    TAKEN_BACK = 3;
+  }
+  Answer answer = 2;
+  // The payment as the sender has it: for whoever came later.
+  Payment payment = 3;
+  Person recorded_by = 4;
+  Answer before = 5;
+}
+
+// Where the sender can be paid, in this chat. Empty takes it back.
+message PayTo {
+  string upi = 1;
+}
+
+message Balance {
+  Person person = 1;
+  string currency = 2;
+  // What they get; below 0, what they owe.
+  sint64 amount = 3;
+}
+
+// The balances of a chat, up to a place in it. For someone who can't have
+// read what was before.
+message Balances {
+  // Account ids.
+  repeated bytes for_accounts = 1;
+  uint64 epoch = 2;
+  uint64 seq = 3;
+  repeated Balance balances = 4;
+}
+
+// Asks someone's devices for the chat's balances.
+message AskBalances {
+  bytes account_id = 1;
+}
+
+// The sender's balances up to a place in the chat, to compare.
+message ListCheck {
+  uint64 epoch = 1;
+  uint64 seq = 2;
+  bytes hash = 3;
+  // The sender knows that it may lack some.
+  bool unsure = 4;
 }
 
 // A question with 2 to 10 answers to choose from.
