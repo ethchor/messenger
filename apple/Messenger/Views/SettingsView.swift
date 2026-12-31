@@ -289,7 +289,7 @@ struct SettingsView: View {
                 KitSeparator()
                 KitToggle("Typing indicators", isOn: privacyBinding(\.typingIndicators))
             }
-            KitFoot("These go both ways: turn one off and you won’t see it from others either.")
+            KitFoot("Read receipts say when a message reached you and when you read it. These go both ways: turn one off and you won’t see it from others either.")
             KitCard {
                 KitToggle("Link previews", isOn: Binding(get: { model.linkPreviews }, set: { on in Task { await model.setLinkPreviews(on) } }))
             }

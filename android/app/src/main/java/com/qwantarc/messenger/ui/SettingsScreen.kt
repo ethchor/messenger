@@ -274,7 +274,7 @@ private fun MainPage(
                     model.setPrivacy(state.privacy.copy(typingIndicators = it))
                 }
             }
-            KitFoot("These go both ways: turn one off and you won’t see it from others either.")
+            KitFoot("Read receipts say when a message reached you and when you read it. These go both ways: turn one off and you won’t see it from others either.")
             KitGap()
             KitCard {
                 SwitchRow("Link previews", checked = state.linkPreviews) { model.setLinkPreviews(it) }

@@ -37,17 +37,20 @@ struct RemindSheet: View {
     }
 }
 
-/// What holding a message opens over the chat: forwarding it, and a time to
-/// be reminded of it.
+/// What holding a message opens over the chat: forwarding it, a time to be
+/// reminded of it, and what became of it.
 struct HeldSheets: ViewModifier {
     let conversationId: String
+    let isGroup: Bool
     @Binding var forwarding: MessageView?
     @Binding var reminding: MessageView?
+    @Binding var asking: MessageView?
 
     func body(content: Content) -> some View {
         content
             .sheet(item: $forwarding) { ForwardSheet(conversationId: conversationId, message: $0) }
             .sheet(item: $reminding) { RemindSheet(message: $0, conversationId: conversationId) }
+            .sheet(item: $asking) { MessageInfoSheet(message: $0, conversationId: conversationId, isGroup: isGroup) }
     }
 }
 

@@ -805,6 +805,99 @@ fn read_receipts_both_ways() {
     assert_eq!(status(&alice, &second).status, MessageStatus::Sent);
 }
 
+/// Who has a message and who read it, in a group: in that order, and only the
+/// people it went to.
+#[test]
+fn message_info_says_who_has_it_and_who_read_it() {
+    let net = Devices::new();
+    let (alice, bob, carol) = (net.register("alice"), net.register("bob"), net.register("carol"));
+    let group = alice.create_group("plans", &["bob".to_string(), "carol".to_string()], "").unwrap();
+    settle(&[&alice, &bob, &carol]);
+    let id = alice.send_text(&group, "who has this?", None).unwrap();
+    let told = |client: &Client| -> Vec<(String, bool, bool)> {
+        let people = client.message_info(&group, &id).unwrap().people;
+        people.into_iter().map(|p| (p.username, p.delivered_at_ms.is_some(), p.read_at_ms.is_some())).collect()
+    };
+    let who = |name: &str, delivered: bool, read: bool| (name.to_string(), delivered, read);
+    alice.sync(0).unwrap();
+    assert_eq!(told(&alice), [who("bob", false, false), who("carol", false, false)]);
+
+    // Carol's phone has it. That isn't reading it.
+    settle(&[&alice, &carol]);
+    assert_eq!(told(&alice), [who("carol", true, false), who("bob", false, false)]);
+    let shown = alice.messages(&group, 50).unwrap().into_iter().find(|m| m.id == id).unwrap();
+    assert_eq!((shown.status, shown.read_by.len()), (MessageStatus::Sent, 0));
+
+    settle(&[&alice, &bob]);
+    bob.mark_read(&group).unwrap();
+    settle(&[&alice, &bob, &carol]);
+    assert_eq!(told(&alice), [who("bob", true, true), who("carol", true, false)]);
+
+    // Someone who joins later never got it.
+    let dave = net.register("dave");
+    alice.add_members(&group, &["dave".to_string()]).unwrap();
+    settle(&[&alice, &bob, &carol, &dave]);
+    assert_eq!(told(&alice).len(), 2);
+
+    // For whoever got it: when. Who else has it is the sender's to know.
+    let theirs = bob.message_info(&group, &id).unwrap();
+    assert!(theirs.received_at_ms.is_some() && theirs.people.is_empty());
+    assert_eq!(bob.sync(0).unwrap().pending_outbox, 0);
+
+    // A deleted one has nothing to tell.
+    alice.delete_message(&group, &id).unwrap();
+    assert!(alice.message_info(&group, &id).is_err());
+}
+
+/// With read receipts off, nobody hears what reached us, nor do we of them.
+#[test]
+fn deliveries_are_told_only_with_read_receipts_on() {
+    let net = Devices::new();
+    let (alice, bob) = (net.register("alice"), net.register("bob"));
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    let delivered = |client: &Client, id: &str| {
+        client.message_info(&chat, id).unwrap().people.iter().any(|p| p.delivered_at_ms.is_some())
+    };
+    let first = bob.send_text(&chat, "first", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert!(delivered(&bob, &first));
+
+    let mut settings = bob.privacy_settings().unwrap();
+    settings.read_receipts = false;
+    bob.set_privacy_settings(settings).unwrap();
+    assert!(!delivered(&bob, &first), "what they said is gone");
+    assert!(!bob.message_info(&chat, &first).unwrap().receipts_on);
+    let to_bob = alice.send_text(&chat, "to bob", None).unwrap();
+    let to_alice = bob.send_text(&chat, "to alice", None).unwrap();
+    settle(&[&alice, &bob]);
+    assert!(!delivered(&alice, &to_bob));
+    assert!(!delivered(&bob, &to_alice));
+}
+
+/// Our other devices know as much, those linked later too.
+#[test]
+fn message_info_is_on_all_our_devices() {
+    let net = Devices::new();
+    let (alice, bob) = (net.register("alice"), net.register("bob"));
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    let before = alice.send_text(&chat, "before", None).unwrap();
+    settle(&[&alice, &bob]);
+    let laptop = net.open("laptop");
+    let code = laptop.begin_link("laptop").unwrap();
+    alice.approve_link(&code, true).unwrap();
+    assert!(laptop.finish_link().unwrap());
+    settle(&[&alice, &laptop, &bob]);
+    let after = alice.send_text(&chat, "after", None).unwrap();
+    settle(&[&alice, &laptop, &bob]);
+    for id in [&before, &after] {
+        let people = laptop.message_info(&chat, id).unwrap().people;
+        assert_eq!(people.len(), 1);
+        assert!(people[0].username == "bob" && people[0].delivered_at_ms.is_some());
+    }
+}
+
 #[test]
 fn read_ticks_count_the_people_a_message_went_to() {
     let net = Devices::new();

@@ -179,10 +179,11 @@ Every method of `Client` blocks. The apps call it from background threads. `sync
 | `conversations` | One row per MLS group. `kind` is 1 direct, 2 group, 3 our own devices, 4 a call. `store::conversations` leaves calls out; `store::call_groups` has them |
 | `messages` | Ordered by `(epoch, seq)`, the server's order and the same for everyone. `NULL` until sent |
 | `outbox`, `ops` | What waits to be posted; group changes to try again until they win |
-| `reactions`, `read_receipts`, `attachments`, `mentions`, `for_us`, `via`, `link_previews`, `in_chat`, `silent`, `polls`, `votes`, `disappearing` | About a message. All are in `core/store.rs::ABOUT_MESSAGES`, so they go and move with it |
+| `reactions`, `read_receipts`, `attachments`, `mentions`, `for_us`, `via`, `link_previews`, `in_chat`, `silent`, `polls`, `votes`, `disappearing`, `went_to`, `to_confirm`, `call_notes` | About a message. All are in `core/store.rs::ABOUT_MESSAGES`, so they go and move with it |
 | `settings` | Synced between a person's devices: last change wins, unknown kinds are kept |
 | `conversation_prefs`, `blocked`, `read_ahead` | Pin, mute, lock, archive, block and read marks, also synced |
 | `calls`, `call_devices`, `call_ready` | Calls going on, and whose app takes them |
+| `past_calls`, `past_call_people` | What a call was, for its notes. A trigger deletes both with the last note |
 | `message_words`, `words_waiting` | Full-text search, filled in by triggers and `tend_index` |
 | `people`, `wake_tokens`, `locations`, `location_shares`, `group_pictures`, `chat_rules`, `drafts`, `reminded`, `carried_on`, `vanish_mode`, `connector_state`, `connector_leaves` | What their names say; the comments in `MIGRATIONS` have the details. `profiles` is left over from before `people` |
 

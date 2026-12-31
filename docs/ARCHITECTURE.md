@@ -134,6 +134,8 @@ The server keeps messages 30 days (a setting), whether they've been read or not.
 
 Read receipts and typing indicators are application messages, encrypted like any other. Receivers keep typing state in memory only, and it expires after 6 seconds. A typing message that loses a race with a commit is dropped rather than re-sent. Each setting works both ways: with read receipts off, we neither send them nor show other people's.
 
+A device also says which messages reached it (`Delivered`), under the same setting: once it has caught up, with one message for all that's new in a chat, and in no group of more than 50 people, where everyone would hear it from everyone. It isn't a kind of `Receipt`, as apps from before it take every receipt for one of reading. The sender's devices note who each message went to as it's encrypted, so **Info** on a message lists those people and not whoever joined later (`info.rs`). Someone who hasn't said a message arrived may have it all the same: their receipts are off, or their app is older.
+
 ## Threads and reactions
 
 - A reply in a thread is a text message that names the thread's first message, with a flag saying it belongs in the thread. A client that doesn't know threads shows it as an ordinary reply. Replying to a reply goes under the same first message, so threads never nest.

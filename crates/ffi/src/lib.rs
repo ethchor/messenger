@@ -896,6 +896,57 @@ pub struct MessageView {
     /// The person saved it, and when to remind them of it. Nobody else knows.
     pub saved: bool,
     pub remind_at_ms: Option<i64>,
+    /// A note about a call: which, for `call_info`.
+    pub call: Option<String>,
+}
+
+/// Someone one of our messages went to.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MessagePerson {
+    pub username: String,
+    /// When it reached a device of theirs. Nil if they haven't said so: their
+    /// app may be too old to, or their read receipts off.
+    pub delivered_at_ms: Option<i64>,
+    pub read_at_ms: Option<i64>,
+}
+
+/// What there is to know about a message.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct MessageInfo {
+    pub sent_at_ms: i64,
+    /// When someone else's came in.
+    pub received_at_ms: Option<i64>,
+    pub edited_at_ms: Option<i64>,
+    /// Our own: who it went to. First who read it, then who has it, the
+    /// latest on top, then the rest.
+    pub people: Vec<MessagePerson>,
+    /// Our read receipts are on. Otherwise nobody's are noted here.
+    pub receipts_on: bool,
+}
+
+/// Someone who joined a group's call.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CallGuest {
+    pub username: String,
+    pub joined_at_ms: i64,
+}
+
+/// What a call was, or is so far.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct CallInfo {
+    pub is_group: bool,
+    pub video: bool,
+    pub started_by: String,
+    /// One of our devices started it.
+    pub outgoing: bool,
+    pub started_at_ms: i64,
+    /// When it was answered; in a group, when we joined it.
+    pub answered_at_ms: Option<i64>,
+    /// Nil while it goes on.
+    pub ended_at_ms: Option<i64>,
+    pub end_reason: Option<CallEndReason>,
+    /// In a group: who joined, in that order.
+    pub people: Vec<CallGuest>,
 }
 
 /// Where a link goes, for its look and its icon.
@@ -1752,6 +1803,7 @@ impl From<core::MessageView> for MessageView {
             preview: m.preview.map(Into::into),
             saved: m.saved,
             remind_at_ms: m.remind_at_ms,
+            call: m.call,
             thread: m.thread.map(|t| ThreadSummary {
                 reply_count: t.reply_count,
                 unread_count: t.unread_count,
@@ -2440,6 +2492,41 @@ impl MessengerClient {
     /// Drops a waiting message, on all our devices.
     pub fn cancel_later(&self, message_id: String) -> Result<()> {
         Ok(self.inner.cancel_later(&message_id)?)
+    }
+
+    /// When a message was sent and came in, and for one of ours, who has it
+    /// and who read it.
+    pub fn message_info(&self, conversation_id: String, message_id: String) -> Result<MessageInfo> {
+        let info = self.inner.message_info(&conversation_id, &message_id)?;
+        let person = |p: core::MessagePerson| MessagePerson {
+            username: p.username,
+            delivered_at_ms: p.delivered_at_ms,
+            read_at_ms: p.read_at_ms,
+        };
+        Ok(MessageInfo {
+            sent_at_ms: info.sent_at_ms,
+            received_at_ms: info.received_at_ms,
+            edited_at_ms: info.edited_at_ms,
+            people: info.people.into_iter().map(person).collect(),
+            receipts_on: info.receipts_on,
+        })
+    }
+
+    /// What a call was, by the id its note in the chat has.
+    pub fn call_info(&self, call_id: String) -> Result<CallInfo> {
+        let info = self.inner.call_info(&call_id)?;
+        let guest = |p: core::CallGuest| CallGuest { username: p.username, joined_at_ms: p.joined_at_ms };
+        Ok(CallInfo {
+            is_group: info.is_group,
+            video: info.video,
+            started_by: info.started_by,
+            outgoing: info.outgoing,
+            started_at_ms: info.started_at_ms,
+            answered_at_ms: info.answered_at_ms,
+            ended_at_ms: info.ended_at_ms,
+            end_reason: info.end_reason.map(Into::into),
+            people: info.people.into_iter().map(guest).collect(),
+        })
     }
 
     /// Saves a message for the person alone, on all their devices, and reminds

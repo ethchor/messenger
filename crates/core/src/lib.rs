@@ -29,6 +29,7 @@ mod error;
 mod expenses;
 mod formatting;
 mod group_pictures;
+mod info;
 mod inviters;
 mod judge;
 mod keys;
@@ -76,6 +77,7 @@ pub use expenses::{
 };
 pub use formatting::{mark_selection, BlockKind, TextBlock, TextChange, TextMark};
 pub use group_pictures::{GroupPicture, NewGroupPicture};
+pub use info::{CallGuest, CallInfo, MessageInfo, MessagePerson};
 pub use later::{LaterMessage, LaterProblem, MAX_LATER, MAX_LATER_MS};
 pub use location::{LocationFix, LocationShare, SharedLocation};
 pub use lock::FolderLock;

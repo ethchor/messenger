@@ -42,6 +42,7 @@ use crate::{
     error::mls,
     expenses,
     group_pictures::{self, NewGroupPicture},
+    info,
     keys::{self, RecoveryKey, CIPHERSUITE},
     later, mentions,
     mls::{self as group_ops, MemberInfo},
@@ -874,6 +875,7 @@ impl Client {
         store::meta_set_bool(&state.conn, meta_key::TYPING_INDICATORS, settings.typing_indicators)?;
         if !settings.read_receipts {
             state.conn.execute("DELETE FROM read_receipts", [])?;
+            info::receipts_off(&state.conn)?;
         }
         drop(state);
         if !settings.typing_indicators {

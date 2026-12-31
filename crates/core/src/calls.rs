@@ -38,9 +38,9 @@ use crate::{
     client::{
         active_conversation, leaving, meta_key, parse_id, queue_content, queue_leave, twice, Client, Ctx, Invitee, Op,
     },
-    engine::{savepoint, system_message},
+    engine::{savepoint, system_note},
     error::mls,
-    keys,
+    info, keys,
     mls::{self as group_ops, MemberInfo},
     provider::Provider,
     store::{self, conversation_kind, latest_only, outbox_state, ConversationRow, OutboxRow},
@@ -154,11 +154,11 @@ impl EndReason {
         (Self::Failed, 7),
     ];
 
-    fn code(self) -> i64 {
+    pub(crate) fn code(self) -> i64 {
         Self::ALL.iter().find(|(reason, _)| *reason == self).map_or(7, |(_, code)| *code)
     }
 
-    fn from_code(code: i64) -> Self {
+    pub(crate) fn from_code(code: i64) -> Self {
         Self::ALL.iter().find(|(_, c)| *c == code).map_or(Self::Failed, |(reason, _)| *reason)
     }
 }
@@ -272,6 +272,21 @@ impl CallRow {
     /// [`Client::begin_call`]) is still ours alone.
     fn placed(&self) -> bool {
         !self.room.is_empty()
+    }
+
+    /// What's kept of it once it's over.
+    fn kept(&self) -> info::Kept<'_> {
+        info::Kept {
+            id: &self.id,
+            is_group: self.is_group,
+            video: self.video,
+            started_by: &self.started_by,
+            ours: self.ours,
+            started_at: self.created_at,
+            answered_at: self.answered_at,
+            ended_at: (self.state == CallState::Ended).then_some(self.since),
+            end_reason: self.end_reason.map(EndReason::code),
+        }
     }
 }
 
@@ -573,6 +588,7 @@ pub(crate) fn apply(ctx: &Ctx<'_>, conv: &ConversationRow, from: &From<'_>, mess
         // Whoever is in it knows better whether it's over.
         CallMessage::End(_) if call.state != CallState::Active => finish(ctx, &mut call, EndReason::HungUp),
         CallMessage::Join(join) if group => {
+            info::joined(ctx.conn, &call.id, &from.sender.username, ctx.now)?;
             if own && call.state == CallState::Ringing {
                 enter(ctx, &mut call, CallState::Open)?;
             }
@@ -589,6 +605,7 @@ pub(crate) fn apply(ctx: &Ctx<'_>, conv: &ConversationRow, from: &From<'_>, mess
                 Ok(()) => {
                     call.epoch_at = ctx.now;
                     call.answered_at.get_or_insert(ctx.now);
+                    info::joined(ctx.conn, &call.id, &ctx.account.username, ctx.now)?;
                     enter(ctx, &mut call, CallState::Active)?;
                     announce(ctx, &call)?;
                 }
@@ -1124,6 +1141,7 @@ fn finish(ctx: &Ctx<'_>, call: &mut CallRow, reason: EndReason) -> Result<bool> 
     if !call.placed() {
         return Ok(false);
     }
+    info::update_call(ctx.conn, &call.kept())?;
     let kind = if call.video { "Video call" } else { "Call" };
     let lasted = |from: i64| {
         let minutes = (ctx.now - from).max(0) / 60_000;
@@ -1153,7 +1171,8 @@ fn note(ctx: &Ctx<'_>, call: &CallRow, text: &str, unread: i64) -> Result<()> {
     if store::conversation(ctx.conn, &chat)?.is_none() {
         return Ok(());
     }
-    system_message(ctx, &chat, None, text, None)?;
+    let id = system_note(ctx, &chat, None, text, None)?;
+    info::note_about(ctx.conn, &chat, &id, &call.kept())?;
     store::touch_conversation(ctx.conn, &chat, unread)
 }
 

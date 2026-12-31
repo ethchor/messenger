@@ -259,6 +259,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     var showsExpenses by remember(conversationId) { mutableStateOf(false) }
     val money = remember(conversationId) { model.moneyActions(conversationId) { openedMoney = it } }
     val saving = rememberSaveActions(model, conversationId)
+    val info = rememberInfoActions(model, conversationId, conversation?.kind == ConversationKind.GROUP)
     // `@everyone` is a lot of people here: how many, while we ask.
     var notifyingAll by remember { mutableStateOf<Pair<Int, SendWay>?>(null) }
     var pickingTime by remember { mutableStateOf(false) }
@@ -496,6 +497,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             polls = polls,
                             money = money,
                             saving = saving,
+                            info = info,
                         )
                         }
                     }
@@ -696,9 +698,11 @@ internal fun MessageRow(
     polls: PollActions? = null,
     money: MoneyActions? = null,
     saving: SaveActions? = null,
+    info: InfoActions? = null,
 ) {
     if (message.system) {
-        NotePill(message.text)
+        val call = message.call
+        NotePill(message.text, onClick = if (call != null && info != null) ({ info.call(call) }) else null)
         return
     }
     val poll = message.poll
@@ -987,6 +991,7 @@ internal fun MessageRow(
                             else MenuAction("Save", Glyphs.Bookmark) { menuOpen = false; saving.save(message) }
                             MenuAction(if (message.remindAtMs == null) "Remind me" else "Change reminder", Glyphs.Bell) { menuOpen = false; saving.remind(message) }
                         }
+                        if (info != null) MenuAction("Info", Glyphs.Info) { menuOpen = false; info.message(message) }
                         if (polls != null && message.canClosePoll) {
                             MenuAction("Close poll", Glyphs.Lock) { menuOpen = false; closingPoll = true }
                         }
@@ -1651,33 +1656,51 @@ private fun VanishBanner(turnOff: () -> Unit) {
     }
 }
 
-/** A note in the chat ("You turned on vanish mode"): a dashed pill. */
+/**
+ * A note in the chat ("You turned on vanish mode"): a dashed pill. One with
+ * more to say is a card, which a pill's round ends leave no room for. [onClick]
+ * opens what a note about a call leads to.
+ */
 @Composable
-private fun NotePill(text: String, bold: Boolean = false, onClick: (() -> Unit)? = null) {
+private fun NotePill(text: String, onClick: (() -> Unit)? = null) {
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    // More than fits on a line or two.
+    val long = text.length > 60
+    val radius = if (long) 16.dp else 13.dp
+    val shape = RoundedCornerShape(radius)
     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-        val line = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-        Text(
-            text,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (bold) FontWeight.SemiBold else null,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .then(if (onClick != null) Modifier.clip(CircleShape).clickable(onClick = onClick) else Modifier)
+        Row(
+            Modifier
+                .widthIn(max = 330.dp)
+                .clip(shape)
+                .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClickLabel = "Call info", onClick = onClick) else Modifier)
                 // Solid, so the chat's paper doesn't show through the words.
-                .background(chatSheetColor(), CircleShape)
+                .background(chatSheetColor())
                 .drawBehind {
+                    val width = 1.dp.toPx()
                     drawRoundRect(
-                        line,
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2),
+                        color.copy(alpha = if (long) 0.25f else 0.5f),
+                        topLeft = androidx.compose.ui.geometry.Offset(width / 2, width / 2),
+                        size = androidx.compose.ui.geometry.Size(size.width - width, size.height - width),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius.toPx()),
                         style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 1.dp.toPx(),
-                            pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
+                            width = width,
+                            pathEffect = if (long) null else androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())),
                         ),
                     )
                 }
-                .padding(horizontal = 12.dp, vertical = 5.dp),
-        )
+                .padding(horizontal = if (long) 14.dp else 12.dp, vertical = if (long) 11.dp else 5.dp),
+            verticalAlignment = if (long) Alignment.Top else Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (long) 9.dp else 5.dp),
+        ) {
+            if (long) {
+                Icon(Glyphs.Info, contentDescription = null, tint = color, modifier = Modifier.padding(top = 1.5.dp).size(16.dp))
+                Text(text, fontSize = 13.sp, lineHeight = 19.sp, color = color, modifier = Modifier.weight(1f, fill = false))
+            } else {
+                Text(text, style = MaterialTheme.typography.labelMedium, color = color, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+                if (onClick != null) Icon(Glyphs.Info, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+            }
+        }
     }
 }
 

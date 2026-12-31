@@ -716,6 +716,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func callCheck(callId: String) throws  -> ChatCheck
     
     /**
+     * What a call was, by the id its note in the chat has.
+     */
+    func callInfo(callId: String) throws  -> CallInfo
+    
+    /**
      * LiveKit gave up reconnecting, or closed the room. The call gets a new
      * token, or a new room: look at its `media` again when it changes.
      */
@@ -965,6 +970,12 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func markUnread(conversationId: String) throws 
     
     func members(conversationId: String) throws  -> [MemberView]
+    
+    /**
+     * When a message was sent and came in, and for one of ours, who has it
+     * and who read it.
+     */
+    func messageInfo(conversationId: String, messageId: String) throws  -> MessageInfo
     
     /**
      * The latest messages in the chat, oldest first; replies in threads are
@@ -1774,6 +1785,19 @@ open func callCheck(callId: String)throws  -> ChatCheck  {
 }
     
     /**
+     * What a call was, by the id its note in the chat has.
+     */
+open func callInfo(callId: String)throws  -> CallInfo  {
+    return try  FfiConverterTypeCallInfo_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_call_info(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(callId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * LiveKit gave up reconnecting, or closed the room. The call gets a new
      * token, or a new room: look at its `media` again when it changes.
      */
@@ -2398,6 +2422,21 @@ open func members(conversationId: String)throws  -> [MemberView]  {
     uniffi_messenger_ffi_fn_method_messengerclient_members(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * When a message was sent and came in, and for one of ours, who has it
+     * and who read it.
+     */
+open func messageInfo(conversationId: String, messageId: String)throws  -> MessageInfo  {
+    return try  FfiConverterTypeMessageInfo_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_message_info(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(messageId),uniffiCallStatus
     )
 })
 }
@@ -4200,6 +4239,172 @@ public func FfiConverterTypeBalanceView_lift(_ buf: RustBuffer) throws -> Balanc
 #endif
 public func FfiConverterTypeBalanceView_lower(_ value: BalanceView) -> RustBuffer {
     return FfiConverterTypeBalanceView.lower(value)
+}
+
+
+/**
+ * Someone who joined a group's call.
+ */
+public struct CallGuest: Equatable, Hashable {
+    public var username: String
+    public var joinedAtMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(username: String, joinedAtMs: Int64) {
+        self.username = username
+        self.joinedAtMs = joinedAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CallGuest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCallGuest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallGuest {
+        return
+            try CallGuest(
+                username: FfiConverterString.read(from: &buf), 
+                joinedAtMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CallGuest, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterInt64.write(value.joinedAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallGuest_lift(_ buf: RustBuffer) throws -> CallGuest {
+    return try FfiConverterTypeCallGuest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallGuest_lower(_ value: CallGuest) -> RustBuffer {
+    return FfiConverterTypeCallGuest.lower(value)
+}
+
+
+/**
+ * What a call was, or is so far.
+ */
+public struct CallInfo: Equatable, Hashable {
+    public var isGroup: Bool
+    public var video: Bool
+    public var startedBy: String
+    /**
+     * One of our devices started it.
+     */
+    public var outgoing: Bool
+    public var startedAtMs: Int64
+    /**
+     * When it was answered; in a group, when we joined it.
+     */
+    public var answeredAtMs: Int64?
+    /**
+     * Nil while it goes on.
+     */
+    public var endedAtMs: Int64?
+    public var endReason: CallEndReason?
+    /**
+     * In a group: who joined, in that order.
+     */
+    public var people: [CallGuest]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isGroup: Bool, video: Bool, startedBy: String, 
+        /**
+         * One of our devices started it.
+         */outgoing: Bool, startedAtMs: Int64, 
+        /**
+         * When it was answered; in a group, when we joined it.
+         */answeredAtMs: Int64?, 
+        /**
+         * Nil while it goes on.
+         */endedAtMs: Int64?, endReason: CallEndReason?, 
+        /**
+         * In a group: who joined, in that order.
+         */people: [CallGuest]) {
+        self.isGroup = isGroup
+        self.video = video
+        self.startedBy = startedBy
+        self.outgoing = outgoing
+        self.startedAtMs = startedAtMs
+        self.answeredAtMs = answeredAtMs
+        self.endedAtMs = endedAtMs
+        self.endReason = endReason
+        self.people = people
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CallInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCallInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CallInfo {
+        return
+            try CallInfo(
+                isGroup: FfiConverterBool.read(from: &buf), 
+                video: FfiConverterBool.read(from: &buf), 
+                startedBy: FfiConverterString.read(from: &buf), 
+                outgoing: FfiConverterBool.read(from: &buf), 
+                startedAtMs: FfiConverterInt64.read(from: &buf), 
+                answeredAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                endedAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                endReason: FfiConverterOptionTypeCallEndReason.read(from: &buf), 
+                people: FfiConverterSequenceTypeCallGuest.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CallInfo, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isGroup, into: &buf)
+        FfiConverterBool.write(value.video, into: &buf)
+        FfiConverterString.write(value.startedBy, into: &buf)
+        FfiConverterBool.write(value.outgoing, into: &buf)
+        FfiConverterInt64.write(value.startedAtMs, into: &buf)
+        FfiConverterOptionInt64.write(value.answeredAtMs, into: &buf)
+        FfiConverterOptionInt64.write(value.endedAtMs, into: &buf)
+        FfiConverterOptionTypeCallEndReason.write(value.endReason, into: &buf)
+        FfiConverterSequenceTypeCallGuest.write(value.people, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallInfo_lift(_ buf: RustBuffer) throws -> CallInfo {
+    return try FfiConverterTypeCallInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCallInfo_lower(_ value: CallInfo) -> RustBuffer {
+    return FfiConverterTypeCallInfo.lower(value)
 }
 
 
@@ -6753,6 +6958,95 @@ public func FfiConverterTypeMemberView_lower(_ value: MemberView) -> RustBuffer 
 
 
 /**
+ * What there is to know about a message.
+ */
+public struct MessageInfo: Equatable, Hashable {
+    public var sentAtMs: Int64
+    /**
+     * When someone else's came in.
+     */
+    public var receivedAtMs: Int64?
+    public var editedAtMs: Int64?
+    /**
+     * Our own: who it went to. First who read it, then who has it, the
+     * latest on top, then the rest.
+     */
+    public var people: [MessagePerson]
+    /**
+     * Our read receipts are on. Otherwise nobody's are noted here.
+     */
+    public var receiptsOn: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(sentAtMs: Int64, 
+        /**
+         * When someone else's came in.
+         */receivedAtMs: Int64?, editedAtMs: Int64?, 
+        /**
+         * Our own: who it went to. First who read it, then who has it, the
+         * latest on top, then the rest.
+         */people: [MessagePerson], 
+        /**
+         * Our read receipts are on. Otherwise nobody's are noted here.
+         */receiptsOn: Bool) {
+        self.sentAtMs = sentAtMs
+        self.receivedAtMs = receivedAtMs
+        self.editedAtMs = editedAtMs
+        self.people = people
+        self.receiptsOn = receiptsOn
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MessageInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMessageInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MessageInfo {
+        return
+            try MessageInfo(
+                sentAtMs: FfiConverterInt64.read(from: &buf), 
+                receivedAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                editedAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                people: FfiConverterSequenceTypeMessagePerson.read(from: &buf), 
+                receiptsOn: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MessageInfo, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.sentAtMs, into: &buf)
+        FfiConverterOptionInt64.write(value.receivedAtMs, into: &buf)
+        FfiConverterOptionInt64.write(value.editedAtMs, into: &buf)
+        FfiConverterSequenceTypeMessagePerson.write(value.people, into: &buf)
+        FfiConverterBool.write(value.receiptsOn, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessageInfo_lift(_ buf: RustBuffer) throws -> MessageInfo {
+    return try FfiConverterTypeMessageInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessageInfo_lower(_ value: MessageInfo) -> RustBuffer {
+    return FfiConverterTypeMessageInfo.lower(value)
+}
+
+
+/**
  * An incoming message to show a notification for.
  */
 public struct MessageNotification: Equatable, Hashable {
@@ -6857,6 +7151,75 @@ public func FfiConverterTypeMessageNotification_lower(_ value: MessageNotificati
 }
 
 
+/**
+ * Someone one of our messages went to.
+ */
+public struct MessagePerson: Equatable, Hashable {
+    public var username: String
+    /**
+     * When it reached a device of theirs. Nil if they haven't said so: their
+     * app may be too old to, or their read receipts off.
+     */
+    public var deliveredAtMs: Int64?
+    public var readAtMs: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(username: String, 
+        /**
+         * When it reached a device of theirs. Nil if they haven't said so: their
+         * app may be too old to, or their read receipts off.
+         */deliveredAtMs: Int64?, readAtMs: Int64?) {
+        self.username = username
+        self.deliveredAtMs = deliveredAtMs
+        self.readAtMs = readAtMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MessagePerson: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMessagePerson: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MessagePerson {
+        return
+            try MessagePerson(
+                username: FfiConverterString.read(from: &buf), 
+                deliveredAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                readAtMs: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MessagePerson, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterOptionInt64.write(value.deliveredAtMs, into: &buf)
+        FfiConverterOptionInt64.write(value.readAtMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessagePerson_lift(_ buf: RustBuffer) throws -> MessagePerson {
+    return try FfiConverterTypeMessagePerson.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMessagePerson_lower(_ value: MessagePerson) -> RustBuffer {
+    return FfiConverterTypeMessagePerson.lower(value)
+}
+
+
 public struct MessageView: Equatable, Hashable {
     public var id: String
     public var sender: String
@@ -6950,6 +7313,10 @@ public struct MessageView: Equatable, Hashable {
      */
     public var saved: Bool
     public var remindAtMs: Int64?
+    /**
+     * A note about a call: which, for `call_info`.
+     */
+    public var call: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -7015,7 +7382,10 @@ public struct MessageView: Equatable, Hashable {
          */preview: LinkPreview?, 
         /**
          * The person saved it, and when to remind them of it. Nobody else knows.
-         */saved: Bool, remindAtMs: Int64?) {
+         */saved: Bool, remindAtMs: Int64?, 
+        /**
+         * A note about a call: which, for `call_info`.
+         */call: String?) {
         self.id = id
         self.sender = sender
         self.outgoing = outgoing
@@ -7046,6 +7416,7 @@ public struct MessageView: Equatable, Hashable {
         self.preview = preview
         self.saved = saved
         self.remindAtMs = remindAtMs
+        self.call = call
     }
 
     
@@ -7093,7 +7464,8 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 alsoInChat: FfiConverterBool.read(from: &buf), 
                 preview: FfiConverterOptionTypeLinkPreview.read(from: &buf), 
                 saved: FfiConverterBool.read(from: &buf), 
-                remindAtMs: FfiConverterOptionInt64.read(from: &buf)
+                remindAtMs: FfiConverterOptionInt64.read(from: &buf), 
+                call: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -7128,6 +7500,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterOptionTypeLinkPreview.write(value.preview, into: &buf)
         FfiConverterBool.write(value.saved, into: &buf)
         FfiConverterOptionInt64.write(value.remindAtMs, into: &buf)
+        FfiConverterOptionString.write(value.call, into: &buf)
     }
 }
 
@@ -13887,6 +14260,31 @@ fileprivate struct FfiConverterSequenceTypeBalanceView: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeCallGuest: FfiConverterRustBuffer {
+    typealias SwiftType = [CallGuest]
+
+    public static func write(_ value: [CallGuest], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCallGuest.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CallGuest] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CallGuest]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCallGuest.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeCallPerson: FfiConverterRustBuffer {
     typealias SwiftType = [CallPerson]
 
@@ -14254,6 +14652,31 @@ fileprivate struct FfiConverterSequenceTypeMessageNotification: FfiConverterRust
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeMessageNotification.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMessagePerson: FfiConverterRustBuffer {
+    typealias SwiftType = [MessagePerson]
+
+    public static func write(_ value: [MessagePerson], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMessagePerson.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MessagePerson] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MessagePerson]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMessagePerson.read(from: &buf))
         }
         return seq
     }
@@ -15097,6 +15520,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_call_check() != 25777) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_call_info() != 912) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_call_room_lost() != 52147) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -15245,6 +15671,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_members() != 57407) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_message_info() != 25547) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_messages() != 52327) {

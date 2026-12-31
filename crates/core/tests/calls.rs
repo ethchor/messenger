@@ -8,7 +8,7 @@ use std::{
 };
 
 use axum::{extract::State, routing::post, Json, Router};
-use messenger_core::{CallMedia, CallState, CallView, Client, EndReason, Error, PushTarget};
+use messenger_core::{CallInfo, CallMedia, CallState, CallView, Client, EndReason, Error, PushTarget};
 use messenger_server::{
     calls::CallsConfig,
     push::{Delivery, PushConfig},
@@ -176,6 +176,13 @@ fn last_note(client: &Client, chat: &str) -> String {
     notes(client, chat).pop().unwrap_or_default()
 }
 
+/// What the last note in a chat leads to.
+fn noted_call(client: &Client, chat: &str) -> CallInfo {
+    let messages = client.messages(chat, 500).unwrap();
+    let note = messages.into_iter().rev().find_map(|m| m.call).expect("a note about a call");
+    client.call_info(&note).unwrap()
+}
+
 /// Everyone in `clients` is in the call, in one room, sees all the others by
 /// name, and has the same key for each device.
 fn assert_connected(clients: &[&Client], call: &str) {
@@ -230,6 +237,12 @@ fn a_call_is_answered_and_hung_up() {
         assert_eq!(client.conversation(&chat).unwrap().unread, 0);
         assert!(matches!(client.call_check(&call), Err(Error::InvalidInput(_))));
         assert_eq!(client.sync(0).unwrap().pending_outbox, 0);
+        let info = noted_call(client, &chat);
+        assert!(info.video && !info.is_group && info.people.is_empty());
+        assert_eq!((info.started_by.as_str(), info.outgoing), ("alice", std::ptr::eq(client, &alice)));
+        assert_eq!(info.end_reason, Some(EndReason::HungUp));
+        let lasted = info.ended_at_ms.unwrap() - info.answered_at_ms.unwrap();
+        assert!((12 * MINUTE..13 * MINUTE).contains(&lasted), "{lasted}");
     }
     // And again.
     let again = bob.start_call(&chat, false).unwrap();
@@ -789,6 +802,13 @@ fn a_group_call_comes_and_goes() {
     for client in [&alice, &bob, &carol] {
         assert_eq!(ended(client, &call), Some(EndReason::HungUp));
         assert_eq!(last_note(client, &chat), "Video call ended · 3 min");
+        let info = noted_call(client, &chat);
+        let people: Vec<_> = info.people.iter().map(|p| p.username.as_str()).collect();
+        assert_eq!(people, ["alice", "bob", "carol"]);
+        assert!(info.is_group && info.ended_at_ms.is_some());
+        // Nothing is left of it once its notes are gone.
+        client.clear_conversation(&chat).unwrap();
+        assert!(client.call_info(&call).is_err());
         assert_eq!(client.sync(0).unwrap().pending_outbox, 0);
     }
 }

@@ -745,6 +745,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_call_check(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_call_info(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_call_room_lost(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_calls(
@@ -844,6 +846,8 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_mark_unread(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_members(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_message_info(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_messages(
     ): Int
@@ -1107,6 +1111,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_call_check(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_call_info(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_call_room_lost(`ptr`: Long,`callId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_calls(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
@@ -1206,6 +1212,8 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_method_messengerclient_mark_unread(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_members(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_message_info(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1687,6 +1695,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_call_check() and 0xFFFF) != 25777) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_call_info() and 0xFFFF) != 912) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_call_room_lost() and 0xFFFF) != 52147) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1835,6 +1846,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_members() and 0xFFFF) != 57407) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_message_info() and 0xFFFF) != 25547) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_messages() and 0xFFFF) != 52327) {
@@ -2716,6 +2730,11 @@ public interface MessengerClientInterface {
     fun `callCheck`(`callId`: kotlin.String): ChatCheck
     
     /**
+     * What a call was, by the id its note in the chat has.
+     */
+    fun `callInfo`(`callId`: kotlin.String): CallInfo
+    
+    /**
      * LiveKit gave up reconnecting, or closed the room. The call gets a new
      * token, or a new room: look at its `media` again when it changes.
      */
@@ -2965,6 +2984,12 @@ public interface MessengerClientInterface {
     fun `markUnread`(`conversationId`: kotlin.String)
     
     fun `members`(`conversationId`: kotlin.String): List<MemberView>
+    
+    /**
+     * When a message was sent and came in, and for one of ours, who has it
+     * and who read it.
+     */
+    fun `messageInfo`(`conversationId`: kotlin.String, `messageId`: kotlin.String): MessageInfo
     
     /**
      * The latest messages in the chat, oldest first; replies in threads are
@@ -3885,6 +3910,24 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
+     * What a call was, by the id its note in the chat has.
+     */
+    @Throws(MessengerException::class)override fun `callInfo`(`callId`: kotlin.String): CallInfo {
+            return FfiConverterTypeCallInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_call_info(
+        it,
+        
+        FfiConverterString.lower(`callId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
      * LiveKit gave up reconnecting, or closed the room. The call gets a new
      * token, or a new room: look at its `media` again when it changes.
      */
@@ -4754,6 +4797,26 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         it,
         
         FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * When a message was sent and came in, and for one of ours, who has it
+     * and who read it.
+     */
+    @Throws(MessengerException::class)override fun `messageInfo`(`conversationId`: kotlin.String, `messageId`: kotlin.String): MessageInfo {
+            return FfiConverterTypeMessageInfo.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_message_info(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`messageId`),_status)
 }
     }
     )
@@ -7007,6 +7070,135 @@ public object FfiConverterTypeBalanceView: FfiConverterRustBuffer<BalanceView> {
 
 
 /**
+ * Someone who joined a group's call.
+ */
+data class CallGuest (
+    var `username`: kotlin.String
+    , 
+    var `joinedAtMs`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCallGuest: FfiConverterRustBuffer<CallGuest> {
+    override fun read(buf: ByteBuffer): CallGuest {
+        return CallGuest(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CallGuest) = (
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterLong.allocationSize(value.`joinedAtMs`)
+    )
+
+    override fun write(value: CallGuest, buf: ByteBuffer) {
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterLong.write(value.`joinedAtMs`, buf)
+    }
+}
+
+
+
+/**
+ * What a call was, or is so far.
+ */
+data class CallInfo (
+    var `isGroup`: kotlin.Boolean
+    , 
+    var `video`: kotlin.Boolean
+    , 
+    var `startedBy`: kotlin.String
+    , 
+    /**
+     * One of our devices started it.
+     */
+    var `outgoing`: kotlin.Boolean
+    , 
+    var `startedAtMs`: kotlin.Long
+    , 
+    /**
+     * When it was answered; in a group, when we joined it.
+     */
+    var `answeredAtMs`: kotlin.Long?
+    , 
+    /**
+     * Nil while it goes on.
+     */
+    var `endedAtMs`: kotlin.Long?
+    , 
+    var `endReason`: CallEndReason?
+    , 
+    /**
+     * In a group: who joined, in that order.
+     */
+    var `people`: List<CallGuest>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeCallInfo: FfiConverterRustBuffer<CallInfo> {
+    override fun read(buf: ByteBuffer): CallInfo {
+        return CallInfo(
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalTypeCallEndReason.read(buf),
+            FfiConverterSequenceTypeCallGuest.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: CallInfo) = (
+            FfiConverterBoolean.allocationSize(value.`isGroup`) +
+            FfiConverterBoolean.allocationSize(value.`video`) +
+            FfiConverterString.allocationSize(value.`startedBy`) +
+            FfiConverterBoolean.allocationSize(value.`outgoing`) +
+            FfiConverterLong.allocationSize(value.`startedAtMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`answeredAtMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`endedAtMs`) +
+            FfiConverterOptionalTypeCallEndReason.allocationSize(value.`endReason`) +
+            FfiConverterSequenceTypeCallGuest.allocationSize(value.`people`)
+    )
+
+    override fun write(value: CallInfo, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`isGroup`, buf)
+            FfiConverterBoolean.write(value.`video`, buf)
+            FfiConverterString.write(value.`startedBy`, buf)
+            FfiConverterBoolean.write(value.`outgoing`, buf)
+            FfiConverterLong.write(value.`startedAtMs`, buf)
+            FfiConverterOptionalLong.write(value.`answeredAtMs`, buf)
+            FfiConverterOptionalLong.write(value.`endedAtMs`, buf)
+            FfiConverterOptionalTypeCallEndReason.write(value.`endReason`, buf)
+            FfiConverterSequenceTypeCallGuest.write(value.`people`, buf)
+    }
+}
+
+
+
+/**
  * What a call's media session needs. When `room` or `token` changes,
  * connect again with the new ones. When `key_index` changes, install
  * everyone's new keys at that index at once, and start sending with ours a
@@ -8992,6 +9184,72 @@ public object FfiConverterTypeMemberView: FfiConverterRustBuffer<MemberView> {
 
 
 /**
+ * What there is to know about a message.
+ */
+data class MessageInfo (
+    var `sentAtMs`: kotlin.Long
+    , 
+    /**
+     * When someone else's came in.
+     */
+    var `receivedAtMs`: kotlin.Long?
+    , 
+    var `editedAtMs`: kotlin.Long?
+    , 
+    /**
+     * Our own: who it went to. First who read it, then who has it, the
+     * latest on top, then the rest.
+     */
+    var `people`: List<MessagePerson>
+    , 
+    /**
+     * Our read receipts are on. Otherwise nobody's are noted here.
+     */
+    var `receiptsOn`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessageInfo: FfiConverterRustBuffer<MessageInfo> {
+    override fun read(buf: ByteBuffer): MessageInfo {
+        return MessageInfo(
+            FfiConverterLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterSequenceTypeMessagePerson.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MessageInfo) = (
+            FfiConverterLong.allocationSize(value.`sentAtMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`receivedAtMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`editedAtMs`) +
+            FfiConverterSequenceTypeMessagePerson.allocationSize(value.`people`) +
+            FfiConverterBoolean.allocationSize(value.`receiptsOn`)
+    )
+
+    override fun write(value: MessageInfo, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`sentAtMs`, buf)
+            FfiConverterOptionalLong.write(value.`receivedAtMs`, buf)
+            FfiConverterOptionalLong.write(value.`editedAtMs`, buf)
+            FfiConverterSequenceTypeMessagePerson.write(value.`people`, buf)
+            FfiConverterBoolean.write(value.`receiptsOn`, buf)
+    }
+}
+
+
+
+/**
  * An incoming message to show a notification for.
  */
 data class MessageNotification (
@@ -9072,6 +9330,56 @@ public object FfiConverterTypeMessageNotification: FfiConverterRustBuffer<Messag
             FfiConverterString.write(value.`text`, buf)
             FfiConverterLong.write(value.`sentAtMs`, buf)
             FfiConverterOptionalString.write(value.`threadRoot`, buf)
+    }
+}
+
+
+
+/**
+ * Someone one of our messages went to.
+ */
+data class MessagePerson (
+    var `username`: kotlin.String
+    , 
+    /**
+     * When it reached a device of theirs. Nil if they haven't said so: their
+     * app may be too old to, or their read receipts off.
+     */
+    var `deliveredAtMs`: kotlin.Long?
+    , 
+    var `readAtMs`: kotlin.Long?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMessagePerson: FfiConverterRustBuffer<MessagePerson> {
+    override fun read(buf: ByteBuffer): MessagePerson {
+        return MessagePerson(
+            FfiConverterString.read(buf),
+            FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MessagePerson) = (
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterOptionalLong.allocationSize(value.`deliveredAtMs`) +
+            FfiConverterOptionalLong.allocationSize(value.`readAtMs`)
+    )
+
+    override fun write(value: MessagePerson, buf: ByteBuffer) {
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterOptionalLong.write(value.`deliveredAtMs`, buf)
+            FfiConverterOptionalLong.write(value.`readAtMs`, buf)
     }
 }
 
@@ -9199,6 +9507,11 @@ data class MessageView (
     var `saved`: kotlin.Boolean
     , 
     var `remindAtMs`: kotlin.Long?
+    , 
+    /**
+     * A note about a call: which, for `call_info`.
+     */
+    var `call`: kotlin.String?
     
 ){
     
@@ -9245,6 +9558,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalTypeLinkPreview.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalLong.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -9278,7 +9592,8 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.allocationSize(value.`alsoInChat`) +
             FfiConverterOptionalTypeLinkPreview.allocationSize(value.`preview`) +
             FfiConverterBoolean.allocationSize(value.`saved`) +
-            FfiConverterOptionalLong.allocationSize(value.`remindAtMs`)
+            FfiConverterOptionalLong.allocationSize(value.`remindAtMs`) +
+            FfiConverterOptionalString.allocationSize(value.`call`)
     )
 
     override fun write(value: MessageView, buf: ByteBuffer) {
@@ -9312,6 +9627,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterOptionalTypeLinkPreview.write(value.`preview`, buf)
             FfiConverterBoolean.write(value.`saved`, buf)
             FfiConverterOptionalLong.write(value.`remindAtMs`, buf)
+            FfiConverterOptionalString.write(value.`call`, buf)
     }
 }
 
@@ -14430,6 +14746,34 @@ public object FfiConverterSequenceTypeBalanceView: FfiConverterRustBuffer<List<B
 /**
  * @suppress
  */
+public object FfiConverterSequenceTypeCallGuest: FfiConverterRustBuffer<List<CallGuest>> {
+    override fun read(buf: ByteBuffer): List<CallGuest> {
+        val len = buf.getInt()
+        return List<CallGuest>(len) {
+            FfiConverterTypeCallGuest.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<CallGuest>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeCallGuest.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<CallGuest>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeCallGuest.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceTypeCallPerson: FfiConverterRustBuffer<List<CallPerson>> {
     override fun read(buf: ByteBuffer): List<CallPerson> {
         val len = buf.getInt()
@@ -14840,6 +15184,34 @@ public object FfiConverterSequenceTypeMessageNotification: FfiConverterRustBuffe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeMessageNotification.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMessagePerson: FfiConverterRustBuffer<List<MessagePerson>> {
+    override fun read(buf: ByteBuffer): List<MessagePerson> {
+        val len = buf.getInt()
+        return List<MessagePerson>(len) {
+            FfiConverterTypeMessagePerson.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MessagePerson>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMessagePerson.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MessagePerson>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMessagePerson.write(it, buf)
         }
     }
 }

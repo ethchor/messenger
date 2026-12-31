@@ -49,7 +49,7 @@ The core doesn't depend on LiveKit. Replacing LiveKit, with our own SFU on str0m
 - A call is a short-lived MLS group, the **call group**, with the chats' ciphersuite (X-Wing) and `PURE_CIPHERTEXT`, so the server can't see who joins or leaves it. Its `GroupMeta` kind is `CALL`, it names its chat, and it never shows as a chat. Mailboxes and ordering work as for any group.
 - Its members are the devices in the call. A 1:1 call starts with the calling device and every device of the person called, so all of them can ring. The device that answers removes its owner's other devices in its first commit. From then on, only the devices in the call hold its keys.
 - Joining a group call is an MLS add, and leaving is a remove. Each is a commit, a new epoch, and new keys.
-- When the call ends, every device deletes the call group and its keys. All that stays is the note in the chat.
+- When the call ends, every device deletes the call group and its keys. All that stays is the note in the chat, and what it opens: who called, when, for how long, how it ended, and in a group who joined. That goes with the last note about the call.
 
 Why not keys from the chat's own group: everyone in a group chat could then decrypt every call in it, whether they took part or not (so could anyone added to the chat during a call), and new keys on each join and leave would take a commit in the chat every time. A group per call keeps the keys to the devices in it, and lets a 1:1 call grow into a group call by adding someone.
 
@@ -259,7 +259,7 @@ Apple's push service sees that a device got a VoIP push (so, a call), and on And
 | Ringing | 45 s, then "Missed call" |
 | Muted chats | Don't ring; the call shows as missed |
 | Starting a call in a group | Rings everyone in it who hasn't muted it, and shows Join in the chat |
-| Call history | Notes in the chat; no separate Calls tab |
+| Call history | Notes in the chat, which open the call's details; no separate Calls tab |
 | The phone's call history | Left out (and so iCloud) |
 | A call while on a call | Busy; no call waiting in the first version |
 | Adding someone to a 1:1 call | Later; the design allows it |

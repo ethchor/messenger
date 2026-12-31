@@ -14,7 +14,7 @@ use crate::{
     expenses::{Ledger, MoneyView},
     formatting::{self, TextBlock},
     group_pictures::{self, GroupPicture},
-    later, links,
+    info, later, links,
     media::{self, AttachmentKind},
     mentions::{self, NotificationLevel},
     mls::{self as group_ops},
@@ -344,6 +344,8 @@ pub struct MessageView {
     pub remind_at_ms: Option<i64>,
     /// It's pinned to the top of the chat (see pins.rs).
     pub pinned: bool,
+    /// A note about a call: which, for `Client::call_info`.
+    pub call: Option<String>,
 }
 
 impl MessageView {
@@ -941,6 +943,8 @@ struct MessageViews<'a> {
     ledger: Option<Ledger>,
     /// Previews that came with messages. `None` while they're off.
     previews: Option<HashMap<Vec<u8>, previews::Kept>>,
+    /// Which calls notes are about.
+    calls: HashMap<Vec<u8>, Vec<u8>>,
     /// For notices.
     names: Names,
     me: Vec<u8>,
@@ -994,6 +998,7 @@ impl<'a> MessageViews<'a> {
             polls: Polls::of(conn, conversation_id)?,
             ledger: Ledger::if_any(conn, conversation_id)?,
             previews: previews::in_chat(conn, conversation_id)?,
+            calls: info::call_notes(conn, conversation_id)?,
             names: Names::of(conn)?,
             me: me.to_vec(),
         })
@@ -1121,6 +1126,7 @@ impl<'a> MessageViews<'a> {
                 // From a newer app, or a connector that didn't say.
                 _ => "an assistant".to_string(),
             }),
+            call: self.calls.get(&row.content_id).map(hex::encode),
             id: hex::encode(&row.content_id),
             thread: self.threads.remove(&row.content_id),
             attachments,

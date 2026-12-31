@@ -31,6 +31,8 @@ import com.qwantarc.messenger.core.LinkSite
 import com.qwantarc.messenger.core.LinkedDevice
 import com.qwantarc.messenger.core.LocationShare
 import com.qwantarc.messenger.core.MemberView
+import com.qwantarc.messenger.core.CallInfo
+import com.qwantarc.messenger.core.MessageInfo
 import com.qwantarc.messenger.core.MessageView
 import com.qwantarc.messenger.core.ExpenseHome
 import com.qwantarc.messenger.core.ExpenseList
@@ -1467,6 +1469,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** What we saved, in one chat, or in all of them but locked ones if [conversationId] is null. */
     suspend fun savedMessages(conversationId: String?): List<SavedMessage>? =
         runCatching { core { it.savedMessages(conversationId) } }.getOrNull()
+
+    /** When a message was sent, who has it and who read it. Null if it's gone. */
+    suspend fun messageInfo(conversationId: String, messageId: String): MessageInfo? =
+        runCatching { core { it.messageInfo(conversationId, messageId) } }.getOrNull()
+
+    /** What the call a note in a chat is about was. */
+    suspend fun callInfo(callId: String): CallInfo? = runCatching { core { it.callInfo(callId) } }.getOrNull()
 
     /** Saves a message for ourselves, with a reminder at [remindAtMs] or without one. */
     suspend fun save(conversationId: String, messageId: String, remindAtMs: Long?) =
