@@ -2,6 +2,8 @@
 
 [index.html](index.html) is the full version: open it in a browser, straight from disk. It explains the cryptography, the apps and the infrastructure, ranks what could be better, and ends in a map you can go inside, with four walk-throughs and a switch between today and improved. It makes no network requests.
 
+[TECHNICAL.md](TECHNICAL.md) is for developers and AI agents: where things are, the rules that must stay true, how the main flows run through the code, and what to touch for a given change.
+
 Written on 31 December 2026 from the code and docs at commit `220335a`. Line numbers are from then. Where the docs and the code disagree, this follows the code and [lists the difference](#where-docs-and-code-disagree).
 
 ## Main findings
