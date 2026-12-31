@@ -602,7 +602,9 @@ struct ChatExpenses: View {
                 }
             }
         }
-        KitFoot("The fewest payments that settle everyone. So you may pay someone who didn’t pay for you.")
+        if list.people.count > 2 {
+            KitFoot("The fewest payments that settle everyone. So you may pay someone who didn’t pay for you.")
+        }
     }
 
     @ViewBuilder private func entries(_ list: ExpenseList) -> some View {
