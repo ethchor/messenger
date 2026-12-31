@@ -1,20 +1,64 @@
 # Shared expenses: design
 
-Status: **designed and decided** (31 December 2026), nothing is built. Vimu asked for something like Splitwise, more capable and easier to use, in groups and 1:1 chats, and left the open questions to be settled here: they're under [Decided](#decided).
+Status: **decided, and being built** (31 December 2026). Vimu asked for something like Splitwise, more capable and easier to use, in groups and 1:1 chats, and left the open questions to be settled here: they're under [Decided](#decided).
 
 ## What you get
 
 - **Add an expense where you talk about it.** From the composer's +: what it was, how much, who paid, who it's for. It shows in the chat as a card with your own part on it: "You owe ₹300".
-- **Every usual way to split:** equally, by exact amounts, by percentages, by shares (a couple counts as two), or line by line, where each person's lines are picked and tax and tip follow in proportion. More than one person can have paid.
+- **Every usual way to split:** equally, by exact amounts, by percentages, by shares (a couple counts as two), equally with something on top for some, or line by line, where each person's lines are picked and tax and tip follow in proportion. More than one person can have paid.
 - **Who owes whom, always in sight.** A line under the chat's name ("You owe Maya ₹450"), and a page with everyone's balance, what's behind it, and every change that was made.
 - **Few payments.** What a group owes is settled in at most one payment fewer than there are people in it, however many expenses there were.
 - **Settling up.** "Paid" records a payment, and the other person can say that it arrived. With a UPI ID, a tap hands the name and amount to your payment app. Qchat never touches money, and doesn't know whether a payment went through.
 - **Across chats.** With one person: what's between you in your 1:1 chat and in every group you share, added up on your device.
+- **A home for all of it,** across chats: see [The home view](#the-home-view).
+- **What's around an expense:** a category, a note, a refund, bringing back a deleted one, talking about it in its thread, and a nudge that puts a friendly message in the composer. Qchat's search finds expenses as it finds any message.
+- **What a chat spent** in all, and your share of it.
 - **Receipts** as a photo on the expense, encrypted like any other.
 - **Several currencies**, each with a balance of its own.
-- **Later:** one currency for a trip's totals, at a rate someone types in; expenses that come back every month; categories and a month's summary; export as CSV; reading a receipt on the phone.
+- **Later:** one currency for a trip's totals, at a rate someone types in; expenses that come back every month; a split of your own that a chat starts with; a month's summary; export as CSV; reading a receipt on the phone.
 
 What Splitwise can't offer: nobody but the people in the chat can read any of it. The server sees messages, as always.
+
+## The home view
+
+A tab of its own, **Expenses**, next to Chats and Map; on the Mac, in the sidebar.
+
+- **At the top,** what you're owed and what you owe in all, for each currency on its own.
+- **People:** what's between you and each person in every chat you share, the largest first. A tap shows which chats it comes from, and settles all of them at once.
+- **Chats:** each with its balance. Settled ones are folded away under "Settled up".
+- **Lately:** the last expenses, changes and payments from all chats. A tap leads to the message.
+- **Add** asks which chat first, the latest one on top.
+- A locked chat is left out, and a line says that there is one, without its name or amounts. The view works without a connection, and nobody else learns that you looked.
+
+## Next to Splitwise
+
+From Splitwise's help pages and its App Store page, read on 31 December 2026. "Pro" is what it charges for.
+
+| What | Splitwise | Here |
+|---|---|---|
+| Split equally, by amount, percentage, shares | yes | first version |
+| Adjustment (equal, and something on top) | yes | first version |
+| Refunds | on the web only | first version |
+| Line by line | by hand; from a scanned receipt with Pro | by hand in step 5, scanned later |
+| More than one person paid | yes | first version |
+| Fewer payments | a switch for each group | always, and the page says why |
+| Balance with one person across groups | yes | first version |
+| Expenses in a day | 4, more with Pro | no limit but the chat's 10,000 |
+| Search | Pro | first version, with all messages |
+| Comments, history of changes | yes | first version: the thread, and the history |
+| Bring back a deleted expense | yes | first version |
+| Categories | yes | first version |
+| Currencies | each on its own; converting with Pro | each on its own; a rate later |
+| Charts of what you spent | Pro | a month's summary later |
+| A chat's own default split | Pro | later |
+| Every week, month or year | yes | later |
+| Export as CSV | yes | later |
+| Paying | Venmo and PayPal in the US, Paytm in India | any UPI app |
+| Works offline | yes | yes |
+| People without the app | yes | not yet |
+| On the web | yes | no: Qchat has no web app |
+| Bringing in card payments | Pro, in some countries | no: it would need your bank |
+| Who can read it | Splitwise | the people in the chat |
 
 ## How it works
 
@@ -37,6 +81,9 @@ message Expense {
   repeated Part owed = 5;       // adds up to amount
   int64 day_ms = 6;             // when it was, not when it was typed
   Split split = 7;              // how it was split, only to edit it again
+  bool refund = 8;              // money that came back: the parts count the other way
+  string category = 9;          // "food", "travel"…; one we don't know shows as other
+  string note = 10;
 }
 message Part { bytes account_id = 1; uint64 amount = 2; }
 message ExpenseChange {
@@ -85,7 +132,7 @@ These go by the message and what's in the chat alone, so every device answers th
 | What | Counts when |
 |---|---|
 | An expense | its parts add up, twice; nobody is in `paid` or in `owed` twice; everyone in it is in the chat; the amount isn't zero; its text begins with the same name and amount |
-| A change | its sender added the expense, or is in it as it stands. What it says now is held to the same as a new expense, but that someone who has since left may stay in it, as long as their balance doesn't get worse. Nothing after a deletion counts |
+| A change | its sender added the expense, or is in it as it stands. What it says now is held to the same as a new expense, but that someone who has since left may stay in it, as long as their balance doesn't get worse. A deleted one can be brought back the same way, by the same people |
 | A payment | its sender is the one who paid or the one who got it, and the two aren't the same person |
 | Arrived, or not | it comes from whoever got the money. The latest answer counts |
 | Taken back | it comes from whoever recorded the payment. That's final |
@@ -98,8 +145,8 @@ Whether the balances can be trusted hangs on this, and it's most of the work.
 
 - **Someone who joins** can't read what was said before. The device that adds them reads up to its own commit and sends the balances as they were there. The server takes nothing from a member who hasn't seen the latest commit, so everything before it is in those balances and everything after it can be read by the new person: nothing counts twice or not at all. They see "Before you joined: Maya gets ₹450", not the old expenses. Until it comes: "Balances are on their way".
 - **A change to an expense from before they came** brings the version it changes and who added it, so the new person's device can hold it to the rules and count the difference. An answer to an older payment brings the payment and the answer before. A device that has the original goes by that.
-- **Nobody has to be believed.** Every expense, change and payment carries a check of its sender's balances at a place in the chat's order. A device compares it with its own at that same place, so messages that cross are no false alarm. If a new person was given wrong balances, the next check from anyone else says so.
-- **A device that missed something** (30 days away, an app from before expenses, a check that doesn't match) says "Some expenses may be missing here" next to the balances, and asks: your other devices first, over your devices' own group, then the chat. An answer from someone else says whose it is ("From Maya's list"). While the checks of two people disagree, the warning stays; no device picks a winner.
+- **Nobody has to be believed.** A device that joined, was away, or had an app from before expenses knows that it may lack some. Only such a device takes balances from others, and only until one check has matched. Every expense, change and payment carries a check of its sender's balances at a place in the chat's order. A device compares it with its own at that same place, so messages that cross are no false alarm. If a new person was given wrong balances, the next check from anyone else says so.
+- **A device that missed something** (30 days away, an app from before expenses, a check that doesn't match) says "Some expenses may be missing here" next to the balances, and asks whoever's check it was, in the chat. An answer from someone else says whose it is ("From Maya's list"). While the checks of two people disagree, the warning stays; no device picks a winner.
 
 ## Other cases
 
@@ -142,9 +189,9 @@ All of it is in the encrypted database, in tables of its own, so an older app ca
 |---|---|
 | 1 | The core: messages, what counts, balances, who pays whom; the command line. Tests with many people adding and changing in every order |
 | 2 | Someone new, the check and asking for balances, a chat that starts again, a new device |
-| 3 | Android: adding, the card, the balances page, settling up, UPI |
+| 3 | Android: adding, the card, the balances page, the home view, settling up, UPI |
 | 4 | iPhone and Mac |
-| 5 | Line by line, the total across chats |
+| 5 | Line by line |
 | 6 | A rate for a trip's totals, every month, summaries, export, reading receipts |
 
 Steps 1 and 2 go out together: without the second, anyone added to a group later sees wrong numbers. No app offers expenses before both are in.
@@ -156,4 +203,4 @@ Vimu left these to be settled here (31 December).
 1. **Who may change an expense:** whoever added it and everyone in it, with each change shown in the chat. Splitwise lets everyone in the group; someone it isn't about has no need to.
 2. **A payment counts at once**, marked "not confirmed yet". Otherwise one person who never opens the app holds up everyone. If the other says it didn't arrive, it stops counting.
 3. **UPI is in the first version**, as above. It's what most people here pay each other with, and it needs nothing from the server.
-4. **It's built next**, once the step 4 screens are compiled on the Mac and in `main`, and before step 6 of [TEAMS.md](TEAMS.md). It doesn't need the chat rules switched on, and keeps to them where they are.
+4. **It's built now**, on top of the step 4 screens and before step 6 of [TEAMS.md](TEAMS.md): Vimu said so on 31 December. It doesn't need the chat rules switched on, and keeps to them where they are.

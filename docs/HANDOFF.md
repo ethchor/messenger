@@ -147,7 +147,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
    - **Reading further up on iPhone** waits until the list is at rest (`Found.atRest`): one that still rolls can't be kept where it is, and jumps.
    - **What answers a tap on a notification there** uses the completion handler, on the main thread. The `async` one ended the app.
    - **Not there:** a poll can't be sent later or without a sound from its sheet, though the core can.
-10. **Shared expenses**, as in Splitwise, in groups and 1:1 chats: designed in [EXPENSES.md](EXPENSES.md) and decided (31 December), not built. It comes next, once the step 4 screens are compiled on the Mac and in `main`.
+10. **Shared expenses**, as in Splitwise, in groups and 1:1 chats: designed in [EXPENSES.md](EXPENSES.md) and compared with Splitwise there (31 December). Being built on `feature/shared-expenses`, on top of the step 4 screens.
 11. **A full check of the work**, and testing on phones, when Vimu asks.
 12. **Public on Google Play**, as Qchat (24 December): Vimu wants it public there, and only there. The private test is up since 24 December. Then Google wants 12 people for 14 days, and a second look; [DEPLOY.md](DEPLOY.md#google-play) has what it asks for. Sign-up stays by code. Notifications through Google Play services came after the version in review (499475): upload a new bundle once that's through, and take the sentence about needing ntfy out of the store text then. They were tried on an emulator with Android 15, also in Doze, without a network and next to another push app; not on a real phone yet.
 
