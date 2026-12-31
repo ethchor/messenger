@@ -52,6 +52,20 @@ fun displayStyle(size: TextUnit, bold: Boolean = false) = TextStyle(
 fun amountStyle(size: TextUnit) = displayStyle(size).copy(letterSpacing = 0.em)
 
 /**
+ * An amount to show in [amountStyle]. Bricolage has no ₹, only $, ¢, £, ¥ and
+ * €. Left alone, Android takes a thin one and thickens it until it touches the
+ * number, so this asks for the phone's own semibold, with a little room after.
+ */
+fun amountInStyle(amount: String) = buildAnnotatedString {
+    append(amount)
+    amount.forEachIndexed { i, char ->
+        if (char.category == CharCategory.CURRENCY_SYMBOL && char !in "$¢£¥€") {
+            addStyle(SpanStyle(fontFamily = FontFamily.SansSerif, letterSpacing = 0.06.em), i, i + 1)
+        }
+    }
+}
+
+/**
  * A headline with one word of it, [accent], in yellow script. For welcomes,
  * empty screens and good news only: never for messages, settings, buttons or
  * anything about security. Yellow alone can't be read on a light ground, so

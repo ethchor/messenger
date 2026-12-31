@@ -276,7 +276,7 @@ internal fun MoneySheet(first: MoneyView, conversationId: String, state: UiState
                         Text(expense?.what ?: payment?.let(who::says).orEmpty(), color = tones().text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
                         Text(expense?.ourPart ?: payment?.state?.title.orEmpty(), color = tones().secondary, fontSize = 14.sp, lineHeight = 18.sp)
                     }
-                    Text(now.amount, style = amountStyle(22.sp), color = tones().text, textDecoration = struck(now.gone), maxLines = 1, softWrap = false)
+                    Text(amountInStyle(now.amount), style = amountStyle(22.sp), color = tones().text, textDecoration = struck(now.gone), maxLines = 1, softWrap = false)
                 }
             }
             if (expense != null) {
@@ -677,7 +677,7 @@ private fun RowScope.Total(label: String, amounts: List<MoneyAmount>, color: Col
     ) {
         Text(label, color = t.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         if (amounts.isEmpty()) Text("Nothing", style = displayStyle(22.sp), color = t.secondary)
-        amounts.forEach { Text(it.text, style = amountStyle(22.sp), color = color) }
+        amounts.forEach { Text(amountInStyle(it.text), style = amountStyle(22.sp), color = color) }
     }
 }
 
