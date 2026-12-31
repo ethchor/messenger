@@ -116,7 +116,7 @@ private fun LinkActions(check: LinkCheck, onOpen: () -> Unit, onDismiss: () -> U
 
 /** A card from the bottom, as tall as what's in it. */
 @Composable
-private fun LinkSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun LinkSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val t = tones()
     ScreenDialog(onDismiss) {
         Box(

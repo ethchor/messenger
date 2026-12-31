@@ -98,7 +98,6 @@ class Tones(dark: Boolean) {
     val secondary = if (dark) Color(0xFFA3A1A9) else Color(0xFF4A4840)
     val line = if (dark) Color(0xFF2A2A2F) else Color(0xFFE8E6DF)
     val danger = if (dark) Color(0xFFFF8A7A) else Color(0xFFB42318)
-    /** Unread badges: dark on light, marigold on dark. */
     /** The floating tab bar. */
     val pill = if (dark) Color(0xFF1F1F23) else Color(0xFF141414)
     val pillLine = if (dark) Color(0xFF2E2E33) else Color(0xFF141414)
