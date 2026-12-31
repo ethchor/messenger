@@ -28,6 +28,9 @@ object Network {
     private val _changes = MutableSharedFlow<Boolean>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val changes: SharedFlow<Boolean> = _changes.asSharedFlow()
 
+    /** Whether the phone has a connection at all, as far as it has said. */
+    val isConnected: Boolean get() = !known || current != null
+
     fun watch(context: Context) {
         val app = context.applicationContext
         scope.launch {

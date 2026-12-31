@@ -203,7 +203,7 @@ fn a_chat_that_was_just_ended_can_be_started_again() {
         net.relay.down.store(true, Ordering::Relaxed);
         let result = start(client);
         net.relay.down.store(false, Ordering::Relaxed);
-        assert!(matches!(result, Err(Error::Server { status: 502, .. })), "{result:?}");
+        assert!(matches!(result, Err(Error::Network(_))), "{result:?}");
     };
     offline(alice, &|alice| alice.start_direct_chat("bob"));
     assert!(alice.conversation(&chat).unwrap().leaving);
@@ -224,7 +224,7 @@ fn a_chat_that_was_just_ended_can_be_started_again() {
     forget(&net);
     settle(&[&bob]);
     net.relay.down.store(true, Ordering::Relaxed);
-    assert!(matches!(bob.start_over(&chat), Err(Error::Server { status: 502, .. })));
+    assert!(matches!(bob.start_over(&chat), Err(Error::Network(_))));
     net.relay.down.store(false, Ordering::Relaxed);
     let shown = bob.conversation(&chat).unwrap();
     assert!(shown.active && shown.fell_behind);

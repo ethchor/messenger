@@ -40,6 +40,7 @@ struct MessengerApp: App {
                     switch phase {
                     case .active:
                         model.location.appWentToBackground(false)
+                        model.cameBack()
                         lock.appCameBack()
                         Task {
                             await lock.unlock()
@@ -47,6 +48,7 @@ struct MessengerApp: App {
                         }
                     case .background:
                         model.location.appWentToBackground(true)
+                        model.wentAway()
                         lock.appWentAway()
                         #if os(iOS)
                         if model.notifications.enabled { BackgroundRefresh.schedule() }

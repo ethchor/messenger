@@ -690,6 +690,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- sync ----
 
+    /**
+     * A request got no answer: another try, a little later, decides whether
+     * there's no connection.
+     */
+    private var doubt: Job? = null
+
+    private fun gotThrough() {
+        doubt?.cancel()
+        doubt = null
+        _state.update { it.copy(online = true) }
+    }
+
+    /** What fails while the app isn't on screen says nothing: Android cuts it off from the network then. */
+    private fun gotNoAnswer() {
+        if (!foreground || !_state.value.online || doubt != null) return
+        doubt = viewModelScope.launch {
+            delay(if (Network.isConnected) 6_000L else 2_000L)
+            val c = client
+            if (_state.value.phase != Phase.Ready || c == null) {
+                doubt = null
+                return@launch
+            }
+            val report = try {
+                syncOnce(c, 0u)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                doubt = null
+                if (e is MessengerException.Network) {
+                    _state.update { it.copy(online = false) }
+                    // The round that's going may hang; one that doesn't wait
+                    // says sooner that we're back.
+                    restartSync()
+                }
+                return@launch
+            }
+            // This job ends with the doubt; what came has to be shown.
+            viewModelScope.launch { apply(report) }
+            gotThrough()
+        }
+    }
+
+    private fun restartSync() {
+        if (syncJob == null) return
+        syncJob?.cancel()
+        syncJob = null
+        startSync()
+    }
+
+    /**
+     * The app is on screen again. Connections from before it left are likely
+     * dead, and the loop may be in one, or in a long pause.
+     */
+    private fun cameBack() {
+        if (_state.value.phase != Phase.Ready) return
+        client?.networkChanged()
+        if (Network.isConnected) _state.update { it.copy(online = true) }
+        restartSync()
+    }
+
     private fun startSync() {
         if (syncJob != null) return
         val c = client ?: return
@@ -702,7 +762,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val wait = if (failures == 0 && _state.value.online) 25_000u else 0u
                 try {
                     val report = syncOnce(c, wait)
-                    _state.update { it.copy(online = true) }
+                    gotThrough()
                     failures = 0
                     apply(report)
                     askServer()
@@ -711,12 +771,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (e: Exception) {
                     if (e !is MessengerException.Network) {
                         _state.update { it.copy(error = e.userMessage) }
-                    } else if (failures > 0) {
-                        // The first may only be a connection that went stale
-                        // while the phone slept.
-                        _state.update { it.copy(online = false) }
+                    } else {
+                        gotNoAnswer()
                     }
-                    delay(if (failures == 0) 300L else (500L shl failures.coerceAtMost(6)).coerceAtMost(30_000L))
+                    // Someone who's looking shouldn't wait long to be back.
+                    val longest = if (foreground) 8_000L else 30_000L
+                    delay(if (failures == 0) 300L else (500L shl failures.coerceAtMost(6)).coerceAtMost(longest))
                     failures++
                 }
             }
@@ -743,8 +803,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun networkChanged(online: Boolean) {
         if (_state.value.phase != Phase.Ready) return
+        doubt?.cancel()
+        doubt = null
         if (!online) {
-            _state.update { it.copy(online = false) }
+            // Often only for a moment, as when the phone wakes.
+            gotNoAnswer()
             return
         }
         syncJob?.cancel()
@@ -764,10 +827,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 Calls.prepare(getApplication<Application>())
-                apply(core { it.sync(0u) })
-                _state.update { it.copy(online = true) }
+                val report = core { it.sync(0u) }
+                gotThrough()
+                apply(report)
             } catch (e: Exception) {
-                if (e is MessengerException.Network) _state.update { it.copy(online = false) }
+                if (e is MessengerException.Network) gotNoAnswer()
             }
         }
     }
@@ -962,7 +1026,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         get() = foreground && !lock.state.value.locked
 
     fun setForeground(value: Boolean) {
+        val was = foreground
         foreground = value
+        if (value && !was) cameBack()
+        if (!value) {
+            doubt?.cancel()
+            doubt = null
+        }
         AppVisibility.onScreen.value = value
         if (value) {
             markOpenConversationRead()
@@ -1623,7 +1693,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // Gone from the server, damaged, or the message went.
                     updateAttachment(ref) { it.copy(state = AttachmentState.FAILED, error = e.userMessage) }
                 } catch (e: MessengerException.Network) {
-                    _state.update { it.copy(online = false) }
+                    gotNoAnswer()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

@@ -45,8 +45,9 @@ pub struct RequestSigner<'a> {
 }
 
 pub struct Api {
-    /// Replaced when the device changes networks.
-    agent: RwLock<ureq::Agent>,
+    /// Replaced when the device changes networks, and after a request that
+    /// didn't get through. The number says which one it is.
+    agent: RwLock<(u64, ureq::Agent)>,
     /// For files: the same, but with time for big uploads and downloads.
     files: ureq::Agent,
     base: String,
@@ -87,16 +88,27 @@ impl Api {
             .user_agent(concat!("messenger-core/", env!("CARGO_PKG_VERSION")))
             .build();
         let base = base_url.trim_end_matches('/').to_string();
-        Self { agent: RwLock::new(new_agent()), files: files.into(), base }
+        Self { agent: RwLock::new((0, new_agent())), files: files.into(), base }
     }
 
     /// Starts over with new connections. Those kept open were over the
     /// network the device was on before, and would only time out.
     pub fn forget_connections(&self) {
-        *self.agent.write().unwrap_or_else(PoisonError::into_inner) = new_agent();
+        let mut agent = self.agent.write().unwrap_or_else(PoisonError::into_inner);
+        *agent = (agent.0 + 1, new_agent());
     }
 
-    fn agent(&self) -> ureq::Agent {
+    /// The same after a request over agent `n` that didn't get through: while
+    /// a phone sleeps all its connections die, and each would fail a request
+    /// of its own. Not if there's another agent by now.
+    fn forget_agent(&self, n: u64) {
+        let mut agent = self.agent.write().unwrap_or_else(PoisonError::into_inner);
+        if agent.0 == n {
+            *agent = (n + 1, new_agent());
+        }
+    }
+
+    fn agent(&self) -> (u64, ureq::Agent) {
         self.agent.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
@@ -115,7 +127,11 @@ impl Api {
         let url = format!("{}{}", self.base, path);
         // Nothing else is worth waiting that long for: it's sooner sent again.
         let patience = Some(if path == FETCH { LONG_POLL } else { Duration::from_secs(30) });
-        let agent = self.agent();
+        let (n, agent) = self.agent();
+        let lost = |e: ureq::Error| {
+            self.forget_agent(n);
+            Error::Network(e.to_string())
+        };
         let result = match method {
             "GET" => {
                 let mut req = agent.get(&url).config().timeout_recv_response(patience).build();
@@ -148,14 +164,9 @@ impl Api {
                 req.send(body.unwrap_or_default())
             }
         };
-        let mut response = result.map_err(|e| Error::Network(e.to_string()))?;
+        let mut response = result.map_err(lost)?;
         let status = response.status().as_u16();
-        let bytes = response
-            .body_mut()
-            .with_config()
-            .limit(MAX_RESPONSE_BYTES)
-            .read_to_vec()
-            .map_err(|e| Error::Network(e.to_string()))?;
+        let bytes = response.body_mut().with_config().limit(MAX_RESPONSE_BYTES).read_to_vec().map_err(lost)?;
         Ok((status, bytes))
     }
 
@@ -400,6 +411,7 @@ impl Api {
         }
         let mut response = self
             .agent()
+            .1
             .post(&format!("{}/v1/blobs/{id}/done", self.base))
             .send_empty()
             .map_err(|e| Error::Network(e.to_string()))?;
@@ -474,7 +486,13 @@ fn decode<T: DeserializeOwned>(status: u16, bytes: &[u8]) -> Result<T> {
             message: e.to_string(),
         });
     }
-    let body = serde_json::from_slice::<ErrorBody>(bytes).unwrap_or_else(|_| ErrorBody {
+    let body = serde_json::from_slice::<ErrorBody>(bytes);
+    // Not the server's own words but those of what stands before it (a tunnel,
+    // a proxy), which can't reach it just now: as good as no connection.
+    if body.is_err() && matches!(status, 502..=504 | 520..=530) {
+        return Err(Error::Network(format!("the server can't be reached ({status})")));
+    }
+    let body = body.unwrap_or_else(|_| ErrorBody {
         error: "http".into(),
         message: String::from_utf8_lossy(bytes).chars().take(200).collect(),
     });
@@ -482,4 +500,80 @@ fn decode<T: DeserializeOwned>(status: u16, bytes: &[u8]) -> Result<T> {
         return Err(Error::RateLimited);
     }
     Err(Error::Server { status, code: body.error, message: body.message })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener, TcpStream},
+        sync::{Arc, Barrier},
+    };
+
+    use super::*;
+
+    fn read_request(stream: &mut TcpStream) -> bool {
+        let mut seen = Vec::new();
+        let mut byte = [0; 1];
+        while !seen.ends_with(b"\r\n\r\n") {
+            match stream.read(&mut byte) {
+                Ok(1) => seen.push(byte[0]),
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    fn answer(stream: &mut TcpStream) {
+        let body = r#"{"invite_only":true}"#;
+        let _ = write!(stream, "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+    }
+
+    /// A phone that slept comes back with several connections kept open, and
+    /// all of them are dead. Only one request may fail of it.
+    #[test]
+    fn a_dead_connection_takes_the_others_with_it() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            // Both requests are there before either is answered, so there are two connections.
+            let both = Arc::new(Barrier::new(2));
+            for (n, stream) in listener.incoming().enumerate() {
+                let (mut stream, both) = (stream.unwrap(), both.clone());
+                std::thread::spawn(move || {
+                    if n < 2 {
+                        read_request(&mut stream);
+                        both.wait();
+                        answer(&mut stream);
+                        // The next one on it is lost.
+                        read_request(&mut stream);
+                    } else {
+                        while read_request(&mut stream) {
+                            answer(&mut stream);
+                        }
+                    }
+                });
+            }
+        });
+        let api = Api::new(&url);
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| api.server_info().unwrap());
+            }
+        });
+        assert!(matches!(api.server_info(), Err(Error::Network(_))));
+        assert!(api.server_info().unwrap().invite_only);
+    }
+
+    /// What stands before the server answers for it while it restarts.
+    #[test]
+    fn a_server_that_cant_be_reached_is_no_connection() {
+        let page = b"<html>502 Bad Gateway</html>";
+        for status in [502, 503, 504, 520, 522, 530] {
+            assert!(matches!(decode::<Empty>(status, page), Err(Error::Network(_))), "{status}");
+        }
+        assert!(matches!(decode::<Empty>(500, page), Err(Error::Server { .. })));
+        let ours = br#"{"error":"calls_unavailable","message":"no"}"#;
+        assert!(matches!(decode::<Empty>(503, ours), Err(Error::Server { .. })));
+    }
 }

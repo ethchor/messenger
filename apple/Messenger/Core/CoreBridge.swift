@@ -68,6 +68,9 @@ final class NetworkWatch: @unchecked Sendable {
         monitor.start(queue: DispatchQueue(label: "com.qwantarc.messenger.network"))
     }
 
+    /// Whether the device has a connection at all, as far as it knows.
+    var isConnected: Bool { monitor.currentPath.status == .satisfied }
+
     deinit { monitor.cancel() }
 }
 
