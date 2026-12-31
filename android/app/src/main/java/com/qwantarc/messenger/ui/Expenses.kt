@@ -276,7 +276,7 @@ internal fun MoneySheet(first: MoneyView, conversationId: String, state: UiState
                         Text(expense?.what ?: payment?.let(who::says).orEmpty(), color = tones().text, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
                         Text(expense?.ourPart ?: payment?.state?.title.orEmpty(), color = tones().secondary, fontSize = 14.sp, lineHeight = 18.sp)
                     }
-                    Text(now.amount, style = displayStyle(22.sp), color = tones().text, textDecoration = struck(now.gone), maxLines = 1, softWrap = false)
+                    Text(now.amount, style = amountStyle(22.sp), color = tones().text, textDecoration = struck(now.gone), maxLines = 1, softWrap = false)
                 }
             }
             if (expense != null) {
@@ -588,6 +588,7 @@ internal fun ExpensesScreen(state: UiState, model: AppViewModel) {
             EmptyState(
                 Illustration.Chats,
                 title = "Who paid for dinner?",
+                accent = "dinner?",
                 text = "Add what someone paid in a chat, and Qchat keeps count of who owes whom. Only the people in the chat can read it." +
                     if (home.someLocked) " There are expenses in a locked chat: open the chat to see them." else "",
                 modifier = Modifier.padding(top),
@@ -676,7 +677,7 @@ private fun RowScope.Total(label: String, amounts: List<MoneyAmount>, color: Col
     ) {
         Text(label, color = t.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         if (amounts.isEmpty()) Text("Nothing", style = displayStyle(22.sp), color = t.secondary)
-        amounts.forEach { Text(it.text, style = displayStyle(22.sp), color = color) }
+        amounts.forEach { Text(it.text, style = amountStyle(22.sp), color = color) }
     }
 }
 

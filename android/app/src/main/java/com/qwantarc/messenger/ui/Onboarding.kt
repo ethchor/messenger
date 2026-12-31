@@ -323,7 +323,7 @@ private fun GreenSwitch(t: OnboardTones, label: String, on: Boolean, onChange: (
 private fun WelcomeStep(t: OnboardTones, go: (Step) -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 64.dp, bottom = 24.dp)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { StickerCollage(t) }
-        Text("Every chat, just between you.", style = displayStyle(40.sp).copy(lineHeight = 41.sp), color = t.text, modifier = Modifier.padding(top = 8.dp).riseIn(100))
+        AccentHeadline("Every chat, just between you.", "you.", 40.sp, t.text, Modifier.padding(top = 8.dp).riseIn(100))
         Text(
             "Messages lock on your phone and unlock only on theirs. Our server carries them without reading a word.",
             fontSize = 16.sp, lineHeight = 23.sp, color = t.sub, modifier = Modifier.padding(top = 12.dp).riseIn(180),
@@ -450,7 +450,7 @@ private fun NameStep(t: OnboardTones, state: UiState, model: AppViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 68.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Pick a name and a face.", style = displayStyle(36.sp), color = t.text)
+        AccentHeadline("Pick a name and a face.", "face.", 36.sp, t.text)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             val picked = photo?.let { remember(it) { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
             if (kind == 1 && picked != null) {
@@ -515,7 +515,7 @@ private fun NameStep(t: OnboardTones, state: UiState, model: AppViewModel) {
                         value = name,
                         onValueChange = { name = it.lowercase().replace(" ", "") },
                         singleLine = true,
-                        textStyle = TextStyle(fontSize = 18.sp, color = t.text),
+                        textStyle = TextStyle(fontFamily = TextFont, fontSize = 18.sp, color = t.text),
                         cursorBrush = SolidColor(t.text),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
                         keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -608,7 +608,7 @@ private fun ServerLine(t: OnboardTones, state: UiState, model: AppViewModel, exp
                     value = state.serverUrl,
                     onValueChange = model::setServerUrl,
                     singleLine = true,
-                    textStyle = TextStyle(fontSize = 15.sp, color = t.text),
+                    textStyle = TextStyle(fontFamily = TextFont, fontSize = 15.sp, color = t.text),
                     cursorBrush = SolidColor(t.text),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth().height(46.dp).clip(shape).background(t.field).border(1.5.dp, t.text, shape)
@@ -656,7 +656,7 @@ private fun RecoverStep(t: OnboardTones, state: UiState, model: AppViewModel) {
             Box(Modifier.size(64.dp).clip(shape).background(Palette.VanishAccent).border(2.dp, t.stampLine, shape), contentAlignment = Alignment.Center) {
                 Icon(Glyphs.Key, contentDescription = null, tint = Dark, modifier = Modifier.size(28.dp))
             }
-            Text("Welcome back.", style = displayStyle(36.sp), color = t.text)
+            AccentHeadline("Welcome back.", "back.", 36.sp, t.text)
         }
         Text(
             "Enter your username and the recovery key you wrote down. Old messages can't come back, and your contacts will see a new safety number for you.",
@@ -674,7 +674,7 @@ private fun RecoverStep(t: OnboardTones, state: UiState, model: AppViewModel) {
                     if (name.isEmpty()) Text("yourname", fontSize = 18.sp, color = t.sub.copy(alpha = 0.7f))
                     BasicTextField(
                         value = name, onValueChange = { name = it.lowercase().replace(" ", "") }, singleLine = true,
-                        textStyle = TextStyle(fontSize = 18.sp, color = t.text), cursorBrush = SolidColor(t.text),
+                        textStyle = TextStyle(fontFamily = TextFont, fontSize = 18.sp, color = t.text), cursorBrush = SolidColor(t.text),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Username" },
                     )
@@ -958,7 +958,7 @@ private fun DoneStep(
                         StampFace(OnboardTones(false), drawing, (name.firstOrNull() ?: 'v').uppercase(), Color.White, 118.dp, 34.dp, line = Dark)
                     }
                 }
-                Text("Welcome to the club, @$name", style = displayStyle(36.sp, bold = true), color = Dark, modifier = Modifier.riseIn(150))
+                AccentHeadline("Welcome to the club, @$name", "club", 36.sp, Dark, Modifier.riseIn(150), bold = true, outlined = true)
                 Text(
                     "All set. Every chat from here is end-to-end encrypted. Who's first?",
                     fontSize = 15.sp, lineHeight = 21.sp, color = Dark, modifier = Modifier.riseIn(220),

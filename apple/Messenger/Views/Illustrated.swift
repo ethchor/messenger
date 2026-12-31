@@ -132,19 +132,23 @@ struct EmptyState<Action: View>: View {
 
     private let picture: Picture
     let title: String
+    /// The word of the title in script, if there's something to look forward to.
+    let accent: String?
     let text: String
     @ViewBuilder var action: Action
 
-    init(illustration: Illustration, title: String, text: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+    init(illustration: Illustration, title: String, accent: String? = nil, text: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
         self.picture = .illustration(illustration)
         self.title = title
+        self.accent = accent
         self.text = text
         self.action = action()
     }
 
-    init(artwork: Artwork, title: String, text: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+    init(artwork: Artwork, title: String, accent: String? = nil, text: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
         self.picture = .line(artwork)
         self.title = title
+        self.accent = accent
         self.text = text
         self.action = action()
     }
@@ -161,8 +165,11 @@ struct EmptyState<Action: View>: View {
                 }
             }
             .frame(width: 180, height: 135)
-            Text(title)
-                .font(.title2.weight(.semibold))
+            if let accent {
+                AccentHeadline(title, accent: accent, size: 28).multilineTextAlignment(.center)
+            } else {
+                Text(title).font(.display(24)).displayTracking(24).multilineTextAlignment(.center)
+            }
             Text(text)
                 .font(.callout)
                 .foregroundStyle(.secondary)

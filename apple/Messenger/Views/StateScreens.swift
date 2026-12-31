@@ -40,10 +40,7 @@ struct NotificationPrompt: View {
             }
             .frame(height: 210, alignment: .top)
             .accessibilityHidden(true)
-            Text("Want a nudge when someone messages?")
-                .font(.display(34))
-                .displayTracking(34)
-                .fixedSize(horizontal: false, vertical: true)
+            AccentHeadline("Want a nudge when someone messages?", accent: "nudge", size: 34)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
                     Text("✓").fontWeight(.bold).foregroundStyle(Kit.okGreen)
@@ -108,7 +105,7 @@ struct EmptyMapCard: View {
             FloatingPins()
                 .frame(maxWidth: .infinity, minHeight: 96, maxHeight: 96)
             .accessibilityHidden(true)
-            Text("Nobody's sharing right now").font(.display(23))
+            AccentHeadline("Nobody's sharing right now", accent: "sharing", size: 24)
             Text("When a friend shares their live location with you, they show up here. Only you see this map; it's built on this device.")
                 .font(.system(size: 14.5))
                 .foregroundStyle(Palette.secondary)

@@ -23,6 +23,7 @@ final class CallWindow {
 
     private func content(cardMoved: @escaping (CGRect) -> Void = { _ in }) -> some View {
         CallScreen(cardMoved: cardMoved)
+            .appType()
             .environment(model)
             .environment(appearance)
             .environment(\.colorScheme, .dark)

@@ -78,7 +78,7 @@ struct LockView: View {
                 VStack(spacing: 8) {
                     Text(title)
                         .font(.display(30, weight: 700))
-                        .tracking(-0.8)
+                        .displayTracking(30)
                         .foregroundStyle(ink)
                         .multilineTextAlignment(.center)
                         .contentTransition(.opacity)

@@ -229,7 +229,7 @@ internal fun KeywordsScreen(model: AppViewModel, back: String, onBack: () -> Uni
                     value = typed,
                     onValueChange = { typed = it },
                     singleLine = true,
-                    textStyle = TextStyle(color = t.text, fontSize = 16.sp),
+                    textStyle = TextStyle(fontFamily = TextFont, color = t.text, fontSize = 16.sp),
                     cursorBrush = SolidColor(t.text),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { add() }),

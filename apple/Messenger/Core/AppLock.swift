@@ -397,7 +397,7 @@ private final class CoverWindow {
         case .lock:
             // No typing on in a chat that's locked.
             scene.windows.forEach { $0.endEditing(true) }
-            window.rootViewController = UIHostingController(rootView: LockView().environment(wanted.lock))
+            window.rootViewController = UIHostingController(rootView: LockView().appType().environment(wanted.lock))
         case .splash:
             window.rootViewController = UIHostingController(rootView: PrivacyCover())
         }

@@ -198,6 +198,7 @@ internal fun SelectableWords(words: AnnotatedString, color: Color) {
         factory = { context ->
             TextView(context).apply {
                 setTextIsSelectable(true)
+                useTextFont()
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, size.value)
                 setTextColor(color.toArgb())
                 highlightColor = color.copy(alpha = 0.28f).toArgb()

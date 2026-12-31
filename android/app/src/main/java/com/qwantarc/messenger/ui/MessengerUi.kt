@@ -412,6 +412,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                 EmptyState(
                     Illustration.Chats,
                     title = "No chats yet",
+                    accent = "yet",
                     text = "Start one with someone's username. They need to have opened Qchat once.",
                     modifier = Modifier.padding(top),
                 ) {

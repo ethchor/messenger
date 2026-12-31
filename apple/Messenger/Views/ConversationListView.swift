@@ -165,6 +165,7 @@ struct ConversationListView: View {
                     EmptyState(
                         illustration: .chats,
                         title: "No chats yet",
+                        accent: "yet",
                         text: "Start one with someone's username. They need to have opened Qchat once."
                     ) {
                         Button("New chat") { sheet = .newChat }
@@ -260,7 +261,7 @@ struct ConversationListView: View {
             } else if model.showingExpenses {
                 NavigationStack { ExpensesHome() }
             } else {
-                EmptyState(artwork: .mark, title: "Pick a chat", text: "Everything here is end-to-end encrypted: only the people in a chat can read it.") {
+                EmptyState(artwork: .mark, title: "Pick a chat", accent: "chat", text: "Everything here is end-to-end encrypted: only the people in a chat can read it.") {
                     // A Mac sidebar row doesn't grow to fit wrapped text, which
                     // cut a tip to a line, and a card under the list stretched
                     // the window; here there's room.

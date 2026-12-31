@@ -516,7 +516,7 @@ fun OwnServerScreen(state: UiState, model: AppViewModel, onDismiss: () -> Unit) 
                             if (address.isEmpty()) Text("chat.example.com", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.secondary)
                             BasicTextField(
                                 address, { address = it; check = 0 }, singleLine = true,
-                                textStyle = TextStyle(color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                                textStyle = TextStyle(fontFamily = TextFont, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                                 cursorBrush = SolidColor(t.text),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Go),
                                 keyboardActions = KeyboardActions(onGo = { go() }),
@@ -757,7 +757,7 @@ fun NotificationPrompt(byGoogle: Boolean, onTurnOn: () -> Unit, onLater: () -> U
                     ShapeSticker(ShapeKind.Bolt, Modifier.align(Alignment.TopEnd).padding(end = 20.dp), size = 46.dp, delayMs = 200)
                     ShapeSticker(ShapeKind.Heart, Modifier.align(Alignment.BottomStart).padding(start = 10.dp, bottom = 30.dp), size = 40.dp, delayMs = 320, phase = -1f)
                 }
-                Text("Want a nudge when someone messages?", style = displayStyle(34.sp), color = t.text)
+                AccentHeadline("Want a nudge when someone messages?", "nudge", 34.sp, t.text)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("✓", fontWeight = FontWeight.Bold, color = Kit.OkGreen, fontSize = 15.sp)
                     Text(
@@ -796,7 +796,7 @@ fun EmptyMapCard(state: UiState, model: AppViewModel, modifier: Modifier = Modif
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         FloatingPins(Modifier.fillMaxWidth().height(96.dp))
-        Text("Nobody's sharing right now", style = displayStyle(23.sp), color = t.text)
+        AccentHeadline("Nobody's sharing right now", "sharing", 24.sp, t.text)
         Text(
             "When a friend shares their live location with you, they show up here. Only you see this map; it's built on this phone.",
             fontSize = 14.5.sp, lineHeight = 20.sp, color = t.secondary,

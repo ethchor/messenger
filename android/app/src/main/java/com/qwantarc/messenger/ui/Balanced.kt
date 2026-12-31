@@ -45,15 +45,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import com.qwantarc.messenger.R
-import androidx.compose.ui.text.font.FontVariation
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.text.BasicTextField
@@ -75,6 +68,8 @@ import androidx.compose.ui.text.input.ImeAction
 object Palette {
     /** The yellow of send, unread and the chosen tab. */
     val Marigold = Color(0xFFFFD23F)
+    /** The yellow of the word in script ([AccentHeadline]), and of nothing else. */
+    val Lemon = Color(0xFFF6EE4F)
     /** Dark text, on marigold and on light pills. */
     val Ink = Color(0xFF141414)
     /** The cream of chips and the composer's field, in both modes. */
@@ -128,22 +123,6 @@ fun sheetColor(): Color = if (isDark()) Color(0xFF1A1A1D) else Color(0xFF141414)
 /** A chat's sheet: a light notepad in light mode, dark in dark mode. */
 @Composable
 fun chatSheetColor(): Color = if (isDark()) Color(0xFF1A1A1D) else Color(0xFFFBF9F3)
-
-/** Bricolage Grotesque (bundled, OFL): one variable font, two weights. */
-@OptIn(ExperimentalTextApi::class)
-val Bricolage = FontFamily(
-    Font(R.font.bricolage_grotesque, FontWeight.SemiBold, variationSettings = FontVariation.Settings(FontVariation.weight(600))),
-    Font(R.font.bricolage_grotesque, FontWeight.Bold, variationSettings = FontVariation.Settings(FontVariation.weight(700))),
-)
-
-/** Screen titles and names: Bricolage, tight. 600, or 700 for the big ones. */
-fun displayStyle(size: TextUnit, bold: Boolean = false) = TextStyle(
-    fontFamily = Bricolage,
-    fontSize = size,
-    fontWeight = if (bold) FontWeight.Bold else FontWeight.SemiBold,
-    letterSpacing = (-0.022).em,
-    lineHeight = size * 1.06f,
-)
 
 /** The chat list's and You's ground: warm paper under a faint square grid. */
 @Composable
@@ -200,7 +179,7 @@ internal fun SearchBar(prompt: String, query: String, onQuery: (String) -> Unit,
                     value = query,
                     onValueChange = onQuery,
                     singleLine = true,
-                    textStyle = TextStyle(fontSize = 16.sp, color = t.text),
+                    textStyle = TextStyle(fontFamily = TextFont, fontSize = 16.sp, color = t.text),
                     cursorBrush = SolidColor(t.text),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = prompt },

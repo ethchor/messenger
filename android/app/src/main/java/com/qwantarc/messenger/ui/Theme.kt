@@ -342,7 +342,7 @@ fun MessengerTheme(appearance: Appearance, systemBars: Boolean = true, content: 
         }
     }
     CompositionLocalProvider(LocalAppearance provides appearance) {
-        MaterialTheme(colorScheme = colors, content = content)
+        MaterialTheme(colorScheme = colors, typography = AppTypography, content = content)
     }
 }
 

@@ -389,7 +389,7 @@ private fun TextLine(hint: String, value: String, modifier: Modifier = Modifier,
         if (value.isEmpty()) Text(hint, color = t.secondary, fontSize = 17.sp, modifier = Modifier.clearAndSetSemantics {})
         BasicTextField(
             value, onChange, singleLine = lines == 1, maxLines = lines,
-            textStyle = TextStyle(color = t.text, fontSize = 17.sp),
+            textStyle = TextStyle(fontFamily = TextFont, color = t.text, fontSize = 17.sp),
             cursorBrush = SolidColor(t.text),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = if (lines == 1) ImeAction.Next else ImeAction.Default),
             modifier = modifier.fillMaxWidth().semantics { contentDescription = hint },
@@ -406,7 +406,7 @@ private fun NumberField(text: String, label: String, modifier: Modifier = Modifi
     if (value.text != text) value = TextFieldValue(text, TextRange(text.length))
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(focused) { if (focused) value = value.copy(selection = TextRange(0, value.text.length)) }
-    val style = TextStyle(color = t.text, fontSize = size.sp, fontWeight = weight, textAlign = TextAlign.End)
+    val style = TextStyle(fontFamily = TextFont, color = t.text, fontSize = size.sp, fontWeight = weight, textAlign = TextAlign.End)
     BasicTextField(
         value,
         onValueChange = {
@@ -507,7 +507,7 @@ internal fun UpiSheet(conversationId: String, now: String, model: AppViewModel, 
                     if (upi.isEmpty()) Text("name@bank", color = t.secondary, fontSize = 16.sp, modifier = Modifier.clearAndSetSemantics {})
                     BasicTextField(
                         upi, { upi = it }, singleLine = true,
-                        textStyle = TextStyle(color = t.text, fontSize = 16.sp),
+                        textStyle = TextStyle(fontFamily = TextFont, color = t.text, fontSize = 16.sp),
                         cursorBrush = SolidColor(t.text),
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Your UPI ID" },

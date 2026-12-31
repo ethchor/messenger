@@ -152,7 +152,7 @@ fun ComposeSearchField(value: String, onValueChange: (String) -> Unit, placehold
             if (value.isEmpty()) Text(placeholder, color = t.secondary, fontSize = 16.sp, maxLines = 1)
             BasicTextField(
                 value, onValueChange, singleLine = true,
-                textStyle = TextStyle(color = t.text, fontSize = 16.sp),
+                textStyle = TextStyle(fontFamily = TextFont, color = t.text, fontSize = 16.sp),
                 cursorBrush = SolidColor(t.text),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = placeholder },
@@ -577,7 +577,7 @@ private fun NewGroupContent(state: UiState, model: AppViewModel, onBack: () -> U
                     if (title.isEmpty()) Text("Sunday Hike Crew", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = t.secondary)
                     BasicTextField(
                         title, { title = it }, singleLine = true,
-                        textStyle = TextStyle(color = t.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                        textStyle = TextStyle(fontFamily = TextFont, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                         cursorBrush = SolidColor(t.text),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { create() }),

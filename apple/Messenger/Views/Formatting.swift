@@ -121,7 +121,7 @@ extension MessageView {
     /// The text to choose a part of, looking as it does in the bubble.
     @MainActor
     func selectable(_ model: AppModel, color: UIColor) -> NSAttributedString {
-        let body = UIFont.preferredFont(forTextStyle: .body)
+        let body = Typeface.body()
         let plain: [NSAttributedString.Key: Any] = [.font: body, .foregroundColor: color]
         guard !blocks.isEmpty else { return NSAttributedString(string: text, attributes: plain) }
         let whole = NSMutableAttributedString()

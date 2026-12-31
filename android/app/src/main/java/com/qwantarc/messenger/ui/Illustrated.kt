@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * A short explanation with a drawing, for the moments that need one: a
@@ -127,12 +128,15 @@ fun EmptyState(
     title: String,
     text: String,
     modifier: Modifier = Modifier,
+    /** The word of [title] in script, if there's something to look forward to. */
+    accent: String? = null,
     action: @Composable () -> Unit = {},
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             IllustrationArt(illustration, Modifier.size(width = 180.dp, height = 135.dp))
-            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            if (accent != null) AccentHeadline(title, accent, 28.sp, tones().text, textAlign = TextAlign.Center)
+            else Text(title, style = displayStyle(24.sp), color = tones().text, textAlign = TextAlign.Center)
             Text(
                 text,
                 style = MaterialTheme.typography.bodyMedium,

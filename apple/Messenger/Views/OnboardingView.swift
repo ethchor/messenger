@@ -287,21 +287,29 @@ private struct WelcomeStep: View {
     @State private var shown = false
 
     var body: some View {
+        // It scrolls where it doesn't fit: on a small phone, or in large text.
+        GeometryReader { page in
+            ScrollView {
+                words.frame(minHeight: page.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .onAppear { shown = true }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: 0) {
             StickerCollage(t: t)
                 .frame(width: 342, height: 320)
                 .frame(maxWidth: .infinity)
                 .accessibilityHidden(true)
-            Text("Every chat, just between you.")
-                .font(.display(40))
-                .tracking(-1)
-                .lineSpacing(-4)
-                .foregroundStyle(t.text)
+            AccentHeadline("Every chat, just between you.", accent: "you.", size: 40, color: t.text)
                 .padding(.top, 8)
                 .riseIn(shown, delay: 0.1)
             Text("Messages lock on your phone and unlock only on theirs. Our server carries them without reading a word.")
                 .font(.system(size: 16))
                 .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(t.sub)
                 .padding(.top, 12)
                 .riseIn(shown, delay: 0.18)
@@ -323,7 +331,6 @@ private struct WelcomeStep: View {
         .padding(.horizontal, 24)
         .padding(.top, 64)
         .padding(.bottom, 24)
-        .onAppear { shown = true }
     }
 }
 
@@ -444,10 +451,7 @@ private struct NameStep: View {
         @Bindable var model = model
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Pick a name and a face.")
-                    .font(.display(36))
-                    .tracking(-0.7)
-                    .foregroundStyle(t.text)
+                AccentHeadline("Pick a name and a face.", accent: "face.", size: 36, color: t.text)
                 HStack(spacing: 16) {
                     Group {
                         if kind == 1, let photo, let image = PlatformImage(data: photo) {
@@ -770,10 +774,7 @@ private struct RecoverStep: View {
                         .frame(width: 64, height: 64)
                         .background(Palette.vanishAccent, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(t.stampLine, lineWidth: 2))
-                    Text("Welcome back.")
-                        .font(.display(36))
-                        .tracking(-0.7)
-                        .foregroundStyle(t.text)
+                    AccentHeadline("Welcome back.", accent: "back.", size: 36, color: t.text)
                 }
                 Text("Enter your username and the recovery key you wrote down. Old messages can't come back, and your contacts will see a new safety number for you.")
                     .font(.system(size: 15.5)).lineSpacing(3).foregroundStyle(t.sub)
@@ -846,7 +847,7 @@ private struct LinkStep: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Link this device.")
-                    .font(.display(36)).tracking(-0.7).foregroundStyle(t.text)
+                    .font(.display(36)).displayTracking(36).foregroundStyle(t.text)
                 (Text("On your phone, open ") + Text("You › Linked devices › Link a device").bold().foregroundColor(t.text) + Text(" and scan this code."))
                     .font(.system(size: 15.5)).lineSpacing(3).foregroundStyle(t.sub)
                 ZStack {
@@ -983,7 +984,7 @@ struct RecoveryKeyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(isReplacement ? "Your new recovery key." : "Meet your recovery key.")
-                    .font(.display(36)).tracking(-0.7).foregroundStyle(t.text)
+                    .font(.display(36)).displayTracking(36).foregroundStyle(t.text)
                 Text(isReplacement
                      ? "Your old recovery key no longer works. Write this one down and keep it somewhere offline; it's the only way to move your account to a new device."
                      : "Lose every device and this gets your account back. Only you have it, not even we keep a copy, so write it down and keep it somewhere offline.")
@@ -1095,9 +1096,7 @@ private struct DoneStep: View {
                     }
                 }
                 .popIn(true, delay: 0)
-                Text("Welcome to the club, @\(name)")
-                    .font(.display(36, weight: 700))
-                    .tracking(-0.7)
+                AccentHeadline("Welcome to the club, @\(name)", accent: "club", size: 36, weight: 700, color: Palette.ink, outlined: true)
                 Text("All set. Every chat from here is end-to-end encrypted. Who's first?")
                     .font(.system(size: 15))
                     .lineSpacing(2)

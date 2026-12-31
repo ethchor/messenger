@@ -1311,7 +1311,7 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
                                         if (newMembers.isEmpty()) Text("Add someone: alice, bob", fontSize = 15.5.sp, color = t.secondary)
                                         androidx.compose.foundation.text.BasicTextField(
                                             value = newMembers, onValueChange = { newMembers = it }, singleLine = true,
-                                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 15.5.sp, color = t.text),
+                                            textStyle = androidx.compose.ui.text.TextStyle(fontFamily = TextFont, fontSize = 15.5.sp, color = t.text),
                                             cursorBrush = androidx.compose.ui.graphics.SolidColor(t.text),
                                             modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Add someone" },
                                         )

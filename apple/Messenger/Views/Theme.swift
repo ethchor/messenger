@@ -1,6 +1,5 @@
 import Observation
 import SwiftUI
-import CoreText
 #if os(iOS)
 import UIKit
 #elseif os(macOS)
@@ -394,6 +393,8 @@ struct PaperView: View {
 enum Palette {
     /// The yellow of send, unread and the chosen tab.
     static let marigold = Color(rgb: 0xFFD23F)
+    /// The yellow of the word in script (`AccentHeadline`), and of nothing else.
+    static let lemon = Color(rgb: 0xF6EE4F)
     /// Dark text, on marigold and on light pills.
     static let ink = Color(rgb: 0x141414)
     /// The cream of chips and the composer's field, in both modes.
@@ -442,51 +443,6 @@ enum Palette {
     static let tileApricot = Color(rgb: 0xFFD9A8)
     static let tileSky = Color(rgb: 0xB9D3FF)
     static let tilePink = Color(rgb: 0xF4A6D0)
-}
-
-extension Font {
-    /// Screen titles and names: a tight, heavy grotesque.
-    /// Bricolage Grotesque (bundled, OFL): 600 for titles, 700 for the
-    /// big ones. Falls back to the system's semibold if it can't load.
-    static func display(_ size: CGFloat, weight: CGFloat = 600) -> Font {
-        if let font = Bricolage.font(size: size, weight: weight) { return Font(font) }
-        return .system(size: size, weight: weight >= 700 ? .bold : .semibold)
-    }
-}
-
-/// The bundled display face: one variable font, registered on first use.
-enum Bricolage {
-    private static let registered: Bool = {
-        guard let url = Bundle.main.url(forResource: "BricolageGrotesque", withExtension: "ttf") else { return false }
-        var error: Unmanaged<CFError>?
-        return CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) || error != nil
-    }()
-    nonisolated(unsafe) private static let base: CTFontDescriptor? = {
-        guard registered,
-              let url = Bundle.main.url(forResource: "BricolageGrotesque", withExtension: "ttf"),
-              let all = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor] else { return nil }
-        return all.first
-    }()
-    nonisolated(unsafe) private static var cache: [String: CTFont] = [:]
-
-    static func font(size: CGFloat, weight: CGFloat) -> CTFont? {
-        let key = "\(size)-\(weight)"
-        if let hit = cache[key] { return hit }
-        guard let base else { return nil }
-        // wght and opsz axes: 'wght' = 0x77676874, 'opsz' = 0x6F70737A.
-        let variations: [NSNumber: NSNumber] = [0x7767_6874: NSNumber(value: Double(weight)), 0x6F70_737A: NSNumber(value: Double(min(max(size, 12), 96)))]
-        let desc = CTFontDescriptorCreateCopyWithAttributes(base, [kCTFontVariationAttribute: variations] as CFDictionary)
-        let font = CTFontCreateWithFontDescriptor(desc, size, nil)
-        cache[key] = font
-        return font
-    }
-}
-
-extension View {
-    /// Display type's tight tracking.
-    func displayTracking(_ size: CGFloat) -> some View {
-        tracking(-0.022 * size)
-    }
 }
 
 /// The chat list's and You's ground: warm paper under a faint square grid.

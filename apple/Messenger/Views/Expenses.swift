@@ -818,6 +818,7 @@ struct ExpensesHome: View {
             EmptyState(
                 illustration: .chats,
                 title: "Who paid for dinner?",
+                accent: "dinner?",
                 text: "Add what someone paid in a chat, and Qchat keeps count of who owes whom. Only the people in the chat can read it."
             ) {
                 Button("Add an expense") { picking = true }.buttonStyle(.marigold)

@@ -349,7 +349,7 @@ struct InfoHero: View {
                 }
             Text(conversation.kind == .direct ? model.bareName(conversation.title) : conversation.title)
                 .font(.display(28))
-                .tracking(-0.5)
+                .displayTracking(28)
                 .foregroundStyle(Palette.text)
                 .multilineTextAlignment(.center)
             Text(conversation.kind == .group ? "Group · \(memberCount) members" : "@\(conversation.title)")

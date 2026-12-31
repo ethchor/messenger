@@ -125,7 +125,7 @@ private fun Words(name: String?, username: String, line: String, color: Color, s
         BoxWithConstraints {
             // A long name is smaller.
             val measurer = rememberTextMeasurer()
-            val style = TextStyle(fontWeight = FontWeight.Bold, letterSpacing = (-0.022).em)
+            val style = TextStyle(fontFamily = TextFont, fontWeight = FontWeight.Bold, letterSpacing = (-0.022).em)
             val size = remember(username, constraints.maxWidth) {
                 (30 downTo 19).firstOrNull { measurer.measure("@$username", style.copy(fontSize = it.sp), maxLines = 1).size.width <= constraints.maxWidth } ?: 18
             }

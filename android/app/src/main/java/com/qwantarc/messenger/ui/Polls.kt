@@ -399,7 +399,7 @@ private fun PollField(hint: String, value: String, modifier: Modifier = Modifier
         if (value.isEmpty()) Text(hint, color = t.secondary, fontSize = 16.sp, modifier = Modifier.clearAndSetSemantics {})
         BasicTextField(
             value, onChange, singleLine = true,
-            textStyle = TextStyle(color = t.text, fontSize = 16.sp),
+            textStyle = TextStyle(fontFamily = TextFont, color = t.text, fontSize = 16.sp),
             cursorBrush = SolidColor(t.text),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = if (last) ImeAction.Done else ImeAction.Next),
             modifier = modifier.fillMaxWidth().semantics { contentDescription = hint },

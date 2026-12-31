@@ -120,7 +120,7 @@ fun GroupHeroCard(conversation: ConversationSummary, members: List<MemberView>, 
                     ) {
                         BasicTextField(
                             draft, { draft = it }, singleLine = true,
-                            textStyle = TextStyle(color = Palette.Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
+                            textStyle = TextStyle(fontFamily = TextFont, color = Palette.Ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold),
                             cursorBrush = SolidColor(Palette.Ink),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { save() }),
