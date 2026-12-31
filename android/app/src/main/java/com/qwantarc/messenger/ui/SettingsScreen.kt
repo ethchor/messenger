@@ -135,7 +135,7 @@ private fun pageOf(place: SettingsPlace): String = when (place) {
     SettingsPlace.ResetIdentity -> RESET_IDENTITY
     SettingsPlace.Delete -> DELETE_ACCOUNT
     // Not pages: one's asked about, the others are on the server.
-    SettingsPlace.Remove, SettingsPlace.Terms, SettingsPlace.PrivacyPolicy -> MAIN
+    SettingsPlace.Remove, SettingsPlace.Terms, SettingsPlace.PrivacyPolicy, SettingsPlace.Expenses -> MAIN
 }
 
 /** The pages the first page's rows open. */
@@ -349,6 +349,7 @@ private fun MainPage(
                 SettingsResults(query, state.terms) { place ->
                     when (place) {
                         SettingsPlace.Remove -> confirmRemove = true
+                        SettingsPlace.Expenses -> model.openExpenses()
                         SettingsPlace.Terms -> openPage(TERMS)
                         SettingsPlace.PrivacyPolicy -> openPage(PRIVACY_POLICY)
                         else -> onFound(pageOf(place))
@@ -374,6 +375,7 @@ private fun MainPage(
                     val later = state.conversations.sumOf { if (it.locked) 0 else it.later.toInt() }
                     CategoryRow("Saved messages", "What you kept, and reminders", "", Glyphs.Bookmark, Palette.TileYellow) { open(SAVED) }
                     CategoryRow("Messages to send later", "What waits for its time", if (later > 0) "$later" else "", Glyphs.Clock, Palette.TilePeach) { open(LATER) }
+                    CategoryRow("Expenses", "Who owes whom", "", Glyphs.RupeeFilled, Palette.TileMint) { model.openExpenses() }
                 }
                 KitLabel("Settings")
                 KitCard(radius = 24.dp, inset = 64.dp) {

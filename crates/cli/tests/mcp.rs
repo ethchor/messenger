@@ -44,6 +44,7 @@ impl Net {
             calls: None,
             operator: None,
             reports_to: None,
+            apps: Default::default(),
         };
         runtime.spawn(messenger_server::serve(listener, config, std::future::pending()));
         Self { url, dir, _runtime: runtime }

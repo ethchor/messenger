@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -47,11 +48,12 @@ private val Radius = 124.dp
  * run into it. The iPhone app has the same (BigQ.swift).
  *
  * [colors] are the ink at its brightest, a light and a deep one, and one
- * beside them. [cut] is how much of the letter is cut and [ink] how far the ink
+ * beside them. [down] is how much further down the Q is, on something taller
+ * than the card. [cut] is how much of the letter is cut and [ink] how far the ink
  * has come in it, each from 0 to 1: round the ring, then down the tail.
  */
 @Composable
-internal fun BigQ(colors: List<Color>, cut: () -> Float, ink: () -> Float, still: Boolean, modifier: Modifier = Modifier) {
+internal fun BigQ(colors: List<Color>, cut: () -> Float, ink: () -> Float, still: Boolean, modifier: Modifier = Modifier, down: Dp = 0.dp) {
     var time by remember { mutableDoubleStateOf(0.0) }
     if (!still) LaunchedEffect(Unit) {
         // Thirty times a second is enough for this.
@@ -59,7 +61,7 @@ internal fun BigQ(colors: List<Color>, cut: () -> Float, ink: () -> Float, still
     }
     Spacer(
         modifier.drawWithCache {
-            val middle = middleOf(size)
+            val middle = middleOf(size, down)
             val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(0f, 0f, size.width, size.height, 0xFF19191C.toInt(), 0xFF0B0B0D.toInt(), Shader.TileMode.CLAMP)
                 // The card is thick, so the cut is deep.
@@ -87,10 +89,10 @@ internal fun BigQ(colors: List<Color>, cut: () -> Float, ink: () -> Float, still
                     drawRect(shine, middle - Offset(size.width, size.width), Size(size.width * 2, size.width * 2))
                 }
                 if (poured >= 1f) inks(colors, middle, t)
-                else if (poured > 0f) clipPath(letterOf(size, poured)) { inks(colors, middle, t) }
+                else if (poured > 0f) clipPath(letterOf(size, poured, down)) { inks(colors, middle, t) }
                 if (cut() != shown) {
                     shown = cut()
-                    letter = letterOf(size, shown)
+                    letter = letterOf(size, shown, down)
                     around = NativePath().apply {
                         fillType = NativePath.FillType.EVEN_ODD
                         val over = 40.dp.toPx()
@@ -134,12 +136,12 @@ private fun DrawScope.inks(colors: List<Color>, middle: Offset, t: Double) {
     }
 }
 
-private fun Density.middleOf(size: Size) = Offset(size.width - 115.dp.toPx(), 30.dp.toPx())
+private fun Density.middleOf(size: Size, down: Dp) = Offset(size.width - 115.dp.toPx(), (30.dp + down).toPx())
 
 /** The Q as on the app's icon (scripts/app-icons.py), in its own units. */
-private fun Density.letterOf(size: Size, cut: Float): Path {
+private fun Density.letterOf(size: Size, cut: Float, down: Dp = 0.dp): Path {
     if (cut <= 0f) return Path()
-    val middle = middleOf(size)
+    val middle = middleOf(size, down)
     val unit = Radius.toPx() / 44.535f
     // From where the tail is, all the way round.
     val round = (cut / 0.8f).coerceAtMost(1f)

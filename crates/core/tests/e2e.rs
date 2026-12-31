@@ -62,6 +62,7 @@ fn start_server_as(settings: ServerSettings) -> TestServer {
         calls: None,
         operator: None,
         reports_to,
+        apps: Default::default(),
     };
     let listener = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

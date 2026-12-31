@@ -3,6 +3,7 @@ package com.qwantarc.messenger
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.qwantarc.messenger.calls.Calls
 import com.qwantarc.messenger.calls.SentSound
+import com.qwantarc.messenger.core.AppUpdate
+import com.qwantarc.messenger.core.AppVersions
+import com.qwantarc.messenger.core.updateFor
 import com.qwantarc.messenger.core.AccountInfo
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
@@ -174,6 +178,11 @@ data class UiState(
     /** A message whose reminder is to come again, once a time is picked: its chat, and which. */
     val postponing: Pair<String, String>? = null,
     val online: Boolean = true,
+    /** What the server says of this app's version, and the newest there is. */
+    val update: AppUpdate = AppUpdate.NONE,
+    val latestVersion: Int = 0,
+    /** The version whose card was closed. */
+    val closedUpdate: Int = 0,
     val busy: Boolean = false,
     val error: String? = null,
     val serverUrl: String = DEFAULT_SERVER_URL,
@@ -192,6 +201,8 @@ data class UiState(
     val mapOpen: Boolean = false,
     /** The home for the expenses of all chats. */
     val expensesOpen: Boolean = false,
+    /** Expenses is one of the tabs. If not, it's on You and under +. */
+    val expensesTab: Boolean = false,
     /** A photo or video from the chat list's camera button, waiting for a chat to go to. */
     val waitsForAChat: Boolean = false,
     /** Everyone's avatar and ink we know of, by username (ours too). */
@@ -219,6 +230,8 @@ data class UiState(
     val openConversation: ConversationSummary?
         get() = conversations.firstOrNull { it.id == openConversationId }
 
+    val showsUpdateCard: Boolean get() = update == AppUpdate.AVAILABLE && closedUpdate < latestVersion
+
     /** Someone else takes reports about people. */
     val canReport: Boolean get() = reportsTo != null && reportsTo != account?.username
 
@@ -242,7 +255,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("messenger", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(
         // Whether there are call buttons is known before the server says so again.
-        UiState(serverUrl = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER_URL, callsOffered = prefs.getBoolean(KEY_CALLS, false)),
+        UiState(serverUrl = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER_URL, callsOffered = prefs.getBoolean(KEY_CALLS, false),
+            expensesTab = prefs.getBoolean(KEY_EXPENSES_TAB, false)),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -405,6 +419,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Our photo goes up again before it could expire on the server.
             runCatching { core { it.refreshProfilePhoto() } }
         }
+        recallUpdate()
         startSync()
         // Files that didn't finish going up last time.
         sendPendingMedia()
@@ -419,11 +434,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var serverAsked = false
 
-    /** What the server offers. Asked again after a sync until it has said so: the app may have started offline. */
+    /** This app's own version code. */
+    private val version: UInt by lazy {
+        val app = getApplication<Application>()
+        PackageInfoCompat.getLongVersionCode(app.packageManager.getPackageInfo(app.packageName, 0)).toUInt()
+    }
+
+    /** What was last heard of the versions, until the server says. */
+    private fun recallUpdate() {
+        val oldest = prefs.getInt(KEY_OLDEST, 0).takeIf { it > 0 }?.toUInt()
+        _state.update { it.copy(update = updateFor(AppVersions(latest = null, oldest = oldest), version), closedUpdate = prefs.getInt(KEY_CLOSED_UPDATE, 0)) }
+    }
+
+    fun closeUpdateCard() {
+        prefs.edit().putInt(KEY_CLOSED_UPDATE, _state.value.latestVersion).apply()
+        _state.update { it.copy(closedUpdate = it.latestVersion) }
+    }
+
+    /**
+     * What the server offers. Asked again after a sync until it has said so:
+     * the app may have started offline. And each time the app comes back:
+     * there may be a new version.
+     */
     private suspend fun askServer() {
         if (serverAsked) return
         runCatching { core { it.serverInfo() } }.onSuccess { info ->
             serverAsked = true
+            // An app that's too old stays so, also when it starts offline.
+            prefs.edit().putInt(KEY_OLDEST, info.android.oldest?.toInt() ?: 0).apply()
+            _state.update { it.copy(update = updateFor(info.android, version), latestVersion = info.android.latest?.toInt() ?: 0) }
             prefs.edit().putBoolean(KEY_CALLS, info.calls).apply()
             _state.update { it.copy(callsOffered = info.calls, terms = info.terms, reportsTo = info.reportsTo) }
         }
@@ -595,6 +634,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         MediaFiles.removeTemporaryFiles(getApplication<Application>())
         EmojiCatalog.reset(getApplication<Application>())
         appearance.reset()
+        prefs.edit().remove(KEY_EXPENSES_TAB).apply()
         tips.edit().clear().apply()
         dismissedTips = emptySet()
     }
@@ -747,7 +787,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_state.value.phase != Phase.Ready) return
         client?.networkChanged()
         if (Network.isConnected) _state.update { it.copy(online = true) }
+        serverAsked = false
         restartSync()
+        // Now, not once the round has waited for messages.
+        viewModelScope.launch { askServer() }
     }
 
     private fun startSync() {
@@ -1093,6 +1136,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openExpenses() = _state.update { it.copy(expensesOpen = true) }
 
+    fun setExpensesTab(on: Boolean) {
+        prefs.edit().putBoolean(KEY_EXPENSES_TAB, on).apply()
+        _state.update { it.copy(expensesTab = on) }
+    }
+
     fun closeExpenses() = _state.update { it.copy(expensesOpen = false) }
 
     fun closeMap() = _state.update { it.copy(mapOpen = false) }
@@ -1296,6 +1344,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val to = afterUnlock?.takeIf { it.conversationId == id }
         afterUnlock = null
         if (to != null) viewModelScope.launch { arrive(to) } else openConversation(id)
+    }
+
+    /** Back to the list of chats, from wherever it is. */
+    fun closeToChats() {
+        if (_state.value.openConversationId != null) closeConversation()
+        _state.update { it.copy(mapOpen = false, settingsOpen = false, expensesOpen = false) }
     }
 
     fun closeConversation() {
@@ -2063,6 +2117,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val KEY_SERVER = "serverUrl"
         const val KEY_CALLS = "callsOffered"
+        const val KEY_EXPENSES_TAB = "tabs.expenses"
+        const val KEY_OLDEST = "update.oldest"
+        const val KEY_CLOSED_UPDATE = "update.closed"
         const val TIPS = "tips"
         const val KEY_DISMISSED = "dismissed"
     }

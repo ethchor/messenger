@@ -69,6 +69,8 @@ fun ColumnScope.LookPage(state: UiState, model: AppViewModel) {
         lineHeight = 18.5.sp,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
+    KitLabel("Tab bar")
+    ExpensesTabSwitch(state, model)
 }
 
 /**

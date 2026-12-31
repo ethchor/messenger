@@ -115,7 +115,7 @@ struct ListPage<Header: View, Content: View>: View {
 
 #if os(iOS)
 /// Keeps the edge swipe back working on pages that draw their own header.
-private struct PopGesture: UIViewControllerRepresentable {
+struct PopGesture: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> Controller { Controller() }
     func updateUIViewController(_ controller: Controller, context: Context) {}
 

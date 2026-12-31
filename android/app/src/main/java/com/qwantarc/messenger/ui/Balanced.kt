@@ -99,8 +99,6 @@ class Tones(dark: Boolean) {
     val line = if (dark) Color(0xFF2A2A2F) else Color(0xFFE8E6DF)
     val danger = if (dark) Color(0xFFFF8A7A) else Color(0xFFB42318)
     /** Unread badges: dark on light, marigold on dark. */
-    val badge = if (dark) Palette.Marigold else Palette.Ink
-    val onBadge = if (dark) Palette.Ink else Palette.Marigold
     /** The floating tab bar. */
     val pill = if (dark) Color(0xFF1F1F23) else Color(0xFF141414)
     val pillLine = if (dark) Color(0xFF2E2E33) else Color(0xFF141414)
@@ -256,20 +254,20 @@ fun FilterChip(title: String, selected: Boolean, count: Int = 0, onClick: () -> 
     }
 }
 
-/** An unread count: dark with marigold text, or marigold in dark mode. */
+/** An unread count: marigold with dark text, or grey when muted. */
 @Composable
 fun UnreadBadge(count: Int, muted: Boolean = false) {
     val t = tones()
     Box(
         Modifier
             .defaultMinSize(minWidth = 24.dp, minHeight = 24.dp)
-            .background(if (muted) t.line else t.badge, CircleShape)
+            .background(if (muted) t.line else Palette.Marigold, CircleShape)
             .padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             if (count > 99) "99+" else "$count",
-            color = if (muted) t.secondary else t.onBadge,
+            color = if (muted) t.secondary else Palette.Ink,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             lineHeight = 12.sp,

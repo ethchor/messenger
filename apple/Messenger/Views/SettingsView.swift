@@ -104,7 +104,9 @@ struct SettingsView: View {
                     HomeRow(title: "Saved messages", hint: "What you kept, and reminders",
                             systemImage: "bookmark.fill", tint: Palette.tileYellow) { savedPage }
                     HomeRow(title: "Messages to send later", hint: "What waits for its time", value: waitingCount,
-                            systemImage: "clock.fill", tint: Palette.tilePeach, last: true) { laterPage }
+                            systemImage: "clock.fill", tint: Palette.tilePeach) { laterPage }
+                    HomeRow(title: "Expenses", hint: "Who owes whom",
+                            systemImage: "indianrupeesign.circle.fill", tint: Palette.tileMint, last: true) { ExpensesHome(back: "You") }
                 }
                 KitLabel("Settings").padding(.horizontal, 2)
                 KitCard(radius: 24) {
@@ -206,6 +208,7 @@ struct SettingsView: View {
         case .invite: InvitePage()
         case .saved: savedPage
         case .later: laterPage
+        case .expenses: ExpensesHome(back: "You")
         // Not pages: they're asked about, or in the browser (see `ask`).
         case .resetIdentity, .remove, .delete, .privacyPolicy, .terms: EmptyView()
         }

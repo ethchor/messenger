@@ -81,7 +81,7 @@ pub use location::{LocationFix, LocationShare, SharedLocation};
 pub use lock::FolderLock;
 pub use media::{AttachmentKind, NewAttachment, MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES};
 pub use mentions::{mention_being_typed, NotificationLevel, TextRun, MAX_KEYWORDS};
-pub use messenger_protocol::api::{PushInfo, PushTarget, ServerInfo};
+pub use messenger_protocol::api::{AppVersions, PushInfo, PushTarget, ServerInfo, Update};
 pub use messenger_protocol::invite::normalize_invite;
 pub use opening::LinkCheck;
 pub use pins::{PinnedMessage, MAX_PINNED_MESSAGES};

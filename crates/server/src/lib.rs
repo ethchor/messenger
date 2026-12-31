@@ -58,6 +58,8 @@ pub struct Config {
     pub operator: Option<pages::Operator>,
     /// The account that people's reports go to.
     pub reports_to: Option<String>,
+    /// The newest version of each app, and the oldest that may still be used.
+    pub apps: messenger_protocol::api::Apps,
 }
 
 pub(crate) struct AppState {
@@ -73,6 +75,7 @@ pub(crate) struct AppState {
     pub calls: Option<calls::Calls>,
     pub operator: Option<pages::Operator>,
     pub reports_to: Option<String>,
+    pub apps: messenger_protocol::api::Apps,
     pub retention: Duration,
 }
 
@@ -104,6 +107,7 @@ impl AppState {
             calls,
             operator: config.operator.clone(),
             reports_to: config.reports_to.clone(),
+            apps: config.apps,
             retention: config.retention,
         }))
     }

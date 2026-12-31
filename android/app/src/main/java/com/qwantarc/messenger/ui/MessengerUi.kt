@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -130,6 +132,7 @@ import com.qwantarc.messenger.media.MediaLimits
 import com.qwantarc.messenger.media.MediaSide
 import com.qwantarc.messenger.Phase
 import com.qwantarc.messenger.UiState
+import com.qwantarc.messenger.core.AppUpdate
 import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.parseUsernames
@@ -154,10 +157,16 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
         val canGo = timeUp && state.phase != Phase.Starting && state.phase !is Phase.Failed
         LaunchedEffect(canGo) { if (canGo) gone = true }
         Box(Modifier.fillMaxSize()) {
+            // The server doesn't take this version any more.
+            val tooOld = state.phase == Phase.Ready && state.update == AppUpdate.REQUIRED
             var reporting by remember { mutableStateOf<ReportTarget?>(null) }
             val report = remember(state.canReport) { if (state.canReport) { target: ReportTarget -> reporting = target } else null }
             CompositionLocalProvider(LocalReport provides report, LocalShowToast provides model::showToast, LocalToast provides state.toast, LocalPreviewPicture provides model::previewPicture, LocalFillPreview provides model::fillPreview) {
-                AsksBeforeLinks(model) { Screens(state, model, lock, onTurnOnLock) }
+                // Anything open closes: it would be over the card.
+                LaunchedEffect(tooOld) { if (tooOld) { model.closeToChats(); reporting = null } }
+                key(tooOld) {
+                    Box(if (tooOld) Modifier.clearAndSetSemantics {} else Modifier) { AsksBeforeLinks(model) { Screens(state, model, lock, onTurnOnLock) } }
+                }
                 reporting?.let { ReportSheet(it, state, model) { reporting = null } }
                 // Once, before the system asks: what notifications mean here.
                 val context = LocalContext.current
@@ -173,7 +182,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
                 }
                 // Android's own no counts, too: the push would come for nothing.
                 val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { answer(yes = it) }
-                if (gone && asking) {
+                if (gone && asking && !tooOld) {
                     NotificationPrompt(
                         byGoogle = remember { Push.isGoogle(context, Push.likelyService(context)) },
                         onTurnOn = {
@@ -188,6 +197,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
                 }
                 ToastPill()
             }
+            if (tooOld) UpdateRequiredScreen()
             AnimatedVisibility(
                 visible = !gone,
                 enter = EnterTransition.None,
@@ -373,6 +383,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     PopMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         PopMenuItem("New chat", Glyphs.Person, first = true, onClick = { menuOpen = false; dialog = "chat" })
                         PopMenuItem("New group", Glyphs.Group, onClick = { menuOpen = false; dialog = "group" })
+                        if (!state.expensesTab) PopMenuItem("Expenses", Glyphs.Rupee, onClick = { menuOpen = false; model.openExpenses() })
                     }
                 }
             }
@@ -419,7 +430,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     MarigoldButton("New chat") { dialog = "chat" }
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = remember(top) { top.withBottom(120.dp) }) {
+                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = remember(top) { top.withBottom(120.dp) }, verticalArrangement = LastAtFoot) {
                     // Only the recovery key gets a card: it's urgent. The
                     // design has no other tips on the list.
                     val tip = currentTip(state, model.dismissedTips)
@@ -428,6 +439,11 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             TipCard(tip, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), onOpenSettings = model::openSettings) {
                                 model.dismissTip(tip.id)
                             }
+                        }
+                    }
+                    if (state.showsUpdateCard) {
+                        item(key = "update") {
+                            UpdateCard(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), onClose = model::closeUpdateCard)
                         }
                     }
                     if (pins.isNotEmpty()) {
@@ -729,6 +745,17 @@ fun AvatarFace(drawing: AvatarDrawing?, ink: Ink, letter: String, size: Int, sta
             fontWeight = if (stamp) FontWeight.SemiBold else FontWeight.Medium,
             fontSize = (size * if (stamp) 0.36 else 0.44).sp,
         )
+    }
+}
+
+/** One under the other, but with room to spare the last is at the foot of the screen: who can read the chats. */
+private object LastAtFoot : Arrangement.Vertical {
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, outPositions: IntArray) {
+        var y = 0
+        sizes.forEachIndexed { i, size ->
+            outPositions[i] = if (i == sizes.lastIndex) maxOf(y, totalSize - size) else y
+            y += size
+        }
     }
 }
 

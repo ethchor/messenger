@@ -3939,6 +3939,75 @@ public func FfiConverterTypeAccountInfo_lower(_ value: AccountInfo) -> RustBuffe
 
 
 /**
+ * Build numbers of one app.
+ */
+public struct AppVersions: Equatable, Hashable {
+    /**
+     * The newest people can get.
+     */
+    public var latest: UInt32?
+    /**
+     * The oldest that may still be used.
+     */
+    public var oldest: UInt32?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The newest people can get.
+         */latest: UInt32?, 
+        /**
+         * The oldest that may still be used.
+         */oldest: UInt32?) {
+        self.latest = latest
+        self.oldest = oldest
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AppVersions: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAppVersions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppVersions {
+        return
+            try AppVersions(
+                latest: FfiConverterOptionUInt32.read(from: &buf), 
+                oldest: FfiConverterOptionUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AppVersions, into buf: inout [UInt8]) {
+        FfiConverterOptionUInt32.write(value.latest, into: &buf)
+        FfiConverterOptionUInt32.write(value.oldest, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppVersions_lift(_ buf: RustBuffer) throws -> AppVersions {
+    return try FfiConverterTypeAppVersions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppVersions_lower(_ value: AppVersions) -> RustBuffer {
+    return FfiConverterTypeAppVersions.lower(value)
+}
+
+
+/**
  * A photo, video, voice note or file in a message.
  */
 public struct AttachmentView: Equatable, Hashable {
@@ -9629,6 +9698,12 @@ public struct ServerInfo: Equatable, Hashable {
      * this account, show no Report button.
      */
     public var reportsTo: String?
+    /**
+     * The versions of each app: give yours to `update_for`.
+     */
+    public var android: AppVersions
+    public var iphone: AppVersions
+    public var mac: AppVersions
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -9647,11 +9722,17 @@ public struct ServerInfo: Equatable, Hashable {
         /**
          * The account that takes reports about people. Without it, or when it's
          * this account, show no Report button.
-         */reportsTo: String?) {
+         */reportsTo: String?, 
+        /**
+         * The versions of each app: give yours to `update_for`.
+         */android: AppVersions, iphone: AppVersions, mac: AppVersions) {
         self.inviteOnly = inviteOnly
         self.calls = calls
         self.terms = terms
         self.reportsTo = reportsTo
+        self.android = android
+        self.iphone = iphone
+        self.mac = mac
     }
 
     
@@ -9673,7 +9754,10 @@ public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
                 inviteOnly: FfiConverterBool.read(from: &buf), 
                 calls: FfiConverterBool.read(from: &buf), 
                 terms: FfiConverterBool.read(from: &buf), 
-                reportsTo: FfiConverterOptionString.read(from: &buf)
+                reportsTo: FfiConverterOptionString.read(from: &buf), 
+                android: FfiConverterTypeAppVersions.read(from: &buf), 
+                iphone: FfiConverterTypeAppVersions.read(from: &buf), 
+                mac: FfiConverterTypeAppVersions.read(from: &buf)
         )
     }
 
@@ -9682,6 +9766,9 @@ public struct FfiConverterTypeServerInfo: FfiConverterRustBuffer {
         FfiConverterBool.write(value.calls, into: &buf)
         FfiConverterBool.write(value.terms, into: &buf)
         FfiConverterOptionString.write(value.reportsTo, into: &buf)
+        FfiConverterTypeAppVersions.write(value.android, into: &buf)
+        FfiConverterTypeAppVersions.write(value.iphone, into: &buf)
+        FfiConverterTypeAppVersions.write(value.mac, into: &buf)
     }
 }
 
@@ -10514,6 +10601,88 @@ public func FfiConverterTypeUpiAddress_lift(_ buf: RustBuffer) throws -> UpiAddr
 public func FfiConverterTypeUpiAddress_lower(_ value: UpiAddress) -> RustBuffer {
     return FfiConverterTypeUpiAddress.lower(value)
 }
+
+
+/**
+ * What an app does about its own version.
+ */
+
+public enum AppUpdate: Equatable, Hashable {
+    
+    case none
+    /**
+     * Say there's a newer one; people can carry on.
+     */
+    case available
+    /**
+     * Show only that it has to be updated. Nothing on the device is touched.
+     */
+    case required
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AppUpdate: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAppUpdate: FfiConverterRustBuffer {
+    typealias SwiftType = AppUpdate
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AppUpdate {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .none
+        
+        case 2: return .available
+        
+        case 3: return .required
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AppUpdate, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .none:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .available:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .required:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppUpdate_lift(_ buf: RustBuffer) throws -> AppUpdate {
+    return try FfiConverterTypeAppUpdate.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAppUpdate_lower(_ value: AppUpdate) -> RustBuffer {
+    return FfiConverterTypeAppUpdate.lower(value)
+}
+
 
 
 /**
@@ -14760,6 +14929,18 @@ public func timerWords(afterS: UInt32) -> String  {
 })
 }
 /**
+ * What an app of this build does, by what the server says of its versions.
+ */
+public func updateFor(versions: AppVersions, build: UInt32) -> AppUpdate  {
+    return try!  FfiConverterTypeAppUpdate_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_update_for(
+        FfiConverterTypeAppVersions_lower(versions),
+        FfiConverterUInt32.lower(build),uniffiCallStatus
+    )
+})
+}
+/**
  * How many digits a currency has after the point.
  */
 public func currencyDigits(currency: String) -> UInt32  {
@@ -14866,6 +15047,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_timer_words() != 6420) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_update_for() != 35850) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_currency_digits() != 51886) {

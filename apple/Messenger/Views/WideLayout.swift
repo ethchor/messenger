@@ -75,14 +75,17 @@ struct CompactPinnedCards: View {
 struct SidebarTabs: View {
     @Environment(AppModel.self) private var model
     let openMap: () -> Void
+    @AppStorage(ExpensesTab.key) private var expensesTab = false
 
     var body: some View {
         HStack(spacing: 2) {
             tab("Chats", on: !model.showingSettings && !model.showingExpenses) { (model.showingSettings, model.showingExpenses) = (false, false) }
-            tab("Expenses", on: model.showingExpenses) {
-                model.selectedConversationId = nil
-                model.showingSettings = false
-                model.showingExpenses = true
+            if expensesTab {
+                tab("Expenses", on: model.showingExpenses) {
+                    model.selectedConversationId = nil
+                    model.showingSettings = false
+                    model.showingExpenses = true
+                }
             }
             tab("Map", on: false, action: openMap)
             tab("You", on: model.showingSettings) {

@@ -11,17 +11,19 @@ struct BigQ: View {
     let cut: CGFloat
     let ink: CGFloat
     let still: Bool
+    /// How much further down the Q is, on something taller than the card.
+    var down: CGFloat = 0
 
     private static let radius: CGFloat = 124
 
-    private static func middle(_ rect: CGRect) -> CGPoint {
-        CGPoint(x: rect.maxX - 115, y: rect.minY + 30)
+    private static func middle(_ rect: CGRect, down: CGFloat) -> CGPoint {
+        CGPoint(x: rect.maxX - 115, y: rect.minY + 30 + down)
     }
 
     var body: some View {
-        let around = Letter(cut: cut, around: true)
+        let around = Letter(cut: cut, around: true, down: down)
         ZStack {
-            Floor(colors: colors, ink: ink, still: still)
+            Floor(colors: colors, ink: ink, still: still, down: down)
             around
                 .fill(LinearGradient(colors: [Color(rgb: 0x19191C), Color(rgb: 0x0B0B0D)], startPoint: .topLeading, endPoint: .bottomTrailing), style: Letter.fill)
                 // Without this, the shadow is that of a card with no hole.
@@ -31,7 +33,7 @@ struct BigQ: View {
             if let grain = Self.grain {
                 around.fill(ImagePaint(image: grain), style: Letter.fill)
             }
-            Letter(cut: cut)
+            Letter(cut: cut, down: down)
                 .stroke(LinearGradient(colors: [.white.opacity(0.05), .white.opacity(0.5)], startPoint: .top, endPoint: .bottom), lineWidth: 0.7)
         }
         .accessibilityHidden(true)
@@ -42,6 +44,7 @@ struct BigQ: View {
     struct Letter: Shape {
         var cut: CGFloat
         var around = false
+        var down: CGFloat = 0
         var animatableData: CGFloat { get { cut } set { cut = newValue } }
 
         static let fill = FillStyle(eoFill: true)
@@ -55,7 +58,7 @@ struct BigQ: View {
 
         private func letter(in rect: CGRect) -> Path {
             guard cut > 0 else { return Path() }
-            let middle = BigQ.middle(rect), unit = BigQ.radius / 44.535
+            let middle = BigQ.middle(rect, down: down), unit = BigQ.radius / 44.535
             func point(_ d: CGFloat) -> CGPoint { CGPoint(x: middle.x + d * unit, y: middle.y + d * unit) }
             // From where the tail is, all the way round.
             let round = min(cut / 0.8, 1)
@@ -73,6 +76,7 @@ struct BigQ: View {
         let colors: [Color]
         var ink: CGFloat
         let still: Bool
+        let down: CGFloat
         var animatableData: CGFloat { get { ink } set { ink = newValue } }
 
         /// Black, with a bright spot and a dimmer one across from it.
@@ -91,11 +95,11 @@ struct BigQ: View {
                     // Whole degrees a second, so nothing jumps after an hour.
                     let t = still ? 0 : time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
                     let rect = CGRect(origin: .zero, size: size)
-                    let middle = BigQ.middle(rect), radius = BigQ.radius
+                    let middle = BigQ.middle(rect, down: down), radius = BigQ.radius
                     if ink < 1 {
                         canvas.fill(Path(rect), with: .conicGradient(Self.shine, center: middle, angle: .degrees(120 + t * 24)))
                         guard ink > 0 else { return }
-                        canvas.clip(to: Letter(cut: ink).path(in: rect))
+                        canvas.clip(to: Letter(cut: ink, down: down).path(in: rect))
                     }
                     canvas.fill(Path(rect), with: .color(colors[0]))
                     for place in Self.places {

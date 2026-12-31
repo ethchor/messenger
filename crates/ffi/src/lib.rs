@@ -112,6 +112,45 @@ pub struct ServerInfo {
     /// The account that takes reports about people. Without it, or when it's
     /// this account, show no Report button.
     pub reports_to: Option<String>,
+    /// The versions of each app: give yours to `update_for`.
+    pub android: AppVersions,
+    pub iphone: AppVersions,
+    pub mac: AppVersions,
+}
+
+/// Build numbers of one app.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct AppVersions {
+    /// The newest people can get.
+    pub latest: Option<u32>,
+    /// The oldest that may still be used.
+    pub oldest: Option<u32>,
+}
+
+impl From<core::AppVersions> for AppVersions {
+    fn from(v: core::AppVersions) -> Self {
+        Self { latest: v.latest, oldest: v.oldest }
+    }
+}
+
+/// What an app does about its own version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AppUpdate {
+    None,
+    /// Say there's a newer one; people can carry on.
+    Available,
+    /// Show only that it has to be updated. Nothing on the device is touched.
+    Required,
+}
+
+/// What an app of this build does, by what the server says of its versions.
+#[uniffi::export]
+pub fn update_for(versions: AppVersions, build: u32) -> AppUpdate {
+    match (core::AppVersions { latest: versions.latest, oldest: versions.oldest }).update_for(build) {
+        core::Update::None => AppUpdate::None,
+        core::Update::Available => AppUpdate::Available,
+        core::Update::Required => AppUpdate::Required,
+    }
 }
 
 /// Why someone is reported.
@@ -1842,6 +1881,9 @@ impl MessengerClient {
             calls: info.calls,
             terms: info.terms,
             reports_to: info.reports_to,
+            android: info.apps.android.into(),
+            iphone: info.apps.iphone.into(),
+            mac: info.apps.mac.into(),
         })
     }
 

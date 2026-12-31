@@ -116,6 +116,9 @@ struct RootView: View {
     var body: some View {
         ZStack {
             content
+                // Anything open closes: it would be over the card.
+                .id(tooOld)
+                .accessibilityHidden(tooOld)
             // Confirmations: a dark pill above the tab bar.
             VStack {
                 Spacer()
@@ -148,6 +151,12 @@ struct RootView: View {
                     .transition(.opacity)
                     .zIndex(3)
             }
+            // Under the splash. A call that's going has a window of its own.
+            if tooOld {
+                UpdateRequiredView()
+                    .transition(.opacity)
+                    .zIndex(0.5)
+            }
             if !splashGone {
                 SplashView(failure: failure, slow: splashTimeUp && model.phase == .starting) {
                     Task { await model.retryStart() }
@@ -160,10 +169,16 @@ struct RootView: View {
             try? await Task.sleep(for: .milliseconds(1250))
             splashTimeUp = true
         }
+        .onChange(of: tooOld, initial: true) { _, old in
+            if old { model.selectedConversationId = nil }
+        }
         .onChange(of: splashCanGo, initial: true) { _, go in
             if go { withAnimation(.timingCurve(0.5, 0, 0.75, 0, duration: 0.45)) { splashGone = true } }
         }
     }
+
+    /// The server doesn't take this version any more.
+    private var tooOld: Bool { model.phase == .ready && model.update == .required }
 
     private var failure: String? {
         if case .failed(let message) = model.phase { return message }
