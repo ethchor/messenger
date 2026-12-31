@@ -1,10 +1,8 @@
 package com.qwantarc.messenger.ui
 
-import android.widget.TextView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
-import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,37 +16,17 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.R
 
-// The app's type: Bricolage Grotesque for titles and names, TikTok Sans for
-// what's read, and one word of Satisfy, a script, where a headline has
-// something to be glad about. Screens take them from here and never name a font. The iPhone and Mac app has the same
-// (Type.swift). What a font has no letters for, such as Hindi and emoji,
-// Android draws in its own.
-
-/** Words to read: messages, settings, buttons. TikTok Sans (bundled, OFL). */
-@OptIn(ExperimentalTextApi::class)
-val TextFont = FontFamily(
-    listOf(400, 500, 600, 700, 800).flatMap { weight ->
-        listOf(FontStyle.Normal, FontStyle.Italic).map { style ->
-            Font(
-                R.font.tiktok_sans, FontWeight(weight), style,
-                variationSettings = FontVariation.Settings(
-                    FontVariation.weight(weight),
-                    FontVariation.slant(if (style == FontStyle.Italic) -6f else 0f),
-                    FontVariation.Setting("opsz", 14f),
-                ),
-            )
-        }
-    },
-)
+// The app's own type: Bricolage Grotesque for titles and names, and one word
+// of Satisfy, a script, where a headline has something to be glad about.
+// Screens take them from here and never name a font. What's read is in the
+// phone's own font. The iPhone and Mac app has the same (Type.swift).
 
 /** Titles and names. Bricolage Grotesque (bundled, OFL): one variable font, two weights. */
 @OptIn(ExperimentalTextApi::class)
@@ -60,27 +38,6 @@ private val DisplayFont = FontFamily(
 
 /** Satisfy (bundled, Apache 2.0). Only for [AccentHeadline]. */
 private val ScriptFont = FontFamily(Font(R.font.satisfy, FontWeight.Normal))
-
-/** [TextFont] for one of Android's own text views. */
-fun TextView.useTextFont() {
-    typeface = resources.getFont(R.font.tiktok_sans)
-    fontVariationSettings = "'wght' 400, 'opsz' 14"
-}
-
-/**
- * Material's sizes in our font; a [Text] without a style of its own takes it
- * from here. Material spaces its letters for Roboto, which sets ours too wide.
- */
-val AppTypography = Typography().run {
-    fun TextStyle.ours() = copy(fontFamily = TextFont, letterSpacing = 0.sp)
-    Typography(
-        displayLarge.ours(), displayMedium.ours(), displaySmall.ours(),
-        headlineLarge.ours(), headlineMedium.ours(), headlineSmall.ours(),
-        titleLarge.ours(), titleMedium.ours(), titleSmall.ours(),
-        bodyLarge.ours(), bodyMedium.ours(), bodySmall.ours(),
-        labelLarge.ours(), labelMedium.ours(), labelSmall.ours(),
-    )
-}
 
 /** Screen titles and names, tight. 600, or 700 for the big ones. */
 fun displayStyle(size: TextUnit, bold: Boolean = false) = TextStyle(

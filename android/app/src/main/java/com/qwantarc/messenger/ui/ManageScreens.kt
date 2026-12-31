@@ -516,7 +516,7 @@ fun OwnServerScreen(state: UiState, model: AppViewModel, onDismiss: () -> Unit) 
                             if (address.isEmpty()) Text("chat.example.com", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = t.secondary)
                             BasicTextField(
                                 address, { address = it; check = 0 }, singleLine = true,
-                                textStyle = TextStyle(fontFamily = TextFont, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                                textStyle = TextStyle(color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
                                 cursorBrush = SolidColor(t.text),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false, imeAction = ImeAction.Go),
                                 keyboardActions = KeyboardActions(onGo = { go() }),

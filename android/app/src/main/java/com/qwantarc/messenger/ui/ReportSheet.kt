@@ -135,7 +135,7 @@ fun ReportSheet(target: ReportTarget, state: UiState, model: AppViewModel, onDis
                                 onValueChange = { note = it.take(MOST) },
                                 enabled = !working,
                                 minLines = 2,
-                                textStyle = TextStyle(fontFamily = TextFont, fontSize = 16.sp, lineHeight = 22.sp, color = t.text),
+                                textStyle = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, color = t.text),
                                 cursorBrush = SolidColor(t.text),
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 140.dp).semantics { contentDescription = "What happened" },
                             )

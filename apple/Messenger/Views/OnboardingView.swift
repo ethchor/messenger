@@ -847,7 +847,7 @@ private struct LinkStep: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Link this device.")
-                    .font(.display(36)).displayTracking(36).foregroundStyle(t.text)
+                    .font(.display(36)).tracking(-0.7).foregroundStyle(t.text)
                 (Text("On your phone, open ") + Text("You › Linked devices › Link a device").bold().foregroundColor(t.text) + Text(" and scan this code."))
                     .font(.system(size: 15.5)).lineSpacing(3).foregroundStyle(t.sub)
                 ZStack {
@@ -984,7 +984,7 @@ struct RecoveryKeyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(isReplacement ? "Your new recovery key." : "Meet your recovery key.")
-                    .font(.display(36)).displayTracking(36).foregroundStyle(t.text)
+                    .font(.display(36)).tracking(-0.7).foregroundStyle(t.text)
                 Text(isReplacement
                      ? "Your old recovery key no longer works. Write this one down and keep it somewhere offline; it's the only way to move your account to a new device."
                      : "Lose every device and this gets your account back. Only you have it, not even we keep a copy, so write it down and keep it somewhere offline.")

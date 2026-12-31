@@ -515,7 +515,7 @@ private fun NameStep(t: OnboardTones, state: UiState, model: AppViewModel) {
                         value = name,
                         onValueChange = { name = it.lowercase().replace(" ", "") },
                         singleLine = true,
-                        textStyle = TextStyle(fontFamily = TextFont, fontSize = 18.sp, color = t.text),
+                        textStyle = TextStyle(fontSize = 18.sp, color = t.text),
                         cursorBrush = SolidColor(t.text),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii),
                         keyboardActions = KeyboardActions(onDone = { submit() }),
@@ -608,7 +608,7 @@ private fun ServerLine(t: OnboardTones, state: UiState, model: AppViewModel, exp
                     value = state.serverUrl,
                     onValueChange = model::setServerUrl,
                     singleLine = true,
-                    textStyle = TextStyle(fontFamily = TextFont, fontSize = 15.sp, color = t.text),
+                    textStyle = TextStyle(fontSize = 15.sp, color = t.text),
                     cursorBrush = SolidColor(t.text),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth().height(46.dp).clip(shape).background(t.field).border(1.5.dp, t.text, shape)
@@ -674,7 +674,7 @@ private fun RecoverStep(t: OnboardTones, state: UiState, model: AppViewModel) {
                     if (name.isEmpty()) Text("yourname", fontSize = 18.sp, color = t.sub.copy(alpha = 0.7f))
                     BasicTextField(
                         value = name, onValueChange = { name = it.lowercase().replace(" ", "") }, singleLine = true,
-                        textStyle = TextStyle(fontFamily = TextFont, fontSize = 18.sp, color = t.text), cursorBrush = SolidColor(t.text),
+                        textStyle = TextStyle(fontSize = 18.sp, color = t.text), cursorBrush = SolidColor(t.text),
                         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false),
                         modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Username" },
                     )

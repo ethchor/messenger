@@ -14,14 +14,9 @@ struct MessengerApp: App {
     @State private var callWindow: CallWindow?
     @Environment(\.scenePhase) private var scenePhase
 
-    #if os(iOS)
-    init() { Typeface.dressBars() }
-    #endif
-
     var body: some Scene {
         WindowGroup {
             RootView()
-                .appType()
                 .softEdge()
                 .lockable()
                 .environment(model)

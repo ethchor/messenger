@@ -1,52 +1,10 @@
 import CoreText
 import SwiftUI
 
-// The app's type: Bricolage Grotesque for titles and names, TikTok Sans for
-// what's read, and one word of Satisfy, a script, where a headline has
-// something to be glad about. Screens take them from here and never name a font. The Android app has the same (Type.kt).
-// What a font has no letters for, such as Hindi and emoji, the system draws
-// in its own.
-
-/// The bundled fonts, registered on first use.
-enum Typeface {
-    private static func register(_ file: String) -> Bool {
-        guard let url = Bundle.main.url(forResource: file, withExtension: "ttf") else { return false }
-        return CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
-    }
-
-    /// TikTok Sans (OFL): one variable font, asked for by the name of a
-    /// weight. The system cuts it for the size it's read at.
-    static let sans = register("TikTokSans")
-    /// Satisfy (Apache 2.0). Only for `AccentHeadline`.
-    static let script = register("Satisfy")
-
-    #if os(iOS)
-    /// The titles in Apple's own bars.
-    @MainActor static func dressBars() {
-        guard sans, let title = UIFont(name: name(.semibold), size: 17), let large = UIFont(name: name(.bold), size: 34) else { return }
-        UINavigationBar.appearance().titleTextAttributes = [.font: title]
-        UINavigationBar.appearance().largeTitleTextAttributes = [.font: large]
-    }
-
-    /// What's read, for one of UIKit's own text views.
-    static func body() -> UIFont {
-        let system = UIFont.preferredFont(forTextStyle: .body)
-        guard sans, let font = UIFont(name: name(.regular), size: system.pointSize) else { return system }
-        return font
-    }
-    #endif
-
-    static func name(_ weight: Font.Weight) -> String {
-        switch weight {
-        case .ultraLight, .thin, .light, .regular: "TikTokSans-Regular"
-        case .medium: "TikTokSans-Medium"
-        case .semibold: "TikTokSans-SemiBold"
-        case .bold: "TikTokSans-Bold"
-        case .heavy: "TikTokSans-ExtraBold"
-        default: "TikTokSans-Black"
-        }
-    }
-}
+// The app's own type: Bricolage Grotesque for titles and names, and one word
+// of Satisfy, a script, where a headline has something to be glad about.
+// Screens take them from here and never name a font. What's read is in the
+// system's own font. The Android app has the same (Type.kt).
 
 /// The face of titles and names (OFL): one variable font, registered on first use.
 private enum Bricolage {
@@ -76,74 +34,27 @@ private enum Bricolage {
     }
 }
 
+/// Satisfy (Apache 2.0), registered on first use. Only for `AccentHeadline`.
+private let hasScript: Bool = {
+    guard let url = Bundle.main.url(forResource: "Satisfy", withExtension: "ttf") else { return false }
+    return CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+}()
+
 extension Font {
-    // SwiftUI's own names, for our font: a screen asks for `.system(size:)`
-    // or `.body` as anywhere, and gets the app's. With a `design:`, as for
-    // code and keys, it's still the system's.
-
-    static func system(size: CGFloat) -> Font { system(size: size, weight: .regular) }
-
-    static func system(size: CGFloat, weight: Font.Weight) -> Font {
-        guard Typeface.sans else { return .system(size: size, weight: weight, design: .default) }
-        return .custom(Typeface.name(weight), fixedSize: size)
-    }
-
-    // The sizes that follow the reader's text size, as large as Apple's.
-    static var largeTitle: Font { scaled(34, .largeTitle) }
-    static var title2: Font { scaled(22, .title2) }
-    static var title3: Font { scaled(20, .title3) }
-    static var headline: Font { scaled(17, .headline, .semibold) }
-    static var body: Font { scaled(17, .body) }
-    static var callout: Font { scaled(16, .callout) }
-    static var subheadline: Font { scaled(15, .subheadline) }
-    static var footnote: Font { scaled(13, .footnote) }
-    static var caption: Font { scaled(12, .caption) }
-    static var caption2: Font { scaled(11, .caption2) }
-
-    private static func scaled(_ size: CGFloat, _ style: Font.TextStyle, _ weight: Font.Weight = .regular) -> Font {
-        guard Typeface.sans else { return .system(style, design: .default, weight: weight) }
-        #if os(macOS)
-        let size = NSFont.preferredFont(forTextStyle: style.appKit).pointSize
-        #endif
-        return .custom(Typeface.name(weight), size: size, relativeTo: style)
-    }
-
     /// Screen titles and names, with `displayTracking`: 600 for titles, 700
     /// for the big ones.
     static func display(_ size: CGFloat, weight: CGFloat = 600) -> Font {
         if let font = Bricolage.font(size: size, weight: weight) { return Font(font) }
-        return system(size: size, weight: weight >= 700 ? .bold : .semibold)
+        return .system(size: size, weight: weight >= 700 ? .bold : .semibold)
     }
 
     fileprivate static func script(_ size: CGFloat) -> Font {
-        guard Typeface.script else { return .system(size: size, weight: .bold) }
+        guard hasScript else { return .system(size: size, weight: .bold) }
         return .custom("Satisfy-Regular", fixedSize: size)
     }
 }
 
-#if os(macOS)
-private extension Font.TextStyle {
-    var appKit: NSFont.TextStyle {
-        switch self {
-        case .largeTitle: .largeTitle
-        case .title2: .title2
-        case .title3: .title3
-        case .headline: .headline
-        case .callout: .callout
-        case .subheadline: .subheadline
-        case .footnote: .footnote
-        case .caption: .caption1
-        case .caption2: .caption2
-        default: .body
-        }
-    }
-}
-#endif
-
 extension View {
-    /// For each window: what has no font of its own is in ours too.
-    func appType() -> some View { font(.body) }
-
     /// Display type's tight tracking.
     func displayTracking(_ size: CGFloat) -> some View {
         tracking(-0.022 * size)

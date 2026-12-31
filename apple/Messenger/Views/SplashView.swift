@@ -58,7 +58,7 @@ struct SplashView: View {
                 VStack(spacing: 8) {
                     Text("Qchat")
                         .font(.display(38, weight: 700))
-                        .displayTracking(38)
+                        .tracking(-1.1)
                         .foregroundStyle(ink)
                         .rise(played, delay: 0.42)
                     Text("Every chat, just between you.")
