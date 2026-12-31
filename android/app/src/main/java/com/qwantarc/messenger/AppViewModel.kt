@@ -1884,8 +1884,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openConversation(id)
     }
 
-    /** Starts a 1:1 chat again after this device fell behind in it, and opens the new one, which carries on from the old. */
-    suspend fun startOver(conversationId: String) {
+    /**
+     * Starts a 1:1 chat again after this device fell behind in it, and opens the new one, which carries on from the old.
+     * Detached: the old chat is gone from the list before the new one opens, and the card that asked goes with it.
+     */
+    suspend fun startOver(conversationId: String) = detached {
         val id = core { it.startOver(conversationId) }
         Sending.now()
         refreshConversations()
