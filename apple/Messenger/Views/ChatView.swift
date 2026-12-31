@@ -39,6 +39,7 @@ struct ChatView: View {
     @State private var held: MessageView?
     @State private var forwardingHeld: MessageView?
     @State private var remindingHeld: MessageView?
+    @State private var askingHeld: MessageView?
     @State private var found = Found()
     @State private var reporting: ReportTarget?
     @State private var end = ChatEnd()
@@ -359,6 +360,7 @@ struct ChatView: View {
                     forward: { forwardingHeld = message },
                     save: { Task { await toggleSaved(message) } },
                     remind: { remindingHeld = message },
+                    info: { askingHeld = message },
                     edit: { editing = message },
                     closePoll: { closingPoll = message },
                     delete: { Task { await model.delete(message, in: conversationId) } },
@@ -368,7 +370,10 @@ struct ChatView: View {
                 .transition(.opacity)
             }
         }
-        .modifier(HeldSheets(conversationId: conversationId, forwarding: $forwardingHeld, reminding: $remindingHeld))
+        .modifier(HeldSheets(
+            conversationId: conversationId, isGroup: conversation?.kind == .group,
+            forwarding: $forwardingHeld, reminding: $remindingHeld, asking: $askingHeld
+        ))
         .sheet(item: $reporting) { ReportSheet(target: $0) }
         .underBar { notices }
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.isOnline)
@@ -800,6 +805,8 @@ struct MessageRow: View {
     @State private var forwarding = false
     @State private var reporting: ReportTarget?
     @State private var reminding = false
+    @State private var asking = false
+    @State private var notedCall: NotedCall?
     @State private var retrying = false
     @Environment(AppModel.self) private var model
     @Environment(Appearance.self) private var appearance
@@ -835,17 +842,8 @@ struct MessageRow: View {
 
     var body: some View {
         if message.system {
-            Text(message.text)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                // Solid, so the chat's paper doesn't show through the words.
-                .background(Palette.chatSheet, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+            ChatNote(text: message.text, open: message.call.map { id in { notedCall = NotedCall(id: id) } })
+                .sheet(item: $notedCall) { CallInfoSheet(callId: $0.id) }
         } else {
             HStack(alignment: .bottom, spacing: 6) {
                 if message.outgoing {
@@ -1108,6 +1106,7 @@ struct MessageRow: View {
         }
         .sheet(item: $reporting) { ReportSheet(target: $0) }
         .sheet(isPresented: $reminding) { RemindSheet(message: message, conversationId: conversationId) }
+        .sheet(isPresented: $asking) { MessageInfoSheet(message: message, conversationId: conversationId, isGroup: isGroup) }
     }
 
     private var footer: some View {
@@ -1196,6 +1195,7 @@ struct MessageRow: View {
                 }
                 Button { reminding = true } label: { Label(message.remindTitle, systemImage: "bell") }
             }
+            Button { asking = true } label: { Label("Info", systemImage: "info.circle") }
             if message.outgoing && !message.readBy.isEmpty {
                 Text("Read by \(message.readBy.map { model.name($0) }.joined(separator: ", "))")
             }
@@ -1380,16 +1380,7 @@ struct VanishNoteRow: View {
     let text: String
 
     var body: some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Palette.chatSheet, in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+        ChatNote(text: text)
     }
 }
 
@@ -1883,6 +1874,8 @@ struct MessageHoldOverlay: View {
     /// Saves it, or takes it from the saved ones.
     let save: () -> Void
     let remind: () -> Void
+    /// When it was sent, and who has it.
+    let info: () -> Void
     let edit: () -> Void
     let closePoll: () -> Void
     let delete: () -> Void
@@ -2056,6 +2049,7 @@ struct MessageHoldOverlay: View {
                 row(message.saved ? "Remove from saved" : "Save", message.saved ? "bookmark.fill" : "bookmark") { save() }
                 row(message.remindTitle, "bell") { remind() }
             }
+            row("Info", "info.circle") { info() }
             if message.canClosePoll {
                 row("Close poll", "lock") { closePoll() }
             }

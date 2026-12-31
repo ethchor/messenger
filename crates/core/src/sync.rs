@@ -532,6 +532,22 @@ fn archived_tables() -> Vec<Table> {
             format!("{IN_CHATS} AND {CAST}"),
         ),
         ("pay_to", "conversation_id, username, upi, epoch", IN_CHATS.into()),
+        (
+            "went_to",
+            "conversation_id, content_id, account_id, username, delivered_at",
+            format!("{IN_CHATS} AND {}", stays("content_id")),
+        ),
+        ("call_notes", "conversation_id, content_id, call_id", IN_CHATS.into()),
+        (
+            "past_calls",
+            "id, is_group, video, started_by, ours, started_at, answered_at, ended_at, end_reason",
+            "ended_at IS NOT NULL".into(),
+        ),
+        (
+            "past_call_people",
+            "call_id, username, joined_at",
+            "call_id IN (SELECT id FROM past_calls WHERE ended_at IS NOT NULL)".into(),
+        ),
     ]
 }
 
@@ -631,7 +647,8 @@ fn import_extras(table: &str) -> Option<(&'static str, &'static str)> {
         "attachments" => Some(("state", "2")),
         "reactions" | "read_receipts" | "profiles" | "conversation_prefs" | "blocked" | "vanish_mode" | "mentions"
         | "for_us" | "via" | "in_chat" | "silent" | "carried_on" | "polls" | "votes" | "link_previews" | "settings"
-        | "people" | "disappearing" | "expense_events" | "pay_to" => Some(("", "")),
+        | "people" | "disappearing" | "expense_events" | "pay_to" | "went_to" | "call_notes" | "past_calls"
+        | "past_call_people" => Some(("", "")),
         _ => None,
     }
 }

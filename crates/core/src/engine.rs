@@ -35,7 +35,7 @@ use crate::{
     },
     connector, disappearing,
     error::mls,
-    expenses, group_pictures,
+    expenses, group_pictures, info,
     inviters::{self, Directory, NotTaken},
     judge, keys, later,
     location::apply_location,
@@ -221,6 +221,7 @@ impl Client {
                 break;
             }
         }
+        self.confirm_deliveries();
         // While an account is being removed, its invitation keys must stay gone.
         let removing = store::meta_get(&self.lock()?.conn, meta_key::PENDING_REMOVAL)?.is_some();
         if !removing {
@@ -411,6 +412,7 @@ impl Client {
                     let others = group_ops::people(&group).len().saturating_sub(1) as u32;
                     store::set_message_recipients(ctx.conn, &conv.id, content_id, others)?;
                     disappearing::sealed(ctx, &conv.id, content_id)?;
+                    info::sealed(ctx, &conv.id, content_id, &group)?;
                 }
             }
             for (chat, notice) in notices {
@@ -1794,6 +1796,17 @@ pub(crate) fn system_message(
     text: &str,
     position: Option<(u64, u64)>,
 ) -> Result<()> {
+    system_note(ctx, conversation_id, actor, text, position).map(|_| ())
+}
+
+/// The same, and returns the note's id.
+pub(crate) fn system_note(
+    ctx: &Ctx<'_>,
+    conversation_id: &[u8],
+    actor: Option<&MemberIdentity>,
+    text: &str,
+    position: Option<(u64, u64)>,
+) -> Result<Vec<u8>> {
     let content_id = keys::random_bytes::<CONTENT_ID_LEN>()?;
     let position = match position {
         Some(p) => Some(p),
@@ -1816,7 +1829,7 @@ pub(crate) fn system_message(
             position,
         },
     )?;
-    Ok(())
+    Ok(content_id.to_vec())
 }
 
 /// Applies decrypted content from `sender` (the device with `sender_key`),
@@ -1934,6 +1947,7 @@ fn apply_content(
                 },
             )?;
             if inserted {
+                info::arrived(ctx, conv, &content.id, ours)?;
                 if text.forwarded {
                     store::mark_forwarded_message(ctx.conn, &conv.id, &content.id)?;
                 }
@@ -2043,9 +2057,15 @@ fn apply_content(
                 return Ok(Effects::default());
             }
             let mut changed = false;
+            let read_at = info::by_our_clock(sent_at);
             for target in receipt.targets.iter().filter(|t| valid_target(t)).take(MAX_RECEIPT_TARGETS) {
-                changed |= store::add_read_receipt(ctx.conn, &conv.id, target, &sender.account_id, &sender.username)?;
+                let (id, name) = (&sender.account_id, &sender.username);
+                changed |= store::add_read_receipt(ctx.conn, &conv.id, target, id, name, read_at)?;
             }
+            Ok(Effects { changed, ..Effects::default() })
+        }
+        Some(Body::Delivered(delivered)) => {
+            let changed = info::delivered(ctx, &conv.id, &sender.account_id, &delivered.targets, sent_at)?;
             Ok(Effects { changed, ..Effects::default() })
         }
         Some(Body::Typing(typing)) => {

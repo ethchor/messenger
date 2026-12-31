@@ -633,6 +633,56 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (conversation_id, username)
     ) WITHOUT ROWID;
     "#,
+    // 30: who our messages went to and reached, and what calls were (see
+    // info.rs).
+    r#"
+    CREATE TABLE went_to (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        account_id      BLOB NOT NULL,
+        username        TEXT NOT NULL,
+        delivered_at    INTEGER,               -- NULL: they haven't said
+        PRIMARY KEY (conversation_id, content_id, account_id)
+    ) WITHOUT ROWID;
+    -- Messages that reached us, until we've told their senders.
+    CREATE TABLE to_confirm (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        PRIMARY KEY (conversation_id, content_id)
+    ) WITHOUT ROWID;
+    -- The notes in chats that are about a call.
+    CREATE TABLE call_notes (
+        conversation_id BLOB NOT NULL,
+        content_id      BLOB NOT NULL,
+        call_id         BLOB NOT NULL,
+        PRIMARY KEY (conversation_id, content_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX call_notes_by_call ON call_notes (call_id);
+    CREATE TABLE past_calls (
+        id          BLOB PRIMARY KEY,
+        is_group    INTEGER NOT NULL,
+        video       INTEGER NOT NULL,
+        started_by  TEXT NOT NULL,
+        ours        INTEGER NOT NULL,
+        started_at  INTEGER NOT NULL,
+        answered_at INTEGER,
+        ended_at    INTEGER,
+        end_reason  INTEGER                    -- see calls::EndReason
+    ) WITHOUT ROWID;
+    CREATE TABLE past_call_people (
+        call_id   BLOB NOT NULL,
+        username  TEXT NOT NULL,
+        joined_at INTEGER NOT NULL,
+        PRIMARY KEY (call_id, username)
+    ) WITHOUT ROWID;
+    -- Nothing stays of a call once its last note is gone.
+    CREATE TRIGGER call_forgotten AFTER DELETE ON call_notes
+    WHEN NOT EXISTS (SELECT 1 FROM call_notes WHERE call_id = OLD.call_id)
+    BEGIN
+        DELETE FROM past_calls WHERE id = OLD.call_id;
+        DELETE FROM past_call_people WHERE call_id = OLD.call_id;
+    END;
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -640,7 +690,7 @@ const MIGRATIONS: &[&str] = &[
 ///
 /// Something new about messages gets a table here rather than a column (see
 /// `archived_tables` in sync.rs, where it may need a line too).
-pub(crate) const ABOUT_MESSAGES: [(&str, &str); 12] = [
+pub(crate) const ABOUT_MESSAGES: [(&str, &str); 15] = [
     ("reactions", "target"),
     ("read_receipts", "target"),
     ("attachments", "content_id"),
@@ -653,6 +703,9 @@ pub(crate) const ABOUT_MESSAGES: [(&str, &str); 12] = [
     ("polls", "content_id"),
     ("votes", "target"),
     ("disappearing", "content_id"),
+    ("went_to", "content_id"),
+    ("to_confirm", "content_id"),
+    ("call_notes", "content_id"),
 ];
 
 /// Messages moved from chat `from` to chat `into`, `epochs` further on: what's
@@ -1748,12 +1801,13 @@ pub fn add_read_receipt(
     target: &[u8],
     reader: &[u8],
     reader_username: &str,
+    read_at: i64,
 ) -> Result<bool> {
     let changed = conn.execute(
         "INSERT OR IGNORE INTO read_receipts (conversation_id, target, reader_account, reader_username, read_at) \
          SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS \
              (SELECT 1 FROM messages WHERE conversation_id = ?1 AND content_id = ?2 AND outgoing = 1)",
-        params![conversation_id, target, reader, reader_username, now_ms()],
+        params![conversation_id, target, reader, reader_username, read_at],
     )?;
     Ok(changed > 0)
 }
@@ -3147,7 +3201,7 @@ mod tests {
         assert_eq!(version, MIGRATIONS.len() as i64);
         // Running again changes nothing.
         migrate(&mut conn).unwrap();
-        assert!(add_read_receipt(&conn, b"c", b"t", b"r", "bob").is_ok());
+        assert!(add_read_receipt(&conn, b"c", b"t", b"r", "bob", 1).is_ok());
         assert!(unreceipted_incoming(&conn, b"c", 10).unwrap().is_empty());
     }
 

@@ -1430,6 +1430,18 @@ final class AppModel {
         return try? await core.run { try client.savedMessages(conversationId: conversationId) }
     }
 
+    /// When a message was sent, who has it and who read it. Nil if it's gone.
+    func messageInfo(_ messageId: String, in conversationId: String) async -> MessageInfo? {
+        guard let client else { return nil }
+        return try? await core.run { try client.messageInfo(conversationId: conversationId, messageId: messageId) }
+    }
+
+    /// What the call a note in a chat is about was.
+    func callInfo(_ callId: String) async -> CallInfo? {
+        guard let client else { return nil }
+        return try? await core.run { try client.callInfo(callId: callId) }
+    }
+
     /// Saves a message for ourselves, with a reminder at a time or without one.
     func save(_ messageId: String, in conversationId: String, remindAt ms: Int64?) async {
         await changeSaved(ms.map { "Reminder set for \(dayAndTime($0, within: true))" } ?? "Saved") {

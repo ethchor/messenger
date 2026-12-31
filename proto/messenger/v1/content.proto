@@ -49,6 +49,7 @@ message Content {
     PayTo pay_to = 42;
     Balances balances = 43;
     AskBalances ask_balances = 44;
+    Delivered delivered = 45;
   }
 }
 
@@ -462,6 +463,15 @@ message Receipt {
   Kind kind = 1;
   // Content ids of the messages read.
   repeated bytes targets = 2;
+}
+
+// Tells the other members which of their messages reached the sender's device,
+// read or not. Under the same setting as `Receipt`, both ways. A message of
+// its own rather than a kind of receipt: clients that don't know it take any
+// receipt for one of reading.
+message Delivered {
+  // Content ids of the messages.
+  repeated bytes targets = 1;
 }
 
 // Typing indicator. Never stored: receivers forget it after a few seconds,

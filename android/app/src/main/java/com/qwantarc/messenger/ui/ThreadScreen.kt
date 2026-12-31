@@ -129,6 +129,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     }
 
     val saving = rememberSaveActions(model, conversationId)
+    val info = rememberInfoActions(model, conversationId, isGroup)
     // The first message and the line under it come before the replies.
     val found = rememberFound(state, model, listState) { id -> if (id == rootId && root != null) 0 else replies.indexOfFirst { it.id == id }.let { if (it < 0 || root == null) it else it + 2 } }
 
@@ -201,6 +202,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                                 onDownload = { ref -> model.download(ref, first = true) },
                                 polls = polls,
                                 saving = saving,
+                                info = info,
                             )
                         }
                         item(key = "replies") {
@@ -237,6 +239,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                             onDownload = { ref -> model.download(ref, first = true) },
                             polls = polls,
                             saving = saving,
+                            info = info,
                         )
                         }
                     }
