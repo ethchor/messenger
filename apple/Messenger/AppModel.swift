@@ -77,6 +77,7 @@ final class AppModel {
     var conversations: [ConversationSummary] = []
     var selectedConversationId: String? {
         didSet {
+            if selectedConversationId != nil { showingExpenses = false }
             guard selectedConversationId != oldValue else { return }
             (focus, around) = (nil, nil)
         }
@@ -91,7 +92,13 @@ final class AppModel {
     /// A message to be reminded of later, asked for from its notification.
     var remindLater: SavedMessage?
     /// Your profile and settings, in the Mac window's detail pane in place of a chat.
-    var showingSettings = false
+    var showingSettings = false {
+        didSet { if showingSettings { showingExpenses = false } }
+    }
+    /// The same place, with what everyone owes.
+    var showingExpenses = false
+    /// Goes up whenever a balance may be another: what shows one reads it again.
+    private(set) var moneyTurns = 0
     /// A photo or video from the chats' camera button, waiting for its chat to open.
     var pendingCapture: PendingCapture?
     /// Messages of the open conversation (and recently opened ones), oldest first.
@@ -808,6 +815,7 @@ final class AppModel {
         if let list = try? await core.run({ try client.conversations() }) {
             // Setting it draws everything again that shows a chat.
             if list != conversations { conversations = list }
+            moneyTurns += 1
             notifications.setBadge(Self.badge(list))
             fetchGroupPhotos()
             // A chat open on screen that was merged into another with the same
@@ -1486,6 +1494,35 @@ final class AppModel {
         let messageId = message.id
         await perform { try $0.closePoll(conversationId: conversationId, messageId: messageId) }
         await show(conversationId)
+    }
+
+    /// Does something about an expense. The chat shows it, then it goes.
+    @discardableResult
+    func changeMoney(in conversationId: String?, sound: Bool = false, _ action: @escaping @Sendable (MessengerClient) throws -> Void) async -> Bool {
+        let went = await perform(action)
+        if let conversationId {
+            if sound { leaveLookingBack(conversationId) }
+            await reload(conversationId)
+        }
+        if went, sound { soundSent() }
+        sendNow()
+        await refreshConversations()
+        return went
+    }
+
+    func expenses(in conversationId: String) async -> ExpenseList? {
+        guard let client else { return nil }
+        return try? await core.run { try client.expenses(conversationId: conversationId) }
+    }
+
+    func expenseHome() async -> ExpenseHome? {
+        guard let client else { return nil }
+        return try? await core.run { try client.expenseHome() }
+    }
+
+    func lastUpi() async -> String? {
+        guard let client else { return nil }
+        return (try? await core.run { try client.lastUpi() }) ?? nil
     }
 
     /// After something was done to a message: the chat shows it, then it goes.

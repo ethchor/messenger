@@ -41,6 +41,7 @@ struct MediaSheet: View {
     @State private var last = MediaSide.camera
     @State private var choosingFiles = false
     @State private var makingPoll = false
+    @State private var addingExpense = false
     /// Apple's own picker, with its albums and search.
     @State private var searching = false
     @State private var results: [PhotosPickerItem] = []
@@ -135,6 +136,7 @@ struct MediaSheet: View {
                 case .camera: side = .camera
                 case .files: if free > 0 { choosingFiles = true } else { show(Self.full) }
                 case .poll: makingPoll = true
+                case .expense: addingExpense = true
                 }
             }
             .padding(.top, 58)
@@ -152,6 +154,9 @@ struct MediaSheet: View {
                 onPoll?(poll)
                 side = nil
             }
+        }
+        .sheet(isPresented: $addingExpense) {
+            if let conversationId { ExpenseForm(conversationId: conversationId) { side = nil } }
         }
     }
 

@@ -363,6 +363,8 @@ enum Command {
         #[arg(long, conflicts_with = "no")]
         undo: bool,
     },
+    /// Say in a chat where you can be paid (name@bank). An empty one takes it back.
+    Upi { conversation: String, upi: String },
     /// Who owes whom in a chat; without one, in all of them.
     Expenses { conversation: Option<String> },
     /// Send files (photos, videos, voice notes, anything), maybe with a caption.
@@ -1026,6 +1028,10 @@ fn main() -> Result<()> {
             } else {
                 client.confirm_payment(&id, &message, !no)?;
             }
+            client.sync(0).ok();
+        }
+        Command::Upi { conversation, upi } => {
+            client.share_upi(&resolve(&client, &conversation)?, &upi)?;
             client.sync(0).ok();
         }
         Command::Expenses { conversation: Some(conversation) } => {

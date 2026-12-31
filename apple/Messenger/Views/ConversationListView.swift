@@ -203,13 +203,19 @@ struct ConversationListView: View {
             .environment(\.wideLayout, wide)
             .modifier(SidebarWidth())
             .background {
-                // ⌘N new chat, ⌘F search, ⌘1–3 the tabs.
+                // ⌘N new chat, ⌘F search, ⌘1–4 the tabs.
                 Group {
                     Button("New chat") { sheet = .newChat }.keyboardShortcut("n", modifiers: [.command, .shift])
                     Button("Search") { withAnimation { searching = true } }.keyboardShortcut("f")
-                    Button("Chats") { model.showingSettings = false }.keyboardShortcut("1")
+                    Button("Chats") { (model.showingSettings, model.showingExpenses) = (false, false) }.keyboardShortcut("1")
                     Button("Map") { sheet = .map }.keyboardShortcut("2")
                     Button("You") { model.selectedConversationId = nil; model.showingSettings = true }.keyboardShortcut("3")
+                    Button("Expenses") {
+                        model.selectedConversationId = nil
+                        model.showingSettings = false
+                        model.showingExpenses = true
+                    }
+                    .keyboardShortcut("4")
                 }
                 .opacity(0)
                 .accessibilityHidden(true)
@@ -251,6 +257,8 @@ struct ConversationListView: View {
                         SettingsView()
                     }
                 }
+            } else if model.showingExpenses {
+                NavigationStack { ExpensesHome() }
             } else {
                 EmptyState(artwork: .mark, title: "Pick a chat", text: "Everything here is end-to-end encrypted: only the people in a chat can read it.") {
                     // A Mac sidebar row doesn't grow to fit wrapped text, which
@@ -921,7 +929,7 @@ struct ProfileRow: View {
 #endif
 
 #if os(iOS)
-/// The iPhone's tabs: chats, the map, and you (your profile and settings),
+/// The iPhone's tabs: chats, expenses, the map, and you (your profile and settings),
 /// switched by a floating pill. The pill hides while a chat is open.
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
@@ -942,6 +950,9 @@ struct MainTabs: View {
             ConversationListView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(MainTab.chats)
+            NavigationStack { ExpensesHome() }
+                .toolbar(.hidden, for: .tabBar)
+                .tag(MainTab.expenses)
             PeopleMapView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(MainTab.map)
@@ -969,13 +980,14 @@ struct MainTabs: View {
 }
 #endif
 
-/// The three places at the foot of the app.
+/// The four places at the foot of the app.
 enum MainTab: Hashable {
-    case chats, map, you
+    case chats, expenses, map, you
 
     var title: String {
         switch self {
         case .chats: "Chats"
+        case .expenses: "Expenses"
         case .map: "Map"
         case .you: "You"
         }
@@ -984,6 +996,7 @@ enum MainTab: Hashable {
     var systemImage: String {
         switch self {
         case .chats: "bubble.left.and.bubble.right.fill"
+        case .expenses: "indianrupeesign.circle.fill"
         case .map: "map.fill"
         case .you: "person.crop.circle.fill"
         }
@@ -1010,7 +1023,7 @@ struct FloatingTabBar: View {
     /// capsule and the tabs move as one.
     @State private var names: [MainTab: CGFloat] = [:]
 
-    private static let tabs: [MainTab] = [.chats, .map, .you]
+    private static let tabs: [MainTab] = [.chats, .expenses, .map, .you]
     private static let settles = Animation.spring(duration: 0.42, bounce: 0.3)
     private static let gap: CGFloat = 2
 
@@ -1090,6 +1103,8 @@ struct FloatingTabBar: View {
                 .padding(.leading, 14)
                 .frame(width: width(item, chosen: shown), height: 50, alignment: .leading)
                 .scaleEffect(drags && active ? 1.08 : touch?.over == item && !drags ? 0.94 : 1)
+                // Not as wide as the name that's hidden, over the next tab.
+                .contentShape(.accessibility, Rectangle())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(item.title)
                 .accessibilityValue(item == .chats && unread > 0 ? "\(unread) unread" : "")

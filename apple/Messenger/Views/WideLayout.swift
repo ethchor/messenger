@@ -71,14 +71,19 @@ struct CompactPinnedCards: View {
     }
 }
 
-/// The tabs at the foot of the sidebar: Chats, Map and You in a small pill.
+/// The tabs at the foot of the sidebar: Chats, Expenses, Map and You in a small pill.
 struct SidebarTabs: View {
     @Environment(AppModel.self) private var model
     let openMap: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
-            tab("Chats", on: !model.showingSettings) { model.showingSettings = false }
+            tab("Chats", on: !model.showingSettings && !model.showingExpenses) { (model.showingSettings, model.showingExpenses) = (false, false) }
+            tab("Expenses", on: model.showingExpenses) {
+                model.selectedConversationId = nil
+                model.showingSettings = false
+                model.showingExpenses = true
+            }
             tab("Map", on: false, action: openMap)
             tab("You", on: model.showingSettings) {
                 model.selectedConversationId = nil
@@ -92,6 +97,7 @@ struct SidebarTabs: View {
         .padding(.top, 10)
         .padding(.bottom, 16)
         .animation(.spring(duration: 0.36, bounce: 0.25), value: model.showingSettings)
+        .animation(.spring(duration: 0.36, bounce: 0.25), value: model.showingExpenses)
     }
 
     private func tab(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
@@ -99,7 +105,7 @@ struct SidebarTabs: View {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(on ? Palette.ink : Palette.cream)
-                .padding(.horizontal, on ? 18 : 16)
+                .padding(.horizontal, on ? 14 : 11)
                 .frame(height: 40)
                 .background(on ? Palette.marigold : .clear, in: Capsule())
                 .contentShape(Capsule())

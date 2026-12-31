@@ -556,6 +556,7 @@ private struct AttachMenu: View {
     /// Picked on the sheet, for once that has gone.
     @State private var chosen: AttachSheet.Choice?
     @State private var makingPoll = false
+    @State private var addingExpense = false
     @State private var choosingFiles = false
     @State private var choosingPhotos = false
     @State private var picked: [PhotosPickerItem] = []
@@ -580,6 +581,9 @@ private struct AttachMenu: View {
         }
         .sheet(isPresented: $makingPoll) {
             NewPollSheet { onPoll?($0) }
+        }
+        .sheet(isPresented: $addingExpense) {
+            if let conversationId { ExpenseForm(conversationId: conversationId) }
         }
         .photosPicker(
             isPresented: $choosingPhotos,
@@ -616,16 +620,17 @@ private struct AttachMenu: View {
         case .files: choosingFiles = true
         case .photos: choosingPhotos = true
         case .poll: makingPoll = true
+        case .expense: addingExpense = true
         case .camera, nil: break
         }
     }
     #endif
 }
 
-/// The attach sheet: Photos, Camera, File, Location and Poll as coloured
-/// tiles, and live location's durations one step in.
+/// The attach sheet: Photos, Camera, File, Location, Poll and Expense as
+/// coloured tiles, and live location's durations one step in.
 struct AttachSheet: View {
-    enum Choice { case photos, camera, files, poll }
+    enum Choice { case photos, camera, files, poll, expense }
     let conversationId: String?
     /// Polls can be made here.
     let polls: Bool
@@ -636,6 +641,9 @@ struct AttachSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var choosingTime = false
     @State private var error: String?
+
+    /// In a chat, not in a thread.
+    private var canExpense: Bool { polls && conversationId.map { model.canAddExpense(in: $0) } == true }
 
     private var hasCamera: Bool {
         #if os(iOS)
@@ -652,7 +660,7 @@ struct AttachSheet: View {
                     .padding(.horizontal, -18)
                     .transition(.opacity)
             } else {
-                HStack(alignment: .top, spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: hasCamera && canExpense ? 3 : 5), spacing: 14) {
                     tile("Photos", "photo.on.rectangle", 0xFFD9E6, delay: 0) { pick(.photos) }
                     if hasCamera { tile("Camera", "camera", 0xFFE58A, delay: 0.04) { pick(.camera) } }
                     tile("File", "doc", 0xD9D2FF, delay: 0.08) { pick(.files) }
@@ -663,6 +671,7 @@ struct AttachSheet: View {
                         }
                     }
                     if polls { tile("Poll", "chart.bar.xaxis", 0xB9D3FF, delay: 0.16) { pick(.poll) } }
+                    if canExpense { tile("Expense", "indianrupeesign", 0xFFD0A8, delay: 0.2) { pick(.expense) } }
                 }
                 .padding(.top, 6)
                 Text("Up to 10 at once. Photos and videos lose where, when and on what they were taken.")

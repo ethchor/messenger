@@ -333,6 +333,7 @@ struct ChatView: View {
                     .padding(.bottom, 4)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
+            if !inVanish { ChatOwes(conversationId: conversationId).opacity(held == nil ? 1 : 0).disabled(held != nil) }
             if let going = callGoingOn {
                 CallGoingOn(call: going) { call(video: going.video) }
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -988,7 +989,10 @@ struct MessageRow: View {
     private var poll: PollView? { message.deleted ? nil : message.poll }
 
     /// What stays free beside a bubble. A poll is wider than words.
-    private var gap: CGFloat { poll == nil ? 48 : 12 }
+    private var gap: CGFloat { poll == nil && money == nil ? 48 : 12 }
+
+    /// An expense or a payment, which has the time beside what's ours of it.
+    private var money: MoneyView? { message.deleted ? nil : message.money }
 
     /// A link's card is as wide as a picture; the words keep to it.
     private var hasCard: Bool { message.preview?.fromPage == true && !message.deleted }
@@ -1051,11 +1055,15 @@ struct MessageRow: View {
                     PollCard(poll: poll, message: message, conversationId: conversationId, colors: PollColors(message: message, ink: appearance.ink)) {
                         footer
                     }
+                } else if let money {
+                    MoneyCard(money: money, conversationId: conversationId, colors: PollColors(message: message, ink: appearance.ink)) {
+                        footer
+                    }
                 } else {
                     MessageWords(message.text, message.blocks, color: textColor)
                 }
             }
-            if !timeOnPictures && poll == nil {
+            if !timeOnPictures && poll == nil && money == nil {
                 footer
             }
         }
@@ -1196,10 +1204,11 @@ struct MessageRow: View {
                     Button { onClosePoll() } label: { Label("Close poll", systemImage: "lock") }
                 }
                 // People voted on what a poll says.
-                if message.poll == nil {
+                if message.poll == nil && message.money == nil {
                     Button { onEdit() } label: { Label("Edit", systemImage: "pencil") }
                 }
-                Button(role: .destructive) { onDelete() } label: { Label("Delete for everyone", systemImage: "trash") }
+                // An expense is deleted from its own page: the card alone changes no balance.
+                if message.money == nil { Button(role: .destructive) { onDelete() } label: { Label("Delete for everyone", systemImage: "trash") } }
             } else if model.canReport && !message.system {
                 Button(role: .destructive) {
                     reporting = ReportTarget(username: message.sender, conversationId: conversationId, message: message)
@@ -1968,6 +1977,9 @@ struct MessageHoldOverlay: View {
         if let poll = message.poll {
             PollCard(poll: poll, message: message, conversationId: "", colors: PollColors(message: message, ink: appearance.ink), most: 3) {}
                 .allowsHitTesting(false)
+        } else if let money = message.money {
+            MoneyCard(money: money, conversationId: "", colors: PollColors(message: message, ink: appearance.ink)) {}
+                .allowsHitTesting(false)
         } else {
             (message.text.isEmpty ? Text(label) : message.words(model, font: .system(size: 16), color: onBubble))
                 .font(.system(size: 16))
@@ -2047,12 +2059,12 @@ struct MessageHoldOverlay: View {
             if message.canClosePoll {
                 row("Close poll", "lock") { closePoll() }
             }
-            if message.outgoing && !message.text.isEmpty && message.poll == nil {
+            if message.outgoing && !message.text.isEmpty && message.poll == nil && message.money == nil {
                 row("Edit", "pencil") { edit() }
             }
-            if message.outgoing {
+            if message.outgoing && message.money == nil {
                 row("Delete for everyone", "trash", danger: true, last: true) { delete() }
-            } else if let report, !message.system {
+            } else if let report, !message.system, !message.outgoing {
                 row("Report", "exclamationmark.bubble", danger: true, last: true) { report() }
             }
         }

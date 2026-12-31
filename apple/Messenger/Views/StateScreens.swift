@@ -152,11 +152,13 @@ struct ChatPicker: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let title: String
+    /// Those that can be picked, of the ones we can write in.
+    var only: (ConversationSummary) -> Bool = { _ in true }
     let pick: (String) -> Void
     @State private var query = ""
 
     private var chats: [ConversationSummary] {
-        let all = model.conversations.filter { $0.active && !$0.blocked }
+        let all = model.conversations.filter { $0.active && !$0.blocked && only($0) }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return q.isEmpty ? all : all.filter { model.isCalled($0, q) }
     }

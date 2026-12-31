@@ -1490,6 +1490,60 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      */
     func wipeThisDevice() throws 
     
+    /**
+     * Adds an expense to a chat. Returns its message's id.
+     */
+    func addExpense(conversationId: String, expense: NewExpense) throws  -> String
+    
+    /**
+     * Takes someone's balances in place of ours.
+     */
+    func askForBalances(conversationId: String, username: String) throws 
+    
+    /**
+     * Says what an expense is from now on. None deletes it.
+     */
+    func changeExpense(conversationId: String, expenseId: String, now: NewExpense?) throws 
+    
+    /**
+     * Says whether a payment to us arrived.
+     */
+    func confirmPayment(conversationId: String, paymentId: String, arrived: Bool) throws 
+    
+    /**
+     * The expenses of all chats together, without the locked ones.
+     */
+    func expenseHome() throws  -> ExpenseHome
+    
+    func expenses(conversationId: String) throws  -> ExpenseList
+    
+    func lastUpi() throws  -> String?
+    
+    /**
+     * Records that we paid someone back, or that they paid us.
+     */
+    func recordPayment(conversationId: String, other: String, iPaid: Bool, currency: String, amount: UInt64) throws  -> String
+    
+    func restoreExpense(conversationId: String, expenseId: String) throws 
+    
+    /**
+     * Sends our balances to whoever asked for them with a new key.
+     */
+    func sendBalances(conversationId: String) throws 
+    
+    /**
+     * Records what settles everything between us and someone in a currency.
+     * Returns in how many chats.
+     */
+    func settleWith(other: String, currency: String) throws  -> UInt32
+    
+    /**
+     * Says in a chat where we can be paid. Empty takes it back.
+     */
+    func shareUpi(conversationId: String, upi: String) throws 
+    
+    func takeBackPayment(conversationId: String, paymentId: String) throws 
+    
 }
 /**
  * One account on this device.
@@ -3615,6 +3669,169 @@ open func wipeThisDevice()throws   {try rustCallWithError(FfiConverterTypeMessen
 }
 }
     
+    /**
+     * Adds an expense to a chat. Returns its message's id.
+     */
+open func addExpense(conversationId: String, expense: NewExpense)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_add_expense(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterTypeNewExpense_lower(expense),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Takes someone's balances in place of ours.
+     */
+open func askForBalances(conversationId: String, username: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_ask_for_balances(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(username),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Says what an expense is from now on. None deletes it.
+     */
+open func changeExpense(conversationId: String, expenseId: String, now: NewExpense?)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_change_expense(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(expenseId),
+        FfiConverterOptionTypeNewExpense.lower(now),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Says whether a payment to us arrived.
+     */
+open func confirmPayment(conversationId: String, paymentId: String, arrived: Bool)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_confirm_payment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(paymentId),
+        FfiConverterBool.lower(arrived),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The expenses of all chats together, without the locked ones.
+     */
+open func expenseHome()throws  -> ExpenseHome  {
+    return try  FfiConverterTypeExpenseHome_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_expense_home(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func expenses(conversationId: String)throws  -> ExpenseList  {
+    return try  FfiConverterTypeExpenseList_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_expenses(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+})
+}
+    
+open func lastUpi()throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_last_upi(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Records that we paid someone back, or that they paid us.
+     */
+open func recordPayment(conversationId: String, other: String, iPaid: Bool, currency: String, amount: UInt64)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_record_payment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(other),
+        FfiConverterBool.lower(iPaid),
+        FfiConverterString.lower(currency),
+        FfiConverterUInt64.lower(amount),uniffiCallStatus
+    )
+})
+}
+    
+open func restoreExpense(conversationId: String, expenseId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_restore_expense(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(expenseId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Sends our balances to whoever asked for them with a new key.
+     */
+open func sendBalances(conversationId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_send_balances(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Records what settles everything between us and someone in a currency.
+     * Returns in how many chats.
+     */
+open func settleWith(other: String, currency: String)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_settle_with(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(other),
+        FfiConverterString.lower(currency),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Says in a chat where we can be paid. Empty takes it back.
+     */
+open func shareUpi(conversationId: String, upi: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_share_upi(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(upi),uniffiCallStatus
+    )
+}
+}
+    
+open func takeBackPayment(conversationId: String, paymentId: String)throws   {try rustCallWithError(FfiConverterTypeMessengerError_lift) {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_method_messengerclient_take_back_payment(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(conversationId),
+        FfiConverterString.lower(paymentId),uniffiCallStatus
+    )
+}
+}
+    
 
     
 }
@@ -3849,6 +4066,71 @@ public func FfiConverterTypeAttachmentView_lift(_ buf: RustBuffer) throws -> Att
 #endif
 public func FfiConverterTypeAttachmentView_lower(_ value: AttachmentView) -> RustBuffer {
     return FfiConverterTypeAttachmentView.lower(value)
+}
+
+
+/**
+ * What someone gets in a chat; below 0, what they owe.
+ */
+public struct BalanceView: Equatable, Hashable {
+    public var username: String
+    public var isMe: Bool
+    public var currency: String
+    public var amount: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(username: String, isMe: Bool, currency: String, amount: Int64) {
+        self.username = username
+        self.isMe = isMe
+        self.currency = currency
+        self.amount = amount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BalanceView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBalanceView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BalanceView {
+        return
+            try BalanceView(
+                username: FfiConverterString.read(from: &buf), 
+                isMe: FfiConverterBool.read(from: &buf), 
+                currency: FfiConverterString.read(from: &buf), 
+                amount: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BalanceView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterBool.write(value.isMe, into: &buf)
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterInt64.write(value.amount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBalanceView_lift(_ buf: RustBuffer) throws -> BalanceView {
+    return try FfiConverterTypeBalanceView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBalanceView_lower(_ value: BalanceView) -> RustBuffer {
+    return FfiConverterTypeBalanceView.lower(value)
 }
 
 
@@ -4802,6 +5084,764 @@ public func FfiConverterTypeDraft_lift(_ buf: RustBuffer) throws -> Draft {
 #endif
 public func FfiConverterTypeDraft_lower(_ value: Draft) -> RustBuffer {
     return FfiConverterTypeDraft.lower(value)
+}
+
+
+/**
+ * An expense or a payment in a chat's list.
+ */
+public struct ExpenseEntry: Equatable, Hashable {
+    public var messageId: String
+    public var by: String
+    public var atMs: Int64
+    public var money: MoneyView
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(messageId: String, by: String, atMs: Int64, money: MoneyView) {
+        self.messageId = messageId
+        self.by = by
+        self.atMs = atMs
+        self.money = money
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExpenseEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpenseEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpenseEntry {
+        return
+            try ExpenseEntry(
+                messageId: FfiConverterString.read(from: &buf), 
+                by: FfiConverterString.read(from: &buf), 
+                atMs: FfiConverterInt64.read(from: &buf), 
+                money: FfiConverterTypeMoneyView.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExpenseEntry, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.messageId, into: &buf)
+        FfiConverterString.write(value.by, into: &buf)
+        FfiConverterInt64.write(value.atMs, into: &buf)
+        FfiConverterTypeMoneyView.write(value.money, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseEntry_lift(_ buf: RustBuffer) throws -> ExpenseEntry {
+    return try FfiConverterTypeExpenseEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseEntry_lower(_ value: ExpenseEntry) -> RustBuffer {
+    return FfiConverterTypeExpenseEntry.lower(value)
+}
+
+
+/**
+ * One line of what happened to an expense.
+ */
+public struct ExpenseHistory: Equatable, Hashable {
+    public var by: String
+    public var atMs: Int64
+    public var kind: HistoryKind
+    public var what: String
+    public var currency: String
+    public var amount: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(by: String, atMs: Int64, kind: HistoryKind, what: String, currency: String, amount: UInt64) {
+        self.by = by
+        self.atMs = atMs
+        self.kind = kind
+        self.what = what
+        self.currency = currency
+        self.amount = amount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExpenseHistory: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpenseHistory: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpenseHistory {
+        return
+            try ExpenseHistory(
+                by: FfiConverterString.read(from: &buf), 
+                atMs: FfiConverterInt64.read(from: &buf), 
+                kind: FfiConverterTypeHistoryKind.read(from: &buf), 
+                what: FfiConverterString.read(from: &buf), 
+                currency: FfiConverterString.read(from: &buf), 
+                amount: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExpenseHistory, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.by, into: &buf)
+        FfiConverterInt64.write(value.atMs, into: &buf)
+        FfiConverterTypeHistoryKind.write(value.kind, into: &buf)
+        FfiConverterString.write(value.what, into: &buf)
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterUInt64.write(value.amount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseHistory_lift(_ buf: RustBuffer) throws -> ExpenseHistory {
+    return try FfiConverterTypeExpenseHistory.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseHistory_lower(_ value: ExpenseHistory) -> RustBuffer {
+    return FfiConverterTypeExpenseHistory.lower(value)
+}
+
+
+/**
+ * Everything we get and owe, in all chats but the locked ones.
+ */
+public struct ExpenseHome: Equatable, Hashable {
+    public var owedToUs: [MoneyAmount]
+    public var weOwe: [MoneyAmount]
+    /**
+     * The most first.
+     */
+    public var people: [HomePerson]
+    /**
+     * The latest first.
+     */
+    public var chats: [HomeChat]
+    public var lately: [HomeEntry]
+    /**
+     * There are expenses in a locked chat, which aren't in here.
+     */
+    public var someLocked: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(owedToUs: [MoneyAmount], weOwe: [MoneyAmount], 
+        /**
+         * The most first.
+         */people: [HomePerson], 
+        /**
+         * The latest first.
+         */chats: [HomeChat], lately: [HomeEntry], 
+        /**
+         * There are expenses in a locked chat, which aren't in here.
+         */someLocked: Bool) {
+        self.owedToUs = owedToUs
+        self.weOwe = weOwe
+        self.people = people
+        self.chats = chats
+        self.lately = lately
+        self.someLocked = someLocked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExpenseHome: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpenseHome: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpenseHome {
+        return
+            try ExpenseHome(
+                owedToUs: FfiConverterSequenceTypeMoneyAmount.read(from: &buf), 
+                weOwe: FfiConverterSequenceTypeMoneyAmount.read(from: &buf), 
+                people: FfiConverterSequenceTypeHomePerson.read(from: &buf), 
+                chats: FfiConverterSequenceTypeHomeChat.read(from: &buf), 
+                lately: FfiConverterSequenceTypeHomeEntry.read(from: &buf), 
+                someLocked: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExpenseHome, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeMoneyAmount.write(value.owedToUs, into: &buf)
+        FfiConverterSequenceTypeMoneyAmount.write(value.weOwe, into: &buf)
+        FfiConverterSequenceTypeHomePerson.write(value.people, into: &buf)
+        FfiConverterSequenceTypeHomeChat.write(value.chats, into: &buf)
+        FfiConverterSequenceTypeHomeEntry.write(value.lately, into: &buf)
+        FfiConverterBool.write(value.someLocked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseHome_lift(_ buf: RustBuffer) throws -> ExpenseHome {
+    return try FfiConverterTypeExpenseHome.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseHome_lower(_ value: ExpenseHome) -> RustBuffer {
+    return FfiConverterTypeExpenseHome.lower(value)
+}
+
+
+/**
+ * A chat's expenses.
+ */
+public struct ExpenseList: Equatable, Hashable {
+    public var balances: [BalanceView]
+    /**
+     * The payments that settle all of it.
+     */
+    public var plan: [Transfer]
+    /**
+     * Expenses and payments, the latest first.
+     */
+    public var entries: [ExpenseEntry]
+    public var totals: [TotalView]
+    /**
+     * Some may be missing here; the balances were asked for.
+     */
+    public var mayLack: Bool
+    /**
+     * Whose balances differ from ours.
+     */
+    public var doubts: [String]
+    /**
+     * Someone with a new key wants our balances.
+     */
+    public var askedBy: String?
+    public var upi: [UpiAddress]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(balances: [BalanceView], 
+        /**
+         * The payments that settle all of it.
+         */plan: [Transfer], 
+        /**
+         * Expenses and payments, the latest first.
+         */entries: [ExpenseEntry], totals: [TotalView], 
+        /**
+         * Some may be missing here; the balances were asked for.
+         */mayLack: Bool, 
+        /**
+         * Whose balances differ from ours.
+         */doubts: [String], 
+        /**
+         * Someone with a new key wants our balances.
+         */askedBy: String?, upi: [UpiAddress]) {
+        self.balances = balances
+        self.plan = plan
+        self.entries = entries
+        self.totals = totals
+        self.mayLack = mayLack
+        self.doubts = doubts
+        self.askedBy = askedBy
+        self.upi = upi
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExpenseList: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpenseList: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpenseList {
+        return
+            try ExpenseList(
+                balances: FfiConverterSequenceTypeBalanceView.read(from: &buf), 
+                plan: FfiConverterSequenceTypeTransfer.read(from: &buf), 
+                entries: FfiConverterSequenceTypeExpenseEntry.read(from: &buf), 
+                totals: FfiConverterSequenceTypeTotalView.read(from: &buf), 
+                mayLack: FfiConverterBool.read(from: &buf), 
+                doubts: FfiConverterSequenceString.read(from: &buf), 
+                askedBy: FfiConverterOptionString.read(from: &buf), 
+                upi: FfiConverterSequenceTypeUpiAddress.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExpenseList, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeBalanceView.write(value.balances, into: &buf)
+        FfiConverterSequenceTypeTransfer.write(value.plan, into: &buf)
+        FfiConverterSequenceTypeExpenseEntry.write(value.entries, into: &buf)
+        FfiConverterSequenceTypeTotalView.write(value.totals, into: &buf)
+        FfiConverterBool.write(value.mayLack, into: &buf)
+        FfiConverterSequenceString.write(value.doubts, into: &buf)
+        FfiConverterOptionString.write(value.askedBy, into: &buf)
+        FfiConverterSequenceTypeUpiAddress.write(value.upi, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseList_lift(_ buf: RustBuffer) throws -> ExpenseList {
+    return try FfiConverterTypeExpenseList.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseList_lower(_ value: ExpenseList) -> RustBuffer {
+    return FfiConverterTypeExpenseList.lower(value)
+}
+
+
+/**
+ * Someone in an expense, and an amount in the currency's smallest unit.
+ */
+public struct ExpensePart: Equatable, Hashable {
+    public var username: String
+    public var amount: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(username: String, amount: UInt64) {
+        self.username = username
+        self.amount = amount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExpensePart: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpensePart: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpensePart {
+        return
+            try ExpensePart(
+                username: FfiConverterString.read(from: &buf), 
+                amount: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExpensePart, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterUInt64.write(value.amount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpensePart_lift(_ buf: RustBuffer) throws -> ExpensePart {
+    return try FfiConverterTypeExpensePart.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpensePart_lower(_ value: ExpensePart) -> RustBuffer {
+    return FfiConverterTypeExpensePart.lower(value)
+}
+
+
+/**
+ * How an expense is split, and among whom. What the amounts are depends on the kind.
+ */
+public struct ExpenseSplit: Equatable, Hashable {
+    public var kind: SplitKind
+    public var parts: [ExpensePart]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: SplitKind, parts: [ExpensePart]) {
+        self.kind = kind
+        self.parts = parts
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExpenseSplit: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpenseSplit: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpenseSplit {
+        return
+            try ExpenseSplit(
+                kind: FfiConverterTypeSplitKind.read(from: &buf), 
+                parts: FfiConverterSequenceTypeExpensePart.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExpenseSplit, into buf: inout [UInt8]) {
+        FfiConverterTypeSplitKind.write(value.kind, into: &buf)
+        FfiConverterSequenceTypeExpensePart.write(value.parts, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseSplit_lift(_ buf: RustBuffer) throws -> ExpenseSplit {
+    return try FfiConverterTypeExpenseSplit.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseSplit_lower(_ value: ExpenseSplit) -> RustBuffer {
+    return FfiConverterTypeExpenseSplit.lower(value)
+}
+
+
+/**
+ * An expense as it stands. `mine`: what we get back for it; below 0, what we owe.
+ */
+public struct ExpenseView: Equatable, Hashable {
+    public var id: String
+    public var what: String
+    public var currency: String
+    public var amount: UInt64
+    public var paid: [ExpensePart]
+    public var owed: [ExpensePart]
+    public var mine: Int64
+    public var isIn: Bool
+    public var dayMs: Int64
+    public var split: ExpenseSplit
+    public var refund: Bool
+    public var category: String
+    public var note: String
+    public var addedBy: String
+    public var deleted: Bool
+    public var changed: Bool
+    public var mayChange: Bool
+    public var history: [ExpenseHistory]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, what: String, currency: String, amount: UInt64, paid: [ExpensePart], owed: [ExpensePart], mine: Int64, isIn: Bool, dayMs: Int64, split: ExpenseSplit, refund: Bool, category: String, note: String, addedBy: String, deleted: Bool, changed: Bool, mayChange: Bool, history: [ExpenseHistory]) {
+        self.id = id
+        self.what = what
+        self.currency = currency
+        self.amount = amount
+        self.paid = paid
+        self.owed = owed
+        self.mine = mine
+        self.isIn = isIn
+        self.dayMs = dayMs
+        self.split = split
+        self.refund = refund
+        self.category = category
+        self.note = note
+        self.addedBy = addedBy
+        self.deleted = deleted
+        self.changed = changed
+        self.mayChange = mayChange
+        self.history = history
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ExpenseView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeExpenseView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ExpenseView {
+        return
+            try ExpenseView(
+                id: FfiConverterString.read(from: &buf), 
+                what: FfiConverterString.read(from: &buf), 
+                currency: FfiConverterString.read(from: &buf), 
+                amount: FfiConverterUInt64.read(from: &buf), 
+                paid: FfiConverterSequenceTypeExpensePart.read(from: &buf), 
+                owed: FfiConverterSequenceTypeExpensePart.read(from: &buf), 
+                mine: FfiConverterInt64.read(from: &buf), 
+                isIn: FfiConverterBool.read(from: &buf), 
+                dayMs: FfiConverterInt64.read(from: &buf), 
+                split: FfiConverterTypeExpenseSplit.read(from: &buf), 
+                refund: FfiConverterBool.read(from: &buf), 
+                category: FfiConverterString.read(from: &buf), 
+                note: FfiConverterString.read(from: &buf), 
+                addedBy: FfiConverterString.read(from: &buf), 
+                deleted: FfiConverterBool.read(from: &buf), 
+                changed: FfiConverterBool.read(from: &buf), 
+                mayChange: FfiConverterBool.read(from: &buf), 
+                history: FfiConverterSequenceTypeExpenseHistory.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ExpenseView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.what, into: &buf)
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterUInt64.write(value.amount, into: &buf)
+        FfiConverterSequenceTypeExpensePart.write(value.paid, into: &buf)
+        FfiConverterSequenceTypeExpensePart.write(value.owed, into: &buf)
+        FfiConverterInt64.write(value.mine, into: &buf)
+        FfiConverterBool.write(value.isIn, into: &buf)
+        FfiConverterInt64.write(value.dayMs, into: &buf)
+        FfiConverterTypeExpenseSplit.write(value.split, into: &buf)
+        FfiConverterBool.write(value.refund, into: &buf)
+        FfiConverterString.write(value.category, into: &buf)
+        FfiConverterString.write(value.note, into: &buf)
+        FfiConverterString.write(value.addedBy, into: &buf)
+        FfiConverterBool.write(value.deleted, into: &buf)
+        FfiConverterBool.write(value.changed, into: &buf)
+        FfiConverterBool.write(value.mayChange, into: &buf)
+        FfiConverterSequenceTypeExpenseHistory.write(value.history, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseView_lift(_ buf: RustBuffer) throws -> ExpenseView {
+    return try FfiConverterTypeExpenseView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeExpenseView_lower(_ value: ExpenseView) -> RustBuffer {
+    return FfiConverterTypeExpenseView.lower(value)
+}
+
+
+/**
+ * A chat with expenses, and what we get or owe in it. No amounts: settled.
+ */
+public struct HomeChat: Equatable, Hashable {
+    public var conversationId: String
+    public var title: String
+    public var isGroup: Bool
+    public var amounts: [MoneyAmount]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(conversationId: String, title: String, isGroup: Bool, amounts: [MoneyAmount]) {
+        self.conversationId = conversationId
+        self.title = title
+        self.isGroup = isGroup
+        self.amounts = amounts
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HomeChat: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHomeChat: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HomeChat {
+        return
+            try HomeChat(
+                conversationId: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                isGroup: FfiConverterBool.read(from: &buf), 
+                amounts: FfiConverterSequenceTypeMoneyAmount.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HomeChat, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.conversationId, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterBool.write(value.isGroup, into: &buf)
+        FfiConverterSequenceTypeMoneyAmount.write(value.amounts, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHomeChat_lift(_ buf: RustBuffer) throws -> HomeChat {
+    return try FfiConverterTypeHomeChat.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHomeChat_lower(_ value: HomeChat) -> RustBuffer {
+    return FfiConverterTypeHomeChat.lower(value)
+}
+
+
+/**
+ * Something that happened lately, and in which chat.
+ */
+public struct HomeEntry: Equatable, Hashable {
+    public var chat: HomeChat
+    public var entry: ExpenseEntry
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(chat: HomeChat, entry: ExpenseEntry) {
+        self.chat = chat
+        self.entry = entry
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HomeEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHomeEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HomeEntry {
+        return
+            try HomeEntry(
+                chat: FfiConverterTypeHomeChat.read(from: &buf), 
+                entry: FfiConverterTypeExpenseEntry.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HomeEntry, into buf: inout [UInt8]) {
+        FfiConverterTypeHomeChat.write(value.chat, into: &buf)
+        FfiConverterTypeExpenseEntry.write(value.entry, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHomeEntry_lift(_ buf: RustBuffer) throws -> HomeEntry {
+    return try FfiConverterTypeHomeEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHomeEntry_lower(_ value: HomeEntry) -> RustBuffer {
+    return FfiConverterTypeHomeEntry.lower(value)
+}
+
+
+/**
+ * What's between us and someone in every chat.
+ */
+public struct HomePerson: Equatable, Hashable {
+    public var username: String
+    public var amounts: [MoneyAmount]
+    public var chats: [HomeChat]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(username: String, amounts: [MoneyAmount], chats: [HomeChat]) {
+        self.username = username
+        self.amounts = amounts
+        self.chats = chats
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HomePerson: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHomePerson: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HomePerson {
+        return
+            try HomePerson(
+                username: FfiConverterString.read(from: &buf), 
+                amounts: FfiConverterSequenceTypeMoneyAmount.read(from: &buf), 
+                chats: FfiConverterSequenceTypeHomeChat.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HomePerson, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterSequenceTypeMoneyAmount.write(value.amounts, into: &buf)
+        FfiConverterSequenceTypeHomeChat.write(value.chats, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHomePerson_lift(_ buf: RustBuffer) throws -> HomePerson {
+    return try FfiConverterTypeHomePerson.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHomePerson_lower(_ value: HomePerson) -> RustBuffer {
+    return FfiConverterTypeHomePerson.lower(value)
 }
 
 
@@ -5820,6 +6860,10 @@ public struct MessageView: Equatable, Hashable {
      */
     public var poll: PollView?
     /**
+     * An expense, a change to one, or a payment: draw this instead of the text.
+     */
+    public var money: MoneyView?
+    /**
      * A reply in a thread: the thread's first message.
      */
     public var threadRoot: String?
@@ -5888,6 +6932,9 @@ public struct MessageView: Equatable, Hashable {
          * A poll: draw this instead of the text.
          */poll: PollView?, 
         /**
+         * An expense, a change to one, or a payment: draw this instead of the text.
+         */money: MoneyView?, 
+        /**
          * A reply in a thread: the thread's first message.
          */threadRoot: String?, 
         /**
@@ -5924,6 +6971,7 @@ public struct MessageView: Equatable, Hashable {
         self.silent = silent
         self.via = via
         self.poll = poll
+        self.money = money
         self.threadRoot = threadRoot
         self.alsoInChat = alsoInChat
         self.preview = preview
@@ -5971,6 +7019,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
                 silent: FfiConverterBool.read(from: &buf), 
                 via: FfiConverterOptionString.read(from: &buf), 
                 poll: FfiConverterOptionTypePollView.read(from: &buf), 
+                money: FfiConverterOptionTypeMoneyView.read(from: &buf), 
                 threadRoot: FfiConverterOptionString.read(from: &buf), 
                 alsoInChat: FfiConverterBool.read(from: &buf), 
                 preview: FfiConverterOptionTypeLinkPreview.read(from: &buf), 
@@ -6004,6 +7053,7 @@ public struct FfiConverterTypeMessageView: FfiConverterRustBuffer {
         FfiConverterBool.write(value.silent, into: &buf)
         FfiConverterOptionString.write(value.via, into: &buf)
         FfiConverterOptionTypePollView.write(value.poll, into: &buf)
+        FfiConverterOptionTypeMoneyView.write(value.money, into: &buf)
         FfiConverterOptionString.write(value.threadRoot, into: &buf)
         FfiConverterBool.write(value.alsoInChat, into: &buf)
         FfiConverterOptionTypeLinkPreview.write(value.preview, into: &buf)
@@ -6092,6 +7142,124 @@ public func FfiConverterTypeMessagesAround_lift(_ buf: RustBuffer) throws -> Mes
 #endif
 public func FfiConverterTypeMessagesAround_lower(_ value: MessagesAround) -> RustBuffer {
     return FfiConverterTypeMessagesAround.lower(value)
+}
+
+
+/**
+ * An amount we get; below 0, one we owe.
+ */
+public struct MoneyAmount: Equatable, Hashable {
+    public var currency: String
+    public var amount: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(currency: String, amount: Int64) {
+        self.currency = currency
+        self.amount = amount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MoneyAmount: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMoneyAmount: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MoneyAmount {
+        return
+            try MoneyAmount(
+                currency: FfiConverterString.read(from: &buf), 
+                amount: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MoneyAmount, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterInt64.write(value.amount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMoneyAmount_lift(_ buf: RustBuffer) throws -> MoneyAmount {
+    return try FfiConverterTypeMoneyAmount.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMoneyAmount_lower(_ value: MoneyAmount) -> RustBuffer {
+    return FfiConverterTypeMoneyAmount.lower(value)
+}
+
+
+/**
+ * What a message about money is: an expense, a change to one, or a payment.
+ */
+public struct MoneyView: Equatable, Hashable {
+    public var isChange: Bool
+    public var expense: ExpenseView?
+    public var payment: PaymentView?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(isChange: Bool, expense: ExpenseView?, payment: PaymentView?) {
+        self.isChange = isChange
+        self.expense = expense
+        self.payment = payment
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MoneyView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMoneyView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MoneyView {
+        return
+            try MoneyView(
+                isChange: FfiConverterBool.read(from: &buf), 
+                expense: FfiConverterOptionTypeExpenseView.read(from: &buf), 
+                payment: FfiConverterOptionTypePaymentView.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MoneyView, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.isChange, into: &buf)
+        FfiConverterOptionTypeExpenseView.write(value.expense, into: &buf)
+        FfiConverterOptionTypePaymentView.write(value.payment, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMoneyView_lift(_ buf: RustBuffer) throws -> MoneyView {
+    return try FfiConverterTypeMoneyView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMoneyView_lower(_ value: MoneyView) -> RustBuffer {
+    return FfiConverterTypeMoneyView.lower(value)
 }
 
 
@@ -6275,6 +7443,91 @@ public func FfiConverterTypeNewAttachment_lower(_ value: NewAttachment) -> RustB
 
 
 /**
+ * An expense as someone writes it.
+ */
+public struct NewExpense: Equatable, Hashable {
+    public var what: String
+    public var currency: String
+    public var amount: UInt64
+    public var paid: [ExpensePart]
+    public var split: ExpenseSplit
+    public var dayMs: Int64
+    public var refund: Bool
+    public var category: String
+    public var note: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(what: String, currency: String, amount: UInt64, paid: [ExpensePart], split: ExpenseSplit, dayMs: Int64, refund: Bool, category: String, note: String) {
+        self.what = what
+        self.currency = currency
+        self.amount = amount
+        self.paid = paid
+        self.split = split
+        self.dayMs = dayMs
+        self.refund = refund
+        self.category = category
+        self.note = note
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension NewExpense: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNewExpense: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NewExpense {
+        return
+            try NewExpense(
+                what: FfiConverterString.read(from: &buf), 
+                currency: FfiConverterString.read(from: &buf), 
+                amount: FfiConverterUInt64.read(from: &buf), 
+                paid: FfiConverterSequenceTypeExpensePart.read(from: &buf), 
+                split: FfiConverterTypeExpenseSplit.read(from: &buf), 
+                dayMs: FfiConverterInt64.read(from: &buf), 
+                refund: FfiConverterBool.read(from: &buf), 
+                category: FfiConverterString.read(from: &buf), 
+                note: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: NewExpense, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.what, into: &buf)
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterUInt64.write(value.amount, into: &buf)
+        FfiConverterSequenceTypeExpensePart.write(value.paid, into: &buf)
+        FfiConverterTypeExpenseSplit.write(value.split, into: &buf)
+        FfiConverterInt64.write(value.dayMs, into: &buf)
+        FfiConverterBool.write(value.refund, into: &buf)
+        FfiConverterString.write(value.category, into: &buf)
+        FfiConverterString.write(value.note, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewExpense_lift(_ buf: RustBuffer) throws -> NewExpense {
+    return try FfiConverterTypeNewExpense.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNewExpense_lower(_ value: NewExpense) -> RustBuffer {
+    return FfiConverterTypeNewExpense.lower(value)
+}
+
+
+/**
  * A preview to send along with a message.
  */
 public struct NewPreview: Equatable, Hashable {
@@ -6344,6 +7597,95 @@ public func FfiConverterTypeNewPreview_lift(_ buf: RustBuffer) throws -> NewPrev
 #endif
 public func FfiConverterTypeNewPreview_lower(_ value: NewPreview) -> RustBuffer {
     return FfiConverterTypeNewPreview.lower(value)
+}
+
+
+/**
+ * A payment from one person to another, and whether it arrived.
+ */
+public struct PaymentView: Equatable, Hashable {
+    public var id: String
+    public var from: String
+    public var to: String
+    public var iPaid: Bool
+    public var iGot: Bool
+    public var currency: String
+    public var amount: UInt64
+    public var state: PaymentState
+    public var mayAnswer: Bool
+    public var mayTakeBack: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, from: String, to: String, iPaid: Bool, iGot: Bool, currency: String, amount: UInt64, state: PaymentState, mayAnswer: Bool, mayTakeBack: Bool) {
+        self.id = id
+        self.from = from
+        self.to = to
+        self.iPaid = iPaid
+        self.iGot = iGot
+        self.currency = currency
+        self.amount = amount
+        self.state = state
+        self.mayAnswer = mayAnswer
+        self.mayTakeBack = mayTakeBack
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PaymentView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePaymentView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PaymentView {
+        return
+            try PaymentView(
+                id: FfiConverterString.read(from: &buf), 
+                from: FfiConverterString.read(from: &buf), 
+                to: FfiConverterString.read(from: &buf), 
+                iPaid: FfiConverterBool.read(from: &buf), 
+                iGot: FfiConverterBool.read(from: &buf), 
+                currency: FfiConverterString.read(from: &buf), 
+                amount: FfiConverterUInt64.read(from: &buf), 
+                state: FfiConverterTypePaymentState.read(from: &buf), 
+                mayAnswer: FfiConverterBool.read(from: &buf), 
+                mayTakeBack: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PaymentView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.from, into: &buf)
+        FfiConverterString.write(value.to, into: &buf)
+        FfiConverterBool.write(value.iPaid, into: &buf)
+        FfiConverterBool.write(value.iGot, into: &buf)
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterUInt64.write(value.amount, into: &buf)
+        FfiConverterTypePaymentState.write(value.state, into: &buf)
+        FfiConverterBool.write(value.mayAnswer, into: &buf)
+        FfiConverterBool.write(value.mayTakeBack, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaymentView_lift(_ buf: RustBuffer) throws -> PaymentView {
+    return try FfiConverterTypePaymentView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaymentView_lower(_ value: PaymentView) -> RustBuffer {
+    return FfiConverterTypePaymentView.lower(value)
 }
 
 
@@ -8984,6 +10326,197 @@ public func FfiConverterTypeThreadSummary_lower(_ value: ThreadSummary) -> RustB
 
 
 /**
+ * What a chat spent in a currency, and our share.
+ */
+public struct TotalView: Equatable, Hashable {
+    public var currency: String
+    public var spent: Int64
+    public var mine: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(currency: String, spent: Int64, mine: Int64) {
+        self.currency = currency
+        self.spent = spent
+        self.mine = mine
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension TotalView: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTotalView: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> TotalView {
+        return
+            try TotalView(
+                currency: FfiConverterString.read(from: &buf), 
+                spent: FfiConverterInt64.read(from: &buf), 
+                mine: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: TotalView, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterInt64.write(value.spent, into: &buf)
+        FfiConverterInt64.write(value.mine, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTotalView_lift(_ buf: RustBuffer) throws -> TotalView {
+    return try FfiConverterTypeTotalView.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTotalView_lower(_ value: TotalView) -> RustBuffer {
+    return FfiConverterTypeTotalView.lower(value)
+}
+
+
+/**
+ * A payment that would settle something.
+ */
+public struct Transfer: Equatable, Hashable {
+    public var from: String
+    public var to: String
+    public var iPay: Bool
+    public var iGet: Bool
+    public var currency: String
+    public var amount: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(from: String, to: String, iPay: Bool, iGet: Bool, currency: String, amount: UInt64) {
+        self.from = from
+        self.to = to
+        self.iPay = iPay
+        self.iGet = iGet
+        self.currency = currency
+        self.amount = amount
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Transfer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeTransfer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Transfer {
+        return
+            try Transfer(
+                from: FfiConverterString.read(from: &buf), 
+                to: FfiConverterString.read(from: &buf), 
+                iPay: FfiConverterBool.read(from: &buf), 
+                iGet: FfiConverterBool.read(from: &buf), 
+                currency: FfiConverterString.read(from: &buf), 
+                amount: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Transfer, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.from, into: &buf)
+        FfiConverterString.write(value.to, into: &buf)
+        FfiConverterBool.write(value.iPay, into: &buf)
+        FfiConverterBool.write(value.iGet, into: &buf)
+        FfiConverterString.write(value.currency, into: &buf)
+        FfiConverterUInt64.write(value.amount, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransfer_lift(_ buf: RustBuffer) throws -> Transfer {
+    return try FfiConverterTypeTransfer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeTransfer_lower(_ value: Transfer) -> RustBuffer {
+    return FfiConverterTypeTransfer.lower(value)
+}
+
+
+/**
+ * Where someone can be paid.
+ */
+public struct UpiAddress: Equatable, Hashable {
+    public var username: String
+    public var upi: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(username: String, upi: String) {
+        self.username = username
+        self.upi = upi
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension UpiAddress: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUpiAddress: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UpiAddress {
+        return
+            try UpiAddress(
+                username: FfiConverterString.read(from: &buf), 
+                upi: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UpiAddress, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.username, into: &buf)
+        FfiConverterString.write(value.upi, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUpiAddress_lift(_ buf: RustBuffer) throws -> UpiAddress {
+    return try FfiConverterTypeUpiAddress.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUpiAddress_lower(_ value: UpiAddress) -> RustBuffer {
+    return FfiConverterTypeUpiAddress.lower(value)
+}
+
+
+/**
  * What a file is, for showing it.
  */
 
@@ -9650,6 +11183,86 @@ public func FfiConverterTypeGroupPicture_lift(_ buf: RustBuffer) throws -> Group
 #endif
 public func FfiConverterTypeGroupPicture_lower(_ value: GroupPicture) -> RustBuffer {
     return FfiConverterTypeGroupPicture.lower(value)
+}
+
+
+
+
+public enum HistoryKind: Equatable, Hashable {
+    
+    case added
+    case changed
+    case deleted
+    case broughtBack
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension HistoryKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHistoryKind: FfiConverterRustBuffer {
+    typealias SwiftType = HistoryKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HistoryKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .added
+        
+        case 2: return .changed
+        
+        case 3: return .deleted
+        
+        case 4: return .broughtBack
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HistoryKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .added:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .changed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .deleted:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .broughtBack:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHistoryKind_lift(_ buf: RustBuffer) throws -> HistoryKind {
+    return try FfiConverterTypeHistoryKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHistoryKind_lower(_ value: HistoryKind) -> RustBuffer {
+    return FfiConverterTypeHistoryKind.lower(value)
 }
 
 
@@ -10590,6 +12203,86 @@ public func FfiConverterTypeNotificationLevel_lower(_ value: NotificationLevel) 
 
 
 
+
+public enum PaymentState: Equatable, Hashable {
+    
+    case notConfirmed
+    case arrived
+    case notArrived
+    case takenBack
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension PaymentState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePaymentState: FfiConverterRustBuffer {
+    typealias SwiftType = PaymentState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PaymentState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .notConfirmed
+        
+        case 2: return .arrived
+        
+        case 3: return .notArrived
+        
+        case 4: return .takenBack
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: PaymentState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .notConfirmed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .arrived:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notArrived:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .takenBack:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaymentState_lift(_ buf: RustBuffer) throws -> PaymentState {
+    return try FfiConverterTypePaymentState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePaymentState_lower(_ value: PaymentState) -> RustBuffer {
+    return FfiConverterTypePaymentState.lower(value)
+}
+
+
+
 /**
  * Something a group can leave to its admins.
  */
@@ -11057,6 +12750,93 @@ public func FfiConverterTypeSharedKind_lower(_ value: SharedKind) -> RustBuffer 
 
 
 
+
+public enum SplitKind: Equatable, Hashable {
+    
+    case equal
+    case exact
+    case percent
+    case shares
+    case extra
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SplitKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSplitKind: FfiConverterRustBuffer {
+    typealias SwiftType = SplitKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SplitKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .equal
+        
+        case 2: return .exact
+        
+        case 3: return .percent
+        
+        case 4: return .shares
+        
+        case 5: return .extra
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SplitKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .equal:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .exact:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .percent:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .shares:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .extra:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSplitKind_lift(_ buf: RustBuffer) throws -> SplitKind {
+    return try FfiConverterTypeSplitKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSplitKind_lower(_ value: SplitKind) -> RustBuffer {
+    return FfiConverterTypeSplitKind.lower(value)
+}
+
+
+
 /**
  * What can be done to the words selected in a text field.
  */
@@ -11182,6 +12962,30 @@ fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = UInt64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt64.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -11358,6 +13162,30 @@ fileprivate struct FfiConverterOptionTypeDraft: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeExpenseView: FfiConverterRustBuffer {
+    typealias SwiftType = ExpenseView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeExpenseView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeExpenseView.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeLinkDraft: FfiConverterRustBuffer {
     typealias SwiftType = LinkDraft?
 
@@ -11430,6 +13258,54 @@ fileprivate struct FfiConverterOptionTypeMessageView: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMoneyView: FfiConverterRustBuffer {
+    typealias SwiftType = MoneyView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMoneyView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMoneyView.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeNewExpense: FfiConverterRustBuffer {
+    typealias SwiftType = NewExpense?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeNewExpense.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeNewExpense.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeNewPreview: FfiConverterRustBuffer {
     typealias SwiftType = NewPreview?
 
@@ -11446,6 +13322,30 @@ fileprivate struct FfiConverterOptionTypeNewPreview: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeNewPreview.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypePaymentView: FfiConverterRustBuffer {
+    typealias SwiftType = PaymentView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypePaymentView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypePaymentView.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -11694,6 +13594,30 @@ fileprivate struct FfiConverterOptionTypePushTarget: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionSequenceTypeExpensePart: FfiConverterRustBuffer {
+    typealias SwiftType = [ExpensePart]?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterSequenceTypeExpensePart.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterSequenceTypeExpensePart.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceUInt32: FfiConverterRustBuffer {
     typealias SwiftType = [UInt32]
 
@@ -11761,6 +13685,31 @@ fileprivate struct FfiConverterSequenceTypeAttachmentView: FfiConverterRustBuffe
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeAttachmentView.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeBalanceView: FfiConverterRustBuffer {
+    typealias SwiftType = [BalanceView]
+
+    public static func write(_ value: [BalanceView], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeBalanceView.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [BalanceView] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [BalanceView]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeBalanceView.read(from: &buf))
         }
         return seq
     }
@@ -11861,6 +13810,156 @@ fileprivate struct FfiConverterSequenceTypeConversationSummary: FfiConverterRust
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeConversationSummary.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeExpenseEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [ExpenseEntry]
+
+    public static func write(_ value: [ExpenseEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeExpenseEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ExpenseEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ExpenseEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeExpenseEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeExpenseHistory: FfiConverterRustBuffer {
+    typealias SwiftType = [ExpenseHistory]
+
+    public static func write(_ value: [ExpenseHistory], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeExpenseHistory.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ExpenseHistory] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ExpenseHistory]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeExpenseHistory.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeExpensePart: FfiConverterRustBuffer {
+    typealias SwiftType = [ExpensePart]
+
+    public static func write(_ value: [ExpensePart], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeExpensePart.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ExpensePart] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ExpensePart]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeExpensePart.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHomeChat: FfiConverterRustBuffer {
+    typealias SwiftType = [HomeChat]
+
+    public static func write(_ value: [HomeChat], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHomeChat.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HomeChat] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HomeChat]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHomeChat.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHomeEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [HomeEntry]
+
+    public static func write(_ value: [HomeEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHomeEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HomeEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HomeEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHomeEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHomePerson: FfiConverterRustBuffer {
+    typealias SwiftType = [HomePerson]
+
+    public static func write(_ value: [HomePerson], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHomePerson.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HomePerson] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HomePerson]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHomePerson.read(from: &buf))
         }
         return seq
     }
@@ -12011,6 +14110,31 @@ fileprivate struct FfiConverterSequenceTypeMessageView: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeMessageView.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMoneyAmount: FfiConverterRustBuffer {
+    typealias SwiftType = [MoneyAmount]
+
+    public static func write(_ value: [MoneyAmount], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMoneyAmount.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MoneyAmount] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MoneyAmount]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMoneyAmount.read(from: &buf))
         }
         return seq
     }
@@ -12365,6 +14489,81 @@ fileprivate struct FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer {
         return seq
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTotalView: FfiConverterRustBuffer {
+    typealias SwiftType = [TotalView]
+
+    public static func write(_ value: [TotalView], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTotalView.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [TotalView] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [TotalView]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTotalView.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeTransfer: FfiConverterRustBuffer {
+    typealias SwiftType = [Transfer]
+
+    public static func write(_ value: [Transfer], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeTransfer.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Transfer] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Transfer]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeTransfer.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeUpiAddress: FfiConverterRustBuffer {
+    typealias SwiftType = [UpiAddress]
+
+    public static func write(_ value: [UpiAddress], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeUpiAddress.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UpiAddress] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UpiAddress]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeUpiAddress.read(from: &buf))
+        }
+        return seq
+    }
+}
 public func coreVersion() -> String  {
     return try!  FfiConverterString.lift(try! rustCall() {
         uniffiCallStatus in
@@ -12560,6 +14759,42 @@ public func timerWords(afterS: UInt32) -> String  {
     )
 })
 }
+/**
+ * How many digits a currency has after the point.
+ */
+public func currencyDigits(currency: String) -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_currency_digits(
+        FfiConverterString.lower(currency),uniffiCallStatus
+    )
+})
+}
+/**
+ * An amount someone typed, in the currency's smallest unit. None if it isn't one.
+ */
+public func parseMoney(typed: String, currency: String) -> UInt64?  {
+    return try!  FfiConverterOptionUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_parse_money(
+        FfiConverterString.lower(typed),
+        FfiConverterString.lower(currency),uniffiCallStatus
+    )
+})
+}
+/**
+ * What each has to bear, while an expense is being written. None if it
+ * doesn't add up.
+ */
+public func splitExpense(amount: UInt64, split: ExpenseSplit) -> [ExpensePart]?  {
+    return try!  FfiConverterOptionSequenceTypeExpensePart.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_messenger_ffi_fn_func_split_expense(
+        FfiConverterUInt64.lower(amount),
+        FfiConverterTypeExpenseSplit_lower(split),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -12631,6 +14866,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_func_timer_words() != 6420) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_currency_digits() != 51886) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_parse_money() != 17248) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_func_split_expense() != 9882) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_account() != 22644) {
@@ -13093,6 +15337,45 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device() != 21496) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_add_expense() != 53207) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_ask_for_balances() != 57234) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_change_expense() != 8170) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_confirm_payment() != 25014) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_expense_home() != 16856) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_expenses() != 54415) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_last_upi() != 32079) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_record_payment() != 49473) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_restore_expense() != 45233) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_balances() != 51961) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_settle_with() != 59769) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_share_upi() != 25082) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_take_back_payment() != 21593) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_constructor_messengerclient_new() != 5093) {

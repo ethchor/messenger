@@ -406,6 +406,9 @@ private struct ChatPagesSection: View {
 
     var body: some View {
         Section {
+            NavigationLink {
+                DesignPage("Expenses", back: back) { ChatExpenses(conversationId: conversationId) }
+            } label: { Label("Expenses", systemImage: "indianrupeesign.circle") }
             NavigationLink { ChatSearchPage(conversationId: conversationId) } label: {
                 Label("Search this chat", systemImage: "magnifyingglass")
             }

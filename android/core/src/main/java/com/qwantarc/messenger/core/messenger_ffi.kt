@@ -713,6 +713,12 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_timer_words(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_currency_digits(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_func_parse_money(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_func_split_expense(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_account(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_keyword(
@@ -1020,6 +1026,32 @@ internal object IntegrityCheckingUniffiLib {
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_vote(
     ): Int
     external fun uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_add_expense(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_ask_for_balances(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_change_expense(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_confirm_payment(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_expense_home(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_expenses(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_last_upi(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_record_payment(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_restore_expense(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_send_balances(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_settle_with(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_share_upi(
+    ): Int
+    external fun uniffi_messenger_ffi_checksum_method_messengerclient_take_back_payment(
     ): Int
     external fun uniffi_messenger_ffi_checksum_constructor_messengerclient_new(
     ): Int
@@ -1357,6 +1389,32 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_wipe_this_device(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_add_expense(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`expense`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_ask_for_balances(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`username`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_change_expense(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`expenseId`: RustBuffer.ByValue,`now`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_confirm_payment(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`paymentId`: RustBuffer.ByValue,`arrived`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_expense_home(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_expenses(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_last_upi(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_record_payment(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`other`: RustBuffer.ByValue,`iPaid`: Byte,`currency`: RustBuffer.ByValue,`amount`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_restore_expense(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`expenseId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_send_balances(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_settle_with(`ptr`: Long,`other`: RustBuffer.ByValue,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_share_upi(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`upi`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_take_back_payment(`ptr`: Long,`conversationId`: RustBuffer.ByValue,`paymentId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     external fun uniffi_messenger_ffi_fn_func_core_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_is_connector_code(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1394,6 +1452,12 @@ internal object UniffiLib {
     external fun uniffi_messenger_ffi_fn_func_report_choices(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_timer_words(`afterS`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_currency_digits(`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
+    external fun uniffi_messenger_ffi_fn_func_parse_money(`typed`: RustBuffer.ByValue,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_split_expense(`amount`: Long,`split`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun ffi_messenger_ffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1569,6 +1633,15 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_timer_words() and 0xFFFF) != 6420) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_currency_digits() and 0xFFFF) != 51886) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_parse_money() and 0xFFFF) != 17248) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_split_expense() and 0xFFFF) != 9882) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_account() and 0xFFFF) != 22644) {
@@ -2031,6 +2104,45 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_wipe_this_device() and 0xFFFF) != 21496) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_add_expense() and 0xFFFF) != 53207) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_ask_for_balances() and 0xFFFF) != 57234) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_change_expense() and 0xFFFF) != 8170) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_confirm_payment() and 0xFFFF) != 25014) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_expense_home() and 0xFFFF) != 16856) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_expenses() and 0xFFFF) != 54415) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_last_upi() and 0xFFFF) != 32079) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_record_payment() and 0xFFFF) != 49473) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_restore_expense() and 0xFFFF) != 45233) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_balances() and 0xFFFF) != 51961) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_settle_with() and 0xFFFF) != 59769) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_share_upi() and 0xFFFF) != 25082) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_take_back_payment() and 0xFFFF) != 21593) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_constructor_messengerclient_new() and 0xFFFF) != 5093) {
@@ -3370,6 +3482,60 @@ public interface MessengerClientInterface {
      * and no goodbyes. The account remains for the recovery key.
      */
     fun `wipeThisDevice`()
+    
+    /**
+     * Adds an expense to a chat. Returns its message's id.
+     */
+    fun `addExpense`(`conversationId`: kotlin.String, `expense`: NewExpense): kotlin.String
+    
+    /**
+     * Takes someone's balances in place of ours.
+     */
+    fun `askForBalances`(`conversationId`: kotlin.String, `username`: kotlin.String)
+    
+    /**
+     * Says what an expense is from now on. None deletes it.
+     */
+    fun `changeExpense`(`conversationId`: kotlin.String, `expenseId`: kotlin.String, `now`: NewExpense?)
+    
+    /**
+     * Says whether a payment to us arrived.
+     */
+    fun `confirmPayment`(`conversationId`: kotlin.String, `paymentId`: kotlin.String, `arrived`: kotlin.Boolean)
+    
+    /**
+     * The expenses of all chats together, without the locked ones.
+     */
+    fun `expenseHome`(): ExpenseHome
+    
+    fun `expenses`(`conversationId`: kotlin.String): ExpenseList
+    
+    fun `lastUpi`(): kotlin.String?
+    
+    /**
+     * Records that we paid someone back, or that they paid us.
+     */
+    fun `recordPayment`(`conversationId`: kotlin.String, `other`: kotlin.String, `iPaid`: kotlin.Boolean, `currency`: kotlin.String, `amount`: kotlin.ULong): kotlin.String
+    
+    fun `restoreExpense`(`conversationId`: kotlin.String, `expenseId`: kotlin.String)
+    
+    /**
+     * Sends our balances to whoever asked for them with a new key.
+     */
+    fun `sendBalances`(`conversationId`: kotlin.String)
+    
+    /**
+     * Records what settles everything between us and someone in a currency.
+     * Returns in how many chats.
+     */
+    fun `settleWith`(`other`: kotlin.String, `currency`: kotlin.String): kotlin.UInt
+    
+    /**
+     * Says in a chat where we can be paid. Empty takes it back.
+     */
+    fun `shareUpi`(`conversationId`: kotlin.String, `upi`: kotlin.String)
+    
+    fun `takeBackPayment`(`conversationId`: kotlin.String, `paymentId`: kotlin.String)
     
     companion object
 }
@@ -6314,6 +6480,234 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
 
     
+    /**
+     * Adds an expense to a chat. Returns its message's id.
+     */
+    @Throws(MessengerException::class)override fun `addExpense`(`conversationId`: kotlin.String, `expense`: NewExpense): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_add_expense(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterTypeNewExpense.lower(`expense`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Takes someone's balances in place of ours.
+     */
+    @Throws(MessengerException::class)override fun `askForBalances`(`conversationId`: kotlin.String, `username`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_ask_for_balances(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`username`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Says what an expense is from now on. None deletes it.
+     */
+    @Throws(MessengerException::class)override fun `changeExpense`(`conversationId`: kotlin.String, `expenseId`: kotlin.String, `now`: NewExpense?)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_change_expense(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`expenseId`),
+        FfiConverterOptionalTypeNewExpense.lower(`now`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Says whether a payment to us arrived.
+     */
+    @Throws(MessengerException::class)override fun `confirmPayment`(`conversationId`: kotlin.String, `paymentId`: kotlin.String, `arrived`: kotlin.Boolean)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_confirm_payment(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`paymentId`),
+        FfiConverterBoolean.lower(`arrived`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * The expenses of all chats together, without the locked ones.
+     */
+    @Throws(MessengerException::class)override fun `expenseHome`(): ExpenseHome {
+            return FfiConverterTypeExpenseHome.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_expense_home(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(MessengerException::class)override fun `expenses`(`conversationId`: kotlin.String): ExpenseList {
+            return FfiConverterTypeExpenseList.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_expenses(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(MessengerException::class)override fun `lastUpi`(): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_last_upi(
+        it,
+        _status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Records that we paid someone back, or that they paid us.
+     */
+    @Throws(MessengerException::class)override fun `recordPayment`(`conversationId`: kotlin.String, `other`: kotlin.String, `iPaid`: kotlin.Boolean, `currency`: kotlin.String, `amount`: kotlin.ULong): kotlin.String {
+            return FfiConverterString.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_record_payment(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`other`),
+        FfiConverterBoolean.lower(`iPaid`),
+        FfiConverterString.lower(`currency`),
+        FfiConverterULong.lower(`amount`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(MessengerException::class)override fun `restoreExpense`(`conversationId`: kotlin.String, `expenseId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_restore_expense(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`expenseId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Sends our balances to whoever asked for them with a new key.
+     */
+    @Throws(MessengerException::class)override fun `sendBalances`(`conversationId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_send_balances(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),_status)
+}
+    }
+    
+    
+
+    
+    /**
+     * Records what settles everything between us and someone in a currency.
+     * Returns in how many chats.
+     */
+    @Throws(MessengerException::class)override fun `settleWith`(`other`: kotlin.String, `currency`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_settle_with(
+        it,
+        
+        FfiConverterString.lower(`other`),
+        FfiConverterString.lower(`currency`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    /**
+     * Says in a chat where we can be paid. Empty takes it back.
+     */
+    @Throws(MessengerException::class)override fun `shareUpi`(`conversationId`: kotlin.String, `upi`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_share_upi(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`upi`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(MessengerException::class)override fun `takeBackPayment`(`conversationId`: kotlin.String, `paymentId`: kotlin.String)
+        = 
+    callWithHandle {
+    uniffiRustCallWithError(MessengerException) { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_method_messengerclient_take_back_payment(
+        it,
+        
+        FfiConverterString.lower(`conversationId`),
+        FfiConverterString.lower(`paymentId`),_status)
+}
+    }
+    
+    
+
+    
 
     
 
@@ -6502,6 +6896,57 @@ public object FfiConverterTypeAttachmentView: FfiConverterRustBuffer<AttachmentV
             FfiConverterTypeAttachmentState.write(value.`state`, buf)
             FfiConverterOptionalString.write(value.`path`, buf)
             FfiConverterOptionalString.write(value.`error`, buf)
+    }
+}
+
+
+
+/**
+ * What someone gets in a chat; below 0, what they owe.
+ */
+data class BalanceView (
+    var `username`: kotlin.String
+    , 
+    var `isMe`: kotlin.Boolean
+    , 
+    var `currency`: kotlin.String
+    , 
+    var `amount`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeBalanceView: FfiConverterRustBuffer<BalanceView> {
+    override fun read(buf: ByteBuffer): BalanceView {
+        return BalanceView(
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: BalanceView) = (
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterBoolean.allocationSize(value.`isMe`) +
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterLong.allocationSize(value.`amount`)
+    )
+
+    override fun write(value: BalanceView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterBoolean.write(value.`isMe`, buf)
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterLong.write(value.`amount`, buf)
     }
 }
 
@@ -7237,6 +7682,615 @@ public object FfiConverterTypeDraft: FfiConverterRustBuffer<Draft> {
     override fun write(value: Draft, buf: ByteBuffer) {
             FfiConverterString.write(value.`text`, buf)
             FfiConverterOptionalTypeReplyPreview.write(value.`replyTo`, buf)
+    }
+}
+
+
+
+/**
+ * An expense or a payment in a chat's list.
+ */
+data class ExpenseEntry (
+    var `messageId`: kotlin.String
+    , 
+    var `by`: kotlin.String
+    , 
+    var `atMs`: kotlin.Long
+    , 
+    var `money`: MoneyView
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeExpenseEntry: FfiConverterRustBuffer<ExpenseEntry> {
+    override fun read(buf: ByteBuffer): ExpenseEntry {
+        return ExpenseEntry(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterTypeMoneyView.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ExpenseEntry) = (
+            FfiConverterString.allocationSize(value.`messageId`) +
+            FfiConverterString.allocationSize(value.`by`) +
+            FfiConverterLong.allocationSize(value.`atMs`) +
+            FfiConverterTypeMoneyView.allocationSize(value.`money`)
+    )
+
+    override fun write(value: ExpenseEntry, buf: ByteBuffer) {
+            FfiConverterString.write(value.`messageId`, buf)
+            FfiConverterString.write(value.`by`, buf)
+            FfiConverterLong.write(value.`atMs`, buf)
+            FfiConverterTypeMoneyView.write(value.`money`, buf)
+    }
+}
+
+
+
+/**
+ * One line of what happened to an expense.
+ */
+data class ExpenseHistory (
+    var `by`: kotlin.String
+    , 
+    var `atMs`: kotlin.Long
+    , 
+    var `kind`: HistoryKind
+    , 
+    var `what`: kotlin.String
+    , 
+    var `currency`: kotlin.String
+    , 
+    var `amount`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeExpenseHistory: FfiConverterRustBuffer<ExpenseHistory> {
+    override fun read(buf: ByteBuffer): ExpenseHistory {
+        return ExpenseHistory(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterTypeHistoryKind.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ExpenseHistory) = (
+            FfiConverterString.allocationSize(value.`by`) +
+            FfiConverterLong.allocationSize(value.`atMs`) +
+            FfiConverterTypeHistoryKind.allocationSize(value.`kind`) +
+            FfiConverterString.allocationSize(value.`what`) +
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterULong.allocationSize(value.`amount`)
+    )
+
+    override fun write(value: ExpenseHistory, buf: ByteBuffer) {
+            FfiConverterString.write(value.`by`, buf)
+            FfiConverterLong.write(value.`atMs`, buf)
+            FfiConverterTypeHistoryKind.write(value.`kind`, buf)
+            FfiConverterString.write(value.`what`, buf)
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterULong.write(value.`amount`, buf)
+    }
+}
+
+
+
+/**
+ * Everything we get and owe, in all chats but the locked ones.
+ */
+data class ExpenseHome (
+    var `owedToUs`: List<MoneyAmount>
+    , 
+    var `weOwe`: List<MoneyAmount>
+    , 
+    /**
+     * The most first.
+     */
+    var `people`: List<HomePerson>
+    , 
+    /**
+     * The latest first.
+     */
+    var `chats`: List<HomeChat>
+    , 
+    var `lately`: List<HomeEntry>
+    , 
+    /**
+     * There are expenses in a locked chat, which aren't in here.
+     */
+    var `someLocked`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeExpenseHome: FfiConverterRustBuffer<ExpenseHome> {
+    override fun read(buf: ByteBuffer): ExpenseHome {
+        return ExpenseHome(
+            FfiConverterSequenceTypeMoneyAmount.read(buf),
+            FfiConverterSequenceTypeMoneyAmount.read(buf),
+            FfiConverterSequenceTypeHomePerson.read(buf),
+            FfiConverterSequenceTypeHomeChat.read(buf),
+            FfiConverterSequenceTypeHomeEntry.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ExpenseHome) = (
+            FfiConverterSequenceTypeMoneyAmount.allocationSize(value.`owedToUs`) +
+            FfiConverterSequenceTypeMoneyAmount.allocationSize(value.`weOwe`) +
+            FfiConverterSequenceTypeHomePerson.allocationSize(value.`people`) +
+            FfiConverterSequenceTypeHomeChat.allocationSize(value.`chats`) +
+            FfiConverterSequenceTypeHomeEntry.allocationSize(value.`lately`) +
+            FfiConverterBoolean.allocationSize(value.`someLocked`)
+    )
+
+    override fun write(value: ExpenseHome, buf: ByteBuffer) {
+            FfiConverterSequenceTypeMoneyAmount.write(value.`owedToUs`, buf)
+            FfiConverterSequenceTypeMoneyAmount.write(value.`weOwe`, buf)
+            FfiConverterSequenceTypeHomePerson.write(value.`people`, buf)
+            FfiConverterSequenceTypeHomeChat.write(value.`chats`, buf)
+            FfiConverterSequenceTypeHomeEntry.write(value.`lately`, buf)
+            FfiConverterBoolean.write(value.`someLocked`, buf)
+    }
+}
+
+
+
+/**
+ * A chat's expenses.
+ */
+data class ExpenseList (
+    var `balances`: List<BalanceView>
+    , 
+    /**
+     * The payments that settle all of it.
+     */
+    var `plan`: List<Transfer>
+    , 
+    /**
+     * Expenses and payments, the latest first.
+     */
+    var `entries`: List<ExpenseEntry>
+    , 
+    var `totals`: List<TotalView>
+    , 
+    /**
+     * Some may be missing here; the balances were asked for.
+     */
+    var `mayLack`: kotlin.Boolean
+    , 
+    /**
+     * Whose balances differ from ours.
+     */
+    var `doubts`: List<kotlin.String>
+    , 
+    /**
+     * Someone with a new key wants our balances.
+     */
+    var `askedBy`: kotlin.String?
+    , 
+    var `upi`: List<UpiAddress>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeExpenseList: FfiConverterRustBuffer<ExpenseList> {
+    override fun read(buf: ByteBuffer): ExpenseList {
+        return ExpenseList(
+            FfiConverterSequenceTypeBalanceView.read(buf),
+            FfiConverterSequenceTypeTransfer.read(buf),
+            FfiConverterSequenceTypeExpenseEntry.read(buf),
+            FfiConverterSequenceTypeTotalView.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterSequenceTypeUpiAddress.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ExpenseList) = (
+            FfiConverterSequenceTypeBalanceView.allocationSize(value.`balances`) +
+            FfiConverterSequenceTypeTransfer.allocationSize(value.`plan`) +
+            FfiConverterSequenceTypeExpenseEntry.allocationSize(value.`entries`) +
+            FfiConverterSequenceTypeTotalView.allocationSize(value.`totals`) +
+            FfiConverterBoolean.allocationSize(value.`mayLack`) +
+            FfiConverterSequenceString.allocationSize(value.`doubts`) +
+            FfiConverterOptionalString.allocationSize(value.`askedBy`) +
+            FfiConverterSequenceTypeUpiAddress.allocationSize(value.`upi`)
+    )
+
+    override fun write(value: ExpenseList, buf: ByteBuffer) {
+            FfiConverterSequenceTypeBalanceView.write(value.`balances`, buf)
+            FfiConverterSequenceTypeTransfer.write(value.`plan`, buf)
+            FfiConverterSequenceTypeExpenseEntry.write(value.`entries`, buf)
+            FfiConverterSequenceTypeTotalView.write(value.`totals`, buf)
+            FfiConverterBoolean.write(value.`mayLack`, buf)
+            FfiConverterSequenceString.write(value.`doubts`, buf)
+            FfiConverterOptionalString.write(value.`askedBy`, buf)
+            FfiConverterSequenceTypeUpiAddress.write(value.`upi`, buf)
+    }
+}
+
+
+
+/**
+ * Someone in an expense, and an amount in the currency's smallest unit.
+ */
+data class ExpensePart (
+    var `username`: kotlin.String
+    , 
+    var `amount`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeExpensePart: FfiConverterRustBuffer<ExpensePart> {
+    override fun read(buf: ByteBuffer): ExpensePart {
+        return ExpensePart(
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ExpensePart) = (
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterULong.allocationSize(value.`amount`)
+    )
+
+    override fun write(value: ExpensePart, buf: ByteBuffer) {
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterULong.write(value.`amount`, buf)
+    }
+}
+
+
+
+/**
+ * How an expense is split, and among whom. What the amounts are depends on the kind.
+ */
+data class ExpenseSplit (
+    var `kind`: SplitKind
+    , 
+    var `parts`: List<ExpensePart>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeExpenseSplit: FfiConverterRustBuffer<ExpenseSplit> {
+    override fun read(buf: ByteBuffer): ExpenseSplit {
+        return ExpenseSplit(
+            FfiConverterTypeSplitKind.read(buf),
+            FfiConverterSequenceTypeExpensePart.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ExpenseSplit) = (
+            FfiConverterTypeSplitKind.allocationSize(value.`kind`) +
+            FfiConverterSequenceTypeExpensePart.allocationSize(value.`parts`)
+    )
+
+    override fun write(value: ExpenseSplit, buf: ByteBuffer) {
+            FfiConverterTypeSplitKind.write(value.`kind`, buf)
+            FfiConverterSequenceTypeExpensePart.write(value.`parts`, buf)
+    }
+}
+
+
+
+/**
+ * An expense as it stands. `mine`: what we get back for it; below 0, what we owe.
+ */
+data class ExpenseView (
+    var `id`: kotlin.String
+    , 
+    var `what`: kotlin.String
+    , 
+    var `currency`: kotlin.String
+    , 
+    var `amount`: kotlin.ULong
+    , 
+    var `paid`: List<ExpensePart>
+    , 
+    var `owed`: List<ExpensePart>
+    , 
+    var `mine`: kotlin.Long
+    , 
+    var `isIn`: kotlin.Boolean
+    , 
+    var `dayMs`: kotlin.Long
+    , 
+    var `split`: ExpenseSplit
+    , 
+    var `refund`: kotlin.Boolean
+    , 
+    var `category`: kotlin.String
+    , 
+    var `note`: kotlin.String
+    , 
+    var `addedBy`: kotlin.String
+    , 
+    var `deleted`: kotlin.Boolean
+    , 
+    var `changed`: kotlin.Boolean
+    , 
+    var `mayChange`: kotlin.Boolean
+    , 
+    var `history`: List<ExpenseHistory>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeExpenseView: FfiConverterRustBuffer<ExpenseView> {
+    override fun read(buf: ByteBuffer): ExpenseView {
+        return ExpenseView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceTypeExpensePart.read(buf),
+            FfiConverterSequenceTypeExpensePart.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterTypeExpenseSplit.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeExpenseHistory.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: ExpenseView) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`what`) +
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterULong.allocationSize(value.`amount`) +
+            FfiConverterSequenceTypeExpensePart.allocationSize(value.`paid`) +
+            FfiConverterSequenceTypeExpensePart.allocationSize(value.`owed`) +
+            FfiConverterLong.allocationSize(value.`mine`) +
+            FfiConverterBoolean.allocationSize(value.`isIn`) +
+            FfiConverterLong.allocationSize(value.`dayMs`) +
+            FfiConverterTypeExpenseSplit.allocationSize(value.`split`) +
+            FfiConverterBoolean.allocationSize(value.`refund`) +
+            FfiConverterString.allocationSize(value.`category`) +
+            FfiConverterString.allocationSize(value.`note`) +
+            FfiConverterString.allocationSize(value.`addedBy`) +
+            FfiConverterBoolean.allocationSize(value.`deleted`) +
+            FfiConverterBoolean.allocationSize(value.`changed`) +
+            FfiConverterBoolean.allocationSize(value.`mayChange`) +
+            FfiConverterSequenceTypeExpenseHistory.allocationSize(value.`history`)
+    )
+
+    override fun write(value: ExpenseView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`what`, buf)
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterULong.write(value.`amount`, buf)
+            FfiConverterSequenceTypeExpensePart.write(value.`paid`, buf)
+            FfiConverterSequenceTypeExpensePart.write(value.`owed`, buf)
+            FfiConverterLong.write(value.`mine`, buf)
+            FfiConverterBoolean.write(value.`isIn`, buf)
+            FfiConverterLong.write(value.`dayMs`, buf)
+            FfiConverterTypeExpenseSplit.write(value.`split`, buf)
+            FfiConverterBoolean.write(value.`refund`, buf)
+            FfiConverterString.write(value.`category`, buf)
+            FfiConverterString.write(value.`note`, buf)
+            FfiConverterString.write(value.`addedBy`, buf)
+            FfiConverterBoolean.write(value.`deleted`, buf)
+            FfiConverterBoolean.write(value.`changed`, buf)
+            FfiConverterBoolean.write(value.`mayChange`, buf)
+            FfiConverterSequenceTypeExpenseHistory.write(value.`history`, buf)
+    }
+}
+
+
+
+/**
+ * A chat with expenses, and what we get or owe in it. No amounts: settled.
+ */
+data class HomeChat (
+    var `conversationId`: kotlin.String
+    , 
+    var `title`: kotlin.String
+    , 
+    var `isGroup`: kotlin.Boolean
+    , 
+    var `amounts`: List<MoneyAmount>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHomeChat: FfiConverterRustBuffer<HomeChat> {
+    override fun read(buf: ByteBuffer): HomeChat {
+        return HomeChat(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterSequenceTypeMoneyAmount.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: HomeChat) = (
+            FfiConverterString.allocationSize(value.`conversationId`) +
+            FfiConverterString.allocationSize(value.`title`) +
+            FfiConverterBoolean.allocationSize(value.`isGroup`) +
+            FfiConverterSequenceTypeMoneyAmount.allocationSize(value.`amounts`)
+    )
+
+    override fun write(value: HomeChat, buf: ByteBuffer) {
+            FfiConverterString.write(value.`conversationId`, buf)
+            FfiConverterString.write(value.`title`, buf)
+            FfiConverterBoolean.write(value.`isGroup`, buf)
+            FfiConverterSequenceTypeMoneyAmount.write(value.`amounts`, buf)
+    }
+}
+
+
+
+/**
+ * Something that happened lately, and in which chat.
+ */
+data class HomeEntry (
+    var `chat`: HomeChat
+    , 
+    var `entry`: ExpenseEntry
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHomeEntry: FfiConverterRustBuffer<HomeEntry> {
+    override fun read(buf: ByteBuffer): HomeEntry {
+        return HomeEntry(
+            FfiConverterTypeHomeChat.read(buf),
+            FfiConverterTypeExpenseEntry.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: HomeEntry) = (
+            FfiConverterTypeHomeChat.allocationSize(value.`chat`) +
+            FfiConverterTypeExpenseEntry.allocationSize(value.`entry`)
+    )
+
+    override fun write(value: HomeEntry, buf: ByteBuffer) {
+            FfiConverterTypeHomeChat.write(value.`chat`, buf)
+            FfiConverterTypeExpenseEntry.write(value.`entry`, buf)
+    }
+}
+
+
+
+/**
+ * What's between us and someone in every chat.
+ */
+data class HomePerson (
+    var `username`: kotlin.String
+    , 
+    var `amounts`: List<MoneyAmount>
+    , 
+    var `chats`: List<HomeChat>
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHomePerson: FfiConverterRustBuffer<HomePerson> {
+    override fun read(buf: ByteBuffer): HomePerson {
+        return HomePerson(
+            FfiConverterString.read(buf),
+            FfiConverterSequenceTypeMoneyAmount.read(buf),
+            FfiConverterSequenceTypeHomeChat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: HomePerson) = (
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterSequenceTypeMoneyAmount.allocationSize(value.`amounts`) +
+            FfiConverterSequenceTypeHomeChat.allocationSize(value.`chats`)
+    )
+
+    override fun write(value: HomePerson, buf: ByteBuffer) {
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterSequenceTypeMoneyAmount.write(value.`amounts`, buf)
+            FfiConverterSequenceTypeHomeChat.write(value.`chats`, buf)
     }
 }
 
@@ -8065,6 +9119,11 @@ data class MessageView (
     var `poll`: PollView?
     , 
     /**
+     * An expense, a change to one, or a payment: draw this instead of the text.
+     */
+    var `money`: MoneyView?
+    , 
+    /**
      * A reply in a thread: the thread's first message.
      */
     var `threadRoot`: kotlin.String?
@@ -8126,6 +9185,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalTypePollView.read(buf),
+            FfiConverterOptionalTypeMoneyView.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalTypeLinkPreview.read(buf),
@@ -8159,6 +9219,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.allocationSize(value.`silent`) +
             FfiConverterOptionalString.allocationSize(value.`via`) +
             FfiConverterOptionalTypePollView.allocationSize(value.`poll`) +
+            FfiConverterOptionalTypeMoneyView.allocationSize(value.`money`) +
             FfiConverterOptionalString.allocationSize(value.`threadRoot`) +
             FfiConverterBoolean.allocationSize(value.`alsoInChat`) +
             FfiConverterOptionalTypeLinkPreview.allocationSize(value.`preview`) +
@@ -8191,6 +9252,7 @@ public object FfiConverterTypeMessageView: FfiConverterRustBuffer<MessageView> {
             FfiConverterBoolean.write(value.`silent`, buf)
             FfiConverterOptionalString.write(value.`via`, buf)
             FfiConverterOptionalTypePollView.write(value.`poll`, buf)
+            FfiConverterOptionalTypeMoneyView.write(value.`money`, buf)
             FfiConverterOptionalString.write(value.`threadRoot`, buf)
             FfiConverterBoolean.write(value.`alsoInChat`, buf)
             FfiConverterOptionalTypeLinkPreview.write(value.`preview`, buf)
@@ -8245,6 +9307,93 @@ public object FfiConverterTypeMessagesAround: FfiConverterRustBuffer<MessagesAro
             FfiConverterSequenceTypeMessageView.write(value.`messages`, buf)
             FfiConverterBoolean.write(value.`moreBefore`, buf)
             FfiConverterBoolean.write(value.`moreAfter`, buf)
+    }
+}
+
+
+
+/**
+ * An amount we get; below 0, one we owe.
+ */
+data class MoneyAmount (
+    var `currency`: kotlin.String
+    , 
+    var `amount`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMoneyAmount: FfiConverterRustBuffer<MoneyAmount> {
+    override fun read(buf: ByteBuffer): MoneyAmount {
+        return MoneyAmount(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MoneyAmount) = (
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterLong.allocationSize(value.`amount`)
+    )
+
+    override fun write(value: MoneyAmount, buf: ByteBuffer) {
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterLong.write(value.`amount`, buf)
+    }
+}
+
+
+
+/**
+ * What a message about money is: an expense, a change to one, or a payment.
+ */
+data class MoneyView (
+    var `isChange`: kotlin.Boolean
+    , 
+    var `expense`: ExpenseView?
+    , 
+    var `payment`: PaymentView?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMoneyView: FfiConverterRustBuffer<MoneyView> {
+    override fun read(buf: ByteBuffer): MoneyView {
+        return MoneyView(
+            FfiConverterBoolean.read(buf),
+            FfiConverterOptionalTypeExpenseView.read(buf),
+            FfiConverterOptionalTypePaymentView.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: MoneyView) = (
+            FfiConverterBoolean.allocationSize(value.`isChange`) +
+            FfiConverterOptionalTypeExpenseView.allocationSize(value.`expense`) +
+            FfiConverterOptionalTypePaymentView.allocationSize(value.`payment`)
+    )
+
+    override fun write(value: MoneyView, buf: ByteBuffer) {
+            FfiConverterBoolean.write(value.`isChange`, buf)
+            FfiConverterOptionalTypeExpenseView.write(value.`expense`, buf)
+            FfiConverterOptionalTypePaymentView.write(value.`payment`, buf)
     }
 }
 
@@ -8390,6 +9539,82 @@ public object FfiConverterTypeNewAttachment: FfiConverterRustBuffer<NewAttachmen
 
 
 /**
+ * An expense as someone writes it.
+ */
+data class NewExpense (
+    var `what`: kotlin.String
+    , 
+    var `currency`: kotlin.String
+    , 
+    var `amount`: kotlin.ULong
+    , 
+    var `paid`: List<ExpensePart>
+    , 
+    var `split`: ExpenseSplit
+    , 
+    var `dayMs`: kotlin.Long
+    , 
+    var `refund`: kotlin.Boolean
+    , 
+    var `category`: kotlin.String
+    , 
+    var `note`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeNewExpense: FfiConverterRustBuffer<NewExpense> {
+    override fun read(buf: ByteBuffer): NewExpense {
+        return NewExpense(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterSequenceTypeExpensePart.read(buf),
+            FfiConverterTypeExpenseSplit.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: NewExpense) = (
+            FfiConverterString.allocationSize(value.`what`) +
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterULong.allocationSize(value.`amount`) +
+            FfiConverterSequenceTypeExpensePart.allocationSize(value.`paid`) +
+            FfiConverterTypeExpenseSplit.allocationSize(value.`split`) +
+            FfiConverterLong.allocationSize(value.`dayMs`) +
+            FfiConverterBoolean.allocationSize(value.`refund`) +
+            FfiConverterString.allocationSize(value.`category`) +
+            FfiConverterString.allocationSize(value.`note`)
+    )
+
+    override fun write(value: NewExpense, buf: ByteBuffer) {
+            FfiConverterString.write(value.`what`, buf)
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterULong.write(value.`amount`, buf)
+            FfiConverterSequenceTypeExpensePart.write(value.`paid`, buf)
+            FfiConverterTypeExpenseSplit.write(value.`split`, buf)
+            FfiConverterLong.write(value.`dayMs`, buf)
+            FfiConverterBoolean.write(value.`refund`, buf)
+            FfiConverterString.write(value.`category`, buf)
+            FfiConverterString.write(value.`note`, buf)
+    }
+}
+
+
+
+/**
  * A preview to send along with a message.
  */
 data class NewPreview (
@@ -8439,6 +9664,87 @@ public object FfiConverterTypeNewPreview: FfiConverterRustBuffer<NewPreview> {
             FfiConverterString.write(value.`title`, buf)
             FfiConverterString.write(value.`description`, buf)
             FfiConverterOptionalByteArray.write(value.`picture`, buf)
+    }
+}
+
+
+
+/**
+ * A payment from one person to another, and whether it arrived.
+ */
+data class PaymentView (
+    var `id`: kotlin.String
+    , 
+    var `from`: kotlin.String
+    , 
+    var `to`: kotlin.String
+    , 
+    var `iPaid`: kotlin.Boolean
+    , 
+    var `iGot`: kotlin.Boolean
+    , 
+    var `currency`: kotlin.String
+    , 
+    var `amount`: kotlin.ULong
+    , 
+    var `state`: PaymentState
+    , 
+    var `mayAnswer`: kotlin.Boolean
+    , 
+    var `mayTakeBack`: kotlin.Boolean
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePaymentView: FfiConverterRustBuffer<PaymentView> {
+    override fun read(buf: ByteBuffer): PaymentView {
+        return PaymentView(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterTypePaymentState.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: PaymentView) = (
+            FfiConverterString.allocationSize(value.`id`) +
+            FfiConverterString.allocationSize(value.`from`) +
+            FfiConverterString.allocationSize(value.`to`) +
+            FfiConverterBoolean.allocationSize(value.`iPaid`) +
+            FfiConverterBoolean.allocationSize(value.`iGot`) +
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterULong.allocationSize(value.`amount`) +
+            FfiConverterTypePaymentState.allocationSize(value.`state`) +
+            FfiConverterBoolean.allocationSize(value.`mayAnswer`) +
+            FfiConverterBoolean.allocationSize(value.`mayTakeBack`)
+    )
+
+    override fun write(value: PaymentView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`id`, buf)
+            FfiConverterString.write(value.`from`, buf)
+            FfiConverterString.write(value.`to`, buf)
+            FfiConverterBoolean.write(value.`iPaid`, buf)
+            FfiConverterBoolean.write(value.`iGot`, buf)
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterULong.write(value.`amount`, buf)
+            FfiConverterTypePaymentState.write(value.`state`, buf)
+            FfiConverterBoolean.write(value.`mayAnswer`, buf)
+            FfiConverterBoolean.write(value.`mayTakeBack`, buf)
     }
 }
 
@@ -10432,6 +11738,154 @@ public object FfiConverterTypeThreadSummary: FfiConverterRustBuffer<ThreadSummar
 
 
 /**
+ * What a chat spent in a currency, and our share.
+ */
+data class TotalView (
+    var `currency`: kotlin.String
+    , 
+    var `spent`: kotlin.Long
+    , 
+    var `mine`: kotlin.Long
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTotalView: FfiConverterRustBuffer<TotalView> {
+    override fun read(buf: ByteBuffer): TotalView {
+        return TotalView(
+            FfiConverterString.read(buf),
+            FfiConverterLong.read(buf),
+            FfiConverterLong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: TotalView) = (
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterLong.allocationSize(value.`spent`) +
+            FfiConverterLong.allocationSize(value.`mine`)
+    )
+
+    override fun write(value: TotalView, buf: ByteBuffer) {
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterLong.write(value.`spent`, buf)
+            FfiConverterLong.write(value.`mine`, buf)
+    }
+}
+
+
+
+/**
+ * A payment that would settle something.
+ */
+data class Transfer (
+    var `from`: kotlin.String
+    , 
+    var `to`: kotlin.String
+    , 
+    var `iPay`: kotlin.Boolean
+    , 
+    var `iGet`: kotlin.Boolean
+    , 
+    var `currency`: kotlin.String
+    , 
+    var `amount`: kotlin.ULong
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeTransfer: FfiConverterRustBuffer<Transfer> {
+    override fun read(buf: ByteBuffer): Transfer {
+        return Transfer(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterBoolean.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterULong.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: Transfer) = (
+            FfiConverterString.allocationSize(value.`from`) +
+            FfiConverterString.allocationSize(value.`to`) +
+            FfiConverterBoolean.allocationSize(value.`iPay`) +
+            FfiConverterBoolean.allocationSize(value.`iGet`) +
+            FfiConverterString.allocationSize(value.`currency`) +
+            FfiConverterULong.allocationSize(value.`amount`)
+    )
+
+    override fun write(value: Transfer, buf: ByteBuffer) {
+            FfiConverterString.write(value.`from`, buf)
+            FfiConverterString.write(value.`to`, buf)
+            FfiConverterBoolean.write(value.`iPay`, buf)
+            FfiConverterBoolean.write(value.`iGet`, buf)
+            FfiConverterString.write(value.`currency`, buf)
+            FfiConverterULong.write(value.`amount`, buf)
+    }
+}
+
+
+
+/**
+ * Where someone can be paid.
+ */
+data class UpiAddress (
+    var `username`: kotlin.String
+    , 
+    var `upi`: kotlin.String
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeUpiAddress: FfiConverterRustBuffer<UpiAddress> {
+    override fun read(buf: ByteBuffer): UpiAddress {
+        return UpiAddress(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: UpiAddress) = (
+            FfiConverterString.allocationSize(value.`username`) +
+            FfiConverterString.allocationSize(value.`upi`)
+    )
+
+    override fun write(value: UpiAddress, buf: ByteBuffer) {
+            FfiConverterString.write(value.`username`, buf)
+            FfiConverterString.write(value.`upi`, buf)
+    }
+}
+
+
+
+/**
  * What a file is, for showing it.
  */
 
@@ -10832,6 +12286,42 @@ public object FfiConverterTypeGroupPicture : FfiConverterRustBuffer<GroupPicture
                 Unit
             }
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
+
+enum class HistoryKind {
+    
+    ADDED,
+    CHANGED,
+    DELETED,
+    BROUGHT_BACK;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHistoryKind: FfiConverterRustBuffer<HistoryKind> {
+    override fun read(buf: ByteBuffer) = try {
+        HistoryKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: HistoryKind) = 4UL
+
+    override fun write(value: HistoryKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
     }
 }
 
@@ -11346,6 +12836,42 @@ public object FfiConverterTypeNotificationLevel: FfiConverterRustBuffer<Notifica
 
 
 
+
+enum class PaymentState {
+    
+    NOT_CONFIRMED,
+    ARRIVED,
+    NOT_ARRIVED,
+    TAKEN_BACK;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypePaymentState: FfiConverterRustBuffer<PaymentState> {
+    override fun read(buf: ByteBuffer) = try {
+        PaymentState.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: PaymentState) = 4UL
+
+    override fun write(value: PaymentState, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 /**
  * Something a group can leave to its admins.
  */
@@ -11668,6 +13194,43 @@ public object FfiConverterTypeSharedKind: FfiConverterRustBuffer<SharedKind> {
 
 
 
+
+enum class SplitKind {
+    
+    EQUAL,
+    EXACT,
+    PERCENT,
+    SHARES,
+    EXTRA;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSplitKind: FfiConverterRustBuffer<SplitKind> {
+    override fun read(buf: ByteBuffer) = try {
+        SplitKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SplitKind) = 4UL
+
+    override fun write(value: SplitKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
 /**
  * What can be done to the words selected in a text field.
  */
@@ -11765,6 +13328,38 @@ public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
         } else {
             buf.put(1)
             FfiConverterUInt.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalULong: FfiConverterRustBuffer<kotlin.ULong?> {
+    override fun read(buf: ByteBuffer): kotlin.ULong? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterULong.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ULong?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterULong.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ULong?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterULong.write(value, buf)
         }
     }
 }
@@ -11999,6 +13594,38 @@ public object FfiConverterOptionalTypeDraft: FfiConverterRustBuffer<Draft?> {
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeExpenseView: FfiConverterRustBuffer<ExpenseView?> {
+    override fun read(buf: ByteBuffer): ExpenseView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeExpenseView.read(buf)
+    }
+
+    override fun allocationSize(value: ExpenseView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeExpenseView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: ExpenseView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeExpenseView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeLinkDraft: FfiConverterRustBuffer<LinkDraft?> {
     override fun read(buf: ByteBuffer): LinkDraft? {
         if (buf.get().toInt() == 0) {
@@ -12095,6 +13722,70 @@ public object FfiConverterOptionalTypeMessageView: FfiConverterRustBuffer<Messag
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeMoneyView: FfiConverterRustBuffer<MoneyView?> {
+    override fun read(buf: ByteBuffer): MoneyView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMoneyView.read(buf)
+    }
+
+    override fun allocationSize(value: MoneyView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMoneyView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MoneyView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMoneyView.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeNewExpense: FfiConverterRustBuffer<NewExpense?> {
+    override fun read(buf: ByteBuffer): NewExpense? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeNewExpense.read(buf)
+    }
+
+    override fun allocationSize(value: NewExpense?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeNewExpense.allocationSize(value)
+        }
+    }
+
+    override fun write(value: NewExpense?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeNewExpense.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeNewPreview: FfiConverterRustBuffer<NewPreview?> {
     override fun read(buf: ByteBuffer): NewPreview? {
         if (buf.get().toInt() == 0) {
@@ -12117,6 +13808,38 @@ public object FfiConverterOptionalTypeNewPreview: FfiConverterRustBuffer<NewPrev
         } else {
             buf.put(1)
             FfiConverterTypeNewPreview.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypePaymentView: FfiConverterRustBuffer<PaymentView?> {
+    override fun read(buf: ByteBuffer): PaymentView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypePaymentView.read(buf)
+    }
+
+    override fun allocationSize(value: PaymentView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypePaymentView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: PaymentView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypePaymentView.write(value, buf)
         }
     }
 }
@@ -12447,6 +14170,38 @@ public object FfiConverterOptionalTypePushTarget: FfiConverterRustBuffer<PushTar
 /**
  * @suppress
  */
+public object FfiConverterOptionalSequenceTypeExpensePart: FfiConverterRustBuffer<List<ExpensePart>?> {
+    override fun read(buf: ByteBuffer): List<ExpensePart>? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterSequenceTypeExpensePart.read(buf)
+    }
+
+    override fun allocationSize(value: List<ExpensePart>?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterSequenceTypeExpensePart.allocationSize(value)
+        }
+    }
+
+    override fun write(value: List<ExpensePart>?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterSequenceTypeExpensePart.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceUInt: FfiConverterRustBuffer<List<kotlin.UInt>> {
     override fun read(buf: ByteBuffer): List<kotlin.UInt> {
         val len = buf.getInt()
@@ -12521,6 +14276,34 @@ public object FfiConverterSequenceTypeAttachmentView: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeAttachmentView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeBalanceView: FfiConverterRustBuffer<List<BalanceView>> {
+    override fun read(buf: ByteBuffer): List<BalanceView> {
+        val len = buf.getInt()
+        return List<BalanceView>(len) {
+            FfiConverterTypeBalanceView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<BalanceView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeBalanceView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<BalanceView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeBalanceView.write(it, buf)
         }
     }
 }
@@ -12633,6 +14416,174 @@ public object FfiConverterSequenceTypeConversationSummary: FfiConverterRustBuffe
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeConversationSummary.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeExpenseEntry: FfiConverterRustBuffer<List<ExpenseEntry>> {
+    override fun read(buf: ByteBuffer): List<ExpenseEntry> {
+        val len = buf.getInt()
+        return List<ExpenseEntry>(len) {
+            FfiConverterTypeExpenseEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ExpenseEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeExpenseEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ExpenseEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeExpenseEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeExpenseHistory: FfiConverterRustBuffer<List<ExpenseHistory>> {
+    override fun read(buf: ByteBuffer): List<ExpenseHistory> {
+        val len = buf.getInt()
+        return List<ExpenseHistory>(len) {
+            FfiConverterTypeExpenseHistory.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ExpenseHistory>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeExpenseHistory.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ExpenseHistory>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeExpenseHistory.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeExpensePart: FfiConverterRustBuffer<List<ExpensePart>> {
+    override fun read(buf: ByteBuffer): List<ExpensePart> {
+        val len = buf.getInt()
+        return List<ExpensePart>(len) {
+            FfiConverterTypeExpensePart.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<ExpensePart>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeExpensePart.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<ExpensePart>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeExpensePart.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeHomeChat: FfiConverterRustBuffer<List<HomeChat>> {
+    override fun read(buf: ByteBuffer): List<HomeChat> {
+        val len = buf.getInt()
+        return List<HomeChat>(len) {
+            FfiConverterTypeHomeChat.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<HomeChat>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeHomeChat.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<HomeChat>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeHomeChat.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeHomeEntry: FfiConverterRustBuffer<List<HomeEntry>> {
+    override fun read(buf: ByteBuffer): List<HomeEntry> {
+        val len = buf.getInt()
+        return List<HomeEntry>(len) {
+            FfiConverterTypeHomeEntry.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<HomeEntry>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeHomeEntry.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<HomeEntry>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeHomeEntry.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeHomePerson: FfiConverterRustBuffer<List<HomePerson>> {
+    override fun read(buf: ByteBuffer): List<HomePerson> {
+        val len = buf.getInt()
+        return List<HomePerson>(len) {
+            FfiConverterTypeHomePerson.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<HomePerson>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeHomePerson.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<HomePerson>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeHomePerson.write(it, buf)
         }
     }
 }
@@ -12801,6 +14752,34 @@ public object FfiConverterSequenceTypeMessageView: FfiConverterRustBuffer<List<M
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeMessageView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeMoneyAmount: FfiConverterRustBuffer<List<MoneyAmount>> {
+    override fun read(buf: ByteBuffer): List<MoneyAmount> {
+        val len = buf.getInt()
+        return List<MoneyAmount>(len) {
+            FfiConverterTypeMoneyAmount.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<MoneyAmount>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeMoneyAmount.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<MoneyAmount>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeMoneyAmount.write(it, buf)
         }
     }
 }
@@ -13195,6 +15174,90 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
             FfiConverterTypeTextRun.write(it, buf)
         }
     }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTotalView: FfiConverterRustBuffer<List<TotalView>> {
+    override fun read(buf: ByteBuffer): List<TotalView> {
+        val len = buf.getInt()
+        return List<TotalView>(len) {
+            FfiConverterTypeTotalView.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<TotalView>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTotalView.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<TotalView>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTotalView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeTransfer: FfiConverterRustBuffer<List<Transfer>> {
+    override fun read(buf: ByteBuffer): List<Transfer> {
+        val len = buf.getInt()
+        return List<Transfer>(len) {
+            FfiConverterTypeTransfer.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<Transfer>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeTransfer.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<Transfer>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeTransfer.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeUpiAddress: FfiConverterRustBuffer<List<UpiAddress>> {
+    override fun read(buf: ByteBuffer): List<UpiAddress> {
+        val len = buf.getInt()
+        return List<UpiAddress>(len) {
+            FfiConverterTypeUpiAddress.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<UpiAddress>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeUpiAddress.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<UpiAddress>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeUpiAddress.write(it, buf)
+        }
+    }
 } fun `coreVersion`(): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -13443,6 +15506,51 @@ public object FfiConverterSequenceTypeTextRun: FfiConverterRustBuffer<List<TextR
     
         
         FfiConverterUInt.lower(`afterS`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * How many digits a currency has after the point.
+         */ fun `currencyDigits`(`currency`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_currency_digits(
+    
+        
+        FfiConverterString.lower(`currency`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * An amount someone typed, in the currency's smallest unit. None if it isn't one.
+         */ fun `parseMoney`(`typed`: kotlin.String, `currency`: kotlin.String): kotlin.ULong? {
+            return FfiConverterOptionalULong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_parse_money(
+    
+        
+        FfiConverterString.lower(`typed`),
+        FfiConverterString.lower(`currency`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What each has to bear, while an expense is being written. None if it
+         * doesn't add up.
+         */ fun `splitExpense`(`amount`: kotlin.ULong, `split`: ExpenseSplit): List<ExpensePart>? {
+            return FfiConverterOptionalSequenceTypeExpensePart.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_split_expense(
+    
+        
+        FfiConverterULong.lower(`amount`),
+        FfiConverterTypeExpenseSplit.lower(`split`),_status)
 }
     )
     }
