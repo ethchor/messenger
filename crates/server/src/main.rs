@@ -103,6 +103,30 @@ struct Args {
     /// to it as an encrypted message; without it they have no Report button.
     #[arg(long, env = "MESSENGER_REPORTS_TO")]
     reports_to: Option<String>,
+    /// The newest Android app people can get, by its version code. Older ones say there's
+    /// an update. Set it once people can really get it.
+    #[arg(long, env = "MESSENGER_ANDROID_LATEST")]
+    android_latest: Option<u32>,
+    /// The oldest Android app that may still be used. Older ones show nothing but
+    /// that they have to be updated.
+    #[arg(long, env = "MESSENGER_ANDROID_OLDEST")]
+    android_oldest: Option<u32>,
+    /// The newest iPhone app people can get, by its build number. Older ones say there's
+    /// an update. Set it once people can really get it.
+    #[arg(long, env = "MESSENGER_IPHONE_LATEST")]
+    iphone_latest: Option<u32>,
+    /// The oldest iPhone app that may still be used. Older ones show nothing but
+    /// that they have to be updated.
+    #[arg(long, env = "MESSENGER_IPHONE_OLDEST")]
+    iphone_oldest: Option<u32>,
+    /// The newest Mac app people can get, by its build number. Older ones say there's
+    /// an update. Set it once people can really get it.
+    #[arg(long, env = "MESSENGER_MAC_LATEST")]
+    mac_latest: Option<u32>,
+    /// The oldest Mac app that may still be used. Older ones show nothing but
+    /// that they have to be updated.
+    #[arg(long, env = "MESSENGER_MAC_OLDEST")]
+    mac_oldest: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -162,6 +186,11 @@ async fn main() -> anyhow::Result<()> {
         ),
         None => None,
     };
+    let apps = messenger_protocol::api::Apps {
+        android: versions("android", args.android_latest, args.android_oldest)?,
+        iphone: versions("iphone", args.iphone_latest, args.iphone_oldest)?,
+        mac: versions("mac", args.mac_latest, args.mac_oldest)?,
+    };
     let apns = match (args.apns_key, args.apns_key_id, args.apns_team_id) {
         (Some(path), Some(key_id), Some(team_id)) => Some(messenger_server::push::ApnsConfig {
             key_pem: std::fs::read_to_string(&path)
@@ -213,6 +242,7 @@ async fn main() -> anyhow::Result<()> {
             _ => None,
         },
         reports_to,
+        apps,
     };
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);
@@ -222,7 +252,40 @@ async fn main() -> anyhow::Result<()> {
     messenger_server::serve(listener, config, shutdown_signal()).await
 }
 
+/// An app's versions. One that has to be updated needs something to update to,
+/// or everyone would be shut out.
+fn versions(
+    app: &str,
+    latest: Option<u32>,
+    oldest: Option<u32>,
+) -> anyhow::Result<messenger_protocol::api::AppVersions> {
+    if let Some(oldest) = oldest {
+        match latest {
+            None => anyhow::bail!("--{app}-oldest needs --{app}-latest: the version people can update to"),
+            Some(latest) if oldest > latest => {
+                anyhow::bail!("--{app}-oldest ({oldest}) is newer than --{app}-latest ({latest}): nobody could get in")
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(messenger_protocol::api::AppVersions { latest, oldest })
+}
+
 async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
     tracing::info!("shutting down");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::versions;
+
+    #[test]
+    fn nobody_is_shut_out_without_an_update_to_get() {
+        assert!(versions("android", None, None).is_ok());
+        assert!(versions("android", Some(20), None).is_ok());
+        assert!(versions("android", Some(20), Some(20)).is_ok());
+        assert!(versions("android", None, Some(10)).is_err());
+        assert!(versions("android", Some(20), Some(21)).is_err());
+    }
 }

@@ -148,6 +148,12 @@ struct RootView: View {
                     .transition(.opacity)
                     .zIndex(3)
             }
+            // Under the splash. A call that's going has a window of its own.
+            if model.phase == .ready, model.update == .required {
+                UpdateRequiredView()
+                    .transition(.opacity)
+                    .zIndex(0.5)
+            }
             if !splashGone {
                 SplashView(failure: failure, slow: splashTimeUp && model.phase == .starting) {
                     Task { await model.retryStart() }

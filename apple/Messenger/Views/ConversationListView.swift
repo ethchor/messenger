@@ -67,6 +67,12 @@ struct ConversationListView: View {
                     tipSection(tip)
                 }
                 #endif
+                if model.showsUpdateCard {
+                    UpdateCard()
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 12)
+                        .clearRow()
+                }
                 if !pins.isEmpty {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Pinned")

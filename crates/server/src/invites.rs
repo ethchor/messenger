@@ -62,6 +62,7 @@ pub(crate) async fn server_info(State(state): State<Arc<AppState>>) -> Json<Serv
         max_wake_tokens: MAX_WAKE_TOKENS as u32,
         terms: state.operator.is_some(),
         reports_to: state.reports_to.clone(),
+        apps: state.apps,
     })
 }
 

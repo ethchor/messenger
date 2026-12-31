@@ -130,6 +130,7 @@ import com.qwantarc.messenger.media.MediaLimits
 import com.qwantarc.messenger.media.MediaSide
 import com.qwantarc.messenger.Phase
 import com.qwantarc.messenger.UiState
+import com.qwantarc.messenger.core.AppUpdate
 import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.ConversationSummary
 import com.qwantarc.messenger.parseUsernames
@@ -188,6 +189,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
                 }
                 ToastPill()
             }
+            if (state.phase == Phase.Ready && state.update == AppUpdate.REQUIRED) UpdateRequiredScreen()
             AnimatedVisibility(
                 visible = !gone,
                 enter = EnterTransition.None,
@@ -428,6 +430,11 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             TipCard(tip, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), onOpenSettings = model::openSettings) {
                                 model.dismissTip(tip.id)
                             }
+                        }
+                    }
+                    if (state.showsUpdateCard) {
+                        item(key = "update") {
+                            UpdateCard(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), onClose = model::closeUpdateCard)
                         }
                     }
                     if (pins.isNotEmpty()) {

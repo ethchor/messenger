@@ -493,6 +493,63 @@ pub struct ServerInfo {
     /// like any other, so the server learns nothing from them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reports_to: Option<String>,
+    /// Which versions of the apps there are, so an old one can say so.
+    #[serde(default, skip_serializing_if = "Apps::is_empty")]
+    pub apps: Apps,
+}
+
+/// The versions of each app. They come out at different times, and count
+/// differently.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Apps {
+    #[serde(default)]
+    pub android: AppVersions,
+    #[serde(default)]
+    pub iphone: AppVersions,
+    #[serde(default)]
+    pub mac: AppVersions,
+}
+
+impl Apps {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Build numbers of one app: Android's version code, Apple's bundle version.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppVersions {
+    /// The newest people can get. An older app says there's an update.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest: Option<u32>,
+    /// The oldest that may still be used. An older app asks for the update
+    /// and shows nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oldest: Option<u32>,
+}
+
+/// What an app does about its own version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Update {
+    /// Nothing: it's new enough, or the server doesn't say.
+    None,
+    /// Say there's a newer one.
+    Available,
+    /// Show only that it has to be updated.
+    Required,
+}
+
+impl AppVersions {
+    /// What an app of this build does.
+    pub fn update_for(&self, build: u32) -> Update {
+        if self.oldest.is_some_and(|oldest| build < oldest) {
+            Update::Required
+        } else if self.latest.is_some_and(|latest| build < latest) {
+            Update::Available
+        } else {
+            Update::None
+        }
+    }
 }
 
 fn old_max_wake_tokens() -> u32 {
@@ -502,7 +559,14 @@ fn old_max_wake_tokens() -> u32 {
 impl Default for ServerInfo {
     /// A server from before it said anything.
     fn default() -> Self {
-        Self { invite_only: false, calls: false, max_wake_tokens: OLD_MAX_WAKE_TOKENS, terms: false, reports_to: None }
+        Self {
+            invite_only: false,
+            calls: false,
+            max_wake_tokens: OLD_MAX_WAKE_TOKENS,
+            terms: false,
+            reports_to: None,
+            apps: Apps::default(),
+        }
     }
 }
 
@@ -605,6 +669,20 @@ mod tests {
     fn an_older_server_leaves_things_out() {
         let info: ServerInfo = serde_json::from_str(r#"{"invite_only":true}"#).unwrap();
         assert_eq!(info, ServerInfo { invite_only: true, max_wake_tokens: 100, ..Default::default() });
+        assert!(!serde_json::to_string(&info).unwrap().contains("apps"));
+    }
+
+    #[test]
+    fn an_app_knows_when_its_too_old() {
+        let says = |latest, oldest, build| AppVersions { latest, oldest }.update_for(build);
+        assert_eq!(says(None, None, 1), Update::None);
+        assert_eq!(says(Some(20), None, 19), Update::Available);
+        assert_eq!(says(Some(20), None, 20), Update::None);
+        // A build of our own can be ahead of what's out.
+        assert_eq!(says(Some(20), Some(10), 21), Update::None);
+        assert_eq!(says(Some(20), Some(10), 10), Update::Available);
+        assert_eq!(says(Some(20), Some(10), 9), Update::Required);
+        assert_eq!(says(None, Some(10), 9), Update::Required);
     }
 
     #[test]

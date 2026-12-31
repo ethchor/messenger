@@ -166,6 +166,7 @@ impl Net {
             calls: None,
             operator: None,
             reports_to: None,
+            apps: Default::default(),
         };
         let listener = listen();
         let relay = Relay {

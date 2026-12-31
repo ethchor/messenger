@@ -713,6 +713,8 @@ internal object IntegrityCheckingUniffiLib {
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_timer_words(
     ): Int
+    external fun uniffi_messenger_ffi_checksum_func_update_for(
+    ): Int
     external fun uniffi_messenger_ffi_checksum_func_currency_digits(
     ): Int
     external fun uniffi_messenger_ffi_checksum_func_parse_money(
@@ -1453,6 +1455,8 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_timer_words(`afterS`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    external fun uniffi_messenger_ffi_fn_func_update_for(`versions`: RustBuffer.ByValue,`build`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_func_currency_digits(`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     external fun uniffi_messenger_ffi_fn_func_parse_money(`typed`: RustBuffer.ByValue,`currency`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1633,6 +1637,9 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_timer_words() and 0xFFFF) != 6420) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if ((lib.uniffi_messenger_ffi_checksum_func_update_for() and 0xFFFF) != 35850) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_func_currency_digits() and 0xFFFF) != 51886) {
@@ -6791,6 +6798,53 @@ public object FfiConverterTypeAccountInfo: FfiConverterRustBuffer<AccountInfo> {
 
 
 /**
+ * Build numbers of one app.
+ */
+data class AppVersions (
+    /**
+     * The newest people can get.
+     */
+    var `latest`: kotlin.UInt?
+    , 
+    /**
+     * The oldest that may still be used.
+     */
+    var `oldest`: kotlin.UInt?
+    
+){
+    
+
+    
+
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAppVersions: FfiConverterRustBuffer<AppVersions> {
+    override fun read(buf: ByteBuffer): AppVersions {
+        return AppVersions(
+            FfiConverterOptionalUInt.read(buf),
+            FfiConverterOptionalUInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: AppVersions) = (
+            FfiConverterOptionalUInt.allocationSize(value.`latest`) +
+            FfiConverterOptionalUInt.allocationSize(value.`oldest`)
+    )
+
+    override fun write(value: AppVersions, buf: ByteBuffer) {
+            FfiConverterOptionalUInt.write(value.`latest`, buf)
+            FfiConverterOptionalUInt.write(value.`oldest`, buf)
+    }
+}
+
+
+
+/**
  * A photo, video, voice note or file in a message.
  */
 data class AttachmentView (
@@ -11208,6 +11262,15 @@ data class ServerInfo (
      * this account, show no Report button.
      */
     var `reportsTo`: kotlin.String?
+    , 
+    /**
+     * The versions of each app: give yours to `update_for`.
+     */
+    var `android`: AppVersions
+    , 
+    var `iphone`: AppVersions
+    , 
+    var `mac`: AppVersions
     
 ){
     
@@ -11228,6 +11291,9 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterTypeAppVersions.read(buf),
+            FfiConverterTypeAppVersions.read(buf),
+            FfiConverterTypeAppVersions.read(buf),
         )
     }
 
@@ -11235,7 +11301,10 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
             FfiConverterBoolean.allocationSize(value.`inviteOnly`) +
             FfiConverterBoolean.allocationSize(value.`calls`) +
             FfiConverterBoolean.allocationSize(value.`terms`) +
-            FfiConverterOptionalString.allocationSize(value.`reportsTo`)
+            FfiConverterOptionalString.allocationSize(value.`reportsTo`) +
+            FfiConverterTypeAppVersions.allocationSize(value.`android`) +
+            FfiConverterTypeAppVersions.allocationSize(value.`iphone`) +
+            FfiConverterTypeAppVersions.allocationSize(value.`mac`)
     )
 
     override fun write(value: ServerInfo, buf: ByteBuffer) {
@@ -11243,6 +11312,9 @@ public object FfiConverterTypeServerInfo: FfiConverterRustBuffer<ServerInfo> {
             FfiConverterBoolean.write(value.`calls`, buf)
             FfiConverterBoolean.write(value.`terms`, buf)
             FfiConverterOptionalString.write(value.`reportsTo`, buf)
+            FfiConverterTypeAppVersions.write(value.`android`, buf)
+            FfiConverterTypeAppVersions.write(value.`iphone`, buf)
+            FfiConverterTypeAppVersions.write(value.`mac`, buf)
     }
 }
 
@@ -11882,6 +11954,50 @@ public object FfiConverterTypeUpiAddress: FfiConverterRustBuffer<UpiAddress> {
             FfiConverterString.write(value.`upi`, buf)
     }
 }
+
+
+
+/**
+ * What an app does about its own version.
+ */
+
+enum class AppUpdate {
+    
+    NONE,
+    /**
+     * Say there's a newer one; people can carry on.
+     */
+    AVAILABLE,
+    /**
+     * Show only that it has to be updated. Nothing on the device is touched.
+     */
+    REQUIRED;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeAppUpdate: FfiConverterRustBuffer<AppUpdate> {
+    override fun read(buf: ByteBuffer) = try {
+        AppUpdate.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: AppUpdate) = 4UL
+
+    override fun write(value: AppUpdate, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
 
 
 
@@ -15506,6 +15622,21 @@ public object FfiConverterSequenceTypeUpiAddress: FfiConverterRustBuffer<List<Up
     
         
         FfiConverterUInt.lower(`afterS`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * What an app of this build does, by what the server says of its versions.
+         */ fun `updateFor`(`versions`: AppVersions, `build`: kotlin.UInt): AppUpdate {
+            return FfiConverterTypeAppUpdate.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.uniffi_messenger_ffi_fn_func_update_for(
+    
+        
+        FfiConverterTypeAppVersions.lower(`versions`),
+        FfiConverterUInt.lower(`build`),_status)
 }
     )
     }

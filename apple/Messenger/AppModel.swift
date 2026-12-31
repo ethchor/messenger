@@ -303,11 +303,42 @@ final class AppModel {
         await askServer()
     }
 
+    /// What the server says of this app's versions.
+    private var versions: AppVersions?
+    private var closedUpdate = UserDefaults.standard.integer(forKey: AppModel.closedUpdateKey)
+    private static let oldestKey = "update.oldest"
+    private static let closedUpdateKey = "update.closed"
+
+    /// Nothing, a card on the chats, or only the update.
+    var update: AppUpdate {
+        let kept = UInt32(clamping: UserDefaults.standard.integer(forKey: Self.oldestKey))
+        let known = versions ?? AppVersions(latest: nil, oldest: kept > 0 ? kept : nil)
+        return updateFor(versions: known, build: AppUpdates.build)
+    }
+
+    var showsUpdateCard: Bool { update == .available && closedUpdate < Int(versions?.latest ?? 0) }
+
+    func closeUpdateCard() {
+        closedUpdate = Int(versions?.latest ?? 0)
+        UserDefaults.standard.set(closedUpdate, forKey: Self.closedUpdateKey)
+    }
+
     /// What the server offers. Asked again after a sync until it has said so:
-    /// the app may have started offline.
+    /// the app may have started offline. And each time the app comes back:
+    /// there may be a new version.
+    @ObservationIgnored private var asksServer = true
+
     private func askServer() async {
-        guard server == nil, let client, let info = try? await core.run({ try client.serverInfo() }) else { return }
+        guard asksServer, let client, let info = try? await core.run({ try client.serverInfo() }) else { return }
+        asksServer = false
         server = info
+        #if os(iOS)
+        versions = info.iphone
+        #else
+        versions = info.mac
+        #endif
+        // An app that's too old stays so, also when it starts offline.
+        UserDefaults.standard.set(Int(versions?.oldest ?? 0), forKey: Self.oldestKey)
         calls.offered = info.calls
         UserDefaults.standard.set(info.calls, forKey: Self.takesCallsKey)
     }
@@ -713,9 +744,12 @@ final class AppModel {
         guard phase == .ready, let client else { return }
         client.networkChanged()
         if network?.isConnected != false { isOnline = true }
+        asksServer = true
         guard syncTask != nil else { return }
         stopSyncLoop()
         startSyncLoop()
+        // Now, not once the round has waited for messages.
+        Task { await askServer() }
     }
 
     /// Long-polls the server forever, refreshing what's on screen after each

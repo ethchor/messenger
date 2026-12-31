@@ -1200,6 +1200,11 @@ RustBuffer uniffi_messenger_ffi_fn_func_report_choices(RustCallStatus *_Nonnull 
 RustBuffer uniffi_messenger_ffi_fn_func_timer_words(uint32_t after_s, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_UPDATE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_UPDATE_FOR
+RustBuffer uniffi_messenger_ffi_fn_func_update_for(RustBuffer versions, uint32_t build, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_CURRENCY_DIGITS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_FUNC_CURRENCY_DIGITS
 uint32_t uniffi_messenger_ffi_fn_func_currency_digits(RustBuffer currency, RustCallStatus *_Nonnull out_status
@@ -1586,6 +1591,12 @@ uint16_t uniffi_messenger_ffi_checksum_func_report_choices(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_TIMER_WORDS
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_TIMER_WORDS
 uint16_t uniffi_messenger_ffi_checksum_func_timer_words(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_UPDATE_FOR
+#define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_CHECKSUM_FUNC_UPDATE_FOR
+uint16_t uniffi_messenger_ffi_checksum_func_update_for(void
     
 );
 #endif

@@ -6,7 +6,7 @@ mod common;
 use common::*;
 use ed25519_dalek::{Signer, SigningKey};
 use messenger_protocol::{
-    api::{DeleteAccountRequest, ServerInfo},
+    api::{AppVersions, Apps, DeleteAccountRequest, ServerInfo},
     auth::delete_account_payload,
 };
 use messenger_server::pages::Operator;
@@ -47,6 +47,15 @@ async fn the_pages_need_somebody_to_speak_for_them() {
         let answer = server.http.get(format!("{}{path}", server.url)).send().await.unwrap();
         assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{path}");
     }
+}
+
+#[tokio::test]
+async fn the_server_says_which_apps_are_too_old() {
+    let server = start().await;
+    assert!(info(&server).await.apps.is_empty());
+    let apps = Apps { android: AppVersions { latest: Some(499_700), oldest: Some(499_641) }, ..Apps::default() };
+    let server = start_with(|config| config.apps = apps).await;
+    assert_eq!(info(&server).await.apps, apps);
 }
 
 #[tokio::test]

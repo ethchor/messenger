@@ -48,6 +48,7 @@ pub async fn start_with(change: impl FnOnce(&mut messenger_server::Config)) -> S
         calls: None,
         operator: None,
         reports_to: None,
+        apps: Default::default(),
     };
     change(&mut config);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
