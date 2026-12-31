@@ -37,6 +37,8 @@ struct LookPage: View {
             .foregroundStyle(Palette.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 4)
+        KitLabel("Tab bar")
+        ExpensesTabToggle()
     }
 
     /// Two bubbles on the paper, in the ink: what a chat will look like.

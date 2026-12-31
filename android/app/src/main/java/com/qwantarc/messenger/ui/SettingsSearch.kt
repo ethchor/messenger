@@ -26,7 +26,7 @@ import java.text.Normalizer
 /** Where a setting is. */
 internal enum class SettingsPlace {
     Profile, Status, Look, Notifications, Keywords, Privacy, Blocked, Security, SafetyNumbers, Devices, Account,
-    RecoveryKey, Invite, Saved, Later, ResetIdentity, PrivacyPolicy, Terms, Remove, Delete,
+    RecoveryKey, Invite, Saved, Later, Expenses, ResetIdentity, PrivacyPolicy, Terms, Remove, Delete,
 }
 
 /** A page of the settings, as it looks on the first one. */
@@ -63,6 +63,7 @@ internal class SettingsEntry(
             SettingsEntry("Theme", SettingsArea.Look, SettingsPlace.Look, "dark light night day mode"),
             SettingsEntry("Ink", SettingsArea.Look, SettingsPlace.Look, "colour color bubbles accent"),
             SettingsEntry("Chat paper", SettingsArea.Look, SettingsPlace.Look, "wallpaper background pattern"),
+            SettingsEntry("Expenses in the tab bar", SettingsArea.Look, SettingsPlace.Look, "tabs money bottom add remove hide"),
             SettingsEntry("Notifications", SettingsArea.Notifications, SettingsPlace.Notifications, "alerts push sounds delivery google ntfy unifiedpush"),
             SettingsEntry("Show names and messages", SettingsArea.Notifications, SettingsPlace.Notifications, "preview lock screen content hide"),
             SettingsEntry("Keywords", SettingsArea.Notifications, SettingsPlace.Keywords, "mentions words alert groups"),
@@ -87,6 +88,7 @@ internal class SettingsEntry(
             SettingsEntry("Invite someone", SettingsArea.You, SettingsPlace.Invite, "friend code sign up add people"),
             SettingsEntry("Saved messages", SettingsArea.You, SettingsPlace.Saved, "bookmarks reminders remind kept starred later"),
             SettingsEntry("Messages to send later", SettingsArea.You, SettingsPlace.Later, "scheduled schedule send later waiting timed"),
+            SettingsEntry("Expenses", SettingsArea.You, SettingsPlace.Expenses, "money split bills owe paid"),
             SettingsEntry("Privacy policy", SettingsArea.You, SettingsPlace.PrivacyPolicy, "data legal"),
             SettingsEntry("Terms", SettingsArea.You, SettingsPlace.Terms, "rules conditions legal"),
             SettingsEntry("Remove from this device", SettingsArea.You, SettingsPlace.Remove, "log out sign out logout leave"),

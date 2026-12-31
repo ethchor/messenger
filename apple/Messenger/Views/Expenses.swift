@@ -747,6 +747,9 @@ struct ChatExpensesSheet: View {
 /// What we get and owe in all chats, with whom, and what happened lately.
 struct ExpensesHome: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    /// Where it was opened from, when it isn't a tab.
+    var back: String?
     @State private var home: ExpenseHome?
     @State private var picking = false
     @State private var addingTo: OpenedChat?
@@ -763,7 +766,10 @@ struct ExpensesHome: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                if let home { content(home) }
+                if let home {
+                    content(home)
+                    ExpensesTabToggle().padding(.top, 14)
+                }
             }
             .padding(.horizontal, 16)
             // Clear of the floating tabs.
@@ -774,6 +780,17 @@ struct ExpensesHome: View {
         .background { HomeGround().ignoresSafeArea() }
         .pageHeader {
             HStack {
+                if let back {
+                    Button { dismiss() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(Palette.text)
+                            .frame(width: 30, height: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Back to \(back)")
+                }
                 Text("Expenses").font(.display(34)).displayTracking(34).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button { picking = true } label: {
@@ -793,6 +810,7 @@ struct ExpensesHome: View {
         }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
+        .background { if back != nil { PopGesture() } }
         #endif
         .task(id: model.moneyTurns) { if let read = await model.expenseHome() { home = read } }
         .sheet(isPresented: $picking) {

@@ -3,6 +3,9 @@ package com.qwantarc.messenger.ui
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.spring
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -44,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Opens Qchat's page in Google Play, or on the web where there's no Google Play. */
 private fun openStore(context: Context) {
@@ -54,32 +58,42 @@ private fun openStore(context: Context) {
 }
 
 /**
- * All there is when the server doesn't take this version any more: black, with
- * the Q of the card on You. Nothing on the phone is touched. The iPhone app has
- * the same (UpdateViews.swift).
+ * When the server doesn't take this version any more: a black card, with the Q
+ * of the card on You, over the chats, which can't be used until then. Nothing
+ * on the phone is touched. The iPhone app has the same (UpdateViews.swift).
  */
 @Composable
 internal fun UpdateRequiredScreen() {
     val context = LocalContext.current
     val still = reduceMotion()
+    val shown = remember { Animatable(if (still) 1f else 0f) }
     val cut = remember { Animatable(if (still) 1f else 0f) }
     LaunchedEffect(Unit) {
-        delay(200)
+        launch { shown.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 180f)) }
+        delay(350)
         cut.animateTo(1f, tween(1000, easing = FastOutSlowInEasing))
     }
-    // Back leaves the app: there's nothing behind this.
+    // Back leaves the app: the chats can't be used.
     BackHandler { (context as? android.app.Activity)?.moveTaskToBack(true) }
-    // No touch gets through to what's under it.
-    Box(Modifier.fillMaxSize().background(Palette.Ink).pointerInput(Unit) {}) {
-        BigQ(LocalAppearance.current.ink.flow, { cut.value }, { 0f }, still, Modifier.fillMaxSize().clearAndSetSemantics {}, down = 230.dp)
-        Column(
-            Modifier.align(Alignment.BottomStart).navigationBarsPadding().widthIn(max = 508.dp).padding(start = 24.dp, end = 24.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+    val shape = RoundedCornerShape(34.dp)
+    // Takes every touch, so none gets to the chats.
+    Box(
+        Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 0.5f * shown.value.coerceIn(0f, 1f)) }
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } },
+    ) {
+        Box(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                .widthIn(max = 460.dp).fillMaxWidth()
+                .graphicsLayer { translationY = size.height * (1f - shown.value); alpha = shown.value.coerceIn(0f, 1f) }
+                .clip(shape).border(1.dp, Color.White.copy(alpha = 0.13f), shape),
         ) {
-            Text("Time for a new Qchat", style = displayStyle(34.sp, bold = true), color = Palette.Cream, modifier = Modifier.semantics { heading() })
-            Text("This version is too old to use. Your chats stay on this phone.", color = Palette.Cream.copy(alpha = 0.76f), fontSize = 17.sp, lineHeight = 23.sp)
-            Spacer(Modifier.height(4.dp))
-            MarigoldButton("Update Qchat", Modifier.fillMaxWidth()) { openStore(context) }
+            BigQ(LocalAppearance.current.ink.flow, { cut.value }, { 0f }, still, Modifier.matchParentSize().clearAndSetSemantics {}, down = 46.dp)
+            Column(Modifier.padding(start = 22.dp, end = 22.dp, top = 204.dp, bottom = 22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Time for a new Qchat", style = displayStyle(30.sp, bold = true), color = Palette.Cream, modifier = Modifier.semantics { heading() })
+                Text("This version is too old to use. Your chats stay on this phone.", color = Palette.Cream.copy(alpha = 0.76f), fontSize = 16.sp, lineHeight = 22.sp)
+                Spacer(Modifier.height(4.dp))
+                MarigoldButton("Update Qchat", Modifier.fillMaxWidth()) { openStore(context) }
+            }
         }
     }
 }

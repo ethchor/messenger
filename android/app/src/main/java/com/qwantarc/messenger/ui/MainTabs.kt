@@ -63,12 +63,16 @@ import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
 import kotlin.math.absoluteValue
 
-/** The tabs at the bottom, as on iPhone: chats, expenses, the map, and you. */
+/** The tabs at the bottom, as on iPhone: chats, the map, and you, and expenses for who wants them there. */
 enum class MainTab { Chats, Expenses, Map, You }
+
+private val AllTabs = MainTab.entries.toList()
+private val WithoutExpenses = AllTabs - MainTab.Expenses
 
 fun UiState.currentTab(): MainTab = when {
     mapOpen -> MainTab.Map
-    expensesOpen -> MainTab.Expenses
+    // Not a tab: it's over the one it was opened from.
+    expensesOpen && expensesTab -> MainTab.Expenses
     settingsOpen -> MainTab.You
     else -> MainTab.Chats
 }
@@ -87,6 +91,7 @@ private val TabGap = 2.dp
 @Composable
 fun MainTabBar(state: UiState, model: AppViewModel, modifier: Modifier = Modifier) {
     val current = state.currentTab()
+    val tabs = if (state.expensesTab) AllTabs else WithoutExpenses
     // What each chat adds: nothing for a muted or archived one.
     val unread = state.conversations.sumOf { it.badge.toInt() }
     val t = tones()
@@ -109,12 +114,13 @@ fun MainTabBar(state: UiState, model: AppViewModel, modifier: Modifier = Modifie
     }
     fun width(item: MainTab, chosen: MainTab) = if (item == chosen) 62.dp + names.getValue(item) else 50.dp
     fun start(item: MainTab, chosen: MainTab) =
-        MainTab.entries.takeWhile { it != item }.fold(0.dp) { sum, each -> sum + width(each, chosen) + TabGap }
-    fun itemAt(x: Dp, chosen: MainTab) = MainTab.entries.lastOrNull { x >= start(it, chosen) } ?: MainTab.Chats
+        tabs.takeWhile { it != item }.fold(0.dp) { sum, each -> sum + width(each, chosen) + TabGap }
+    fun itemAt(x: Dp, chosen: MainTab) = tabs.lastOrNull { x >= start(it, chosen) } ?: MainTab.Chats
 
     // A lambda, not a function: two references to a local function count as
     // equal, so the gesture would keep the first one, and the tab it knew.
     val open: (MainTab) -> Unit = { tab ->
+        if (tab == current && state.expensesOpen && !state.expensesTab) model.closeExpenses()
         if (tab != current) {
             going = tab
             when (tab) {
@@ -145,7 +151,7 @@ fun MainTabBar(state: UiState, model: AppViewModel, modifier: Modifier = Modifie
             .background(t.pill, RoundedCornerShape(50))
             .border(1.dp, t.pillLine, RoundedCornerShape(50))
             .padding(6.dp)
-            .pointerInput(names) {
+            .pointerInput(names, tabs) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     var on = BarTouch(down.position.x.toDp(), itemAt(down.position.x.toDp(), resting), drags = false)
@@ -187,7 +193,7 @@ fun MainTabBar(state: UiState, model: AppViewModel, modifier: Modifier = Modifie
                 .border(1.dp, Color.White.copy(alpha = 0.6f * lift.coerceIn(0f, 1f)), CircleShape),
         )
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(TabGap)) {
-            MainTab.entries.forEach { item ->
+            tabs.forEach { item ->
                 val long by animateDpAsState(width(item, shown), move(), label = "tab")
                 val scale by animateFloatAsState(
                     when {
@@ -198,6 +204,7 @@ fun MainTabBar(state: UiState, model: AppViewModel, modifier: Modifier = Modifie
                     move(), label = "press",
                 )
                 TabItem(item, chosen = item == shown, badge = if (item == MainTab.Chats) unread else 0,
+                    me = state.account?.username,
                     Modifier.width(long).graphicsLayer { scaleX = scale; scaleY = scale }
                         .clearAndSetSemantics {
                             contentDescription = if (item == MainTab.Chats && unread > 0) "Chats, $unread unread" else item.name
@@ -212,7 +219,7 @@ fun MainTabBar(state: UiState, model: AppViewModel, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun TabItem(item: MainTab, chosen: Boolean, badge: Int, modifier: Modifier) {
+private fun TabItem(item: MainTab, chosen: Boolean, badge: Int, me: String?, modifier: Modifier) {
     val t = tones()
     val tint by animateColorAsState(if (chosen) Palette.Ink else t.idleTab, tween(160), label = "tint")
     val name by animateFloatAsState(if (chosen) 1f else 0f, tween(160), label = "name")
@@ -228,7 +235,9 @@ private fun TabItem(item: MainTab, chosen: Boolean, badge: Int, modifier: Modifi
                 MainTab.Map -> Glyphs.MapFilled
                 MainTab.You -> Glyphs.Profile
             }
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+            // You are your own picture.
+            if (item == MainTab.You && me != null) Avatar(me, size = 26)
+            else Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
             if (badge > 0) {
                 Box(
                     Modifier

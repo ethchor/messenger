@@ -20,7 +20,7 @@ What Splitwise can't offer: nobody but the people in the chat can read any of it
 
 ## The home view
 
-A tab of its own, **Expenses**, next to Chats and Map; on the Mac, in the sidebar.
+**Expenses** is on You, and under + in Chats. A switch at the foot of the page, also under You → Chats and appearance, makes it a tab of its own, next to Chats and Map; on the Mac, in the sidebar.
 
 - **At the top,** what you're owed and what you owe in all, for each currency on its own.
 - **People:** what's between you and each person in every chat you share, the largest first. A tap shows which chats it comes from, and settles all of them at once.

@@ -40,6 +40,12 @@ struct ConversationListView: View {
     @State private var confirm: ChatConfirm?
     /// Scrolled well down: the title shrinks out of the way.
     @State private var scrolledFar = false
+    /// All of the list is on screen, with room to spare.
+    @State private var allFits = false
+    @AppStorage(ExpensesTab.key) private var expensesTab = false
+    #if os(iOS)
+    @State private var showsExpenses = false
+    #endif
 
     enum Sheet: String, Identifiable {
         case newChat, newGroup, settings, map
@@ -121,15 +127,16 @@ struct ConversationListView: View {
                         if showingArchived {
                             Text("Archived chats stay here when new messages come.")
                         }
-                        HStack(spacing: 6) {
-                            Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold))
-                            Text("Only the people in a chat can read it")
-                        }
+                        PrivacyLine()
                     }
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.secondary)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 18)
+                    // With room to spare it's at the foot of the screen. This
+                    // one keeps its place, so what fits stays the same.
+                    .opacity(allFits ? 0 : 1)
+                    .accessibilityHidden(allFits)
                     .clearRow()
                 }
             }
@@ -155,10 +162,12 @@ struct ConversationListView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if filterEmpty {
-                    HStack(spacing: 6) {
-                        Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold))
-                        Text("Only the people in a chat can read it")
+                if filterEmpty || (allFits && !model.conversations.isEmpty) {
+                    VStack(spacing: 8) {
+                        if showingArchived && !filterEmpty {
+                            Text("Archived chats stay here when new messages come.")
+                        }
+                        PrivacyLine()
                     }
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.secondary)
@@ -188,6 +197,7 @@ struct ConversationListView: View {
             // tabs pushed them up over the title, and pulling to refresh let
             // them be pulled down.
             .modifier(ScrolledFar(far: $scrolledFar))
+            .modifier(AllFits(fits: $allFits))
             #if os(iOS)
             .contentMargins(.bottom, 90, for: .scrollContent)
             #endif
@@ -217,12 +227,7 @@ struct ConversationListView: View {
                     Button("Chats") { (model.showingSettings, model.showingExpenses) = (false, false) }.keyboardShortcut("1")
                     Button("Map") { sheet = .map }.keyboardShortcut("2")
                     Button("You") { model.selectedConversationId = nil; model.showingSettings = true }.keyboardShortcut("3")
-                    Button("Expenses") {
-                        model.selectedConversationId = nil
-                        model.showingSettings = false
-                        model.showingExpenses = true
-                    }
-                    .keyboardShortcut("4")
+                    Button("Expenses") { openExpenses() }.keyboardShortcut("4")
                 }
                 .opacity(0)
                 .accessibilityHidden(true)
@@ -321,8 +326,16 @@ struct ConversationListView: View {
         // To a message, from a page in one of these or from a notification.
         .onChange(of: model.arrivals) {
             sheet = nil
+            #if os(iOS)
+            showsExpenses = false
+            #endif
             model.showingSettings = false
         }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $showsExpenses) {
+            NavigationStack { ExpensesHome(back: "Chats") }
+        }
+        #endif
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .newChat:
@@ -541,10 +554,23 @@ extension ConversationListView {
     }
 
     /// New chat or new group, behind the marigold +.
+    /// Beside the chats where there's room, over them on a phone.
+    private func openExpenses() {
+        #if os(iOS)
+        guard wide else { showsExpenses = true; return }
+        #endif
+        model.selectedConversationId = nil
+        model.showingSettings = false
+        model.showingExpenses = true
+    }
+
     private var newMenu: some View {
         Menu {
             Button { sheet = .newChat } label: { Label("New chat", systemImage: "person") }
             Button { sheet = .newGroup } label: { Label("New group", systemImage: "person.3") }
+            if !expensesTab {
+                Button { openExpenses() } label: { Label("Expenses", systemImage: "indianrupeesign.circle") }
+            }
         } label: {
             #if os(iOS)
             RoundButtonFace(systemImage: "plus", filled: true)
@@ -936,12 +962,14 @@ struct ProfileRow: View {
 #endif
 
 #if os(iOS)
-/// The iPhone's tabs: chats, expenses, the map, and you (your profile and settings),
+/// The iPhone's tabs: chats, the map, and you (your profile and settings), and
+/// expenses for who wants them there,
 /// switched by a floating pill. The pill hides while a chat is open.
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var tab = MainTab.chats
+    @AppStorage(ExpensesTab.key) private var expensesTab = false
 
     var body: some View {
         if sizeClass == .regular {
@@ -957,9 +985,6 @@ struct MainTabs: View {
             ConversationListView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(MainTab.chats)
-            NavigationStack { ExpensesHome() }
-                .toolbar(.hidden, for: .tabBar)
-                .tag(MainTab.expenses)
             PeopleMapView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(MainTab.map)
@@ -968,15 +993,26 @@ struct MainTabs: View {
             }
             .toolbar(.hidden, for: .tabBar)
             .tag(MainTab.you)
+            // Last, whatever its place in the bar: the others stay as they
+            // are, with their pages open, when it comes or goes.
+            if expensesTab {
+                NavigationStack { ExpensesHome() }
+                    .toolbar(.hidden, for: .tabBar)
+                    .tag(MainTab.expenses)
+            }
         }
         // To a chat from somewhere else: a notification, or a page of You.
         .onChange(of: model.selectedConversationId) { _, id in
             if id != nil { tab = .chats }
         }
         .onChange(of: model.arrivals) { tab = .chats }
+        .onChange(of: expensesTab) { _, on in
+            // It's on You now.
+            if !on && tab == .expenses { tab = .you }
+        }
         .overlay(alignment: .bottom) {
             if !(tab == .chats && model.selectedConversationId != nil) {
-                FloatingTabBar(tab: $tab, unread: AppModel.badge(model.conversations))
+                FloatingTabBar(tab: $tab, tabs: MainTab.shown(expenses: expensesTab), unread: AppModel.badge(model.conversations))
                     .padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -987,9 +1023,26 @@ struct MainTabs: View {
 }
 #endif
 
-/// The four places at the foot of the app.
+/// Whether Expenses is one of the tabs. If not, it's on You and under +.
+enum ExpensesTab {
+    static let key = "tabs.expenses"
+}
+
+struct ExpensesTabToggle: View {
+    @AppStorage(ExpensesTab.key) private var on = false
+
+    var body: some View {
+        KitCard {
+            KitToggle("Expenses in the tab bar", hint: on ? nil : "It's on You, and under + in Chats", isOn: $on.animation(.spring(duration: 0.36, bounce: 0.2)))
+        }
+    }
+}
+
+/// The places at the foot of the app.
 enum MainTab: Hashable {
     case chats, expenses, map, you
+
+    static func shown(expenses: Bool) -> [MainTab] { expenses ? [.chats, .expenses, .map, .you] : [.chats, .map, .you] }
 
     var title: String {
         switch self {
@@ -1016,6 +1069,7 @@ enum MainTab: Hashable {
 /// tab it's let go on opens. Android's MainTabBar does the same.
 struct FloatingTabBar: View {
     @Binding var tab: MainTab
+    let tabs: [MainTab]
     let unread: Int
 
     /// A finger on the bar. Until it moves, it's a tap.
@@ -1030,7 +1084,6 @@ struct FloatingTabBar: View {
     /// capsule and the tabs move as one.
     @State private var names: [MainTab: CGFloat] = [:]
 
-    private static let tabs: [MainTab] = [.chats, .expenses, .map, .you]
     private static let settles = Animation.spring(duration: 0.42, bounce: 0.3)
     private static let gap: CGFloat = 2
 
@@ -1043,11 +1096,11 @@ struct FloatingTabBar: View {
     }
 
     private func start(of item: MainTab, chosen: MainTab) -> CGFloat {
-        Self.tabs.prefix { $0 != item }.reduce(0) { $0 + width($1, chosen: chosen) + Self.gap }
+        tabs.prefix { $0 != item }.reduce(0) { $0 + width($1, chosen: chosen) + Self.gap }
     }
 
     private func item(at x: CGFloat, chosen: MainTab) -> MainTab {
-        Self.tabs.last { x >= start(of: $0, chosen: chosen) } ?? Self.tabs[0]
+        tabs.last { x >= start(of: $0, chosen: chosen) } ?? tabs[0]
     }
 
     /// Where the capsule begins: under its tab, or under the finger, giving a
@@ -1059,6 +1112,15 @@ struct FloatingTabBar: View {
         let wanted = touch.x - wide / 2
         let kept = min(max(wanted, 0), end)
         return kept + (wanted - kept) * 0.08
+    }
+
+    /// You are your own picture.
+    @ViewBuilder private func icon(_ item: MainTab) -> some View {
+        if item == .you {
+            MyAvatar(size: 26)
+        } else {
+            Image(systemName: item.systemImage).font(.system(size: 18, weight: .semibold))
+        }
     }
 
     private func open(_ item: MainTab) {
@@ -1081,11 +1143,10 @@ struct FloatingTabBar: View {
 
     var body: some View {
         HStack(spacing: Self.gap) {
-            ForEach(Self.tabs, id: \.self) { item in
+            ForEach(tabs, id: \.self) { item in
                 let active = item == shown
                 HStack(spacing: 8) {
-                    Image(systemName: item.systemImage)
-                        .font(.system(size: 18, weight: .semibold))
+                    icon(item)
                         .overlay(alignment: .topTrailing) {
                             if item == .chats && unread > 0 {
                                 Text(unread > 99 ? "99+" : "\(unread)")
@@ -1370,6 +1431,32 @@ private extension View {
         listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
             .listRowInsets(EdgeInsets())
+    }
+}
+
+/// Whether all of a list is on screen (iOS 18 and macOS 15 on).
+private struct AllFits: ViewModifier {
+    @Binding var fits: Bool
+    func body(content: Content) -> some View {
+        if #available(iOS 18, macOS 15, *) {
+            content.onScrollGeometryChange(for: Bool.self) { geo in
+                geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom <= geo.containerSize.height
+            } action: { _, now in
+                fits = now
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Who can read what's here, under the chats.
+private struct PrivacyLine: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.fill").font(.system(size: 11, weight: .semibold))
+            Text("Only the people in a chat can read it")
+        }
     }
 }
 

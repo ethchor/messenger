@@ -201,6 +201,8 @@ data class UiState(
     val mapOpen: Boolean = false,
     /** The home for the expenses of all chats. */
     val expensesOpen: Boolean = false,
+    /** Expenses is one of the tabs. If not, it's on You and under +. */
+    val expensesTab: Boolean = false,
     /** A photo or video from the chat list's camera button, waiting for a chat to go to. */
     val waitsForAChat: Boolean = false,
     /** Everyone's avatar and ink we know of, by username (ours too). */
@@ -253,7 +255,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("messenger", Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(
         // Whether there are call buttons is known before the server says so again.
-        UiState(serverUrl = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER_URL, callsOffered = prefs.getBoolean(KEY_CALLS, false)),
+        UiState(serverUrl = prefs.getString(KEY_SERVER, null) ?: DEFAULT_SERVER_URL, callsOffered = prefs.getBoolean(KEY_CALLS, false),
+            expensesTab = prefs.getBoolean(KEY_EXPENSES_TAB, false)),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
 
@@ -631,6 +634,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         MediaFiles.removeTemporaryFiles(getApplication<Application>())
         EmojiCatalog.reset(getApplication<Application>())
         appearance.reset()
+        prefs.edit().remove(KEY_EXPENSES_TAB).apply()
         tips.edit().clear().apply()
         dismissedTips = emptySet()
     }
@@ -1132,6 +1136,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openExpenses() = _state.update { it.copy(expensesOpen = true) }
 
+    fun setExpensesTab(on: Boolean) {
+        prefs.edit().putBoolean(KEY_EXPENSES_TAB, on).apply()
+        _state.update { it.copy(expensesTab = on) }
+    }
+
     fun closeExpenses() = _state.update { it.copy(expensesOpen = false) }
 
     fun closeMap() = _state.update { it.copy(mapOpen = false) }
@@ -1335,6 +1344,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val to = afterUnlock?.takeIf { it.conversationId == id }
         afterUnlock = null
         if (to != null) viewModelScope.launch { arrive(to) } else openConversation(id)
+    }
+
+    /** Back to the list of chats, from wherever it is. */
+    fun closeToChats() {
+        if (_state.value.openConversationId != null) closeConversation()
+        _state.update { it.copy(mapOpen = false, settingsOpen = false, expensesOpen = false) }
     }
 
     fun closeConversation() {
@@ -2102,6 +2117,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         const val KEY_SERVER = "serverUrl"
         const val KEY_CALLS = "callsOffered"
+        const val KEY_EXPENSES_TAB = "tabs.expenses"
         const val KEY_OLDEST = "update.oldest"
         const val KEY_CLOSED_UPDATE = "update.closed"
         const val TIPS = "tips"

@@ -6,7 +6,7 @@ import SwiftUI
 /// Where a setting is.
 enum SettingsPlace: Hashable {
     case profile, status, look, notifications, keywords, privacy, blocked, security, safetyNumbers, devices, account,
-         recoveryKey, invite, saved, later
+         recoveryKey, invite, saved, later, expenses
     // These ask first, over the page that's there.
     case resetIdentity, remove, delete
     // These are on the server, and open in the browser.
@@ -89,6 +89,7 @@ struct SettingsEntry: Identifiable {
             SettingsEntry("Theme", .look, .look, "dark light night day mode"),
             SettingsEntry("Ink", .look, .look, "colour color bubbles accent"),
             SettingsEntry("Chat paper", .look, .look, "wallpaper background pattern"),
+            SettingsEntry("Expenses in the tab bar", .look, .look, "tabs money bottom add remove hide"),
             SettingsEntry("Notifications", .notifications, .notifications, "alerts push sounds"),
             SettingsEntry("Show names and messages", .notifications, .notifications, "preview lock screen content hide"),
             SettingsEntry("Keywords", .notifications, .keywords, "mentions words alert groups"),
@@ -111,6 +112,7 @@ struct SettingsEntry: Identifiable {
             SettingsEntry("Reset identity", .account, .resetIdentity, "stolen lost device"),
             SettingsEntry("Saved messages", .you, .saved, "bookmarks reminders remind kept starred later"),
             SettingsEntry("Messages to send later", .you, .later, "scheduled schedule send later waiting timed"),
+            SettingsEntry("Expenses", .you, .expenses, "money split bills owe paid"),
             SettingsEntry("Invite someone", .you, .invite, "friend code sign up add people"),
         ] + (terms ? [
             SettingsEntry("Privacy policy", .you, .privacyPolicy, "data legal"),

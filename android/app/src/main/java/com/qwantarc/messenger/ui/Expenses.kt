@@ -1,5 +1,8 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -577,6 +580,12 @@ internal fun ExpensesScreen(state: UiState, model: AppViewModel) {
     HeaderPage(
         header = {
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!state.expensesTab) {
+                    Box(
+                        Modifier.offset(x = (-10).dp).size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = model::closeExpenses),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Glyphs.Back, contentDescription = "Back", tint = t.text, modifier = Modifier.size(22.dp)) }
+                }
                 Text("Expenses", style = displayStyle(30.sp), color = t.text, modifier = Modifier.weight(1f).semantics { heading() })
                 RoundButton(Glyphs.Plus, "Add an expense", filled = true) { picking = true }
             }
@@ -593,6 +602,7 @@ internal fun ExpensesScreen(state: UiState, model: AppViewModel) {
                     if (home.someLocked) " There are expenses in a locked chat: open the chat to see them." else "",
                 modifier = Modifier.padding(top),
             ) { MarigoldButton("Add an expense") { picking = true } }
+            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 90.dp)) { ExpensesTabSwitch(state, model) }
         } else if (home != null) Column(
             Modifier.fillMaxSize().verticalScroll(top.scroll).padding(top).padding(start = 16.dp, end = 16.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -649,6 +659,8 @@ internal fun ExpensesScreen(state: UiState, model: AppViewModel) {
                 KitCard(radius = 24.dp) { home.lately.take(20).forEach { item -> EntryLine(item.entry, who, chat = title(item.chat)) { entry = item } } }
             }
             if (home.someLocked) KitFoot("There are expenses in a locked chat too. Open the chat to see them.")
+            Spacer(Modifier.height(6.dp))
+            ExpensesTabSwitch(state, model)
         }
     }
 
@@ -664,6 +676,17 @@ internal fun ExpensesScreen(state: UiState, model: AppViewModel) {
                 model.go(Destination(item.chat.conversationId, message = item.entry.messageId))
             },
         ) { entry = null }
+    }
+}
+
+/** Adds Expenses to the tabs, or takes it out: here and in the settings. */
+@Composable
+internal fun ExpensesTabSwitch(state: UiState, model: AppViewModel) {
+    KitCard {
+        SwitchRow(
+            "Expenses in the tab bar", checked = state.expensesTab,
+            supporting = if (state.expensesTab) null else "It's on You, and under + in Chats", onChange = model::setExpensesTab,
+        )
     }
 }
 

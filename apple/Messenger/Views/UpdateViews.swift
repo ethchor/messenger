@@ -1,53 +1,69 @@
 import SwiftUI
 
-/// All there is when the server doesn't take this version any more: black,
-/// with the Q of the card on You. Nothing on the device is touched. Android
-/// has the same (UpdateScreens.kt).
+/// When the server doesn't take this version any more: a black card, with the Q
+/// of the card on You, over the chats, which can't be used until then. Nothing
+/// on the device is touched. Android has the same (UpdateScreens.kt).
 struct UpdateRequiredView: View {
-    @Environment(AppModel.self) private var model
     @Environment(Appearance.self) private var appearance
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(\.holdStill) private var holdStill
     @Environment(\.openURL) private var openURL
     @State private var cut: CGFloat = 0
+    @State private var shown = false
 
     private var still: Bool { systemReduceMotion || holdStill }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            BigQ(colors: appearance.ink.flow, cut: still ? 1 : cut, ink: 0, still: still, down: 190)
+        ZStack(alignment: .bottom) {
+            // Takes every touch, so none gets to the chats.
+            Color.black.opacity(shown ? 0.5 : 0)
                 .ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Time for a new Qchat")
-                    .font(.display(34, weight: 700))
-                    .displayTracking(34)
-                    .accessibilityAddTraits(.isHeader)
-                Text("This version is too old to use. Your chats stay on this \(AppUpdates.device).")
-                    .font(.system(size: 17))
-                    .opacity(0.76)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let url = AppUpdates.url {
-                    Button { openURL(url) } label: { Text("Update Qchat").frame(maxWidth: .infinity) }
-                        .buttonStyle(.marigold)
-                        .padding(.top, 14)
-                } else {
-                    Text("Ask whoever gave you Qchat for the new version.")
-                        .font(.system(size: 17, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 6)
-                }
+                .contentShape(Rectangle())
+                .onTapGesture {}
+                .accessibilityHidden(true)
+            if shown {
+                card.transition(still ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
-            .foregroundStyle(Palette.cream)
-            .frame(maxWidth: 460, alignment: .leading)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 28)
         }
-        .background(Palette.ink)
-        .environment(\.colorScheme, .dark)
+        .accessibilityAddTraits(.isModal)
         .task {
-            try? await Task.sleep(for: .milliseconds(200))
+            withAnimation(.spring(duration: 0.5, bounce: 0.15)) { shown = true }
+            try? await Task.sleep(for: .milliseconds(350))
             withAnimation(.easeInOut(duration: 1)) { cut = 1 }
         }
+    }
+
+    private var card: some View {
+        let shape = RoundedRectangle(cornerRadius: 34, style: .continuous)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Time for a new Qchat")
+                .font(.display(30, weight: 700))
+                .displayTracking(30)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text("This version is too old to use. Your chats stay on this \(AppUpdates.device).")
+                .font(.system(size: 16))
+                .opacity(0.76)
+                .fixedSize(horizontal: false, vertical: true)
+            if let url = AppUpdates.url {
+                Button { openURL(url) } label: { Text("Update Qchat").frame(maxWidth: .infinity) }
+                    .buttonStyle(.marigold)
+                    .padding(.top, 12)
+            } else {
+                Text(AppUpdates.whoToAsk)
+                    .font(.system(size: 16, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
+        }
+        .foregroundStyle(Palette.cream)
+        .padding(EdgeInsets(top: 204, leading: 22, bottom: 24, trailing: 22))
+        .frame(maxWidth: 460, alignment: .leading)
+        .background { BigQ(colors: appearance.ink.flow, cut: still ? 1 : cut, ink: 0, still: still, down: 46) }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(.white.opacity(0.13), lineWidth: 1).allowsHitTesting(false))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
     }
 }
 
@@ -61,10 +77,18 @@ struct UpdateCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         HStack(spacing: 4) {
-            Text("A new Qchat is here")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Palette.cream)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("A new Qchat is here").font(.system(size: 16, weight: .semibold))
+                if AppUpdates.url == nil {
+                    Text(AppUpdates.whoToAsk)
+                        .font(.system(size: 13))
+                        .opacity(0.76)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .foregroundStyle(Palette.cream)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let url = AppUpdates.url {
                 Button { openURL(url) } label: {
                     Text("Update")
@@ -99,6 +123,8 @@ struct UpdateCard: View {
 enum AppUpdates {
     /// CFBundleVersion: a whole number that goes up with each version.
     static let build = UInt32(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+
+    static let whoToAsk = "Ask whoever gave you Qchat for the new version."
 
     #if os(iOS)
     static let device = "phone"

@@ -429,8 +429,6 @@ enum Palette {
     /// Words about something going on now.
     static let goingOn = Color(light: 0x2E9E5B, dark: 0x5DD08A)
     /// Unread badges: dark on light, marigold on dark.
-    static let badge = Color(light: 0x141414, dark: 0xFFD23F)
-    static let onBadge = Color(light: 0xFFD23F, dark: 0x141414)
     /// The floating tab bar.
     static let pill = Color(light: 0x141414, dark: 0x1F1F23)
     /// Outlines on stamps (avatars) and buttons in light mode; none in dark.
@@ -614,7 +612,7 @@ struct FilterChip: View {
     }
 }
 
-/// An unread count: dark with marigold text, or marigold in dark mode.
+/// An unread count: marigold with dark text, or grey when muted.
 struct UnreadBadge: View {
     let count: Int
     var muted = false
@@ -622,10 +620,10 @@ struct UnreadBadge: View {
     var body: some View {
         Text(count > 99 ? "99+" : "\(count)")
             .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(muted ? Palette.secondary : Palette.onBadge)
+            .foregroundStyle(muted ? Palette.secondary : Palette.ink)
             .padding(.horizontal, 7)
             .frame(minWidth: 24, minHeight: 24)
-            .background(Capsule().fill(muted ? Palette.line : Palette.badge))
+            .background(Capsule().fill(muted ? Palette.line : Palette.marigold))
             .transition(.scale.combined(with: .opacity))
             .accessibilityLabel("\(count) unread")
     }
