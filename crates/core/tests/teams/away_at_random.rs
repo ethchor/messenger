@@ -65,7 +65,7 @@ fn went(outcome: Result<(), Error>) -> &'static str {
             Error::FellBehind
             | Error::NotAllowed(_)
             | Error::NotAMember
-            | Error::Server { status: 502, .. }
+            | Error::Network(_)
             | Error::ConversationNotFound
             | Error::InvalidInput(_),
         ) => " (couldn't)",

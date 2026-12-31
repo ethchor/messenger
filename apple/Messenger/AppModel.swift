@@ -660,6 +660,64 @@ final class AppModel {
 
     // MARK: - Sync
 
+    /// The app is on screen. What fails while it isn't says nothing: iOS cuts
+    /// its connections off when it puts it to sleep.
+    @ObservationIgnored private var inFront = true
+    /// A request got no answer: another try, a little later, decides whether
+    /// there's no connection.
+    @ObservationIgnored private var doubt: Task<Void, Never>?
+
+    private func gotThrough() {
+        doubt?.cancel()
+        doubt = nil
+        if !isOnline { isOnline = true }
+    }
+
+    private func gotNoAnswer() {
+        guard inFront, isOnline, doubt == nil else { return }
+        let patience = network?.isConnected == false ? 2.0 : 6.0
+        doubt = Task {
+            // Doesn't count the time the device sleeps.
+            try? await Task.sleep(for: .seconds(patience), clock: .suspending)
+            guard !Task.isCancelled, phase == .ready, let client else { return }
+            do {
+                let report = try await core.run { try client.sync(waitMs: 0) }
+                // This task ends with the doubt; what came has to be shown.
+                Task { await apply(report) }
+                gotThrough()
+            } catch {
+                guard !Task.isCancelled else { return }
+                doubt = nil
+                guard error.isNetworkError else { return }
+                isOnline = false
+                // The round that's going may hang; one that doesn't wait says
+                // sooner that we're back.
+                stopSyncLoop()
+                startSyncLoop()
+            }
+        }
+    }
+
+    /// The app left the screen.
+    func wentAway() {
+        inFront = false
+        doubt?.cancel()
+        doubt = nil
+    }
+
+    /// The app is on screen again. Connections from before it left are likely
+    /// dead, and the loop may be in one, or in a long pause.
+    func cameBack() {
+        guard !inFront else { return }
+        inFront = true
+        guard phase == .ready, let client else { return }
+        client.networkChanged()
+        if network?.isConnected != false { isOnline = true }
+        guard syncTask != nil else { return }
+        stopSyncLoop()
+        startSyncLoop()
+    }
+
     /// Long-polls the server forever, refreshing what's on screen after each
     /// round. Backs off while offline.
     private func startSyncLoop() {
@@ -676,7 +734,7 @@ final class AppModel {
                     // Also when another round took over meanwhile: what this
                     // one brought, such as a call, no other says again.
                     guard let self else { return }
-                    self.isOnline = true
+                    self.gotThrough()
                     failures = 0
                     await self.apply(report)
                     await self.askServer()
@@ -684,12 +742,12 @@ final class AppModel {
                     guard let self, !Task.isCancelled else { return }
                     if !error.isNetworkError {
                         self.errorMessage = error.userMessage
-                    } else if failures > 0 {
-                        // The first may only be a connection that went stale
-                        // while the phone slept.
-                        self.isOnline = false
+                    } else {
+                        self.gotNoAnswer()
                     }
-                    try? await Task.sleep(for: .seconds(failures == 0 ? 0.3 : Double(min(1 << failures, 30))))
+                    // Someone who's looking shouldn't wait long to be back.
+                    let longest = self.inFront ? 8 : 30
+                    try? await Task.sleep(for: .seconds(failures == 0 ? 0.3 : Double(min(1 << min(failures, 5), longest))))
                     failures += 1
                 }
             }
@@ -708,8 +766,11 @@ final class AppModel {
         client.networkChanged()
         sendingOver += 1
         sending = false
+        doubt?.cancel()
+        doubt = nil
         guard isOnline else {
-            self.isOnline = false
+            // Often only for a moment, as when the phone wakes.
+            gotNoAnswer()
             return
         }
         stopSyncLoop()
@@ -765,10 +826,10 @@ final class AppModel {
         await calls.prepare(client)
         do {
             let report = try await core.run { try client.sync(waitMs: 0) }
-            isOnline = true
+            gotThrough()
             await apply(report)
         } catch {
-            if error.isNetworkError { isOnline = false } else { errorMessage = error.userMessage }
+            if error.isNetworkError { gotNoAnswer() } else { errorMessage = error.userMessage }
         }
     }
 
@@ -1263,6 +1324,7 @@ final class AppModel {
     /// iOS woke the app for a moment: fetch, so new messages get notifications.
     func backgroundRefresh() async {
         BackgroundRefresh.schedule()
+        if UIApplication.shared.applicationState == .background { wentAway() }
         // Launched for this: give the core a moment to open.
         for _ in 0..<20 where phase == .starting {
             try? await Task.sleep(for: .milliseconds(250))
@@ -1647,7 +1709,7 @@ final class AppModel {
                             $0.error = message
                         }
                     } else if error.isNetworkError {
-                        isOnline = false
+                        gotNoAnswer()
                     }
                 }
                 fetching.remove(ref)
