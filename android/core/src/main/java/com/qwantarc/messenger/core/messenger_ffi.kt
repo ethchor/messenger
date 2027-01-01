@@ -10354,9 +10354,14 @@ data class PersonProfile (
     var `ink`: kotlin.String
     , 
     /**
-     * They have a profile photo: `profile_photo` fetches it.
+     * They have a profile photo.
      */
     var `hasPhoto`: kotlin.Boolean
+    , 
+    /**
+     * Where that is on this device. If it isn't yet, `profile_photo` fetches it.
+     */
+    var `photoPath`: kotlin.String?
     , 
     var `name`: kotlin.String
     , 
@@ -10388,6 +10393,7 @@ public object FfiConverterTypePersonProfile: FfiConverterRustBuffer<PersonProfil
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
@@ -10402,6 +10408,7 @@ public object FfiConverterTypePersonProfile: FfiConverterRustBuffer<PersonProfil
             FfiConverterString.allocationSize(value.`avatar`) +
             FfiConverterString.allocationSize(value.`ink`) +
             FfiConverterBoolean.allocationSize(value.`hasPhoto`) +
+            FfiConverterOptionalString.allocationSize(value.`photoPath`) +
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterString.allocationSize(value.`pronouns`) +
             FfiConverterString.allocationSize(value.`title`) +
@@ -10415,6 +10422,7 @@ public object FfiConverterTypePersonProfile: FfiConverterRustBuffer<PersonProfil
             FfiConverterString.write(value.`avatar`, buf)
             FfiConverterString.write(value.`ink`, buf)
             FfiConverterBoolean.write(value.`hasPhoto`, buf)
+            FfiConverterOptionalString.write(value.`photoPath`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`pronouns`, buf)
             FfiConverterString.write(value.`title`, buf)

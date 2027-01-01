@@ -483,8 +483,10 @@ pub struct PersonProfile {
     pub shown: String,
     pub avatar: String,
     pub ink: String,
-    /// They have a profile photo: `profile_photo` fetches it.
+    /// They have a profile photo.
     pub has_photo: bool,
+    /// Where that is on this device. If it isn't yet, `profile_photo` fetches it.
+    pub photo_path: Option<String>,
     pub name: String,
     pub pronouns: String,
     pub title: String,
@@ -1693,6 +1695,7 @@ impl From<core::PersonProfile> for PersonProfile {
             avatar,
             ink,
             has_photo: p.has_photo,
+            photo_path: p.photo_path,
             name,
             pronouns,
             title,

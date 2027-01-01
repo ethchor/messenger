@@ -8341,9 +8341,13 @@ public struct PersonProfile: Equatable, Hashable {
     public var avatar: String
     public var ink: String
     /**
-     * They have a profile photo: `profile_photo` fetches it.
+     * They have a profile photo.
      */
     public var hasPhoto: Bool
+    /**
+     * Where that is on this device. If it isn't yet, `profile_photo` fetches it.
+     */
+    public var photoPath: String?
     public var name: String
     public var pronouns: String
     public var title: String
@@ -8358,13 +8362,17 @@ public struct PersonProfile: Equatable, Hashable {
          * where the name could be someone else we know.
          */shown: String, avatar: String, ink: String, 
         /**
-         * They have a profile photo: `profile_photo` fetches it.
-         */hasPhoto: Bool, name: String, pronouns: String, title: String, timeZone: String, status: PersonStatus?) {
+         * They have a profile photo.
+         */hasPhoto: Bool, 
+        /**
+         * Where that is on this device. If it isn't yet, `profile_photo` fetches it.
+         */photoPath: String?, name: String, pronouns: String, title: String, timeZone: String, status: PersonStatus?) {
         self.username = username
         self.shown = shown
         self.avatar = avatar
         self.ink = ink
         self.hasPhoto = hasPhoto
+        self.photoPath = photoPath
         self.name = name
         self.pronouns = pronouns
         self.title = title
@@ -8393,6 +8401,7 @@ public struct FfiConverterTypePersonProfile: FfiConverterRustBuffer {
                 avatar: FfiConverterString.read(from: &buf), 
                 ink: FfiConverterString.read(from: &buf), 
                 hasPhoto: FfiConverterBool.read(from: &buf), 
+                photoPath: FfiConverterOptionString.read(from: &buf), 
                 name: FfiConverterString.read(from: &buf), 
                 pronouns: FfiConverterString.read(from: &buf), 
                 title: FfiConverterString.read(from: &buf), 
@@ -8407,6 +8416,7 @@ public struct FfiConverterTypePersonProfile: FfiConverterRustBuffer {
         FfiConverterString.write(value.avatar, into: &buf)
         FfiConverterString.write(value.ink, into: &buf)
         FfiConverterBool.write(value.hasPhoto, into: &buf)
+        FfiConverterOptionString.write(value.photoPath, into: &buf)
         FfiConverterString.write(value.name, into: &buf)
         FfiConverterString.write(value.pronouns, into: &buf)
         FfiConverterString.write(value.title, into: &buf)

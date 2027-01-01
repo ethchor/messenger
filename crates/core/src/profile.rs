@@ -88,8 +88,10 @@ pub struct PersonProfile {
     /// What to show for them: their name, or their username if they have
     /// none; both where the name could be someone else we know of.
     pub shown: String,
-    /// They have a photo: `profile_photo` fetches it.
+    /// They have a photo.
     pub has_photo: bool,
+    /// Where that is on this device. If it isn't yet, `profile_photo` fetches it.
+    pub photo_path: Option<String>,
     pub profile: Profile,
 }
 
@@ -484,15 +486,22 @@ impl Client {
 
     /// Everyone's profile we know of, ours included, by username.
     pub fn profiles(&self) -> Result<Vec<PersonProfile>> {
-        let state = self.lock()?;
-        let names = Names::of(&state.conn)?;
-        let now = store::now_ms();
-        Ok(everyone(&state.conn)?
+        let (everyone, names) = {
+            let state = self.lock()?;
+            (everyone(&state.conn)?, Names::of(&state.conn)?)
+        };
+        let (dir, now) = (self.media_dir()?, store::now_ms());
+        let here = |p: &Person| {
+            let path = dir.join(photo_file(&p.account_id, p.profile.photo.as_ref()?));
+            path.exists().then(|| path.to_string_lossy().into_owned())
+        };
+        Ok(everyone
             .into_iter()
             .map(|p| PersonProfile {
                 shown: names.show(&p.username).to_string(),
-                username: p.username,
                 has_photo: p.profile.photo.is_some(),
+                photo_path: here(&p),
+                username: p.username,
                 profile: view(p.profile, now),
             })
             .collect())
