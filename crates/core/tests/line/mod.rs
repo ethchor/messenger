@@ -49,8 +49,9 @@ impl Line {
                 let back = (far.try_clone().unwrap(), near.try_clone().unwrap());
                 let began = network.load(Ordering::SeqCst);
                 connections.fetch_add(1, Ordering::SeqCst);
+                let half = |late: &AtomicU64| Duration::from_millis(late.load(Ordering::SeqCst)) / 2;
                 // Two trips before the first request can go, for TCP and TLS.
-                let ready = Instant::now() + 2 * Duration::from_millis(late.load(Ordering::SeqCst));
+                let ready = Instant::now() + 4 * half(&late);
                 for ((mut from, mut to), is_answer) in [((near, far), false), (back, true)] {
                     let (network, late, count) = (network.clone(), late.clone(), count.clone());
                     // On a thread of its own, so what's late holds up nothing behind it.
@@ -71,16 +72,12 @@ impl Line {
                                 continue;
                             }
                             let part = part[..length].to_vec();
-                            let at = if is_answer {
-                                Instant::now() + Duration::from_millis(late.load(Ordering::SeqCst))
-                            } else {
-                                let asks = ["GET ", "POST ", "PUT ", "DELETE "];
-                                if asks.iter().any(|ask| part.starts_with(ask.as_bytes())) {
-                                    count.fetch_add(1, Ordering::SeqCst);
-                                }
-                                ready
-                            };
-                            if arrives.send((at, part)).is_err() {
+                            let asks = ["GET ", "POST ", "PUT ", "DELETE "];
+                            if !is_answer && asks.iter().any(|ask| part.starts_with(ask.as_bytes())) {
+                                count.fetch_add(1, Ordering::SeqCst);
+                            }
+                            let leaves = if is_answer { Instant::now() } else { ready.max(Instant::now()) };
+                            if arrives.send((leaves + half(&late), part)).is_err() {
                                 break;
                             }
                         }
@@ -92,7 +89,8 @@ impl Line {
     }
 
     /// From now on it's this long to the server and back, as if it were far
-    /// away. A new connection takes two such trips more, as over HTTPS.
+    /// away: half of it each way. A new connection takes two such trips more,
+    /// as over HTTPS.
     pub fn slow_down(&self, delay: Duration) {
         self.delay.store(delay.as_millis() as u64, Ordering::SeqCst);
     }

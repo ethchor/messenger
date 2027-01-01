@@ -10,13 +10,16 @@
 //!
 //! For a change to what's read that shouldn't change what it says:
 //! `SPEED_KEEP=<folder>` leaves the database there, and `what_it_reads` writes
-//! down everything it says.
+//! a line for each thing it reads from it. Two such files differ only where
+//! something reads differently; `READ_ONLY=<how that line starts>` shows what.
 //!
 //!     READ_FROM=<folder> READ_TO=<file> cargo test … -- --ignored what_it_reads
 
 use std::{
     collections::HashSet,
     fmt::Debug,
+    hash::{Hash as _, Hasher as _},
+    io::Write as _,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -174,7 +177,10 @@ fn fill(db: &Connection, dice: &mut Dice, chat: &str, others: &[Person], me: &Pe
     let began = now_ms() - count as i64 * 60_000;
     let mut latest: Vec<Vec<u8>> = Vec::new();
     for n in 0..count {
-        let (id, mine, at, seq) = (dice.id(), dice.one_in(3), began + n as i64 * 60_000, n as i64 + 1);
+        let (id, mine, at) = (dice.id(), dice.one_in(3), began + n as i64 * 60_000);
+        // Each epoch counts from one. Those from before this group's own are
+        // negative, as in a chat that was merged into another.
+        let (epoch, seq) = (n as i64 / 700 - count as i64 / 700, n as i64 % 700 + 1);
         let (account, name) = if mine { me } else { &others[dice.roll(others.len())] };
         let kind = match dice.roll(300) {
             0..10 => "photo",
@@ -221,7 +227,7 @@ fn fill(db: &Connection, dice: &mut Dice, chat: &str, others: &[Person], me: &Pe
             "INSERT INTO messages (conversation_id, content_id, sender_account, sender_username, outgoing, system, \
              sent_at, received_at, text, reply_to, edited_at, deleted, status, epoch, seq, receipt_sent, recipients, \
              notified, thread_root, thread_unread, forwarded, vanish) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, 0, ?13, 1, ?14, 1, ?15, ?16, ?17, ?18)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9, ?10, ?11, ?12, ?19, ?13, 1, ?14, 1, ?15, ?16, ?17, ?18)",
             params![
                 chat,
                 id,
@@ -241,6 +247,7 @@ fn fill(db: &Connection, dice: &mut Dice, chat: &str, others: &[Person], me: &Pe
                 thread.is_some() && !mine && n + 200 > count,
                 forwarded && said,
                 vanish && said,
+                epoch,
             ],
         );
         match kind {
@@ -269,8 +276,8 @@ fn fill(db: &Connection, dice: &mut Dice, chat: &str, others: &[Person], me: &Pe
                     let choices: Vec<u8> = if closes { Vec::new() } else { vec![dice.roll(3) as u8] };
                     put(
                         "INSERT INTO votes (conversation_id, content_id, target, account_id, username, choices, closes, epoch, seq) \
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",
-                        params![chat, dice.id(), id, who.0, who.1, choices, closes, seq],
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        params![chat, dice.id(), id, who.0, who.1, choices, closes, epoch, seq],
                     );
                 }
             }
@@ -352,6 +359,14 @@ fn fill(db: &Connection, dice: &mut Dice, chat: &str, others: &[Person], me: &Pe
             latest.push(id);
         }
     }
+    // Some that didn't go.
+    for n in 0..dice.roll(3) {
+        put(
+            "INSERT INTO messages (conversation_id, content_id, sender_account, sender_username, outgoing, sent_at, \
+             received_at, text, status, notified) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?5, ?6, 2, 1)",
+            params![chat, dice.id(), me.0, me.1, began + n as i64, dice.text()],
+        );
+    }
     put(
         "UPDATE messages SET unread = 1, receipt_sent = 0 WHERE local_id IN (SELECT local_id FROM messages \
          WHERE conversation_id = ?1 AND outgoing = 0 AND system = 0 AND deleted = 0 AND thread_root IS NULL \
@@ -380,6 +395,8 @@ fn database(dir: &Path) -> Connection {
 /// What people do with their chats, besides writing in them.
 fn live_in(client: &Client, group: &str, direct: &str, chats: &[String]) {
     client.set_link_previews(true).unwrap();
+    // So far ahead that it reads the same for months.
+    let later = now_ms() + 300 * 86_400_000;
     for (n, chat) in chats.iter().enumerate().skip(1).step_by(9) {
         match n % 5 {
             0 => client.set_pinned(chat, true).unwrap(),
@@ -395,12 +412,12 @@ fn live_in(client: &Client, group: &str, direct: &str, chats: &[String]) {
     let here: Vec<MessageView> = client.messages(group, 400).unwrap();
     let kept = here.iter().filter(|m| !m.system && !m.deleted && !m.vanish);
     for (n, message) in kept.step_by(12).enumerate() {
-        client.save_message(group, &message.id, (n % 3 == 0).then(|| now_ms() + 86_400_000)).unwrap();
+        client.save_message(group, &message.id, (n % 3 == 0).then_some(later)).unwrap();
         if n < 4 {
             client.pin_message(group, &message.id).unwrap();
         }
     }
-    let (me, later) = (client.account().unwrap().unwrap().username, now_ms() + 86_400_000);
+    let me = client.account().unwrap().unwrap().username;
     client.send(group, "not yet", &SendOptions { at_ms: Some(later), ..Default::default() }).unwrap();
     let part = |username: &str, amount| ExpensePart { username: username.into(), amount };
     for n in 1..=12 {
@@ -425,6 +442,13 @@ struct Meter<'a> {
     data: PathBuf,
 }
 
+/// How long something took, and what it cost.
+type Run = (Duration, [usize; 3]);
+
+fn ms(took: Duration) -> f64 {
+    took.as_secs_f64() * 1000.0
+}
+
 impl Meter<'_> {
     fn read(&self) -> [usize; 3] {
         // SQLite counts its commits in the file its connections share.
@@ -433,60 +457,60 @@ impl Meter<'_> {
         [self.line.asked(), self.line.opened(), commits as usize]
     }
 
-    fn say(&self, took: Duration, since: [usize; 3], what: &str) {
+    fn since(&self, before: [usize; 3]) -> [usize; 3] {
         let now = self.read();
-        let some = |n: usize| match now[n] - since[n] {
-            0 => String::new(),
-            n => n.to_string(),
-        };
-        println!("{:9.2} {:>6} {:>6} {:>6}   {what}", took.as_secs_f64() * 1000.0, some(0), some(1), some(2));
+        [0, 1, 2].map(|n| now[n] - before[n])
     }
 
     fn head(&self, what: &str) {
-        println!("\n{what}\n\n       ms   asks  opens writes");
+        println!("\n{what}\n\n       ms    worst   asks  opens writes");
+    }
+
+    /// The middle one of some runs, and the longest any took.
+    fn say(&self, what: &str, mut runs: Vec<Run>) {
+        runs.sort();
+        let (took, cost) = runs[runs.len() / 2];
+        let [asks, opens, writes] = cost.map(|n| if n == 0 { String::new() } else { n.to_string() });
+        let worst = if runs.len() > 1 { format!("{:.2}", ms(runs[runs.len() - 1].0)) } else { String::new() };
+        println!("{:9.2} {worst:>8} {asks:>6} {opens:>6} {writes:>6}   {what}", ms(took));
+    }
+
+    fn run<T>(&self, work: impl FnOnce() -> T) -> (T, Run) {
+        let (before, began) = (self.read(), Instant::now());
+        let out = work();
+        let took = began.elapsed();
+        (out, (took, self.since(before)))
     }
 
     /// Something done once.
     fn once<T>(&self, what: &str, work: impl FnOnce() -> T) -> T {
-        let (before, began) = (self.read(), Instant::now());
-        let out = work();
-        self.say(began.elapsed(), before, what);
+        let (out, run) = self.run(work);
+        self.say(what, vec![run]);
         out
     }
 
-    /// The middle one of a few times.
     fn often(&self, what: &str, mut work: impl FnMut()) {
-        let mut took: Vec<Duration> = Vec::new();
-        let mut before = self.read();
-        for _ in 0..15 {
-            before = self.read();
-            let began = Instant::now();
-            work();
-            took.push(began.elapsed());
-        }
-        took.sort();
-        self.say(took[took.len() / 2], before, what);
+        self.say(what, (0..15).map(|_| self.run(&mut work).1).collect());
     }
 
     /// Until `they` have what `happens` leads to. They wait for news meanwhile,
     /// as an app does all the time.
     fn until<T>(
         &self,
-        what: &str,
         they: &Client,
         have: impl Fn(&SyncReport) -> bool + Sync,
         happens: impl FnOnce() -> T,
-    ) -> T {
+    ) -> (T, Run) {
         std::thread::scope(|s| {
             let waiting = s.spawn(|| {
                 while !have(&they.sync(25_000).unwrap()) {}
                 Instant::now()
             });
+            // Long enough for them to be waiting, also over a slow line.
             std::thread::sleep(Duration::from_millis(1500));
             let (before, began) = (self.read(), Instant::now());
             let (out, there) = (happens(), waiting.join().unwrap());
-            self.say(there - began, before, what);
-            out
+            (out, (there - began, self.since(before)))
         })
     }
 }
@@ -594,31 +618,43 @@ fn how_quick_it_is() {
     line.slow_down(far);
     let news = |report: &SyncReport| report.new_messages > 0;
     meter.once("a sync with nothing new", || drop(alice.sync(0).unwrap()));
-    for n in 0..3 {
-        let bob = || bob.send_text(&group, &format!("news {n}"), None).unwrap();
-        meter.until("a message that arrives, until the app knows", &alice, news, bob);
+    let mut runs = Vec::new();
+    for n in 0..5 {
+        runs.push(meter.until(&alice, news, || bob.send_text(&group, &format!("news {n}"), None).unwrap()).1);
+        alice.send_queued().unwrap();
+        settle(&[&alice, bob]);
     }
-    settle(&[&alice, bob]);
+    meter.say("a message that arrives, until the app knows", runs);
 
-    // Tapping Send, as the apps do it.
-    alice.set_typing(&group, true).unwrap();
-    let mut shown = Duration::ZERO;
-    let id = meter.until("tapping Send, until they have it", bob, news, || {
-        let began = Instant::now();
+    // Tapping Send, as the apps do it, while they wait for news too.
+    let (mut shows, mut sent, mut theirs) = (Vec::new(), Vec::new(), Vec::new());
+    for n in 0..7 {
+        alice.set_typing(&group, true).unwrap();
+        settle(&[&alice, bob]);
         std::thread::scope(|s| {
-            // The text box is empty now.
-            s.spawn(|| alice.set_typing(&group, false).unwrap());
-            let id = alice.send_text(&group, "what was typed", None).unwrap();
-            alice.messages(&group, 500).unwrap();
-            shown = began.elapsed();
-            alice.send_queued().unwrap();
-            alice.conversations().unwrap();
-            id
-        })
-    });
-    println!("{:9.2}                        until it shows here", shown.as_secs_f64() * 1000.0);
-    assert!(alice.messages(&group, 20).unwrap().iter().any(|m| m.id == id && m.status == MessageStatus::Sent));
-    settle(&[&alice, bob]);
+            s.spawn(|| alice.sync(25_000).unwrap());
+            let (_, run) = meter.until(bob, news, || {
+                let began = Instant::now();
+                std::thread::scope(|s| {
+                    // The text box is empty now.
+                    s.spawn(|| alice.set_typing(&group, false).unwrap());
+                    alice.send_text(&group, &format!("typed {n}"), None).unwrap();
+                    alice.messages(&group, 500).unwrap();
+                    shows.push((began.elapsed(), [0; 3]));
+                    alice.send_queued().unwrap();
+                    sent.push((began.elapsed(), [0; 3]));
+                    alice.conversations().unwrap();
+                });
+            });
+            theirs.push(run);
+        });
+        let last = alice.messages(&group, 20).unwrap().into_iter().rfind(|m| m.text == format!("typed {n}"));
+        assert_eq!(last.unwrap().status, MessageStatus::Sent);
+        settle(&[&alice, bob]);
+    }
+    meter.say("tapping Send, until it shows here", shows);
+    meter.say("until they have it", theirs);
+    meter.say("until it shows as sent", sent);
 
     let send = |what: &str, chats: &[String], count: usize| {
         for n in 0..count {
@@ -652,20 +688,17 @@ fn how_quick_it_is() {
     // A new name goes to every chat, and then something has to be said.
     std::thread::scope(|s| {
         let telling = s.spawn(|| {
-            let began = Instant::now();
-            alice.set_about("Alice Rao", "", "").unwrap();
-            let back = began.elapsed();
+            let back = meter.run(|| alice.set_about("Alice Rao", "", "").unwrap()).1;
             alice.send_queued().unwrap();
-            (back, began.elapsed())
+            back
         });
         std::thread::sleep(Duration::from_millis(1000));
-        meter.until("a message just after a new name, until they have it", bob, news, || {
+        let (_, run) = meter.until(bob, news, || {
             alice.send_text(&direct, "it's me", None).unwrap();
             alice.send_queued().unwrap();
         });
-        let (back, told) = telling.join().unwrap();
-        println!("{:9.2}                        a new name, until the page is back", back.as_secs_f64() * 1000.0);
-        println!("{:9.2}                        until every chat knows it", told.as_secs_f64() * 1000.0);
+        meter.say("a message just after a new name, until they have it", vec![run]);
+        meter.say("a new name, until the page is back", vec![telling.join().unwrap()]);
     });
     settle(&everyone);
     settle(&[&alice]);
@@ -681,27 +714,60 @@ fn how_quick_it_is() {
     // ---- a call ----
 
     let rings = |report: &SyncReport| !report.calls_changed.is_empty();
-    let call = meter.until("calling, until it rings there", bob, rings, || {
-        let call = meter.once("calling, until its page shows", || alice.begin_call(&direct, false).unwrap());
-        alice.place_call(&call).unwrap();
-        call
-    });
-    assert_eq!(bob.call(&call).unwrap().state, CallState::Ringing);
-    bob.answer_call(&call).unwrap();
-    alice.sync(0).unwrap();
-    assert_eq!(alice.call(&call).unwrap().state, CallState::Active);
-    alice.end_call(&call).unwrap();
-    alice.catch_up();
-    settle(&[bob, &alice]);
-    let call = meter.until("being called, until it rings", &alice, rings, || {
-        let call = bob.begin_call(&direct, false).unwrap();
-        bob.place_call(&call).unwrap();
-        call
-    });
-    meter.once("answering, until the page knows", || alice.answer_call(&call).unwrap());
-    meter.once("until they hear that", || alice.catch_up());
-    bob.sync(0).unwrap();
-    assert_eq!(bob.call(&call).unwrap().state, CallState::Active);
+    let connects = |who: &Client, call: &str| who.call(call).unwrap().media.is_some();
+    for over in ["", ", over new connections"] {
+        if !over.is_empty() {
+            alice.network_changed();
+        }
+        let mut placed = None;
+        let (call, rang) = meter.until(bob, rings, || {
+            let (call, shows) = meter.run(|| alice.begin_call(&direct, false).unwrap());
+            meter.say(&format!("calling{over}, until its page shows"), vec![shows]);
+            placed = Some(meter.run(|| alice.place_call(&call).unwrap()).1);
+            call
+        });
+        meter.say("until it rings there", vec![rang]);
+        assert!(connects(&alice, &call));
+        meter.say("until we could connect", placed.into_iter().collect());
+        assert_eq!(bob.call(&call).unwrap().state, CallState::Ringing);
+        let answered = |_: &SyncReport| alice.call(&call).unwrap().state == CallState::Active;
+        let (_, run) = meter.until(&alice, answered, || bob.answer_call(&call).unwrap());
+        meter.say("they answer, until we know", vec![run]);
+        alice.end_call(&call).unwrap();
+        alice.catch_up();
+        settle(&[bob, &alice]);
+    }
+    let (mut began, rang) = (Instant::now(), Mutex::new(None));
+    let (call, connected) = meter.until(
+        &alice,
+        |report| {
+            let Some(call) = report.calls_changed.first() else { return false };
+            *rang.lock().unwrap() = Some(Instant::now());
+            // The app goes on waiting for news while it rings.
+            while !connects(&alice, call) {
+                alice.sync(1000).unwrap();
+            }
+            true
+        },
+        || {
+            began = Instant::now();
+            let call = bob.begin_call(&direct, false).unwrap();
+            bob.place_call(&call).unwrap();
+            call
+        },
+    );
+    meter.say("being called, until it rings", vec![(rang.into_inner().unwrap().unwrap() - began, [0; 3])]);
+    meter.say("until we could connect", vec![connected]);
+    let state = |who: &Client| who.call(&call).unwrap().state;
+    let (_, run) = meter.until(
+        bob,
+        |_| state(bob) == CallState::Active,
+        || {
+            meter.once("answering, until the page knows", || alice.answer_call(&call).unwrap());
+            alice.catch_up();
+        },
+    );
+    meter.say("until they know", vec![run]);
 
     drop(alice);
     let alice = meter.once("opening the app, until the chat list shows", || {
@@ -722,6 +788,30 @@ fn copy_folder(from: &Path, to: &Path) {
     }
 }
 
+/// Writes a line for each thing that's read: how many there were, and a
+/// number that's another one if anything about them is.
+struct Notes {
+    file: std::io::BufWriter<std::fs::File>,
+    /// Write all there is instead, of what starts with this.
+    only: Option<String>,
+}
+
+impl Notes {
+    fn take<T: Debug>(&mut self, of: &str, all: &[T]) {
+        if let Some(only) = &self.only {
+            for (n, one) in all.iter().enumerate().filter(|_| of.starts_with(only.as_str())) {
+                writeln!(self.file, "{of} {n}: {one:?}").unwrap();
+            }
+            return;
+        }
+        let mut hash = std::hash::DefaultHasher::new();
+        for one in all {
+            format!("{one:?}").hash(&mut hash);
+        }
+        writeln!(self.file, "{of}: {} {:016x}", all.len(), hash.finish()).unwrap();
+    }
+}
+
 #[test]
 #[ignore = "writes down what it reads"]
 fn what_it_reads() {
@@ -729,44 +819,44 @@ fn what_it_reads() {
     let dir = tempfile::tempdir().unwrap();
     copy_folder(Path::new(&from), dir.path());
     let client = Client::open_with_key(dir.path(), "http://127.0.0.1:1", Some(&KEY)).unwrap();
-    let mut file = std::io::BufWriter::new(std::fs::File::create(to).unwrap());
-    fn lines<T: Debug>(file: &mut impl std::io::Write, of: &str, all: &[T]) {
-        for (n, one) in all.iter().enumerate() {
-            writeln!(file, "{of} {n}: {one:?}").unwrap();
-        }
-    }
+    let file = std::io::BufWriter::new(std::fs::File::create(to).unwrap());
+    let mut notes = Notes { file, only: std::env::var("READ_ONLY").ok() };
     let chats = client.conversations().unwrap();
-    lines(&mut file, "chats", &chats);
+    notes.take("chats", &chats);
     for chat in &chats {
-        for limit in [3, 60, 500, 10_000] {
-            let all = client.messages(&chat.id, limit).unwrap();
-            lines(&mut file, &format!("{} {limit}", chat.id), &all);
+        let id = &chat.id;
+        notes.take(&format!("{id} itself"), &[client.conversation(id).unwrap()]);
+        for limit in [1, 3, 60, 500, 10_000] {
+            notes.take(&format!("{id} {limit}"), &client.messages(id, limit).unwrap());
         }
-        let all = client.messages(&chat.id, 10_000).unwrap();
+        let all = client.messages(id, 10_000).unwrap();
         for (n, message) in all.iter().enumerate().step_by(all.len().div_ceil(25).max(1)) {
             for (earlier, later) in [(40, 40), (0, 1), (200, 0)] {
-                let page = client.messages_around(&chat.id, &message.id, earlier, later).unwrap();
-                let of = format!("{} around {n} {} {}", chat.id, page.more_before, page.more_after);
-                lines(&mut file, &of, &page.messages);
+                let page = client.messages_around(id, &message.id, earlier, later).unwrap();
+                let of = format!("{id} around {n} ({earlier}, {later}) {} {}", page.more_before, page.more_after);
+                notes.take(&of, &page.messages);
             }
         }
         for message in all.iter().filter(|m| m.thread.is_some()).take(200) {
             for limit in [1, 500] {
-                let thread = client.thread_messages(&chat.id, &message.id, limit).unwrap();
-                lines(&mut file, &format!("{} under {} {limit}", chat.id, message.id), &thread);
+                let thread = client.thread_messages(id, &message.id, limit).unwrap();
+                notes.take(&format!("{id} under {} {limit}", message.id), &thread);
             }
         }
         for kind in [SharedKind::Media, SharedKind::Files, SharedKind::Links] {
-            let first = client.shared(&chat.id, kind, None, 30).unwrap();
-            lines(&mut file, &format!("{} {kind:?} {}", chat.id, first.more), &first.messages);
+            let first = client.shared(id, kind, None, 30).unwrap();
+            notes.take(&format!("{id} {kind:?} {}", first.more), &first.messages);
             let Some(last) = first.messages.last() else { continue };
-            let next = client.shared(&chat.id, kind, Some(&last.id), 30).unwrap();
-            lines(&mut file, &format!("{} more {kind:?} {}", chat.id, next.more), &next.messages);
+            let next = client.shared(id, kind, Some(&last.id), 30).unwrap();
+            notes.take(&format!("{id} more {kind:?} {}", next.more), &next.messages);
         }
-        lines(&mut file, &format!("{} pinned", chat.id), &client.pinned_messages(&chat.id).unwrap());
+        notes.take(&format!("{id} pinned"), &client.pinned_messages(id).unwrap());
     }
-    lines(&mut file, "saved", &client.saved_messages(None).unwrap());
-    lines(&mut file, "later", &client.later_messages(None).unwrap());
-    lines(&mut file, "found", &client.search("station", None, None, 200).unwrap().hits);
-    lines(&mut file, "people", &client.profiles().unwrap());
+    notes.take("saved", &client.saved_messages(None).unwrap());
+    notes.take("later", &client.later_messages(None).unwrap());
+    notes.take("found", &client.search("station", None, None, 200).unwrap().hits);
+    notes.take("people", &client.profiles().unwrap());
+    client.mark_read(&chats[0].id).unwrap();
+    notes.take("chats, one of them read", &client.conversations().unwrap());
+    notes.take("notifications", &client.take_notifications(50).unwrap());
 }
