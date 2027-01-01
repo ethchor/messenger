@@ -251,37 +251,7 @@
     },
   };
 
-  // ---- The films ----------------------------------------------------------
-
-  // The Q as a seal: cut in relief, a lamp going round it, ink running in.
-  function seal({ g, w, h }, t, tip) {
-    field(g, 0, 0, w, h, C.black);
-    const tall = h > w * .95, size = tall ? w * 1.5 : Math.max(h * 1.24, w * .62), s = size / 100;
-    const cx = tall ? w * .5 : w * .5, cy = tall ? h * .74 : h * .5;
-    const R = 38.04 * s, r = 6.9 * s, tx = (64.31 - 48.53) * s, len = (88.65 - 64.31) * s;
-    const a = t * .00022 + .9 + tip.x * 1.6, lx = Math.cos(a) * .72, ly = Math.sin(a) * .72, lz = .62;
-    const gap = Math.max(4.2, w / 300), step = Math.max(1.6, w / 800);
-    const tone = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
-    const inkAt = t * .00016, TR = r * 1.13;
-    for (let y = -gap * 6; y < h + gap * 8; y += gap) for (let x = 0; x < w; x += step) {
-      const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1;
-      let z = 0, nx = 0, ny = 0, k = 0;
-      const off = d - R;
-      if (Math.abs(off) < r) { z = Math.sqrt(r * r - off * off); nx = off / r * dx / d; ny = off / r * dy / d; k = 1; }
-      // The tail lies across the ring, on top.
-      const u = Math.max(0, Math.min(len * 1.15, ((dx - tx) + (dy - tx)) / 2)), ex = dx - tx - u, ey = dy - tx - u, e = Math.hypot(ex, ey);
-      if (e < TR) { const zz = Math.sqrt(TR * TR - e * e); if (zz + r * .25 > z) { z = zz; nx = ex / TR; ny = ey / TR; k = 2; } }
-      if (!k) { const b = .55 + .25 * Math.sin(d * .03 - t * .0006); tone[0].rect(x, y + Math.sin(d * .05 - t * .0005) * 1.1, step + .3, b); continue; }
-      const nz = z / (k === 2 ? TR : r), lit = Math.max(0, nx * lx + ny * ly + nz * lz) ** 1.5, rim = (1 - nz) ** 3 * .12;
-      const thick = gap * Math.min(.97, .09 + lit * .92 + rim);
-      if (k === 1) { const q = ((Math.atan2(dy, dx) / TAU - inkAt) % 1 + 1) % 1, edge = .3 + Math.sin(off / r * 3 + t * .001) * .012; if (q < edge) k = 3; }
-      tone[k].rect(x, y - z * .42 - thick / 2, step + .3, thick);
-    }
-    g.fillStyle = 'rgba(235,232,226,.2)'; g.fill(tone[0]);
-    g.fillStyle = C.cream; g.fill(tone[1]);
-    g.fillStyle = C.yellow; g.fill(tone[3]);
-    g.fillStyle = C.coral; g.fill(tone[2]);
-  }
+  // ---- The film -----------------------------------------------------------
 
   // “One peep was enough”, 1832: three women at the post read a sealed letter
   // that isn't theirs. The Q goes round the letter.
@@ -299,23 +269,6 @@
     paper(g, w, h, 9);
   }
 
-  // The moon two people can look at from two places. With a tail, it's our Q.
-  function moon({ g, w, h }, t) {
-    field(g, 0, 0, w, h, C.black);
-    const tall = h > w * .95, R = tall ? w * .42 : Math.min(h * .44, w * .27), cx = tall ? w * .48 : w * .71, cy = tall ? h * .72 : h * .48, i = scans.moon?.image;
-    g.lineCap = 'round'; g.strokeStyle = C.coral; g.lineWidth = R * .33; g.beginPath(); g.moveTo(cx + R * .45, cy + R * .45); g.lineTo(cx + R * .93, cy + R * .93); g.stroke();
-    if (!i) return;
-    g.save(); g.beginPath(); g.arc(cx, cy, R, 0, TAU); g.clip();
-    g.fillStyle = '#f5d774'; g.fillRect(cx - R, cy - R, R * 2, R * 2);
-    g.translate(cx, cy); g.rotate(Math.sin(t * .00004) * .12); g.globalCompositeOperation = 'multiply'; g.drawImage(i, -R * 1.018, -R * 1.018, R * 2.036, R * 2.036);
-    g.restore();
-    // Its night side comes and goes.
-    g.save(); g.beginPath(); g.arc(cx, cy, R + 1, 0, TAU); g.clip();
-    const k = cx - R * (1.35 + Math.sin(t * .00016) * .75), l = g.createLinearGradient(k, cy - R * .3, k + R * 1.5, cy + R * .2);
-    l.addColorStop(0, 'rgba(8,8,8,.94)'); l.addColorStop(1, 'rgba(8,8,8,0)'); g.fillStyle = l; g.fillRect(cx - R - 2, cy - R - 2, R * 2 + 4, R * 2 + 4); g.restore();
-  }
-  const films = { peep, moon, seal };
-  const filmNeeds = { peep: 'postoffice', moon: 'moon' };
 
   // ---- Putting them on the page -------------------------------------------
 
@@ -332,20 +285,18 @@
   document.fonts?.ready.then(printAll);
 
   for (const canvas of document.querySelectorAll('canvas[data-film]')) {
-    const tip = { x: 0, to: 0 };
     let on = !still.matches, seen = true, t = 5200, last = 0;
-    const draw = () => { const f = fit(canvas); if (f) films[canvas.dataset.film](f, t, tip); };
+    const draw = () => { const f = fit(canvas); if (f) peep(f, t); };
     const loop = (now) => {
       // Thirty pictures a second are plenty, and spare the battery.
-      if (on && seen && now - last > 31) { t += Math.min(now - last, 60); last = now; tip.x += (tip.to - tip.x) * .05; draw(); }
+      if (on && seen && now - last > 31) { t += Math.min(now - last, 60); last = now; draw(); }
       requestAnimationFrame(loop);
     };
-    canvas.parentElement.addEventListener('pointermove', (e) => { tip.to = e.clientX / innerWidth - .5; });
     new IntersectionObserver(([e]) => { seen = e.isIntersecting; }).observe(canvas);
     new ResizeObserver(draw).observe(canvas);
     document.fonts?.ready.then(draw);
     canvas.film = { draw, play(v) { on = v; }, get playing() { return on; } };
-    for (const n of Object.values(filmNeeds)) scan(n).then(draw, () => {});
+    scan('postoffice').then(draw, () => {});
     draw(); requestAnimationFrame(loop);
   }
 })();

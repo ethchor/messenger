@@ -28,18 +28,11 @@
   sheet.addEventListener('click', (e) => e.target.closest('a') && setSheet(false));
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { setSheet(false); more.focus(); } });
 
-  // The film's pause button, and (while the look is being picked) its three pictures.
+  // The film's pause button.
   for (const film of $$('.film')) {
     const canvas = $('canvas', film), hold = $('.hold', film);
     const mark = () => { const p = canvas.film.playing; hold.setAttribute('aria-label', p ? 'Pause' : 'Play'); hold.innerHTML = p ? '<svg viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M5 3.5v9l7.5-4.5z"/></svg>'; };
     if (canvas.film) { mark(); hold.addEventListener('click', () => { canvas.film.play(!canvas.film.playing); mark(); }); }
-    for (const b of $$('[data-pick]')) b.addEventListener('click', () => {
-      film.dataset.show = canvas.dataset.film = b.dataset.pick;
-      film.classList.toggle('dark', b.dataset.pick !== 'peep');
-      $$('[data-pick]').forEach((o) => o.setAttribute('aria-pressed', o === b)); $$('[data-pick]').forEach((o) => o.classList.toggle('here', o === b));
-      $$('[data-words]', film).forEach((w) => { w.hidden = w.dataset.words !== b.dataset.pick; });
-      canvas.film.draw();
-    });
   }
 
   for (const bar of $$('.reel-bar')) {

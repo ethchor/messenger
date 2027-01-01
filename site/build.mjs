@@ -1,7 +1,7 @@
 // Builds the site into dist/: one HTML file per page, no dependencies.
 //   node site/build.mjs            the site
-//   node site/build.mjs --preview  also dist/preview.html, every page in one
-//                                  file, with the pictures to pick from
+//   node site/build.mjs --preview  also dist/preview.html, every page in
+//                                  one file
 import { readFileSync as read, writeFileSync as write, mkdirSync, cpSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -76,7 +76,6 @@ const pages = order.map((name) => {
 const names = new Set(order);
 
 const head = (title, about, css) => `<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>${title}</title>\n<meta name="claude:search" content="The website of Qchat, an end-to-end encrypted messenger: landing page, features, security, download, community, support and legal pages, with collages made from old engravings.">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<meta name="description" content="${about}">\n<link rel="icon" href="assets/icon.svg" type="image/svg+xml">\n${css}\n</head>\n<body>\n`;
-const noPick = (t) => t.replace(/<!--pick-->[\s\S]*?<!--\/pick-->/g, '');
 
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(dist, 'assets'), { recursive: true });
@@ -85,8 +84,7 @@ cpSync(join(repo, 'design/avatars'), join(dist, 'assets/avatars'), { recursive: 
 cpSync(join(repo, 'crates/server/src/pages/icon.svg'), join(dist, 'assets/icon.svg'));
 for (const p of pages) {
   const here_ = (t) => t.replaceAll(`data-to="${p.name}"`, `data-to="${p.name}" aria-current="page"`);
-  const body = preview ? p.body : noPick(p.body);
-  const html = `${head(p.name === 'index' ? 'Qchat: a messenger that keeps its mouth shut' : `${p.title} · Qchat`, p.about, '<link rel="stylesheet" href="assets/site.css">')}${here_(top)}\n<main id="content" data-page="${p.name}">\n${body}\n</main>\n${end}\n<script src="assets/art.js"></script>\n<script src="assets/site.js"></script>\n</body>\n</html>\n`;
+  const html = `${head(p.name === 'index' ? 'Qchat: a messenger that keeps its mouth shut' : `${p.title} · Qchat`, p.about, '<link rel="stylesheet" href="assets/site.css">')}${here_(top)}\n<main id="content" data-page="${p.name}">\n${p.body}\n</main>\n${end}\n<script src="assets/art.js"></script>\n<script src="assets/site.js"></script>\n</body>\n</html>\n`;
   for (const [, to, f] of html.matchAll(/href="([\w-]+)\.html(?:#([\w-]+))?"/g)) {
     if (!names.has(to)) throw Error(`${p.name} links to ${to}, which isn't there`);
     if (f && !pages.find((q) => q.name === to).body.includes(`id="${f}"`)) throw Error(`${p.name} links to ${to}#${f}, which isn't there`);
