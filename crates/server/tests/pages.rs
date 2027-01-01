@@ -123,3 +123,42 @@ async fn whoever_runs_the_server_can_close_an_account() {
     assert!(!exists(&server, "spammer").await);
     assert!(messenger_server::remove_account(&server.db(), "spammer", true).is_err());
 }
+
+/// The website is the files in its folder and nothing more: the pages and the
+/// paths the apps know answer as before.
+#[tokio::test]
+async fn a_website_has_the_front_page_and_changes_nothing_else() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("assets")).unwrap();
+    assert!(messenger_server::pages::website(dir.path()).is_err(), "there's no index.html");
+    std::fs::write(dir.path().join("index.html"), "<h1>Hello</h1>").unwrap();
+    std::fs::write(dir.path().join("assets/site.css"), "h1 {}").unwrap();
+    std::fs::write(dir.path().join("privacy.html"), "the website's").unwrap();
+
+    let plain = start().await;
+    let missing = plain.http.post(format!("{}/v1/nothing", plain.url)).send().await.unwrap().status();
+    let website = messenger_server::pages::website(dir.path()).unwrap();
+    let server = start_with_site(|config| config.operator = operator(), website).await;
+    let url = &server.url;
+
+    for (path, kind, text) in [
+        ("/", "text/html", "Hello"),
+        ("/index.html", "text/html", "Hello"),
+        ("/assets/site.css", "text/css", "h1 {}"),
+        ("/privacy.html", "text/html", "the website's"),
+        ("/privacy", "text/html; charset=utf-8", "Ann Example"),
+        ("/v1/health", "text/plain; charset=utf-8", "ok"),
+    ] {
+        let answer = server.http.get(format!("{url}{path}")).send().await.unwrap();
+        assert_eq!(answer.status(), StatusCode::OK, "{path}");
+        assert_eq!(answer.headers()["content-type"], kind, "{path}");
+        assert_eq!(answer.headers().contains_key("content-security-policy"), path != "/v1/health", "{path}");
+        assert!(answer.text().await.unwrap().contains(text), "{path}");
+    }
+    for path in ["/assets", "/assets/", "/server.db", "/assets/..%2f..%2fetc/passwd", "/nothing"] {
+        let answer = server.http.get(format!("{url}{path}")).send().await.unwrap();
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    let posted = server.http.post(format!("{url}/v1/nothing")).send().await.unwrap().status();
+    assert_eq!(posted, missing);
+}

@@ -1,5 +1,6 @@
 use std::{net::SocketAddr, path::PathBuf};
 
+use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
 use tracing_subscriber::EnvFilter;
 
@@ -99,6 +100,10 @@ struct Args {
     /// it: a sentence or two for the privacy policy.
     #[arg(long, env = "MESSENGER_HOSTING")]
     hosting: Option<String>,
+    /// A folder with the website to show at the front page (`site/build.mjs`
+    /// makes it).
+    #[arg(long, env = "MESSENGER_SITE")]
+    site: Option<std::path::PathBuf>,
     /// The username that takes reports about people. The apps send a report
     /// to it as an encrypted message; without it they have no Report button.
     #[arg(long, env = "MESSENGER_REPORTS_TO")]
@@ -244,12 +249,16 @@ async fn main() -> anyhow::Result<()> {
         reports_to,
         apps,
     };
+    let website = match &args.site {
+        Some(dir) => messenger_server::pages::website(dir).context("the website (--site)")?,
+        None => axum::Router::new(),
+    };
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!("listening on http://{}", listener.local_addr()?);
     if config.invite_only {
         tracing::info!("signing up needs an invite code; `messenger-server invite` makes one");
     }
-    messenger_server::serve(listener, config, shutdown_signal()).await
+    messenger_server::serve_with(listener, config, website, shutdown_signal()).await
 }
 
 /// An app's versions. One that has to be updated needs something to update to,

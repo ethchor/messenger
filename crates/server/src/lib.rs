@@ -174,6 +174,16 @@ pub async fn serve(
     config: Config,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<()> {
+    serve_with(listener, config, Router::new(), shutdown).await
+}
+
+/// `serve`, with a website at the front page (see `pages::website`).
+pub async fn serve_with(
+    listener: tokio::net::TcpListener,
+    config: Config,
+    website: Router,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> anyhow::Result<()> {
     let state = AppState::open(&config)?;
     if state.push.apns_enabled() {
         tracing::info!("pushes to iPhones are on");
@@ -184,7 +194,7 @@ pub async fn serve(
     let sweeper = tokio::spawn(sweep_forever(state.clone(), config.retention));
     let pusher = tokio::spawn(push::run(state.clone()));
     // The connection's address is what rate limits count by.
-    let app = routes::router(state).into_make_service_with_connect_info::<SocketAddr>();
+    let app = routes::router(state).merge(website).into_make_service_with_connect_info::<SocketAddr>();
     let result = axum::serve(listener, app).with_graceful_shutdown(shutdown).await;
     sweeper.abort();
     pusher.abort();
