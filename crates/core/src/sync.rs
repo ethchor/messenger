@@ -668,7 +668,11 @@ fn connector_tables(chats: &[Vec<u8>]) -> Vec<Table> {
 fn export(conn: &Connection, wanted: Vec<Table>) -> Result<Archive> {
     let mut tables = Vec::new();
     for (table, columns, filter) in wanted {
-        let mut stmt = conn.prepare(&format!("SELECT {columns} FROM {table} WHERE {filter}"))?;
+        // Whoever takes the messages in numbers them as they come. That decides
+        // between the lines of one change, and which ones are the latest.
+        let order =
+            if table == "messages" { "ORDER BY conversation_id, seq IS NULL, epoch, seq, local_id" } else { "" };
+        let mut stmt = conn.prepare(&format!("SELECT {columns} FROM {table} WHERE {filter} {order}"))?;
         let names: Vec<String> = stmt.column_names().into_iter().map(str::to_string).collect();
         let count = names.len();
         let rows = stmt

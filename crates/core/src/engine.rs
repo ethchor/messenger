@@ -2365,7 +2365,7 @@ pub(crate) mod tests {
                 .unwrap()
         };
         let named = |name: &str| GroupPicture { what: Some(What::Avatar(name.into())), ..GroupPicture::default() };
-        let seen = || group_pictures::picture_of(&bob.conn, &chat).unwrap();
+        let seen = || group_pictures::all(&bob.conn).unwrap().remove(&chat);
         let fox = Some(group_pictures::GroupPicture::Avatar("fox".into()));
 
         bob.read(&chat, 1, MessageKind::Commit, set(&|meta| meta.picture = Some(named("fox"))));

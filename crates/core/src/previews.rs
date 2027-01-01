@@ -303,16 +303,18 @@ pub(crate) fn of_message(conn: &Connection, conversation_id: &[u8], content_id: 
     Ok(found.optional()?)
 }
 
-/// Every preview in a chat by its message, without the pictures; nothing
-/// while previews are off.
-pub(crate) fn in_chat(conn: &Connection, conversation_id: &[u8]) -> Result<Option<HashMap<Vec<u8>, Kept>>> {
+/// The previews of a page's messages (see [`store::page_of`]), without the
+/// pictures; nothing while previews are off.
+pub(crate) fn on_page(conn: &Connection, conversation_id: &[u8], page: &str) -> Result<Option<HashMap<Vec<u8>, Kept>>> {
     if !on(conn)? {
         return Ok(None);
     }
-    let mut stmt = conn.prepare(
-        "SELECT content_id, url, title, description, width, height FROM link_previews WHERE conversation_id = ?1",
-    )?;
-    let rows = stmt.query_map(params![conversation_id], |r| {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT content_id, url, title, description, width, height FROM link_previews \
+         WHERE conversation_id = ?1 AND content_id IN {}",
+        store::ON_PAGE
+    ))?;
+    let rows = stmt.query_map(params![conversation_id, page], |r| {
         let kept = Kept {
             url: r.get(1)?,
             title: r.get(2)?,
