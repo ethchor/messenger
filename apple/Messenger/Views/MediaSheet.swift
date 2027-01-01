@@ -631,7 +631,8 @@ struct OnMediaSheet: ViewModifier {
     private var sitsUnder: Bool { width == .compact && height == .regular }
 
     private var lift: CGFloat {
-        guard sitsUnder, let tray, tray.holdsBottom else { return 0 }
+        // The card with the time takes its own room (OnTimeCard).
+        guard sitsUnder, let tray, tray.holdsBottom, !tray.showsTime else { return 0 }
         let window = TypingField.window
         let floor = (window?.bounds.height ?? 0) - (window?.safeAreaInsets.bottom ?? 0)
         let card = (tray.panel == nil ? nil : top) ?? Self.usual ?? floor * 0.62

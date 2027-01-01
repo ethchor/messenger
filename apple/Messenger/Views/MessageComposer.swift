@@ -2,15 +2,6 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The other ways to send a message, in the menu of a held send button.
-struct SendMenu {
-    let silently: () -> Void
-    /// Nil where nothing can wait: files, and in vanish mode.
-    let later: (() -> Void)?
-    /// In a thread: the reply shows in the chat too. Nil elsewhere.
-    var alsoInChat: Binding<Bool>?
-}
-
 /// The box under a chat or a thread: text, the files going with it, and a
 /// button to hold for a voice message.
 struct MessageComposer: View {
@@ -128,38 +119,28 @@ struct MessageComposer: View {
                         // the arrows, Return or Tab, and Escape.
                         .onKeyPress(.upArrow) { mentions.move(-1) ? .handled : .ignored }
                         .onKeyPress(.downArrow) { mentions.move(1) ? .handled : .ignored }
-                        .onKeyPress(.escape) { mentions.close() ? .handled : .ignored }
+                        .onKeyPress(.escape) { mentions.close() || tray?.close() == true ? .handled : .ignored }
                         .onKeyPress(.return) { pickSelected() ? .handled : .ignored }
                         .onKeyPress(.tab) { pickSelected(orFirst: true) ? .handled : .ignored }
                         .onChange(of: text) { old, new in textChanged(from: old, to: new) }
                         .focused($typing)
+                        #if os(iOS)
                         .overlay {
-                            if tray?.panel != nil {
+                            if tray?.isOpen == true {
                                 Color.clear
                                     .contentShape(Rectangle())
                                     .onTapGesture(perform: type)
                                     .accessibilityHidden(true)
                             }
                         }
+                        #endif
                 }
                 if showsMicrophone {
                     microphone
                         .frame(height: lineHeight)
                 } else {
-                    Button(action: send) {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 19, weight: .bold))
-                            .foregroundStyle(Palette.ink)
-                            .frame(width: 46, height: 46)
-                            .background(Circle().fill(Palette.marigold))
-                            .opacity(canSend ? 1 : 0.45)
-                    }
-                    .buttonStyle(PressScale())
-                    .modifier(MoreWaysToSend(more: more) { tray?.panel = nil })
-                    .disabled(!canSend)
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .accessibilityLabel("Send")
-                    .frame(height: lineHeight)
+                    SendButton(tray: tray, canSend: canSend, more: more, send: send, pickTime: { tray?.pickTime() }, sendNow: sendNow)
+                        .frame(height: lineHeight)
                 }
             }
             .padding(.horizontal, 10)
@@ -174,7 +155,11 @@ struct MessageComposer: View {
         .onChange(of: holding) { _, held in
             if held { startRecording() } else { stopRecording() }
         }
-        .onChange(of: tray?.panel == nil) { _, closed in if !closed { typing = false } }
+        .onChange(of: tray?.isOpen == true) { _, open in if open { typing = false } }
+        // Once there's something in the message that can't wait, or nothing at all.
+        .onChange(of: more?.later == nil) { _, never in if never { tray?.sendsNow() } }
+        .onChange(of: hasText) { _, has in if !has, tray?.isOpen != true { tray?.sendsNow() } }
+        .modifier(OnTimeCard(tray: tray, canSend: canSend, done: sendLater))
         #if os(iOS)
         .modifier(OnMediaSheet(tray: tray, conversationId: conversationId, onPoll: onPoll, type: type))
         #endif
@@ -198,7 +183,6 @@ struct MessageComposer: View {
         tray?.awaitKeyboard()
         TypingField.type(in: place.frame)
         #endif
-        tray?.panel = nil
         typing = true
     }
 
@@ -207,8 +191,22 @@ struct MessageComposer: View {
 
     private func send() {
         guard canSend else { return }
-        tray?.panel = nil
+        guard let tray, let time = tray.time else { return sendNow() }
+        // The clock: to the card, or at the time that's picked there.
+        guard tray.showsTime else { return tray.pickTime() }
+        if let at = time.moment() { sendLater(at) }
+    }
+
+    private func sendNow() {
+        tray?.sendsNow()
+        tray?.close()
         onSend()
+    }
+
+    private func sendLater(_ at: Date) {
+        guard canSend, let later = more?.later else { return }
+        tray?.close()
+        later(at.ms)
     }
 
     /// Takes the highlighted person in the list, if it's open.
@@ -286,37 +284,6 @@ struct MessageComposer: View {
     }
 }
 
-/// The menu of a held send button (a right click on the Mac).
-private struct MoreWaysToSend: ViewModifier {
-    let more: SendMenu?
-    /// Before any of them: what's open under the composer goes.
-    let willSend: () -> Void
-
-    func body(content: Content) -> some View {
-        if let more {
-            content
-                #if os(iOS)
-                .contentShape(.contextMenuPreview, Circle())
-                #endif
-                .contextMenu {
-                    Button { willSend(); more.silently() } label: { Label("Send without a sound", systemImage: "bell.slash") }
-                    if let later = more.later {
-                        Button { willSend(); later() } label: { Label("Send later", systemImage: "clock") }
-                    }
-                    if let also = more.alsoInChat {
-                        Button { also.wrappedValue.toggle() } label: {
-                            Label(also.wrappedValue ? "Only in the thread" : "Show in the chat too",
-                                  systemImage: also.wrappedValue ? "bubble.left.and.text.bubble.right" : "bubble.left.and.bubble.right")
-                        }
-                    }
-                }
-                .accessibilityHint("Hold for more ways to send")
-        } else {
-            content
-        }
-    }
-}
-
 /// Over the box in a thread, once the reply is to show in the chat too.
 struct AlsoInChatBar: View {
     let stop: () -> Void
@@ -377,7 +344,8 @@ private struct RecordingBar: View {
 enum MediaSide { case choices, camera, photos }
 
 /// Files picked for the next message, made ready to send as soon as they're
-/// picked. They go with the message, its text as their caption.
+/// picked. They go with the message, its text as their caption. And what's
+/// open around the composer meanwhile.
 @MainActor
 @Observable
 final class AttachmentTray {
@@ -403,14 +371,55 @@ final class AttachmentTray {
 
     /// What's open under the composer to add to it. iPhone and iPad only.
     var panel: MediaSide?
+    /// When the message goes, if that's later. It stays picked while one goes
+    /// back to the text.
+    private(set) var time: TimePick?
+    /// The card to pick it is open under the composer.
+    private(set) var showsTime = false
+    /// The menu of the held send button.
+    let choices = SendChoices()
+
+    /// One of the cards is there.
+    var isOpen: Bool { panel != nil || showsTime }
+
+    func open(_ side: MediaSide) {
+        showsTime = false
+        panel = side
+    }
+
+    /// The card with the time that's picked, or to start with.
+    func pickTime() {
+        if time == nil { time = TimePick() }
+        panel = nil
+        showsTime = true
+    }
+
+    /// Puts away what's open. Without the card, the message goes at once again.
+    @discardableResult
+    func close() -> Bool {
+        guard isOpen else { return false }
+        if showsTime { time = nil }
+        showsTime = false
+        panel = nil
+        return true
+    }
+
+    /// The message doesn't wait after all.
+    func sendsNow() {
+        showsTime = false
+        time = nil
+    }
+
     #if os(iOS)
     /// The card has given way to the keyboard, which isn't there yet.
     private(set) var awaitsKeyboard = false
-    /// The card is where the keyboard would be, or was until the keyboard is.
-    var holdsBottom: Bool { panel != nil || awaitsKeyboard }
+    /// A card is where the keyboard would be, or was until the keyboard is.
+    var holdsBottom: Bool { isOpen || awaitsKeyboard }
 
-    /// The composer stays up meanwhile, instead of going down and up again.
+    /// The composer stays up meanwhile, instead of going down and up again:
+    /// the card with the time stays until the keyboard is over it.
     func awaitKeyboard() {
+        panel = nil
         awaitsKeyboard = true
         Task {
             // With a keyboard on the desk, none comes.
@@ -421,7 +430,10 @@ final class AttachmentTray {
 
     func keyboardCame() {
         guard awaitsKeyboard else { return }
-        withAnimation(.smooth(duration: 0.3)) { awaitsKeyboard = false }
+        withAnimation(.smooth(duration: 0.3)) {
+            awaitsKeyboard = false
+            showsTime = false
+        }
     }
     #endif
 
@@ -605,7 +617,7 @@ private struct AttachMenu: View {
 
     private func tapped() {
         #if os(iOS)
-        if tray.panel == .choices { type() } else { withAnimation(.smooth(duration: 0.3)) { tray.panel = .choices } }
+        if tray.panel == .choices { type() } else { withAnimation(.smooth(duration: 0.3)) { tray.open(.choices) } }
         #else
         open = true
         #endif

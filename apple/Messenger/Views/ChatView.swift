@@ -37,6 +37,8 @@ struct ChatView: View {
     @State private var opened = OpenedAttachment()
     /// The message being held: its reactions and actions are open over the chat.
     @State private var held: MessageView?
+    /// Of the messages that wait for their time.
+    @State private var change = WaitingChange()
     @State private var forwardingHeld: MessageView?
     @State private var remindingHeld: MessageView?
     @State private var askingHeld: MessageView?
@@ -56,7 +58,6 @@ struct ChatView: View {
     @State private var countingEveryone = false
     /// How the message goes that the question is about.
     @State private var everyoneWay = SendWay()
-    @State private var pickingTime = false
 
     private var inVanish: Bool { conversation?.vanishMode == true }
 
@@ -94,6 +95,22 @@ struct ChatView: View {
     private var messages: [MessageView] {
         model.messages[conversationId] ?? []
     }
+
+    /// What waits for its time here, the next one first. It's at the end of
+    /// the chat, so not under messages from further up.
+    private var waiting: [LaterMessage] {
+        model.around?.moreAfter == true ? [] : model.waiting[conversationId] ?? []
+    }
+
+    /// What the chat ends with: its newest message, and what waits under that.
+    private struct Last: Equatable {
+        let message: String?
+        let waiting: String?
+
+        var row: String? { waiting ?? message }
+    }
+
+    private var last: Last { Last(message: messages.last?.id, waiting: waiting.last?.row) }
 
     private var canSend: Bool {
         guard let conversation else { return false }
@@ -182,12 +199,13 @@ struct ChatView: View {
     /// The messages, with the vanish pull at their end.
     private var messageList: some View {
         ScrollViewReader { proxy in
-            MessageScroll(onTap: { tray.panel = nil }) {
+            MessageScroll(onTap: { tray.close() }) {
                 LazyVStack(spacing: 0) {
                     let fold = VanishFold(messages)
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                         messageItem(index, message, fold: fold)
                     }
+                    ForEach(waiting, id: \.row) { WaitingBubble(message: $0, change: change) }
                     // Seen when the list is scrolled to its end, where a
                     // swipe up turns vanish mode on or off.
                     Color.clear
@@ -218,7 +236,7 @@ struct ChatView: View {
             )
             .overlay(alignment: .bottom) { VanishPullHint(pull: pull, turningOn: !inVanish) }
             .overlay {
-                if messages.isEmpty, let conversation, conversation.active {
+                if messages.isEmpty, waiting.isEmpty, let conversation, conversation.active {
                     VStack(spacing: 14) {
                         ZStack(alignment: .topLeading) {
                             ShapeSticker(kind: .bubble, size: 101, delay: 0.02).offset(x: 11, y: 0)
@@ -239,10 +257,10 @@ struct ChatView: View {
                     }
                 }
             }
-            .onChange(of: messages.last?.id) { before, last in
+            .onChange(of: last) { before, now in
                 // One is looked for, or further up.
-                guard let last, model.focus == nil, model.around == nil else { return }
-                if before != nil {
+                guard let last = now.row, model.focus == nil, model.around == nil else { return }
+                if before.row != nil {
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
                     return
                 }
@@ -255,9 +273,14 @@ struct ChatView: View {
                 }
             }
             .modifier(StaysAtEnd(end: end) {
-                if model.focus == nil, found.id == nil, let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
+                if model.focus == nil, found.id == nil, let last = last.row { proxy.scrollTo(last, anchor: .bottom) }
             })
-            .modifier(LooksBack(found: found, messages: messages, isThread: false, proxy: proxy))
+            .onChange(of: model.endWanted == conversationId, initial: true) { _, wanted in
+                guard wanted else { return }
+                model.endWanted = nil
+                if let last = last.row { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+            }
+            .modifier(LooksBack(found: found, messages: messages, last: last.row, isThread: false, proxy: proxy))
         }
     }
 
@@ -281,11 +304,6 @@ struct ChatView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 4)
                         .transition(.opacity)
-                }
-                if let conversation, conversation.later > 0 {
-                    WaitingBar(count: Int(conversation.later), stuck: conversation.laterStuck) {
-                        model.showingWaiting = conversationId
-                    }
                 }
                 composer
             }
@@ -335,13 +353,16 @@ struct ChatView: View {
                     .padding(.bottom, 4)
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
-            if !inVanish { ChatOwes(conversationId: conversationId).opacity(held == nil ? 1 : 0).disabled(held != nil) }
+            if !inVanish { ChatOwes(conversationId: conversationId).opacity(isHolding ? 0 : 1).disabled(isHolding) }
             if let going = callGoingOn {
                 CallGoingOn(call: going) { call(video: going.video) }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
     }
+
+    /// A message is lifted over the chat.
+    private var isHolding: Bool { held != nil || change.held != nil }
 
     /// The sheet with the chat's header and details. Apart from `body`: both
     /// together are more than Xcode 26 can work out in one go.
@@ -371,6 +392,8 @@ struct ChatView: View {
                 .transition(.opacity)
             }
         }
+        .modifier(HoldsWaiting(change: change))
+        .sendChoices(tray.choices)
         .modifier(HeldSheets(
             conversationId: conversationId, isGroup: conversation?.kind == .group,
             forwarding: $forwardingHeld, reminding: $remindingHeld, asking: $askingHeld
@@ -454,9 +477,6 @@ struct ChatView: View {
         .sheet(item: threadShown) { ref in
             ThreadView(ref: ref)
         }
-        .sheet(isPresented: waitingShown) {
-            KitSheet(title: "Messages to send later", close: "Done") { LaterList(conversationId: conversationId) }
-        }
         .sheet(item: $reactingTo) { message in
             EmojiPicker { emoji in
                 Task { await model.react(to: message, in: conversationId, emoji: emoji) }
@@ -504,6 +524,12 @@ struct ChatView: View {
             // chat; the files stay unless the chat was left.
             if model.selectedConversationId != conversationId { tray.clear() }
         }
+        // What waits can be late as time passes, without a word from the server.
+        .task(id: waiting.isEmpty) {
+            while !waiting.isEmpty, (try? await Task.sleep(for: .seconds(60))) != nil {
+                await model.loadMessages(conversationId)
+            }
+        }
         // Typing indicators expire on their own; look again after a while.
         .task(id: typingNames) {
             guard !typingNames.isEmpty else { return }
@@ -537,10 +563,6 @@ struct ChatView: View {
 
     private func toggleSaved(_ message: MessageView) async {
         if message.saved { await model.unsave(message.id) } else { await model.save(message.id, in: conversationId, remindAt: nil) }
-    }
-
-    private var waitingShown: Binding<Bool> {
-        Binding(get: { model.showingWaiting == conversationId }, set: { if !$0 { model.showingWaiting = nil } })
     }
 
     private var ringEveryoneShown: Binding<Bool> {
@@ -619,12 +641,9 @@ struct ChatView: View {
                 onPoll: sendPoll,
                 more: SendMenu(
                     silently: { askThenSend(SendWay(silent: true)) },
-                    later: inVanish || !tray.isEmpty ? nil : { pickingTime = true }
+                    later: inVanish || !tray.isEmpty ? nil : { askThenSend(SendWay(atMs: $0)) }
                 )
             )
-            .sheet(isPresented: $pickingTime) {
-                WhenSheet(title: "Send later", use: .sending) { askThenSend(SendWay(atMs: $0)) }
-            }
             .confirmationDialog(
                 "Notify all \(everyoneCount)?",
                 isPresented: $askingEveryone,
@@ -732,6 +751,8 @@ struct MessageScroll<Content: View>: View {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             onTap()
         })
+        #else
+        .simultaneousGesture(TapGesture().onEnded(onTap))
         #endif
     }
 }
@@ -1908,14 +1929,7 @@ struct MessageHoldOverlay: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            Button(action: close) {
-                Rectangle()
-                    .fill(.ultraThinMaterial)
-                    .overlay((dark ? Color.black.opacity(0.5) : Color(rgb: 0x17171A).opacity(0.32)))
-                    .ignoresSafeArea()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close message menu")
+            HeldGround(close: close)
 
             if selecting {
                 lifted(top: 170)
@@ -2024,13 +2038,7 @@ struct MessageHoldOverlay: View {
     private var actionCard: some View {
         VStack(spacing: 0) {
             if message.outgoing && !message.readBy.isEmpty {
-                Text("Read by \(message.readBy.map { model.name($0) }.joined(separator: ", "))")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 16)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+                Text("Read by \(message.readBy.map { model.name($0) }.joined(separator: ", "))").heldNote()
             }
             row("Reply", "arrowshape.turn.up.left") { reply() }
             if isGroup {
@@ -2065,27 +2073,56 @@ struct MessageHoldOverlay: View {
                 row("Report", "exclamationmark.bubble", danger: true, last: true) { report() }
             }
         }
-        .frame(width: 230)
-        .background(surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .shadow(color: .black.opacity(0.2), radius: 20, y: 12)
-        .scaleEffect(shown ? 1 : 0.92, anchor: .top)
-        .offset(y: shown ? 0 : -6)
-        .opacity(shown ? 1 : 0)
-        .animation(.timingCurve(0.2, 0.9, 0.3, 1.1, duration: 0.24), value: shown)
+        .heldCard(shown: shown)
     }
 
     private func row(_ title: String, _ symbol: String, danger: Bool = false, last: Bool = false, closes: Bool = true, action: @escaping () -> Void) -> some View {
-        Button {
+        HeldRow(title, symbol, danger: danger, last: last) {
             if closes { close() }
             action()
-        } label: {
+        }
+    }
+}
+
+// MARK: - The parts of a held message, sent or not
+
+/// Over the chat, under what's lifted: a tap puts it back.
+struct HeldGround: View {
+    @Environment(\.colorScheme) private var scheme
+    let close: () -> Void
+
+    var body: some View {
+        Button(action: close) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .overlay(scheme == .dark ? Color.black.opacity(0.5) : Color(rgb: 0x17171A).opacity(0.32))
+                .ignoresSafeArea()
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close message menu")
+    }
+}
+
+/// One of the things to do with it.
+struct HeldRow: View {
+    let title: String
+    let symbol: String
+    let danger: Bool
+    let last: Bool
+    let action: () -> Void
+
+    init(_ title: String, _ symbol: String, danger: Bool = false, last: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.symbol, self.danger, self.last, self.action) = (title, symbol, danger, last, action)
+    }
+
+    var body: some View {
+        Button(action: action) {
             HStack {
                 Text(title).font(.system(size: 15.5))
                 Spacer()
                 Image(systemName: symbol).font(.system(size: 16)).opacity(0.8)
             }
-            .foregroundStyle(danger ? (dark ? Color(rgb: 0xFF8A7A) : Color(rgb: 0xB42318)) : Palette.text)
+            .foregroundStyle(danger ? Palette.danger : Palette.text)
             .padding(.horizontal, 16)
             .frame(height: 46)
             .contentShape(Rectangle())
@@ -2094,6 +2131,31 @@ struct MessageHoldOverlay: View {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+extension View {
+    /// The card of those, under it.
+    func heldCard(shown: Bool) -> some View {
+        frame(width: 230)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: .black.opacity(0.2), radius: 20, y: 12)
+            .scaleEffect(shown ? 1 : 0.92, anchor: .top)
+            .offset(y: shown ? 0 : -6)
+            .opacity(shown ? 1 : 0)
+            .animation(.timingCurve(0.2, 0.9, 0.3, 1.1, duration: 0.24), value: shown)
+    }
+
+    /// Something to know, over the rows.
+    func heldNote() -> some View {
+        font(.system(size: 13))
+            .foregroundStyle(Palette.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
     }
 }
 

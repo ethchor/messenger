@@ -1,20 +1,15 @@
 import SwiftUI
 
-// The messages that wait for their time. The Android app has the same
-// (LaterScreen.kt).
+// The messages that wait for their time, of all chats: a page in You. The
+// Android app has the same (LaterScreen.kt).
 
-/// The messages that wait, in one chat or in all of them: each can be changed,
-/// sent now or dropped, and says so if it can't go by itself.
+/// The messages that wait in all chats: each can be changed, sent now or
+/// dropped, and says so if it can't go by itself. In its own chat each is at
+/// the end (WaitingBubble.swift).
 struct LaterList: View {
     @Environment(AppModel.self) private var model
-    /// Nil for all chats.
-    var conversationId: String?
-
     @State private var waiting: [LaterMessage]?
-    @State private var changes = 0
-    @State private var rewriting: LaterMessage?
-    @State private var retiming: LaterMessage?
-    @State private var dropping: LaterMessage?
+    @State private var change = WaitingChange()
 
     /// What's read again when it changes: which one goes out changes a chat.
     private struct Reading: Equatable {
@@ -26,16 +21,7 @@ struct LaterList: View {
         // Not a group: what follows is once for all of it, and there from the start.
         VStack(alignment: .leading, spacing: 8) {
             if let waiting {
-                ForEach(waiting, id: \.id) { message in
-                    LaterCard(
-                        message: message,
-                        chat: chat(of: message),
-                        send: { change { await model.sendLaterNow(message) } },
-                        time: { retiming = message },
-                        words: message.poll == nil ? { rewriting = message } : nil,
-                        drop: { dropping = message }
-                    )
-                }
+                ForEach(waiting, id: \.id) { LaterCard(message: $0, chat: chat(of: $0), change: change) }
                 if waiting.isEmpty {
                     Text("Nothing waits to go out. Hold the send button to pick a time for a message.")
                         .font(.system(size: 14.5))
@@ -46,7 +32,7 @@ struct LaterList: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            if conversationId == nil, model.conversations.contains(where: { $0.locked && $0.later > 0 }) {
+            if model.conversations.contains(where: { $0.locked && $0.later > 0 }) {
                 KitFoot("Some wait in a locked chat too. Open the chat to see them.")
             }
             if waiting?.isEmpty == false {
@@ -54,47 +40,18 @@ struct LaterList: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task(id: Reading(conversations: model.conversations, changes: changes)) {
+        .task(id: Reading(conversations: model.conversations, changes: change.made)) {
             // Again as time passes, too: one may be late by then.
             while !Task.isCancelled {
-                if let list = await model.laterMessages(in: conversationId), !Task.isCancelled { waiting = list }
+                if let list = await model.laterMessages(in: nil), !Task.isCancelled { waiting = list }
                 try? await Task.sleep(for: .seconds(60))
             }
         }
-        .sheet(item: $rewriting) { message in
-            EditMessageSheet(text: message.text) { text in
-                change { await model.changeLater(message, text: text) }
-            }
-        }
-        .sheet(item: $retiming) { message in
-            WhenSheet(title: "Send later", use: .sending, picked: message.sendAtMs) { ms in
-                change { await model.changeLater(message, at: ms) }
-            }
-        }
-        .confirmationDialog(
-            "Delete this message?",
-            isPresented: Binding(get: { dropping != nil }, set: { if !$0 { dropping = nil } }),
-            titleVisibility: .visible,
-            presenting: dropping
-        ) { message in
-            Button("Delete", role: .destructive) { change { await model.cancelLater(message) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("It won't be sent. It goes from your other devices too.")
-        }
+        .modifier(ChangesWaiting(change: change))
     }
 
-    /// Whose chat it's for, where that isn't clear.
     private func chat(of message: LaterMessage) -> String? {
-        guard conversationId == nil else { return nil }
-        return model.conversations.first { $0.id == message.conversationId }.map { model.name(of: $0) }
-    }
-
-    private func change(_ work: @escaping @MainActor () async -> Void) {
-        Task {
-            await work()
-            changes += 1
-        }
+        model.conversations.first { $0.id == message.conversationId }.map { model.name(of: $0) }
     }
 }
 
@@ -104,11 +61,7 @@ private struct LaterCard: View {
     @Environment(AppModel.self) private var model
     let message: LaterMessage
     let chat: String?
-    let send: () -> Void
-    let time: () -> Void
-    /// Nil for a poll, which can't be edited.
-    let words: (() -> Void)?
-    let drop: () -> Void
+    let change: WaitingChange
 
     var body: some View {
         KitCard(padding: 14) {
@@ -119,49 +72,22 @@ private struct LaterCard: View {
                         .foregroundStyle(Palette.secondary)
                         .lineLimit(1)
                 }
-                if let reply = message.replyTo {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(model.name(reply.sender)).font(.caption.bold())
-                        Text(reply.text).font(.caption).lineLimit(2)
-                    }
-                    .foregroundStyle(Palette.text)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                said
+                if let reply = message.replyTo { QuotedReply(reply: reply).foregroundStyle(Palette.text) }
+                LaterWords(message: message)
                 line("clock", how, Palette.secondary)
                 if let problem = message.problem { line("exclamationmark.triangle", problem.words, Palette.danger) }
                 FlowRow(spacing: 8) {
-                    if message.canSend {
-                        CardButton(message.problem == .newSafetyNumber ? "Send anyway" : "Send now", filled: true, action: send)
+                    let ways = change.ways(for: message, model)
+                    ForEach(ways) { way in
+                        CardButton(
+                            way.title, filled: message.canSend && way.id == ways.first?.id,
+                            color: way.danger ? Palette.danger : Palette.text, action: way.action
+                        )
                     }
-                    CardButton("Change time", action: time)
-                    if let words { CardButton("Edit", action: words) }
-                    CardButton("Delete", color: Palette.danger, action: drop)
                 }
             }
         }
         .accessibilityElement(children: .contain)
-    }
-
-    @ViewBuilder private var said: some View {
-        if let poll = message.poll {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Poll").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Palette.secondary)
-                MessageParts(text: poll.question, blocks: poll.questionBlocks, color: Palette.text, font: .body)
-                ForEach(Array(poll.options.enumerated()), id: \.offset) { _, option in
-                    Text("• \(option.text)").font(.system(size: 14.5)).foregroundStyle(Palette.secondary)
-                }
-            }
-            .foregroundStyle(Palette.text)
-        } else {
-            // Links do nothing here: it isn't sent yet.
-            MessageParts(text: message.text, blocks: message.blocks, color: Palette.text, font: .body)
-                .foregroundStyle(Palette.text)
-                .tint(Palette.text)
-                .allowsHitTesting(false)
-        }
     }
 
     private var how: String {
@@ -177,20 +103,6 @@ private struct LaterCard: View {
             Text(text).font(.system(size: 13.5))
         }
         .foregroundStyle(color)
-    }
-}
-
-extension LaterProblem {
-    /// Why it doesn't go by itself, and what to do about it.
-    fileprivate var words: String {
-        switch self {
-        case .late: "It didn't go out: none of your devices was on and online at its time. Send it now, or pick another time."
-        case .newSafetyNumber: "Their safety number has changed since you wrote this. Compare it first if this is sensitive."
-        case .blocked: "You blocked them. Unblock them to send it."
-        case .onlyAdmins: "Only admins can send messages in this group now."
-        case .fellBehind: "This device fell behind in the chat, so it can't send here."
-        case .ended: "The chat has ended, or you're not in it any more."
-        }
     }
 }
 
@@ -220,40 +132,5 @@ struct CardButton: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(PressScale())
-    }
-}
-
-/// Over the box in a chat with messages that wait.
-struct WaitingBar: View {
-    let count: Int
-    /// One of them can't go by itself.
-    let stuck: Bool
-    let open: () -> Void
-
-    private var words: String {
-        if stuck { return "A message didn't go out" }
-        return count == 1 ? "1 message to send later" : "\(count) messages to send later"
-    }
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 8) {
-                Image(systemName: stuck ? "exclamationmark.triangle" : "clock")
-                    .foregroundStyle(stuck ? Palette.danger : Palette.marigold)
-                Text(words).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.text)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Palette.secondary)
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 48)
-            .background(Color.incomingBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
     }
 }

@@ -16,17 +16,11 @@ struct RemindSheet: View {
     @Environment(AppModel.self) private var model
     let message: MessageView
     let conversationId: String
-    var title = "Remind me"
     /// Once it's set, or taken away.
     var done: () -> Void = {}
 
     var body: some View {
-        WhenSheet(
-            title: title,
-            use: .reminding,
-            picked: message.remindAtMs,
-            noReminder: message.remindAtMs == nil ? nil : { set(nil) }
-        ) { set($0) }
+        TimeSheet(use: .reminding, picked: message.remindAtMs, none: message.remindAtMs == nil ? nil : { set(nil) }) { set($0) }
     }
 
     private func set(_ ms: Int64?) {
