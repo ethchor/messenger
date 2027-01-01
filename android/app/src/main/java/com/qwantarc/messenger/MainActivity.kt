@@ -38,10 +38,10 @@ import com.qwantarc.messenger.push.Reminders
 import com.qwantarc.messenger.ui.CallActions
 import com.qwantarc.messenger.ui.FloatingCall
 import com.qwantarc.messenger.ui.FloatingShape
+import com.qwantarc.messenger.ui.HourCycle
 import com.qwantarc.messenger.ui.LocalCallActions
 import com.qwantarc.messenger.ui.LocalPickers
 import com.qwantarc.messenger.ui.LockScreen
-import com.qwantarc.messenger.ui.HourCycle
 import com.qwantarc.messenger.ui.MessengerTheme
 import com.qwantarc.messenger.ui.MessengerUi
 import com.qwantarc.messenger.ui.Pickers

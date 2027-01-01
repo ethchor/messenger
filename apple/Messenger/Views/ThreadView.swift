@@ -137,7 +137,7 @@ struct ThreadView: View {
             #if os(iOS)
             .aboveMediaSheet(tray)
             #endif
-            .modifier(HoldsWaiting(change: change))
+            .modifier(HoldsWaiting(change: change, inThread: true))
             .sendChoices(tray.choices)
             .asksBeforeLinks()
             .modifier(ClosesPoll(message: $closingPoll, conversationId: ref.conversationId))

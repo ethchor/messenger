@@ -161,6 +161,12 @@ final class TimePick {
         return (before, time.trimmingCharacters(in: .whitespaces), after)
     }
 
+    /// Whether a day goes by in two halves of twelve hours here.
+    @ObservationIgnored private(set) lazy var hasHalves: Bool = {
+        let noon = parts(of: 12 * 60)
+        return noon.before != nil || noon.after != nil
+    }()
+
     /// For a chip: "Today", "Tomorrow", "Sun", "14 Jan".
     func name(of day: Date) -> String {
         switch calendar.dateComponents([.day], from: today, to: day).day ?? 0 {

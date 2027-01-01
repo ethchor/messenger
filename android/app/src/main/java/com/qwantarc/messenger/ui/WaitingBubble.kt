@@ -216,14 +216,14 @@ internal fun rememberWaitingChange(model: AppViewModel): WaitingChange {
 
 /** A waiting message that's tapped is lifted over the chat, with what can be done about it. [waiting] are those there are now. */
 @Composable
-internal fun HoldsWaiting(change: WaitingChange, waiting: List<LaterMessage>) {
+internal fun HoldsWaiting(change: WaitingChange, waiting: List<LaterMessage>, inThread: Boolean = false) {
     // As it is now. Null once it's gone, sent by then or dropped elsewhere.
     val held = change.held?.let { held -> waiting.firstOrNull { it.id == held.id } }
     LaunchedEffect(held == null) { if (held == null) change.held = null }
     if (held != null) {
         HeldPage(onDismiss = { change.held = null }) {
             // A long one scrolls, for what can be done about it to stay in sight.
-            WaitingWords(held, inThread = false, Modifier.heldBubble(BUBBLE).background(chatSheetColor()), Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
+            WaitingWords(held, inThread, Modifier.heldBubble(BUBBLE).background(chatSheetColor()), Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()))
             HeldCard {
                 val problem = held.problem
                 if (problem == null) HeldNote(SEND_LATER_NOTE) else HeldNote(problem.words(), dayAndTime(held.sendAtMs))

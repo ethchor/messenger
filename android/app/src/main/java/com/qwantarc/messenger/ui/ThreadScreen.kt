@@ -294,7 +294,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                 )
             }
         }
-        HoldsWaiting(change, waiting)
+        HoldsWaiting(change, waiting, inThread = true)
         }
         }
         }

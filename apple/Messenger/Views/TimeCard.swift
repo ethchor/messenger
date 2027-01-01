@@ -388,7 +388,7 @@ private struct SlidingTime: View {
                     .padding(.trailing, low ? 20 : 0)
                     .padding(.top, low ? 0 : 22)
                     .padding(.bottom, low ? 4 : 14)
-                DayRuler(position: position, first: pick.first(on: pick.day) ?? 0)
+                DayRuler(position: position, first: pick.first(on: pick.day) ?? 0, twelve: pick.hasHalves)
                     .sensoryFeedback(trigger: Int((position / 10).rounded(.down))) { before, line in
                         // For a line that goes by, and a little more for an hour.
                         // Going back, that's the one it was past.
@@ -550,10 +550,11 @@ private struct BigTime: View {
 private struct DayRuler: View {
     let position: Double
     let first: Int
+    /// 12 in the middle of it, or 12 and 24.
+    let twelve: Bool
 
     /// The width of an hour.
     static let hour: CGFloat = 35.82
-    private static let twelve = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
 
     var body: some View {
         Canvas { context, size in
@@ -569,7 +570,7 @@ private struct DayRuler: View {
                 let color = line % 6 == 0 ? TimeCard.text : Color(rgb: 0x6D6B73)
                 context.fill(Path(roundedRect: CGRect(x: x - 1, y: 10, width: 2, height: height), cornerRadius: 1), with: .color(color.opacity(light)))
                 guard line % 6 == 0 else { continue }
-                let label = Text(Self.name(line / 6)).font(.system(size: 14, weight: .medium))
+                let label = Text(name(line / 6)).font(.system(size: 14, weight: .medium))
                 let place = CGPoint(x: x, y: 57)
                 context.draw(label.foregroundStyle(Color(rgb: 0x8B8991).opacity(light)), at: place)
                 // Brighter the nearer it is to the needle.
@@ -592,7 +593,7 @@ private struct DayRuler: View {
         .frame(height: 70)
     }
 
-    private static func name(_ hour: Int) -> String { String(twelve ? (hour + 11) % 12 + 1 : hour % 24) }
+    private func name(_ hour: Int) -> String { String(twelve ? (hour + 11) % 12 + 1 : hour % 24) }
 }
 
 #if os(macOS)
