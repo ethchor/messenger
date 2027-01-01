@@ -174,25 +174,34 @@ pub(crate) fn receipts_off(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Queues word of what reached us. Returns whether there was any.
-fn confirm(ctx: &Ctx<'_>) -> Result<bool> {
-    let mut waiting: Vec<(Vec<u8>, Vec<Vec<u8>>)> = Vec::new();
-    {
-        // One read already needs no more said: the receipt says it's there.
-        let mut stmt = ctx.conn.prepare_cached(
-            "SELECT c.conversation_id, c.content_id FROM to_confirm c JOIN messages m \
-             ON m.conversation_id = c.conversation_id AND m.content_id = c.content_id \
-             WHERE m.deleted = 0 AND m.receipt_sent = 0 ORDER BY c.conversation_id, m.local_id",
-        )?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?)))?;
-        for row in rows {
-            let (chat, message) = row?;
-            match waiting.last_mut() {
-                Some((last, messages)) if *last == chat => messages.push(message),
-                _ => waiting.push((chat, vec![message])),
-            }
+/// A chat, and some messages in it.
+type InChat = (Vec<u8>, Vec<Vec<u8>>);
+
+/// The messages whose senders haven't heard yet that they're here, by chat.
+/// One read already needs no more said: the receipt says it's there.
+pub(crate) fn to_confirm(conn: &Connection) -> Result<Vec<InChat>> {
+    // CROSS: it goes from the few that wait to their messages, not the other
+    // way round.
+    let mut stmt = conn.prepare_cached(
+        "SELECT c.conversation_id, c.content_id FROM to_confirm c CROSS JOIN messages m \
+         ON m.conversation_id = c.conversation_id AND m.content_id = c.content_id \
+         WHERE m.deleted = 0 AND m.receipt_sent = 0 ORDER BY c.conversation_id, m.local_id",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?)))?;
+    let mut waiting: Vec<InChat> = Vec::new();
+    for row in rows {
+        let (chat, message) = row?;
+        match waiting.last_mut() {
+            Some((last, messages)) if *last == chat => messages.push(message),
+            _ => waiting.push((chat, vec![message])),
         }
     }
+    Ok(waiting)
+}
+
+/// Queues word of what reached us. Returns whether there was any.
+fn confirm(ctx: &Ctx<'_>) -> Result<bool> {
+    let waiting = to_confirm(ctx.conn)?;
     ctx.conn.execute("DELETE FROM to_confirm", [])?;
     if !privacy_settings(ctx.conn)?.read_receipts {
         return Ok(false);

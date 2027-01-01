@@ -355,6 +355,10 @@ impl Invitee {
 
 pub struct Client {
     pub(crate) state: Mutex<State>,
+    /// Whoever waits for the state holds this. A mutex goes back to the thread
+    /// that just had it, so someone opening a chat would wait for as long as a
+    /// sync goes on.
+    next: Mutex<()>,
     pub(crate) api: Api,
     pub(crate) crypto: CryptoProvider,
     pub(crate) fault: Mutex<Option<String>>,
@@ -421,6 +425,7 @@ impl Client {
         let (account, signer) = load_account(&conn, &crypto)?;
         let client = Self {
             state: Mutex::new(State { conn, account, signer: signer.map(Arc::new) }),
+            next: Mutex::new(()),
             api: Api::new(&url),
             crypto,
             fault: Mutex::new(None),
@@ -445,6 +450,7 @@ impl Client {
     }
 
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, State>> {
+        let _next = self.next.lock().map_err(|_| Error::Internal("state lock poisoned".into()))?;
         self.state.lock().map_err(|_| Error::Internal("state lock poisoned".into()))
     }
 
@@ -2149,4 +2155,31 @@ pub(crate) fn queue_content(ctx: &Ctx<'_>, conv: &ConversationRow, content: &Con
         store::set_outbox_rank(ctx.conn, row, rank)?;
     }
     Ok(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever waits for the state has it next, and not the thread that just
+    /// had it: a sync takes it again and again.
+    #[test]
+    fn nobody_is_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = Client::open(dir.path(), "http://127.0.0.1:1").unwrap();
+        let had = AtomicBool::new(false);
+        let state = client.lock().unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let _state = client.lock().unwrap();
+                had.store(true, Ordering::Relaxed);
+            });
+            while client.next.try_lock().is_ok() {
+                std::thread::yield_now();
+            }
+            drop(state);
+            let _again = client.lock().unwrap();
+            assert!(had.load(Ordering::Relaxed));
+        });
+    }
 }

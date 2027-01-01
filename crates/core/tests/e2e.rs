@@ -388,8 +388,8 @@ fn what_is_new_shows_before_anything_is_said_in_return() {
     }
 }
 
-/// What we sent comes back to us, which is no news: an app that waits for some
-/// isn't woken for that.
+/// What we sent comes back to us. Once we know that it went, that's no news: an
+/// app that waits for some isn't woken for it.
 #[test]
 fn our_own_words_coming_back_end_no_wait() {
     let net = Devices::new();
@@ -397,16 +397,17 @@ fn our_own_words_coming_back_end_no_wait() {
     let chat = alice.start_direct_chat("bob").unwrap();
     settle(&[&alice, &bob]);
     alice.leave_sending(true);
+    alice.send_text(&chat, "mine", None).unwrap();
+    while alice.send_queued().unwrap() {}
+    assert!(alice.waiting_to_send().unwrap());
     std::thread::scope(|s| {
-        let waits = s.spawn(|| alice.sync(10_000).unwrap());
+        let waits = s.spawn(|| alice.sync(20_000).unwrap());
+        // Until it's back.
+        while alice.waiting_to_send().unwrap() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         std::thread::sleep(Duration::from_millis(300));
-        alice.set_typing(&chat, true).unwrap();
-        alice.send_text(&chat, "mine", None).unwrap();
-        while alice.send_queued().unwrap() {}
-        std::thread::sleep(Duration::from_millis(500));
         assert!(!waits.is_finished());
-        // It was there all the same.
-        assert!(!alice.waiting_to_send().unwrap());
         bob.send_text(&chat, "his", None).unwrap();
         assert_eq!(waits.join().unwrap().new_messages, 1);
     });

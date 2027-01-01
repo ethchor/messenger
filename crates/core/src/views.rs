@@ -1347,6 +1347,12 @@ mod tests {
             let count = "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?2)";
             conn.execute(&format!("{count} INSERT INTO {each} FROM n"), params![CHAT, said]).unwrap();
         }
+        // The last ones just came.
+        conn.execute_batch(
+            "UPDATE messages SET receipt_sent = 0 WHERE local_id > (SELECT MAX(local_id) - 10 FROM messages);
+             INSERT INTO to_confirm SELECT conversation_id, content_id FROM messages WHERE receipt_sent = 0",
+        )
+        .unwrap();
         drop(state);
         (dir, client)
     }
@@ -1358,7 +1364,7 @@ mod tests {
         let chat = hex::encode(CHAT);
         let id = |i: u32| hex::encode(format!("{i:016}"));
         type Read<'a> = (&'a str, &'a dyn Fn(&Client, u32) -> usize);
-        let reads: [Read<'_>; 6] = [
+        let reads: [Read<'_>; 7] = [
             ("the list", &|client, _| client.conversations().unwrap().len()),
             ("its last page", &|client, _| client.messages(&chat, 50).unwrap().len()),
             ("around a message", &|client, said| {
@@ -1371,6 +1377,9 @@ mod tests {
                 store::unreceipted_incoming(conn, &CHAT, 50).unwrap().len() + 1
             }),
             ("what isn't sent", &|client, _| store::unsent_media(&client.lock().unwrap().conn).unwrap().len() + 1),
+            ("what to confirm", &|client, _| {
+                info::to_confirm(&client.lock().unwrap().conn).unwrap().iter().map(|(_, messages)| messages.len()).sum()
+            }),
         ];
         let cost = |said: u32| {
             let (_dir, client) = with_a_chat(said);

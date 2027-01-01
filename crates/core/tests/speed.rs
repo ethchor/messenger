@@ -616,6 +616,23 @@ fn how_quick_it_is() {
         send_all(&alice);
         settle(&[&alice, bob]);
     }
+    for n in 0..200 {
+        bob.send_text(&group, &format!("number {n}"), None).unwrap();
+    }
+    // Someone who opens a chat just then doesn't want to wait for all of it.
+    let opened = std::thread::scope(|s| {
+        let coming = s.spawn(|| alice.sync(0).unwrap().new_messages);
+        let mut opened = Vec::new();
+        while !coming.is_finished() {
+            opened.push((meter.run(|| drop(alice.messages(&direct, 60).unwrap())).1 .0, [0; 3]));
+        }
+        assert_eq!(coming.join().unwrap(), 200);
+        opened
+    });
+    meter.say("another chat (60), while 200 messages come in", opened);
+    alice.mark_read(&group).unwrap();
+    send_all(&alice);
+    settle(&[&alice, bob]);
 
     // ---- far from the server ----
 
@@ -787,12 +804,18 @@ fn how_quick_it_is() {
     settle(&[&alice, bob]);
 
     drop(alice);
-    let alice = meter.once("opening the app, until the chat list shows", || {
-        let alice = net.open("alice", &line.url);
-        alice.leave_sending(true);
-        alice.conversations().unwrap();
-        alice
+    let opened = (0..9).map(|_| {
+        let (alice, run) = meter.run(|| {
+            let alice = net.open("alice", &line.url);
+            alice.conversations().unwrap();
+            alice
+        });
+        drop(alice);
+        run
     });
+    meter.say("opening the app, until the chat list shows", opened.collect());
+    let alice = net.open("alice", &line.url);
+    alice.leave_sending(true);
     meter.once("its first sync", || drop(alice.sync(0).unwrap()));
 }
 

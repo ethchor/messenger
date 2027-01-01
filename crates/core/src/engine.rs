@@ -10,7 +10,10 @@
 //!   everything ordered before it. A commit that loses the race is discarded
 //!   and its operation retried in the next epoch.
 
-use std::{collections::BTreeSet, time::Instant};
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 use messenger_protocol::{
     api::{Cursor, Envelope, FetchRequest, MailboxBatch, MessageKind},
@@ -697,52 +700,100 @@ impl Client {
                 }
             }
         }
-        for envelope in batch.messages {
-            let outcome = self.with_tx(|ctx| {
-                let Some(mut conv) = store::conversation_by_mailbox(ctx.conn, &batch.mailbox)? else {
-                    return Ok(None); // moved on already, or not ours
-                };
-                let call = conv.kind == conversation_kind::CALL;
-                if envelope.seq <= conv.cursor {
-                    return Ok(Some((Step::Continue, conv.id, Effects::default(), call)));
-                }
-                let (step, effects) = process_envelope(ctx, &mut conv, &envelope)?;
-                Ok(Some((step, conv.id, effects, call)))
-            })?;
-            match outcome {
-                None => return Ok(false),
-                // A call's group is no chat; what changed is in `calls_changed`.
-                Some((step, _, _, true)) => {
-                    if let Step::Moved = step {
-                        return Ok(true);
-                    }
-                }
-                Some((step, id, effects, false)) => {
-                    let hex_id = hex::encode(&id);
-                    if effects.new_messages > 0 || effects.changed {
-                        report.new_messages += effects.new_messages;
-                        report.updated_conversations.push(hex_id.clone());
-                    }
-                    // Typing state lives in memory, so it changes only once
-                    // the transaction has committed.
-                    if let Some((account, username, typing)) = effects.typing {
-                        if self.note_typing(&id, account, username, typing) {
-                            report.typing_changed.push(hex_id.clone());
+        let mut messages = batch.messages.into_iter().peekable();
+        while messages.peek().is_some() {
+            let (taken, trouble) = self.with_tx(|ctx| take_in(ctx, &batch.mailbox, &mut messages))?;
+            for one in taken {
+                match one {
+                    None => return Ok(false),
+                    // A call's group is no chat; what changed is in `calls_changed`.
+                    Some(Taken { step, call: true, .. }) => {
+                        if let Step::Moved = step {
+                            return Ok(true);
                         }
                     }
-                    if effects.location {
-                        report.locations_changed.push(hex_id.clone());
-                    }
-                    report.profiles_changed |= effects.profiles;
-                    if let Step::Moved = step {
-                        report.updated_conversations.push(hex_id);
-                        return Ok(true);
+                    Some(Taken { step, id, effects, call: false }) => {
+                        let hex_id = hex::encode(&id);
+                        if effects.new_messages > 0 || effects.changed {
+                            report.new_messages += effects.new_messages;
+                            report.updated_conversations.push(hex_id.clone());
+                        }
+                        // Typing state lives in memory, so it changes only once
+                        // the transaction has committed.
+                        if let Some((account, username, typing)) = effects.typing {
+                            if self.note_typing(&id, account, username, typing) {
+                                report.typing_changed.push(hex_id.clone());
+                            }
+                        }
+                        if effects.location {
+                            report.locations_changed.push(hex_id.clone());
+                        }
+                        report.profiles_changed |= effects.profiles;
+                        if let Step::Moved = step {
+                            report.updated_conversations.push(hex_id);
+                            return Ok(true);
+                        }
                     }
                 }
+            }
+            if let Some(e) = trouble {
+                return Err(e);
             }
         }
         Ok(false)
     }
+}
+
+/// How long messages are taken in for in one transaction. Each one costs the
+/// disk a write, which can take a phone longer than the message itself; but
+/// whoever wants to read has to wait until it's over.
+const TAKE_IN_FOR: Duration = Duration::from_millis(25);
+
+/// One message taken in.
+struct Taken {
+    step: Step,
+    id: Vec<u8>,
+    effects: Effects,
+    /// It was in a call's group.
+    call: bool,
+}
+
+/// Takes in messages of one mailbox, in order, for [`TAKE_IN_FOR`] or until
+/// the group moves on. `None` for one in a mailbox that's over already, or
+/// isn't ours: it's the last. If one can't be taken in, what came before it is
+/// kept, and the error comes along.
+fn take_in(
+    ctx: &Ctx<'_>,
+    mailbox: &[u8],
+    messages: &mut impl Iterator<Item = messenger_protocol::api::Envelope>,
+) -> Result<(Vec<Option<Taken>>, Option<Error>)> {
+    let (mut taken, mut group, began) = (Vec::new(), group_ops::Kept::default(), Instant::now());
+    for envelope in messages {
+        let one = savepoint(ctx.conn, |_| {
+            let Some(mut conv) = store::conversation_by_mailbox(ctx.conn, mailbox)? else { return Ok(None) };
+            let call = conv.kind == conversation_kind::CALL;
+            let (step, effects) = if envelope.seq > conv.cursor {
+                process_envelope(ctx, &mut conv, &envelope, &mut group)?
+            } else {
+                (Step::Continue, Effects::default())
+            };
+            Ok(Some(Taken { step, id: conv.id, effects, call }))
+        });
+        match one {
+            Ok(one) => {
+                let last = one.as_ref().is_none_or(|one| matches!(one.step, Step::Moved));
+                taken.push(one);
+                if last || began.elapsed() > TAKE_IN_FOR {
+                    break;
+                }
+            }
+            // A crash leaves nothing of what it was in the middle of, and nor
+            // does SQLite sometimes, when the disk is full say.
+            Err(e) if matches!(e, Error::InjectedFault(_)) || ctx.conn.is_autocommit() => return Err(e),
+            Err(e) => return Ok((taken, Some(e))),
+        }
+    }
+    Ok((taken, None))
 }
 
 /// Messages after our cursor were gone before this device read them: the
@@ -1273,11 +1324,12 @@ fn join_from_welcome(
 }
 
 /// Handles one message from a group mailbox. Returns how processing should
-/// continue and what it changed.
+/// continue and what it changed. The group stays in `kept` for the next one.
 fn process_envelope(
     ctx: &Ctx<'_>,
     conv: &mut ConversationRow,
     envelope: &messenger_protocol::api::Envelope,
+    kept: &mut group_ops::Kept,
 ) -> Result<(Step, Effects)> {
     // Our own message coming back.
     if let Some(own) = store::own_outbox_row(ctx.conn, &conv.mailbox, &envelope.client_msg_id)? {
@@ -1319,7 +1371,7 @@ fn process_envelope(
     let processed = savepoint(ctx.conn, |_| {
         let message = MlsMessageIn::tls_deserialize_exact_bytes(&envelope.payload).map_err(mls)?;
         let protocol = message.try_into_protocol_message().map_err(mls)?;
-        let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
+        let (mut group, loads) = kept.take(ctx.provider, &conv.id)?;
         let processed = group.process_message(ctx.provider, protocol)?;
         let sender = keys::identity_of(processed.credential());
         let sent_by = processed.sender().clone();
@@ -1331,6 +1383,7 @@ fn process_envelope(
             ProcessedMessageContent::ApplicationMessage(app) => {
                 let sender = sender.ok_or_else(|| Error::Mls("sender has no identity".into()))?;
                 let effects = apply_content(ctx, conv, (&sender, &sender_key), &app.into_bytes(), envelope.seq)?;
+                kept.keep(group, loads);
                 Ok((Step::Continue, effects))
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
@@ -2336,7 +2389,7 @@ pub(crate) mod tests {
             self.with(|ctx| {
                 let mut conv = store::conversation(ctx.conn, chat)?.expect("a chat we're in");
                 let envelope = Envelope { seq, client_msg_id: vec![seq as u8; 16], kind, payload };
-                process_envelope(ctx, &mut conv, &envelope).map(|_| ())
+                process_envelope(ctx, &mut conv, &envelope, &mut group_ops::Kept::default()).map(|_| ())
             })
         }
 
@@ -2432,6 +2485,89 @@ pub(crate) mod tests {
         }
         assert_eq!(bob.number("SELECT COUNT(*) FROM messages WHERE text = 'hi'"), 1);
         assert_eq!(bob.number("SELECT member_count FROM conversations"), 3);
+    }
+
+    /// Messages are taken in several at a time. One that can't be saved takes
+    /// none of those before it along, and can be read later.
+    #[test]
+    fn what_came_before_a_message_that_cant_be_saved_stays() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let (_, welcome) = alice.invite(Kind::Group, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        let messages = [(1, "one"), (2, "two"), (3, "three")].map(|(id, text)| Envelope {
+            seq: id.into(),
+            client_msg_id: vec![id; 16],
+            kind: MessageKind::Application,
+            payload: alice.say(&chat, id, Body::Text(Text { text: text.into(), ..Text::default() })),
+        });
+        let take = || {
+            bob.with(|ctx| {
+                let conv = store::conversation(ctx.conn, &chat)?.expect("a chat we're in");
+                let tx = ctx.conn.unchecked_transaction()?;
+                let (taken, trouble) = take_in(ctx, &conv.mailbox, &mut messages.iter().cloned())?;
+                tx.commit()?;
+                Ok((taken.len(), trouble))
+            })
+        };
+        let there = || bob.number("SELECT COUNT(*) FROM messages WHERE text IN ('one', 'two', 'three')");
+        let fails = |how: &str| {
+            let sql = format!(
+                "CREATE TRIGGER full BEFORE INSERT ON messages WHEN NEW.text = 'two'
+                 BEGIN SELECT RAISE({how}, 'database or disk is full'); END"
+            );
+            bob.conn.execute_batch(&sql).unwrap();
+        };
+
+        // SQLite may give up on the whole transaction itself.
+        fails("ROLLBACK");
+        assert!(matches!(take().err(), Some(Error::Storage(_))));
+        assert_eq!(there(), 0);
+        bob.conn.execute_batch("DROP TRIGGER full").unwrap();
+
+        fails("FAIL");
+        assert!(matches!(take().unwrap(), (1, Some(Error::Storage(_)))));
+        assert_eq!(there(), 1);
+        bob.conn.execute_batch("DROP TRIGGER full").unwrap();
+
+        assert!(matches!(take().unwrap(), (3, None)));
+        assert_eq!(there(), 3);
+    }
+
+    /// The group stays loaded from one message to the next, until someone else
+    /// loads it: what they do with it must not be undone.
+    #[test]
+    fn a_group_stays_loaded_while_nobody_else_has_it() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let (mut group, welcome) = alice.invite(Kind::Group, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        let hi = || Body::Text(Text { text: "hi".into(), ..Text::default() });
+        let messages = [(1, alice.say(&chat, 1, hi())), (2, alice.say(&chat, 2, hi())), (3, alice.say(&chat, 3, hi()))];
+        let (mut kept, mut loads, mut answers) = (group_ops::Kept::default(), Vec::new(), Vec::new());
+        bob.with(|ctx| {
+            for (seq, payload) in messages {
+                let before = ctx.provider.loads();
+                let mut conv = store::conversation(ctx.conn, &chat)?.expect("a chat we're in");
+                let client_msg_id = vec![seq as u8; 16];
+                let envelope = Envelope { seq, client_msg_id, kind: MessageKind::Application, payload };
+                process_envelope(ctx, &mut conv, &envelope, &mut kept)?;
+                loads.push(ctx.provider.loads() - before);
+                if seq > 1 {
+                    let mut group = group_ops::load_group(ctx.provider, &chat)?;
+                    let answer = group.create_message(ctx.provider, ctx.signer, b"yes").map_err(mls)?;
+                    answers.push(answer.tls_serialize_detached().map_err(mls)?);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(loads, [1, 0, 1]);
+        assert_eq!(bob.number("SELECT COUNT(*) FROM messages WHERE text = 'hi'"), 3);
+        // The second answer would have been made with the key of the first.
+        for answer in answers {
+            let message = MlsMessageIn::tls_deserialize_exact_bytes(&answer).unwrap();
+            let message = message.try_into_protocol_message().unwrap();
+            alice.with(|ctx| Ok(group.process_message(ctx.provider, message)?)).unwrap();
+        }
     }
 
     /// The devices' group says what to lock, mute and block, so nobody else

@@ -99,8 +99,36 @@ pub fn create_group_as(
 }
 
 pub fn load_group(provider: &Provider<'_>, id: &[u8]) -> Result<MlsGroup> {
+    provider.note_load();
     MlsGroup::load(provider.storage(), &GroupId::from_slice(id))?
         .ok_or_else(|| Error::Internal("group state missing".into()))
+}
+
+/// A group that stays loaded while its messages are opened one after another:
+/// loading it takes longer than the rest together.
+///
+/// Opening a message deletes the key it used, and that's stored right away. So
+/// this group is as it would be loaded again, until someone else loads it: they
+/// may change it, and used keys would come back with this one. It's for one
+/// transaction, which nobody else can write in.
+#[derive(Default)]
+pub struct Kept(Option<(MlsGroup, u32)>);
+
+impl Kept {
+    /// The group, and what to give back with it ([`Self::keep`]) if nothing
+    /// but opening a message was done with it.
+    pub fn take(&mut self, provider: &Provider<'_>, id: &[u8]) -> Result<(MlsGroup, u32)> {
+        match self.0.take() {
+            Some((group, loads)) if loads == provider.loads() && group.group_id().as_slice() == id => {
+                Ok((group, loads))
+            }
+            _ => Ok((load_group(provider, id)?, provider.loads())),
+        }
+    }
+
+    pub fn keep(&mut self, group: MlsGroup, loads: u32) {
+        self.0 = Some((group, loads));
+    }
 }
 
 /// The mailbox for the group's current epoch. Every member derives the same
