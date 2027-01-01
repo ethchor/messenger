@@ -1,6 +1,6 @@
 # Shared expenses: design
 
-Status: **built, but for what's marked as later** (31 December 2026): the core, the command line, Android, iPhone and Mac. The Mac app hasn't been compiled with it. Vimu asked for something like Splitwise, more capable and easier to use, in groups and 1:1 chats, and left the open questions to be settled here: they're under [Decided](#decided).
+Status: **built, but for what's marked as later** (31 December 2026): the core, the command line, Android, iPhone and Mac. The Mac app is compiled with it, but not tried. Vimu asked for something like Splitwise, more capable and easier to use, in groups and 1:1 chats, and left the open questions to be settled here: they're under [Decided](#decided).
 
 ## What you get
 
@@ -189,7 +189,7 @@ All of it is in the encrypted database, in tables of its own, so an older app ca
 | 1 | The core: messages, what counts, balances, who pays whom; the command line. Tests with many people adding and changing in every order | built |
 | 2 | Someone new, the check and asking for balances, a chat that starts again, a new device | built |
 | 3 | Android: adding, the card, the balances page, the home view, settling up, UPI | built |
-| 4 | iPhone and Mac | built; the Mac app isn't compiled yet |
+| 4 | iPhone and Mac | built; the Mac app is compiled, but not tried |
 | 5 | Line by line, a receipt's photo, a nudge | later |
 | 6 | A rate for a trip's totals, every month, summaries, export, reading receipts | later |
 
