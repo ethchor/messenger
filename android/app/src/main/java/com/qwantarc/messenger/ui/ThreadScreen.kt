@@ -89,10 +89,9 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     val conversation = state.openConversation
     val isGroup = conversation?.kind == ConversationKind.GROUP
     val canSend = conversation?.active == true && !conversation.leaving && !conversation.fellBehind
-    val root = state.threadMessages.firstOrNull { it.id == rootId }
-    val replies = state.threadMessages.filter { it.id != rootId }
+    val root = remember(state.threadMessages) { state.threadMessages.firstOrNull { it.id == rootId } }
+    val replies = remember(state.threadMessages) { state.threadMessages.filter { it.id != rootId } }
     val writing = rememberDraft(model, conversationId, rootId)
-    var draft by writing::text
     // The next reply shows in the chat too. Asked for each time.
     var alsoInChat by remember(rootId) { mutableStateOf(false) }
     val sending = rememberCoroutineScope()
@@ -112,11 +111,11 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     fun way(silent: Boolean = false, atMs: Long? = null): SendWay = SendWay(silent, atMs, alsoInChat).also { alsoInChat = false }
 
     fun send(silent: Boolean = false) {
-        val text = draft.trim()
+        val text = writing.text.trim()
         val files = tray.take()
         val preview = links.take(text)
         val way = way(silent)
-        draft = ""
+        writing.text = ""
         if (files.isEmpty()) {
             if (text.isNotEmpty()) model.replyInThread(conversationId, rootId, text, preview, way)
         } else {
@@ -125,14 +124,14 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     }
 
     fun sendLater(atMs: Long) {
-        val typed = draft
+        val typed = writing.text
         val way = way(atMs = atMs)
         val preview = links.take(typed.trim())
-        draft = ""
+        writing.text = ""
         sending.launch {
             val waits = model.sendLater(conversationId, typed.trim(), rootId, inThread = true, preview, way)
-            if (!waits && draft.isEmpty()) {
-                draft = typed
+            if (!waits && writing.text.isEmpty()) {
+                writing.text = typed
                 alsoInChat = way.alsoInChat
             }
         }
@@ -157,10 +156,9 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     }
 
     BackHandler { model.closeThread() }
-    LaunchedEffect(state.threadMessages.size, waiting.size) {
-        val end = (if (root == null) 0 else 2) + replies.size + waiting.size - 1
-        if (end >= 0 && state.focus == null) listState.animateScrollToItem(end)
-    }
+    // Once it's read: what waits is known before.
+    val end = if (state.threadMessages.isEmpty()) -1 else (if (root == null) 0 else 2) + replies.size + waiting.size - 1
+    GoesToEnd(listState, end, state.focus != null, state.threadMessages.size, waiting.size)
 
     Box(Modifier.fillMaxSize()) {
     HomeGround(Modifier.matchParentSize())
@@ -219,7 +217,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                                 conversationId = conversationId,
                                 isGroup = isGroup,
                                 run = MessageRun(first = true, last = true),
-                                fetching = state.fetching,
+                                fetching = state.fetchingFor(root),
                                 onReact = { emoji -> model.react(conversationId, root.id, emoji) },
                                 onMoreReactions = { reactingTo = root },
                                 onEdit = { editing = root },
@@ -256,7 +254,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                             conversationId = conversationId,
                             isGroup = isGroup,
                             run = runAt(replies, index),
-                            fetching = state.fetching,
+                            fetching = state.fetchingFor(reply),
                             onReact = { emoji -> model.react(conversationId, reply.id, emoji) },
                             onMoreReactions = { reactingTo = reply },
                             onEdit = { editing = reply },
@@ -275,24 +273,26 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                 }
             }
             if (alsoInChat) AlsoInChatBar { alsoInChat = false }
-            MessageComposer(
-                draft = draft,
-                onDraftChange = { draft = it },
-                placeholder = if (canSend) "Reply in thread" else "You can't reply here",
-                enabled = canSend,
-                onSend = { send() },
-                more = SendMenu(
-                    silently = { send(silent = true) },
-                    later = if (conversation?.vanishMode == true || tray.items.isNotEmpty()) null else ::sendLater,
-                    alsoInChat = alsoInChat,
-                    onAlsoInChat = { alsoInChat = it },
-                ),
-                tray = tray,
-                onVoiceNote = { note -> model.sendVoiceNote(conversationId, note, rootId, inThread = true, way()) },
-                whoIsHere = if (isGroup) ({ model.mentionable(conversationId, thread = true) }) else null,
-                links = links,
-                readLink = if (state.linkPreviews) model::readLink else null,
-            )
+            Apart {
+                MessageComposer(
+                    draft = writing.text,
+                    onDraftChange = { writing.text = it },
+                    placeholder = if (canSend) "Reply in thread" else "You can't reply here",
+                    enabled = canSend,
+                    onSend = { send() },
+                    more = SendMenu(
+                        silently = { send(silent = true) },
+                        later = if (conversation?.vanishMode == true || tray.items.isNotEmpty()) null else ::sendLater,
+                        alsoInChat = alsoInChat,
+                        onAlsoInChat = { alsoInChat = it },
+                    ),
+                    tray = tray,
+                    onVoiceNote = { note -> model.sendVoiceNote(conversationId, note, rootId, inThread = true, way()) },
+                    whoIsHere = if (isGroup) ({ model.mentionable(conversationId, thread = true) }) else null,
+                    links = links,
+                    readLink = if (state.linkPreviews) model::readLink else null,
+                )
+            }
         }
         HoldsWaiting(change, waiting)
         }
@@ -300,7 +300,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
         }
     }
     ComposerMediaSheet(tray, onPoll = if (canSend) ({ poll -> model.sendPoll(conversationId, poll, rootId, inThread = true, way()) }) else null)
-    ComposerTimeCard(tray, canPick = canSend && draft.isNotBlank(), onPick = ::sendLater)
+    Apart { ComposerTimeCard(tray, canPick = canSend && writing.text.isNotBlank(), onPick = ::sendLater) }
     CompositionLocalProvider(LocalForceDark provides true) { SendChoicesMenu(tray.choices) }
     }
 
@@ -403,7 +403,7 @@ fun ThreadSummaryChip(thread: ThreadSummary, onOpen: () -> Unit, modifier: Modif
             Box(Modifier.size(6.dp).background(accent, CircleShape))
             Text("${thread.unreadCount} new", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = accent)
         } else {
-            Text(shortTime(thread.lastReplyAtMs), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(shortTime(thread.lastReplyAtMs, LocalToday.current), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

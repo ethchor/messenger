@@ -156,6 +156,9 @@ import java.util.Calendar
 
 internal val QuickReactions = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
 
+/** How tall the last chat's header was. The next one's is as well, most likely: its messages are where they belong from the start. */
+private var usualHeaderHeight = 0
+
 /** A chat; dark all over while it's in vanish mode, as on Instagram. */
 @Composable
 fun ChatScreen(state: UiState, model: AppViewModel) {
@@ -227,8 +230,6 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
         else -> "Message"
     }
     val writing = rememberDraft(model, conversationId, thread = null)
-    var draft by writing::text
-    var replyTo by writing::replyTo
     var forwarding by remember { mutableStateOf<MessageView?>(null) }
     var editing by remember { mutableStateOf<MessageView?>(null) }
     var reactingTo by remember { mutableStateOf<MessageView?>(null) }
@@ -243,6 +244,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val listState = rememberLazyListState()
     StaysAtEnd(listState)
     val typingNames = state.typing[conversationId].orEmpty()
+    val online = state.online
     val callActions = LocalCallActions.current
     // Someone whose app takes no calls yet: the core says so when it's tried.
     val canCall = state.callsOffered && canSend && conversation != null && !conversation.blocked
@@ -267,27 +269,27 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val sending = rememberCoroutineScope()
 
     fun send(way: SendWay = SendWay()) {
-        val text = draft.trim()
+        val text = writing.text.trim()
         if (way.atMs != null) {
-            val typed = draft
-            val answered = replyTo
+            val typed = writing.text
+            val answered = writing.replyTo
             val preview = links.take(text)
-            draft = ""
-            replyTo = null
+            writing.text = ""
+            writing.replyTo = null
             sending.launch {
                 val waits = model.sendLater(conversationId, text, answered?.id, inThread = false, preview, way)
-                if (!waits && draft.isEmpty()) {
-                    draft = typed
-                    replyTo = answered
+                if (!waits && writing.text.isEmpty()) {
+                    writing.text = typed
+                    writing.replyTo = answered
                 }
             }
             return
         }
         val files = tray.take()
         val preview = links.take(text)
-        draft = ""
-        val reply = replyTo?.id
-        replyTo = null
+        writing.text = ""
+        val reply = writing.replyTo?.id
+        writing.replyTo = null
         if (files.isEmpty()) {
             if (text.isNotEmpty()) model.send(conversationId, text, reply, preview, way)
         } else {
@@ -298,11 +300,11 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     /** Sends, after a question when `@everyone` is a lot of people. */
     fun askThenSend(way: SendWay = SendWay()) {
         // Without a sound, it notifies nobody.
-        if (conversation?.kind != ConversationKind.GROUP || '@' !in draft || way.silent) return send(way)
+        if (conversation?.kind != ConversationKind.GROUP || '@' !in writing.text || way.silent) return send(way)
         if (countingEveryone) return
         countingEveryone = true
         sending.launch {
-            val people = model.everyoneToAskAbout(conversationId, draft)
+            val people = model.everyoneToAskAbout(conversationId, writing.text)
             countingEveryone = false
             if (people != null) notifyingAll = people to way else send(way)
         }
@@ -315,10 +317,8 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val waiting = if (state.around?.moreAfter == true) emptyList() else state.waiting
     val change = rememberWaitingChange(model)
     val end = state.messages.size + waiting.size - 1
-    LaunchedEffect(state.messages.size, waiting.size, state.around == null) {
-        // Not away from a message that's looked for, or looked at further up.
-        if (end >= 0 && state.focus == null && state.around == null) listState.animateScrollToItem(end)
-    }
+    // Not away from a message that's looked for, or looked at further up.
+    GoesToEnd(listState, end, state.focus != null || state.around != null, state.messages.size, waiting.size, state.around == null)
     LaunchedEffect(state.endWanted) {
         if (!state.endWanted) return@LaunchedEffect
         try {
@@ -381,7 +381,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     // Light in light mode, dark in dark (and vanish) mode, with the chat's
     // paper. The messages go up under the header (HeaderBlur.kt).
     val sheet = if (inVanish) Palette.VanishSheet else chatSheetColor()
-    var headerHeight by remember { mutableIntStateOf(0) }
+    var headerHeight by remember { mutableIntStateOf(usualHeaderHeight) }
     val underHeader = with(androidx.compose.ui.platform.LocalDensity.current) { headerHeight.toDp() }
     // Who's in the group, for the line under its name.
     var people by remember(conversationId) { mutableStateOf<String?>(null) }
@@ -395,7 +395,10 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 // 6 of the 16 under the header are its own.
                 .headerBlur(page, sheet, below = 10.dp) { listState.moved }
                 // With the status bar: the messages go up under that too.
-                .onSizeChanged { headerHeight = it.height }
+                .onSizeChanged {
+                    headerHeight = it.height
+                    usualHeaderHeight = it.height
+                }
                 .statusBarsPadding(),
         ) {
             ChatHeader(conversation, people, typing = typingNames.isNotEmpty(), online = state.online, onBack = model::closeConversation, onCall = onCall) { showInfo = true }
@@ -441,7 +444,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     // Rises with the finger, then resists.
                     VanishPullHint(vanishPull, turningOn = !inVanish, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).graphicsLayer { translationY = -vanishLift })
                 }
-                if (state.messages.isEmpty() && waiting.isEmpty() && conversation?.active == true) {
+                if (state.messagesRead && state.messages.isEmpty() && waiting.isEmpty() && conversation?.active == true) {
                     Column(Modifier.fillMaxSize().padding(top = underHeader), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Box(Modifier.size(140.dp, 101.dp)) {
                             ShapeSticker(ShapeKind.Bubble, Modifier.align(Alignment.BottomStart).offset(x = 11.dp), size = 101.dp, delayMs = 20)
@@ -498,7 +501,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             conversationId = conversationId,
                             isGroup = conversation?.kind == ConversationKind.GROUP,
                             run = runAt(state.messages, index),
-                            fetching = state.fetching,
+                            fetching = state.fetchingFor(message),
                             onReact = { emoji -> model.react(conversationId, message.id, emoji) },
                             onMoreReactions = { reactingTo = message },
                             onEdit = { editing = message },
@@ -507,12 +510,12 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                                 openAttachment(context, attachment, message, conversationId) { viewing = it }
                             },
                             onDownload = { ref -> model.download(ref, first = true) },
-                            onReply = { replyTo = message.asAnswered },
+                            onReply = { writing.replyTo = message.asAnswered },
                             // Of a reply that shows here too, the thread it's in.
                             onReplyInThread = { model.openThread(message.threadRoot ?: message.id) },
                             onOpenThread = { model.openThread(message.threadRoot ?: message.id) },
                             onForward = { forwarding = message },
-                            onRetry = { model.retrySending(); model.showToast(if (state.online) "Sending" else "It’ll go as soon as you’re online") },
+                            onRetry = { model.retrySending(); model.showToast(if (online) "Sending" else "It’ll go as soon as you’re online") },
                             polls = polls,
                             money = money,
                             saving = saving,
@@ -529,7 +532,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 }
             }
             if (conversation?.kind == ConversationKind.DIRECT && conversation.active && !conversation.blocked) WritingToThem(conversation.title)
-            replyTo?.let { reply ->
+            writing.replyTo?.let { reply ->
                 Row(
                     Modifier
                         .padding(start = 10.dp, end = 10.dp, top = 6.dp)
@@ -549,7 +552,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                         )
                         Text(reply.text, style = MaterialTheme.typography.bodySmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    IconButton(onClick = { replyTo = null }) { Icon(Glyphs.Close, contentDescription = "Cancel reply") }
+                    IconButton(onClick = { writing.replyTo = null }) { Icon(Glyphs.Close, contentDescription = "Cancel reply") }
                 }
             }
             AnimatedVisibility(visible = typingNames.isNotEmpty()) {
@@ -570,29 +573,31 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     model.startOver(conversationId)
                 }
             } else {
-            MessageComposer(
-                draft = draft,
-                onDraftChange = {
-                    draft = it
-                    model.setTyping(conversationId, it.isNotBlank())
-                },
-                placeholder = placeholder,
-                enabled = canSend,
-                onSend = { askThenSend() },
-                more = SendMenu(
-                    silently = { askThenSend(SendWay(silent = true)) },
-                    later = if (inVanish || tray.items.isNotEmpty()) null else ({ askThenSend(SendWay(atMs = it)) }),
-                ),
-                tray = tray,
-                onVoiceNote = { note ->
-                    val reply = replyTo?.id
-                    replyTo = null
-                    model.sendVoiceNote(conversationId, note, reply, inThread = false)
-                },
-                whoIsHere = if (conversation?.kind == ConversationKind.GROUP) ({ model.mentionable(conversationId) }) else null,
-                links = links,
-                readLink = if (state.linkPreviews) model::readLink else null,
-            )
+            Apart {
+                MessageComposer(
+                    draft = writing.text,
+                    onDraftChange = {
+                        writing.text = it
+                        model.setTyping(conversationId, it.isNotBlank())
+                    },
+                    placeholder = placeholder,
+                    enabled = canSend,
+                    onSend = { askThenSend() },
+                    more = SendMenu(
+                        silently = { askThenSend(SendWay(silent = true)) },
+                        later = if (inVanish || tray.items.isNotEmpty()) null else ({ askThenSend(SendWay(atMs = it)) }),
+                    ),
+                    tray = tray,
+                    onVoiceNote = { note ->
+                        val reply = writing.replyTo?.id
+                        writing.replyTo = null
+                        model.sendVoiceNote(conversationId, note, reply, inThread = false)
+                    },
+                    whoIsHere = if (conversation?.kind == ConversationKind.GROUP) ({ model.mentionable(conversationId) }) else null,
+                    links = links,
+                    readLink = if (state.linkPreviews) model::readLink else null,
+                )
+            }
             if (sharingSheet) LiveLocationSheet(conversationId, state, model) { sharingSheet = false }
             }
             }
@@ -606,13 +611,13 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             tray,
             onLocation = if (open) ({ sharingSheet = true }) else null,
             onPoll = if (open) ({ poll ->
-                val reply = replyTo?.id
-                replyTo = null
+                val reply = writing.replyTo?.id
+                writing.replyTo = null
                 model.sendPoll(conversationId, poll, reply, inThread = false)
             }) else null,
             onExpense = if (conversation?.takesExpenses == true) ({ addingExpense = true }) else null,
         )
-        ComposerTimeCard(tray, canPick = canSend && draft.isNotBlank()) { askThenSend(SendWay(atMs = it)) }
+        Apart { ComposerTimeCard(tray, canPick = canSend && writing.text.isNotBlank()) { askThenSend(SendWay(atMs = it)) } }
         CompositionLocalProvider(LocalForceDark provides inVanish) { SendChoicesMenu(tray.choices) }
     }
 
@@ -631,7 +636,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     }
 
     viewing?.let { selection ->
-        MediaViewer(selection, state, onDownload = { model.download(it, first = true) }, onDismiss = { viewing = null }, model = model, onReply = { replyTo = it.asAnswered })
+        MediaViewer(selection, state, onDownload = { model.download(it, first = true) }, onDismiss = { viewing = null }, model = model, onReply = { writing.replyTo = it.asAnswered })
     }
 
     editing?.let { message ->
@@ -1115,7 +1120,7 @@ private fun MessageFooter(message: MessageView, color: Color, modifier: Modifier
                 Text("Couldn't send. Tap to retry", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Color(0xFFFF8A7A))
             message.outgoing && message.status == MessageStatus.SENDING && !LocalOnline.current ->
                 Text("Waiting to send", style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
-            else -> Text(shortTime(message.sentAtMs), style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
+            else -> Text(shortTime(message.sentAtMs, LocalToday.current), style = MaterialTheme.typography.labelSmall, color = color.copy(alpha = 0.7f))
         }
         val status = when (message.status) {
             MessageStatus.SENDING -> "sending"

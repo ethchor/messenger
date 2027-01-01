@@ -147,7 +147,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
-    CompositionLocalProvider(LocalProfiles provides state.profiles, LocalProfilePhotos provides state.profilePhotos, LocalGroupPhotos provides state.groupPhotos, LocalMyName provides state.account?.username) {
+    CompositionLocalProvider(LocalProfiles provides state.profiles, LocalProfilePhotos provides state.profilePhotos, LocalGroupPhotos provides state.groupPhotos, LocalMyName provides state.account?.username, LocalToday provides today()) {
         // The splash sits over the app until the core is open and its
         // animation has played (about 1.2 s), then scales away.
         var timeUp by remember { mutableStateOf(false) }
@@ -615,7 +615,7 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    shortTime(conversation.lastActivityMs), fontSize = 13.sp,
+                    shortTime(conversation.lastActivityMs, LocalToday.current), fontSize = 13.sp,
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (unread) MaterialTheme.colorScheme.primary else t.secondary,
                 )
@@ -647,7 +647,7 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
               }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    shortTime(conversation.lastActivityMs),
+                    shortTime(conversation.lastActivityMs, LocalToday.current),
                     fontSize = 13.sp,
                     fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                     color = if (unread) MaterialTheme.colorScheme.primary else t.secondary,
@@ -812,12 +812,11 @@ private fun TipCard(tip: ChatListTip, modifier: Modifier, onOpenSettings: () -> 
     }
 }
 
-
-/** "14:05" today, "12 Oct" otherwise. */
-fun shortTime(milliseconds: Long): String {
+/** "14:05" today, "12 Oct" otherwise. What stays on screen passes [LocalToday], to be drawn again when that's over. */
+fun shortTime(milliseconds: Long, today: LocalDate = LocalDate.now()): String {
     val zone = ZoneId.systemDefault()
     val time = Instant.ofEpochMilli(milliseconds).atZone(zone)
-    return if (time.toLocalDate() == LocalDate.now(zone)) {
+    return if (time.toLocalDate() == today) {
         hourAndMinute(time)
     } else {
         time.format(DateTimeFormatter.ofPattern("d MMM"))
@@ -928,6 +927,7 @@ private fun PinnedCards(
 ) {
     val context = LocalContext.current
     val me = remember(state.sharedLocations) { lastKnownLocation(context) }
+    val today = LocalToday.current
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -989,7 +989,7 @@ private fun PinnedCards(
                             Text(
                                 buildAnnotatedString {
                                     if (bell) { appendInlineContent("bell"); append(" ") }
-                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(shortTime(chat.lastActivityMs)) }
+                                    withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(shortTime(chat.lastActivityMs, today)) }
                                     append(" · $preview")
                                 },
                                 fontSize = 13.5.sp, lineHeight = 17.sp, color = Palette.Ink.copy(alpha = 0.82f),

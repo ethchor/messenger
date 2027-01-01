@@ -42,6 +42,7 @@ import com.qwantarc.messenger.core.MoneyView
 import com.qwantarc.messenger.core.NewExpense
 import com.qwantarc.messenger.core.PaymentView
 import com.qwantarc.messenger.ui.MoneyActions
+import com.qwantarc.messenger.ui.ProfilePhotoCache
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
 import com.qwantarc.messenger.core.NewGroupPicture
@@ -168,6 +169,8 @@ data class UiState(
     val openConversationId: String? = null,
     val settingsOpen: Boolean = false,
     val messages: List<MessageView> = emptyList(),
+    /** What's in the open chat was read. Until then, an empty list says nothing. */
+    val messagesRead: Boolean = false,
     /** The open thread in the open chat: the id of the message it hangs off. */
     val openThread: String? = null,
     /** That message, then the replies, oldest first. */
@@ -232,6 +235,9 @@ data class UiState(
     val fetching: Set<AttachmentRef> = emptySet(),
 ) {
     fun locationShare(conversationId: String): LocationShare? = locationShares.firstOrNull { it.conversationId == conversationId }
+
+    /** Those of them that are a [message]'s: none for most, whatever else is on its way. */
+    fun fetchingFor(message: MessageView): Set<AttachmentRef> = if (message.attachments.isEmpty()) emptySet() else fetching
 
     /** A message on screen, in the open chat or thread. */
     fun message(id: String): MessageView? = messages.firstOrNull { it.id == id } ?: threadMessages.firstOrNull { it.id == id }
@@ -1027,9 +1033,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (id in _state.value.groupPhotos || !fetchingPhotos.add(id)) continue
             viewModelScope.launch {
                 val path = runCatching { core { it.groupPhoto(chat) } }.getOrNull()
-                if (path != null) _state.update { it.copy(groupPhotos = it.groupPhotos + (id to path)) }
-                // Offline, most likely. Not again at once.
-                else delay(30_000)
+                if (path != null) {
+                    ProfilePhotoCache.prepare(listOf(path))
+                    _state.update { it.copy(groupPhotos = it.groupPhotos + (id to path)) }
+                } else {
+                    // Offline, most likely. Not again at once.
+                    delay(30_000)
+                }
                 fetchingPhotos.remove(id)
             }
         }
@@ -1038,7 +1048,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun refreshConversations() = readingChats()
 
     private suspend fun readConversations() {
-        runCatching { core { it.conversations() } }.onSuccess { list ->
+        val before = _state.value.conversations
+        runCatching { core { it.conversations().keeping(before, ConversationSummary::id) } }.onSuccess { list ->
             _state.update { it.copy(conversations = list) }
             _moneyTurns.value++
             fetchGroupPhotos(list)
@@ -1067,9 +1078,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // After the page: one that goes out in between is in neither
                 // of them for a moment, instead of in both.
                 val waiting = laterMessages(conversationId)
+                val before = _state.value
+                val kept = withContext(Dispatchers.Default) {
+                    list.keeping(before.messages, MessageView::id, MessageView::isAs) to waiting?.keeping(before.waiting, LaterMessage::id)
+                }
                 _state.update {
                     // Not if we've gone elsewhere in it meanwhile: that's read next.
-                    if (it.openConversationId == conversationId && it.around === asked) it.copy(messages = list, around = around, waiting = waiting ?: it.waiting) else it
+                    if (it.openConversationId == conversationId && it.around === asked) {
+                        it.copy(messages = kept.first, messagesRead = true, around = around, waiting = kept.second ?: it.waiting)
+                    } else it
                 }
                 fetchAutomatically(conversationId, list)
             } catch (e: Exception) {
@@ -1136,7 +1153,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val conversationId = _state.value.openConversationId ?: return
         val root = _state.value.openThread ?: return
         try {
-            val list = core { it.threadMessages(conversationId, root, 500u) }
+            val before = _state.value.threadMessages
+            val list = core { it.threadMessages(conversationId, root, 500u).keeping(before, MessageView::id, MessageView::isAs) }
             if (_state.value.openThread == root) {
                 _state.update { it.copy(threadMessages = list) }
                 _state.value.focus?.let { focus -> if (list.none { it.id == focus.messageId }) notHere(focus) }
@@ -1248,6 +1266,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 profilePhotos = withPhoto.mapNotNull { p -> (p.photoPath ?: now.profilePhotos[p.username])?.let { p.username to it } }.toMap(),
             )
         }
+        // Most of those there are in a chat: not all of them, each takes a megabyte.
+        val faces = _state.value.profilePhotos.values.take(40)
+        viewModelScope.launch { ProfilePhotoCache.prepare(faces) }
         photosToFetch.clear()
         withPhoto.filter { it.photoPath == null && it.username !in photosComing }.mapTo(photosToFetch) { it.username }
         fetchProfilePhotos()
@@ -1268,7 +1289,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 try {
                     val path = core { it.profilePhoto(name) }
-                    if (path != null) _state.update { it.copy(profilePhotos = it.profilePhotos + (name to path)) }
+                    if (path != null) {
+                        ProfilePhotoCache.prepare(listOf(path))
+                        _state.update { it.copy(profilePhotos = it.profilePhotos + (name to path)) }
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1398,7 +1422,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trays.keys.filter { it != id && !it.startsWith("$id/") }.forEach(::dropTray)
         _state.update {
             it.copy(
-                openConversationId = id, messages = emptyList(), waiting = emptyList(), endWanted = false,
+                openConversationId = id, messages = emptyList(), messagesRead = false, waiting = emptyList(), endWanted = false,
                 openThread = null, threadMessages = emptyList(), focus = at?.let(::Focus), around = null,
             )
         }
@@ -2280,6 +2304,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_CLOSED_UPDATE = "update.closed"
         const val TIPS = "tips"
         const val KEY_DISMISSED = "dismissed"
+    }
+}
+
+/**
+ * These, but what's as it was [before] is the object from there, and all of
+ * them are if nothing is new: Compose draws again whatever is another object,
+ * and the core makes new ones each time.
+ */
+private fun <T, K> List<T>.keeping(before: List<T>, id: (T) -> K, same: (T, T) -> Boolean = { a, b -> a == b }): List<T> {
+    val known = before.associateBy(id)
+    val kept = map { now -> known[id(now)]?.takeIf { same(it, now) } ?: now }
+    return if (kept.size == before.size && kept.indices.all { kept[it] === before[it] }) before else kept
+}
+
+/** Whether it's the same message, with the same in it. Arrays are only ever equal to themselves, so it's their bytes that count. */
+private fun MessageView.isAs(other: MessageView): Boolean {
+    if (attachments.isEmpty() || attachments.size != other.attachments.size) return this == other
+    return copy(attachments = other.attachments) == other && attachments.zip(other.attachments).all { (a, b) ->
+        a.copy(thumbnail = b.thumbnail, waveform = b.waveform) == b &&
+            a.thumbnail.contentEquals(b.thumbnail) && a.waveform.contentEquals(b.waveform)
     }
 }
 

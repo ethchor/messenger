@@ -32,6 +32,7 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -164,17 +165,33 @@ fun clockIn(zone: ZoneId, now: Long = System.currentTimeMillis()): String =
 @Composable
 internal fun everyMinute(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    EveryMinute { now = System.currentTimeMillis() }
+    return now
+}
+
+/** The day it is. */
+val LocalToday = compositionLocalOf<LocalDate> { LocalDate.now() }
+
+/** The same, for who provides it: another one once midnight went by. */
+@Composable
+internal fun today(): LocalDate {
+    var day by remember { mutableStateOf(LocalDate.now()) }
+    EveryMinute { day = LocalDate.now() }
+    return day
+}
+
+@Composable
+private fun EveryMinute(look: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
         // Not while the app is away; it's right again as soon as it's back.
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                now = System.currentTimeMillis()
-                delay(MINUTE - now % MINUTE)
+                look()
+                delay(MINUTE - System.currentTimeMillis() % MINUTE)
             }
         }
     }
-    return now
 }
 
 private const val MINUTE = 60_000L

@@ -379,6 +379,38 @@ internal fun StaysAtEnd(list: LazyListState) {
     }
 }
 
+/**
+ * Goes to the [end] of a chat or a thread as there's more of it, unless one
+ * [isAway] from it, whenever one of [on] changes. It opens there at once,
+ * without a way past all that comes before.
+ */
+@Composable
+internal fun GoesToEnd(list: LazyListState, end: Int, isAway: Boolean, vararg on: Any?) {
+    val before = remember { EndBefore() }
+    SideEffect {
+        if (before.end < 0 && end >= 0 && !isAway) {
+            list.requestScrollToItem(end)
+            before.opened = true
+        }
+        before.end = end
+    }
+    LaunchedEffect(*on) {
+        val isThere = before.opened
+        before.opened = false
+        if (!isThere && end >= 0 && !isAway) list.animateScrollToItem(end)
+    }
+}
+
+/** Where the end was, below 0 with nothing there. Nothing is drawn by it. */
+private class EndBefore {
+    var end = -1
+    var opened = false
+}
+
+/** What's read in here draws only this again, not what's around it: a text that's being typed, with every letter. */
+@Composable
+internal fun Apart(content: @Composable () -> Unit) = content()
+
 /** Where the card with the camera or the time is, if it's open: the composer sits on it as it does on the keyboard. */
 @Composable
 private fun CardRoom(tray: AttachmentTray) {
