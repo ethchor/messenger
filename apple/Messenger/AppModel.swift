@@ -135,6 +135,11 @@ final class AppModel {
     /// The photos of our groups, by their id: where each is on this device.
     private(set) var groupPhotos: [String: String] = [:]
     @ObservationIgnored private var fetchingPhotos: Set<String> = []
+    /// Whose photo isn't on this device yet, and whose is on its way.
+    @ObservationIgnored private var photosToFetch: Set<String> = []
+    @ObservationIgnored private var photosComing: Set<String> = []
+    /// Some couldn't be had for want of a connection.
+    @ObservationIgnored private var photosMissing = false
     /// A short confirmation at the foot of the screen, gone after 1.7 s.
     var toast: String?
     /// The chat whose messages to send later are on screen, over it.
@@ -173,11 +178,15 @@ final class AppModel {
     /// for another.
     @ObservationIgnored private var sending = false
     @ObservationIgnored private var sendAgain = false
+    @ObservationIgnored private var sendingRound: Task<Void, Never>?
     @ObservationIgnored private var sendingPause: Task<Void, Never>?
     /// Goes up with every new network: a round from before may hang.
     @ObservationIgnored private var sendingOver = 0
     @ObservationIgnored private var network: NetworkWatch?
     @ObservationIgnored private let readChats = Rereading()
+    @ObservationIgnored private let showing = Rereading()
+    /// What came and isn't on screen yet.
+    @ObservationIgnored private var news = News()
     @ObservationIgnored private let readReminders = Rereading()
     @ObservationIgnored private var readMessages: [String: Rereading] = [:]
     /// Drafts are kept one after the other: the last one typed counts.
@@ -277,14 +286,14 @@ final class AppModel {
         // As the server said last time: the call buttons don't wait for it.
         calls.offered = UserDefaults.standard.bool(forKey: Self.takesCallsKey)
         Task {
+            await refreshProfiles()
             await refreshConversations()
             if let open = pendingOpen {
                 pendingOpen = nil
                 await arrive(at: open)
             }
-            await loadSettings()
             await refreshLocations()
-            await refreshProfiles()
+            await loadSettings()
             await noteTimeZone()
             // Our photo goes up again before it could expire on the server.
             if let client = self.client { _ = try? await core.run { try client.refreshProfilePhoto() } }
@@ -329,9 +338,20 @@ final class AppModel {
     /// the app may have started offline. And each time the app comes back:
     /// there may be a new version.
     @ObservationIgnored private var asksServer = true
+    @ObservationIgnored private var asking: Task<Void, Never>?
 
     private func askServer() async {
-        guard asksServer, let client, let info = try? await core.run({ try client.serverInfo() }) else { return }
+        if asksServer, asking == nil {
+            asking = Task {
+                await readServer()
+                asking = nil
+            }
+        }
+        await asking?.value
+    }
+
+    private func readServer() async {
+        guard let client, let info = try? await core.run({ try client.serverInfo() }) else { return }
         asksServer = false
         server = info
         #if os(iOS)
@@ -634,6 +654,7 @@ final class AppModel {
         AppFiles.removeTemporaryFiles()
         fetchQueue = []
         fetching = []
+        photosToFetch = []
         sharedLocations = []
         locationShares = []
         account = nil
@@ -814,6 +835,8 @@ final class AppModel {
         syncTask = Task { [weak self] in
             var failures = 0
             await self?.calls.prepare(client)
+            // What waited while the app was closed, or had no connection.
+            self?.sendNow()
             while !Task.isCancelled {
                 guard let core = self?.core else { return }
                 // After trouble one that doesn't wait: it says we're back.
@@ -825,8 +848,12 @@ final class AppModel {
                     guard let self else { return }
                     self.gotThrough()
                     failures = 0
-                    await self.apply(report)
-                    await self.askServer()
+                    // The next round doesn't wait for the screen: it's what
+                    // gets ready for a call that rings.
+                    Task {
+                        await self.apply(report)
+                        await self.askServer()
+                    }
                 } catch {
                     guard let self, !Task.isCancelled else { return }
                     if !error.isNetworkError {
@@ -867,9 +894,9 @@ final class AppModel {
         sendNow()
     }
 
-    /// Sends what was just done here. The core keeps it and comes back at
-    /// once, so the screen shows it already. Offline, this tries again for a
-    /// while; after that it goes with the next sync that gets through.
+    /// Sends what was just done here, and word of what came. The core keeps
+    /// it all and comes back at once, so the screen shows it already. Offline,
+    /// this tries again for a while, and after that once a sync gets through.
     func sendNow() {
         guard let client else { return }
         sendAgain = true
@@ -877,7 +904,7 @@ final class AppModel {
         guard !sending else { return }
         sending = true
         let over = sendingOver
-        Task {
+        sendingRound = Task {
             #if os(iOS)
             // Long enough, usually, to finish if the app is sent away meanwhile.
             let background = BackgroundTime("Sending")
@@ -887,7 +914,11 @@ final class AppModel {
             while sendAgain, over == sendingOver {
                 sendAgain = false
                 do {
-                    if try await core.run({ try client.sendQueued() }) { await showSent() }
+                    if try await core.run({ try client.sendQueued() }) {
+                        // There may be more, which doesn't wait for the screen.
+                        sendAgain = true
+                        Task { await showSent() }
+                    }
                     failures = 0
                 } catch {
                     // Anything else, the sync runs into as well, and says so.
@@ -922,37 +953,56 @@ final class AppModel {
         }
     }
 
+    /// What syncs brought, for the screen.
+    private struct News {
+        var typing: Set<String> = []
+        var chats: Set<String> = []
+        var profiles = false
+        var messages = false
+        var files = false
+    }
+
+    /// Shows what a sync brought. If that takes longer than the next one,
+    /// both go on screen together.
     private func apply(_ report: SyncReport) async {
+        // A sync only takes in.
+        sendNow()
         calls.changed(report.callsChanged)
         guard phase == .ready else { return }
-        for id in report.typingChanged {
+        news.typing.formUnion(report.typingChanged)
+        news.chats.formUnion(report.updatedConversations)
+        news.profiles = news.profiles || report.profilesChanged
+        news.messages = news.messages || report.newMessages > 0
+        news.files = news.files || report.unsentMedia > 0 || report.backupDue
+        await showing { [weak self] in await self?.showNews() }
+    }
+
+    private func showNews() async {
+        let new = news
+        news = News()
+        if new.profiles || photosMissing { await refreshProfiles() }
+        // First what someone is looking at.
+        if let ref = openThread { await loadThread(ref) }
+        if let id = selectedConversationId { await loadMessages(id) }
+        for id in new.typing {
             await refreshTyping(id)
         }
+        await refreshConversations()
         // Cheap, and it also notices shares that just ran out.
         await refreshLocations()
-        if report.profilesChanged {
-            await refreshProfiles()
-        }
-        await refreshConversations()
         // Drop cached messages of conversations that changed in the background.
-        let elsewhere = report.updatedConversations.filter { $0 != selectedConversationId }
+        let elsewhere = new.chats.filter { $0 != selectedConversationId }
         for id in elsewhere {
             messages[id] = nil
-        }
-        if let id = selectedConversationId {
-            await loadMessages(id)
-        }
-        if let ref = openThread {
-            await loadThread(ref)
         }
         await showNotifications()
         await clearReadNotifications()
         await refreshReminders()
-        if report.unsentMedia > 0 || report.backupDue {
+        if new.files {
             sendPendingMedia()
         }
-        if report.newMessages > 0 {
-            await fetchNewMedia(in: elsewhere)
+        if new.messages {
+            Task { await fetchNewMedia(in: elsewhere) }
         }
     }
 
@@ -1107,7 +1157,7 @@ final class AppModel {
     func refreshTyping(_ conversationId: String) async {
         guard let client else { return }
         let names = (try? await core.run { try client.typingUsers(conversationId: conversationId) }) ?? []
-        typing[conversationId] = names.isEmpty ? nil : names
+        if names != typing[conversationId] ?? [] { typing[conversationId] = names.isEmpty ? nil : names }
     }
 
     /// Tells the others we're typing (or stopped). The core throttles it.
@@ -1139,25 +1189,31 @@ final class AppModel {
     // MARK: - Profile
 
     func refreshProfiles() async {
-        guard let client else { return }
-        if let list = try? await core.run({ try client.profiles() }) {
-            profiles = Dictionary(list.map { ($0.username, $0) }, uniquingKeysWith: { _, last in last })
-            await refreshProfilePhotos(list)
-        }
+        guard let client, let list = try? await core.run({ try client.profiles() }) else { return }
+        photosMissing = false
+        let now = Dictionary(list.map { ($0.username, $0) }, uniquingKeysWith: { _, last in last })
+        // Whoever has a new one keeps the last until it's here.
+        let photos = now.compactMapValues { $0.hasPhoto ? $0.photoPath ?? profilePhotos[$0.username] : nil }
+        if now != profiles { profiles = now }
+        if photos != profilePhotos { profilePhotos = photos }
+        photosToFetch = Set(list.filter { $0.hasPhoto && $0.photoPath == nil }.map(\.username)).subtracting(photosComing)
+        fetchProfilePhotos()
     }
 
-    /// Fetches the photos of everyone who has one (the core keeps them), and
-    /// forgets the ones that went away.
-    private func refreshProfilePhotos(_ list: [PersonProfile]) async {
-        guard let client else { return }
-        for person in list {
-            if !person.hasPhoto {
-                if profilePhotos[person.username] != nil { profilePhotos[person.username] = nil }
-                continue
-            }
-            let name = person.username
-            if let path = try? await core.run({ try client.profilePhoto(username: name) }), profilePhotos[name] != path {
-                profilePhotos[name] = path
+    /// Fetches those that aren't here yet, a few at a time. Nothing waits for
+    /// them.
+    private func fetchProfilePhotos() {
+        while photosComing.count < 3, let client, let name = photosToFetch.popFirst() {
+            photosComing.insert(name)
+            Task {
+                do {
+                    let path = try await core.run { try client.profilePhoto(username: name) }
+                    if profilePhotos[name] != path { profilePhotos[name] = path }
+                } catch {
+                    if error.isNetworkError { photosMissing = true }
+                }
+                photosComing.remove(name)
+                fetchProfilePhotos()
             }
         }
     }
@@ -1245,6 +1301,7 @@ final class AppModel {
         guard phase == .ready, let client else { return }
         let zone = Self.timeZone
         _ = try? await core.run { try client.noteTimeZone(zone: zone) }
+        sendNow()
     }
 
     private static var timeZone: String {
@@ -1276,6 +1333,7 @@ final class AppModel {
         } else if let client {
             // The server forgets this device, and the chats stop waking it.
             _ = try? await core.run { try client.clearPushTarget() }
+            sendNow()
         }
         await refreshReminders()
     }
@@ -1291,6 +1349,7 @@ final class AppModel {
         Task {
             do {
                 try await core.run { try client.setPushTarget(target: .apns(token: token, sandbox: sandbox)) }
+                sendNow()
                 notifications.tokenSent(nil)
             } catch {
                 notifications.tokenSent(error.userMessage)
@@ -1419,6 +1478,8 @@ final class AppModel {
             try? await Task.sleep(for: .milliseconds(250))
         }
         await syncNow()
+        // iOS puts the app back to sleep after this.
+        await sendingRound?.value
     }
     #endif
 
@@ -1430,7 +1491,6 @@ final class AppModel {
         leaveLookingBack(conversationId)
         await loadMessages(conversationId)
         if sent { soundSent() }
-        sendNow()
         await refreshConversations()
     }
 
@@ -1510,7 +1570,6 @@ final class AppModel {
 
     private func changeSaved(_ done: String, _ action: @escaping @Sendable (MessengerClient) throws -> Void) async {
         if await perform(action) { showToast(done) }
-        sendNow()
         await refreshReminders()
         // The message says that it's saved.
         if let id = selectedConversationId { await reload(id) }
@@ -1603,7 +1662,6 @@ final class AppModel {
         let sent = await perform { _ = try $0.sendText(conversationId: ref.conversationId, text: text, options: how, preview: preview) }
         await loadThread(ref)
         if sent { soundSent() }
-        sendNow()
         await loadMessages(ref.conversationId)
         await refreshConversations()
     }
@@ -1611,19 +1669,19 @@ final class AppModel {
     func react(to message: MessageView, in conversationId: String, emoji: String?) async {
         let messageId = message.id
         await perform { try $0.react(conversationId: conversationId, messageId: messageId, emoji: emoji) }
-        await show(conversationId)
+        await reload(conversationId)
     }
 
     func edit(_ message: MessageView, in conversationId: String, text: String) async {
         let messageId = message.id
         await perform { try $0.editMessage(conversationId: conversationId, messageId: messageId, text: text) }
-        await show(conversationId)
+        await reload(conversationId)
     }
 
     func delete(_ message: MessageView, in conversationId: String) async {
         let messageId = message.id
         await perform { try $0.deleteMessage(conversationId: conversationId, messageId: messageId) }
-        await show(conversationId)
+        await reload(conversationId)
         await refreshConversations()
     }
 
@@ -1641,7 +1699,6 @@ final class AppModel {
         if !inThread { leaveLookingBack(conversationId) }
         await reload(conversationId)
         if sent { soundSent() }
-        sendNow()
         await refreshConversations()
     }
 
@@ -1650,13 +1707,13 @@ final class AppModel {
     func vote(_ choices: [Int], on message: MessageView, in conversationId: String) async {
         let messageId = message.id
         await perform { try $0.vote(conversationId: conversationId, messageId: messageId, choices: choices.map(UInt32.init)) }
-        await show(conversationId)
+        await reload(conversationId)
     }
 
     func closePoll(_ message: MessageView, in conversationId: String) async {
         let messageId = message.id
         await perform { try $0.closePoll(conversationId: conversationId, messageId: messageId) }
-        await show(conversationId)
+        await reload(conversationId)
     }
 
     /// Does something about an expense. The chat shows it, then it goes.
@@ -1668,7 +1725,6 @@ final class AppModel {
             await reload(conversationId)
         }
         if went, sound { soundSent() }
-        sendNow()
         await refreshConversations()
         return went
     }
@@ -1688,18 +1744,12 @@ final class AppModel {
         return (try? await core.run { try client.lastUpi() }) ?? nil
     }
 
-    /// After something was done to a message: the chat shows it, then it goes.
-    private func show(_ conversationId: String) async {
-        await reload(conversationId)
-        sendNow()
-    }
-
-    /// The chat, and the thread open over it.
+    /// The chat, and first the thread that's open over it.
     private func reload(_ conversationId: String) async {
-        await loadMessages(conversationId)
         if let ref = openThread, ref.conversationId == conversationId {
             await loadThread(ref)
         }
+        await loadMessages(conversationId)
     }
 
     // MARK: - Files
@@ -1985,11 +2035,11 @@ final class AppModel {
 
     func refreshLocations() async {
         guard let client else { return }
-        if let list = try? await core.run({ try client.sharedLocations() }) {
+        if let list = try? await core.run({ try client.sharedLocations() }), list != sharedLocations {
             sharedLocations = list
         }
         if let shares = try? await core.run({ try client.locationShares() }) {
-            locationShares = shares
+            if shares != locationShares { locationShares = shares }
             location.setSharing(!shares.isEmpty)
         }
     }
@@ -2018,7 +2068,10 @@ final class AppModel {
 
     private func sendLocation(_ fix: LocationFix) {
         guard let client else { return }
-        Task { _ = try? await core.run { try client.updateLocation(fix: fix) } }
+        Task {
+            _ = try? await core.run { try client.updateLocation(fix: fix) }
+            sendNow()
+        }
     }
 
     // MARK: - Helpers
@@ -2028,6 +2081,8 @@ final class AppModel {
         do {
             let client = try requireClient()
             try await core.run { try action(client) }
+            // It's on its way while the screen is still to show it.
+            sendNow()
             return true
         } catch {
             errorMessage = error.userMessage
@@ -2068,12 +2123,12 @@ extension AppModel {
         do {
             let client = try requireClient()
             try await core.run { try action(client) }
+            sendNow()
         } catch {
             errorMessage = error.userMessage
             ok = false
         }
         await refreshConversations()
-        sendNow()
         return ok
     }
 
@@ -2228,12 +2283,12 @@ extension AppModel {
         do {
             let client = try requireClient()
             try await core.run { try client.setVanishMode(conversationId: id, on: on) }
+            sendNow()
         } catch {
             errorMessage = error.userMessage
         }
-        await refreshConversations()
         await loadMessages(id)
-        sendNow()
+        await refreshConversations()
     }
 
     /// The chat left the screen: seen vanish-mode messages go.
@@ -2248,7 +2303,7 @@ extension AppModel {
     func reportScreenshot(_ id: String) async {
         guard let client else { return }
         _ = try? await core.run { try client.reportScreenshot(conversationId: id) }
-        await loadMessages(id)
         sendNow()
+        await loadMessages(id)
     }
 }

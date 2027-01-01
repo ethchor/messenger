@@ -217,6 +217,7 @@ final class Calls {
             onError?(error.isNetworkError ? "No connection, so the call didn't go through." : error.userMessage)
         }
         await refresh()
+        sendAndFetch()
     }
 
     /// Answers, or joins a group's call that's ringing; with `video`, our

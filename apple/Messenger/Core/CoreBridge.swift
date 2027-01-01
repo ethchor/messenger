@@ -8,8 +8,10 @@ import Network
 /// never be blocked.
 final class CoreQueue: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.qwantarc.messenger.core", qos: .userInitiated, attributes: .concurrent)
-    /// Several at once, for when one hangs on a network that's gone.
-    private let pollQueue = DispatchQueue(label: "com.qwantarc.messenger.sync", qos: .utility, attributes: .concurrent)
+    /// Several at once, for when one hangs on a network that's gone. As
+    /// urgent as the rest: it mostly waits, and then someone else waits for
+    /// what it brings.
+    private let pollQueue = DispatchQueue(label: "com.qwantarc.messenger.sync", qos: .userInitiated, attributes: .concurrent)
 
     func run<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
