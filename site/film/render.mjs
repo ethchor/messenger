@@ -1,0 +1,11 @@
+// node render.mjs sheet | film
+import { spawn } from 'node:child_process'; import { writeFileSync } from 'node:fs';
+const mode=process.argv[2],port=9870; const c=spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new',`--remote-debugging-port=${port}`,`--user-data-dir=${process.cwd()}/prof`,'--no-first-run','--allow-file-access-from-files','about:blank'],{stdio:'ignore'});
+let t;for(let i=0;i<50&&!t;i++){await new Promise(r=>setTimeout(r,200));try{t=(await(await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==='page')}catch{}}
+const ws=new WebSocket(t.webSocketDebuggerUrl);await new Promise(r=>ws.onopen=r);let id=0;const wait={};ws.onmessage=m=>{const d=JSON.parse(m.data);if(d.id)wait[d.id](d.result);else if(d.method==='Runtime.exceptionThrown')console.log('ERR',d.params.exceptionDetails.exception?.description)};
+const send=(method,params={})=>new Promise(r=>{wait[++id]=r;ws.send(JSON.stringify({id,method,params}))});const js=async e=>{const r=await send('Runtime.evaluate',{expression:e,awaitPromise:true,returnByValue:true});if(r.exceptionDetails)console.log('ERR',r.exceptionDetails.exception?.description);return r.result?.value};
+await send('Runtime.enable');await send('Page.navigate',{url:'file://'+process.cwd()+'/film.html'});await new Promise(r=>setTimeout(r,1500));const L=await js('window.go');console.log('seconds',L);
+const shot=async n=>Buffer.from((await js(`frame(${n});c.toDataURL('image/jpeg',.93)`)).split(',')[1],'base64');
+if(mode==='sheet'){let k=0;for(const s of [.3,1.6,2.9,3.2,4.2,4.8,5.3,6.7,7.4,8.8,9.2,9.7,11,11.9,12.2,13,14,14.8,15.3,16.2,16.8,17.3,17.8,18.3,18.8,19.2,19.7,20.2,21.05,23]){if(s<L)writeFileSync(`out/s${String(k++).padStart(2,'0')}.jpg`,await shot(Math.round(s*24)))}}
+else{const ff=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-framerate','24','-i','-','-c:v','libx264','-preset','slow','-crf','18','-pix_fmt','yuv420p','out/master.mp4'],{stdio:['pipe','inherit','inherit']});const t0=Date.now();for(let n=0;n<Math.round(L*24);n++){if(!ff.stdin.write(await shot(n)))await new Promise(r=>ff.stdin.once('drain',r))}ff.stdin.end();await new Promise(r=>ff.on('close',r));console.log('took',(Date.now()-t0)/1000)}
+c.kill();process.exit();

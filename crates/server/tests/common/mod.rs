@@ -37,6 +37,11 @@ pub async fn start() -> Server {
 
 /// A server with its settings changed by `change`.
 pub async fn start_with(change: impl FnOnce(&mut messenger_server::Config)) -> Server {
+    start_with_site(change, axum::Router::new()).await
+}
+
+/// `start_with`, with a website at its front page.
+pub async fn start_with_site(change: impl FnOnce(&mut messenger_server::Config), site: axum::Router) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let mut config = messenger_server::Config {
         db_path: dir.path().join("server.db"),
@@ -53,7 +58,7 @@ pub async fn start_with(change: impl FnOnce(&mut messenger_server::Config)) -> S
     change(&mut config);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(messenger_server::serve(listener, config, std::future::pending()));
+    tokio::spawn(messenger_server::serve_with(listener, config, site, std::future::pending()));
     // reqwest brings rustls without a crypto provider; the server uses ring.
     let _ = rustls::crypto::ring::default_provider().install_default();
     Server { url, http: reqwest::Client::new(), _dir: dir }

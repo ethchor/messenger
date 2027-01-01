@@ -40,3 +40,6 @@ __pycache__/
 /infra/media/.env
 /infra/media/livekit.yaml
 /infra/media/secrets/
+
+# The website, built by site/build.mjs
+/site/dist/

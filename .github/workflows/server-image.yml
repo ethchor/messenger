@@ -12,6 +12,8 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "infra/Dockerfile"
+      - "site/**"
+      - "design/avatars/**"
       - ".github/workflows/server-image.yml"
   # Pull requests build it without publishing, to check the Dockerfile.
   pull_request:
@@ -20,6 +22,8 @@ on:
       - "crates/protocol/**"
       - "Cargo.lock"
       - "infra/**"
+      - "site/**"
+      - "design/avatars/**"
       - ".github/workflows/server-image.yml"
   workflow_dispatch:
 
