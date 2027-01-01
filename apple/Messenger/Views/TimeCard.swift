@@ -369,6 +369,18 @@ private struct SlidingTime: View {
     static func height(low: Bool) -> CGFloat { (low ? 46 + 4 : 22 + 88 + 14) + 70 }
 
     var body: some View {
+        withKeys(sliding)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Time")
+            .accessibilityValue(pick.words)
+            .accessibilityAdjustableAction { step(by: $0 == .increment ? 15 : -15) }
+            .accessibilityAction(named: "An hour later") { step(by: 60) }
+            .accessibilityAction(named: "An hour earlier") { step(by: -60) }
+            .accessibilityAction(named: "Five minutes later") { step(by: 5) }
+            .accessibilityAction(named: "Five minutes earlier") { step(by: -5) }
+    }
+
+    private var sliding: some View {
         TimelineView(.animation(paused: glide.rests)) { frame in
             let position = glide.position(at: frame.date)
             VStack(spacing: 0) {
@@ -399,27 +411,31 @@ private struct SlidingTime: View {
         .onChange(of: pick.minute) { _, minute in
             if drag == nil, glide.to != Double(minute) { go(to: minute) }
         }
-        #if os(macOS)
-        .background { ScrollCatcher(moved: { roll(by: $0) }, ended: { letGo(speed: 0) }) }
-        .focusable()
-        .focusEffectDisabled()
-        .focused($focused)
-        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-            let by = press.modifiers.isDisjoint(with: [.shift, .option]) ? TimePick.step : 60
-            step(by: press.key == .leftArrow ? -by : by)
-            return .handled
-        }
-        .onAppear { focused = true }
-        #endif
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Time")
-        .accessibilityValue(pick.words)
-        .accessibilityAdjustableAction { step(by: $0 == .increment ? 15 : -15) }
-        .accessibilityAction(named: "An hour later") { step(by: 60) }
-        .accessibilityAction(named: "An hour earlier") { step(by: -60) }
-        .accessibilityAction(named: "Five minutes later") { step(by: 5) }
-        .accessibilityAction(named: "Five minutes earlier") { step(by: -5) }
     }
+
+    /// On a Mac it slides with two fingers, a wheel and the arrow keys too.
+    private func withKeys(_ time: some View) -> some View {
+        #if os(macOS)
+        time
+            .background { ScrollCatcher(moved: { roll(by: $0) }, ended: { letGo(speed: 0) }) }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onKeyPress(keys: [.leftArrow, .rightArrow], action: pressed)
+            .onAppear { focused = true }
+        #else
+        time
+        #endif
+    }
+
+    #if os(macOS)
+    private func pressed(_ key: KeyPress) -> KeyPress.Result {
+        let hours = key.modifiers.contains(.shift) || key.modifiers.contains(.option)
+        let by = hours ? 60 : TimePick.step
+        step(by: key.key == .leftArrow ? -by : by)
+        return .handled
+    }
+    #endif
 
     /// The time at the needle as it goes by. At rest, the very one that's picked.
     private func shown(at position: Double) -> Int {
