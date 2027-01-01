@@ -1,9 +1,11 @@
-# The server image needs only the Rust workspace.
+# The server image needs only the Rust workspace and the website.
 target
 build
 android
 apple
-design
+design/*
+!design/avatars
+site/dist
 docs
 infra/.env
 infra/secrets
