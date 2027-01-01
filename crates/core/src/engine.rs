@@ -13,7 +13,7 @@
 use std::collections::BTreeSet;
 
 use messenger_protocol::{
-    api::{Cursor, Envelope, FetchRequest, MailboxBatch, MessageKind, PostMessage},
+    api::{Cursor, Envelope, FetchRequest, MailboxBatch, MessageKind},
     padding,
     v1::{content::Body, group_meta::Kind, ChatRules, Content, GroupMeta, GroupPicture, MemberIdentity},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
@@ -27,7 +27,6 @@ use rusqlite::Connection;
 use tls_codec::{DeserializeBytes, Serialize as _};
 
 use crate::{
-    api::PostResult,
     back, calls,
     client::{
         is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Invitee, Op,
@@ -46,9 +45,11 @@ use crate::{
     pins, polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
-    rules::{self, LastWord, RuleChange},
+    rules::{self, RuleChange},
     saved,
-    store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
+    store::{
+        self, conversation_kind, message_status, op_state, outbox_state, rank, ConversationRow, NewMessage, OutboxRow,
+    },
     sync, vanish,
     views::SyncReport,
     Error, Result,
@@ -62,9 +63,6 @@ const MAX_ROUNDS: usize = 16;
 const TYPING_MAX_AGE_MS: i64 = 30_000;
 /// Most targets of one read receipt that are looked at.
 const MAX_RECEIPT_TARGETS: usize = 1000;
-/// How often a refused invitation is posted again before it waits for the
-/// next sync.
-const INVITATION_TRIES: usize = 3;
 
 /// What processing one message changed, besides the conversation's position.
 #[derive(Default)]
@@ -291,138 +289,6 @@ impl Client {
 
     // ---- outbox ----
 
-    /// Posts everything that is ready, until nothing more can be posted.
-    /// Returns whether a commit of ours was accepted.
-    pub(crate) fn flush(&self) -> Result<bool> {
-        let mut committed = false;
-        loop {
-            self.encrypt_queued()?;
-            let rows = store::outbox_in_state(&self.lock()?.conn, outbox_state::READY)?;
-            if rows.is_empty() {
-                return Ok(committed);
-            }
-            let mut accepted_any = false;
-            for row in rows {
-                let (Some(mailbox), Some(payload)) = (&row.mailbox, &row.payload) else { continue };
-                let kind = MessageKind::from_i64(row.kind).ok_or_else(|| Error::Internal("bad outbox kind".into()))?;
-                // Wake the others' devices for messages worth a notification.
-                let mut wake = Vec::new();
-                if row.notify {
-                    let state = self.lock()?;
-                    let me = state.account.as_ref().map(|a| a.account_id.as_slice()).unwrap_or_default();
-                    wake = match &row.content_id {
-                        _ if row.ring => store::ring_tokens(&state.conn, &row.conversation_id, me)?,
-                        Some(content_id) => {
-                            let quiet = rules::of(&state.conn, &row.conversation_id)?.known.quiet;
-                            store::wake_tokens_for_message(&state.conn, &row.conversation_id, content_id, me, quiet)?
-                        }
-                        None => store::wake_tokens(&state.conn, &row.conversation_id)?,
-                    };
-                }
-                let post = |prev_commit_seq| PostMessage {
-                    client_msg_id: row.client_msg_id.clone(),
-                    kind,
-                    prev_commit_seq,
-                    payload: payload.clone(),
-                    wake: wake.clone(),
-                    ring: row.ring,
-                };
-                let mut answer = self.post_and_wake(mailbox, post(row.prev_commit_seq))?;
-                // An invitation has no place among commits. But anyone can
-                // leave a commit where someone's invitations go, and a server
-                // that isn't up to date then refuses all that don't name it.
-                for _ in 0..INVITATION_TRIES {
-                    match answer {
-                        PostResult::Conflict(latest) if kind == MessageKind::Welcome => {
-                            answer = self.post_and_wake(mailbox, post(latest))?;
-                        }
-                        _ => break,
-                    }
-                }
-                match answer {
-                    PostResult::Accepted(seq) => {
-                        if kind == MessageKind::Commit {
-                            self.checkpoint("commit-accepted")?;
-                            committed = true;
-                        }
-                        self.with_tx(|ctx| on_accepted(ctx, row.id, seq))?;
-                        accepted_any = true;
-                    }
-                    PostResult::Conflict(_) => self.with_tx(|ctx| on_conflict(ctx, row.id))?,
-                }
-            }
-            if !accepted_any {
-                return Ok(committed);
-            }
-        }
-    }
-
-    /// Encrypts queued application messages for groups with no commit in flight.
-    fn encrypt_queued(&self) -> Result<()> {
-        self.with_tx(|ctx| {
-            // What to say in which chat about those that don't go, once each.
-            let mut notices: BTreeSet<(Vec<u8>, &str)> = BTreeSet::new();
-            for row in store::outbox_in_state(ctx.conn, outbox_state::QUEUED)? {
-                let Some(conv) = store::conversation(ctx.conn, &row.conversation_id)? else {
-                    store::delete_outbox(ctx.conn, row.id)?;
-                    continue;
-                };
-                if !conv.active {
-                    store::delete_outbox(ctx.conn, row.id)?;
-                    if let Some(content_id) = &row.content_id {
-                        store::set_message_status(ctx.conn, &conv.id, content_id, message_status::FAILED)?;
-                    }
-                    continue;
-                }
-                if store::pending_commit_row(ctx.conn, &conv.id)?.is_some() {
-                    continue;
-                }
-                let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
-                // MLS takes no application messages while proposals wait for
-                // a commit; ours go out once someone commits them.
-                if group.pending_commit().is_some() || group.has_pending_proposals() {
-                    continue;
-                }
-                let plaintext =
-                    row.plaintext.as_deref().ok_or_else(|| Error::Internal("queued row without content".into()))?;
-                let plaintext = match rules::last_word(ctx, &conv.id, plaintext)? {
-                    LastWord::Goes(plaintext) => plaintext,
-                    LastWord::Stays(notice) => {
-                        store::delete_outbox(ctx.conn, row.id)?;
-                        if let Some(content_id) = &row.content_id {
-                            store::set_message_status(ctx.conn, &conv.id, content_id, message_status::FAILED)?;
-                        }
-                        notices.extend(notice.map(|notice| (conv.id, notice)));
-                        continue;
-                    }
-                };
-                let Some(plaintext) = expenses::last_word(ctx, &conv, &group, plaintext)? else {
-                    store::delete_outbox(ctx.conn, row.id)?;
-                    if let Some(content_id) = &row.content_id {
-                        store::set_message_status(ctx.conn, &conv.id, content_id, message_status::FAILED)?;
-                    }
-                    notices.insert((conv.id, "Not sent: someone in this expense isn’t in the chat any more"));
-                    continue;
-                };
-                let message = group.create_message(ctx.provider, ctx.signer, &plaintext).map_err(mls)?;
-                let bytes = message.tls_serialize_detached().map_err(mls)?;
-                store::set_outbox_ready(ctx.conn, row.id, &conv.mailbox, conv.epoch, conv.prev_commit_seq, &bytes)?;
-                // Everyone else in this epoch gets it: those people (not
-                // devices) have to read it for "read by everyone".
-                if let Some(content_id) = &row.content_id {
-                    let others = group_ops::people(&group).len().saturating_sub(1) as u32;
-                    store::set_message_recipients(ctx.conn, &conv.id, content_id, others)?;
-                    disappearing::sealed(ctx, &conv.id, content_id)?;
-                    info::sealed(ctx, &conv.id, content_id, &group)?;
-                }
-            }
-            for (chat, notice) in notices {
-                system_message(ctx, &chat, None, notice, None)?;
-            }
-            Ok(())
-        })
-    }
-
     /// Turns pending group changes into commits, one per group at a time.
     pub(crate) fn retry_ops(&self) -> Result<()> {
         let ops = store::pending_ops(&self.lock()?.conn, self.now())?;
@@ -483,6 +349,8 @@ impl Client {
                 let done = || store::set_op_state(ctx.conn, op.id, op_state::DONE);
                 let regardless = ctx.fault == Some(rules::BREAK_THE_RULES);
                 let mut change = group_ops::Change { regardless, ..Default::default() };
+                // These aren't anyone's wish.
+                let can_wait = matches!(parsed, Op::Refresh | Op::RenewPhoto { .. });
                 let mut invitees = Vec::new();
                 let new_rule;
                 let old_keys = match &parsed {
@@ -631,6 +499,9 @@ impl Client {
                         ring: false,
                     },
                 )?;
+                if can_wait {
+                    store::set_outbox_rank(ctx.conn, commit_id, rank::ANY_TIME)?;
+                }
                 if let Some(welcome) = welcome {
                     let bytes = welcome.tls_serialize_detached().map_err(mls)?;
                     if conv.kind == conversation_kind::CALL {
@@ -888,59 +759,6 @@ pub(crate) fn savepoint<T, E: From<rusqlite::Error>>(
     }
 }
 
-fn on_accepted(ctx: &Ctx<'_>, row_id: i64, seq: u64) -> Result<()> {
-    let Some(row) = store::outbox_row(ctx.conn, row_id)? else { return Ok(()) };
-    if row.state != outbox_state::READY {
-        return Ok(()); // handled by a concurrent flush
-    }
-    match MessageKind::from_i64(row.kind) {
-        Some(MessageKind::Commit) => {
-            store::set_outbox_accepted(ctx.conn, row.id, seq)?;
-            store::release_dependents(ctx.conn, row.id)?;
-        }
-        Some(MessageKind::Application) => {
-            store::set_outbox_accepted(ctx.conn, row.id, seq)?;
-            if let Some(content_id) = &row.content_id {
-                store::set_message_status(ctx.conn, &row.conversation_id, content_id, message_status::SENT)?;
-                if let Some(epoch) = row.epoch {
-                    store::set_message_position(ctx.conn, &row.conversation_id, content_id, epoch, seq)?;
-                }
-                disappearing::sent(ctx, &row.conversation_id, content_id)?;
-                later::sent(ctx, content_id)?;
-            }
-        }
-        // Kept until it comes back, so the echo isn't processed as someone
-        // else's proposal.
-        Some(MessageKind::Proposal) => store::set_outbox_accepted(ctx.conn, row.id, seq)?,
-        _ => store::delete_outbox(ctx.conn, row.id)?,
-    }
-    Ok(())
-}
-
-fn on_conflict(ctx: &Ctx<'_>, row_id: i64) -> Result<()> {
-    let Some(row) = store::outbox_row(ctx.conn, row_id)? else { return Ok(()) };
-    if row.state != outbox_state::READY {
-        return Ok(());
-    }
-    match MessageKind::from_i64(row.kind) {
-        // A stale typing indicator is worthless.
-        Some(MessageKind::Application) if row.ephemeral => store::delete_outbox(ctx.conn, row.id),
-        Some(MessageKind::Application) => store::requeue_outbox(ctx.conn, row.id),
-        Some(MessageKind::Commit) => lose_commit(ctx, &row),
-        // A proposal belongs to its epoch: make a new one in the next.
-        Some(MessageKind::Proposal) => {
-            store::delete_outbox(ctx.conn, row.id)?;
-            if let Some(op_id) = row.op_id {
-                store::set_op_state(ctx.conn, op_id, op_state::PENDING)?;
-            }
-            Ok(())
-        }
-        // Someone would think they had invited them. The next sync tries again.
-        Some(MessageKind::Welcome) => Ok(()),
-        None => store::delete_outbox(ctx.conn, row.id),
-    }
-}
-
 /// Posts a proposal to remove ourselves, for another member to commit. With
 /// nobody left to commit it, we just stop.
 fn propose_leaving(ctx: &Ctx<'_>, conv: &ConversationRow, group: &mut MlsGroup, op_id: i64) -> Result<()> {
@@ -1069,7 +887,7 @@ fn same_account(members: &[group_ops::MemberInfo], a: LeafNodeIndex, b: LeafNode
 
 /// Our commit lost the race (or the server refused it): drop it and retry
 /// its operation once we've caught up.
-fn lose_commit(ctx: &Ctx<'_>, row: &OutboxRow) -> Result<()> {
+pub(crate) fn lose_commit(ctx: &Ctx<'_>, row: &OutboxRow) -> Result<()> {
     let mut group = group_ops::load_group(ctx.provider, &row.conversation_id)?;
     group.clear_pending_commit(ctx.provider.storage())?;
     store::discard_commit(ctx.conn, row.id)?;

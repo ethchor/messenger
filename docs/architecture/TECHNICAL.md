@@ -169,7 +169,7 @@ The core's end-to-end tests start a real server on a random port with real clien
 
 ### Threads and calls
 
-Every method of `Client` blocks. The apps call it from background threads. `sync(wait_ms)` waits for news for as long as you ask, and other calls don't wait for it. The apps turn on `leave_sending(true)`: an action then returns once it's saved here, and the app calls `send_queued()` to post it.
+Every method of `Client` blocks. The apps call it from background threads. `sync(wait_ms)` waits for news for as long as you ask, and other calls don't wait for it. The apps turn on `leave_sending(true)`: an action then returns once it's saved here, and the app calls `send_queued()` to post it. That returns true once something the app shows has gone, like a message that's now sent; the rest goes with the next call, so an app calls it until it returns false.
 
 ### Tables
 
@@ -191,7 +191,7 @@ Every method of `Client` blocks. The apps call it from background threads. `sync
 ### Sending a message
 
 1. `core/client.rs::send_message` checks the chat and its rules. In one transaction it adds the message, as sending, and an outbox row, `QUEUED`, with padded plaintext (`core/client.rs::queue_content`).
-2. `core/engine.rs::flush` calls `encrypt_queued`, which encrypts for the current epoch and records its mailbox and `prev_commit_seq`: `READY`. It passes over groups with a commit or a request to leave waiting.
+2. `core/outgoing.rs::send_out` posts to up to 4 mailboxes at once, one thread at a time for each (`Turns`), and looks anew after every post for the most urgent: what starts a call, then what people did, then typing and receipts, then what nobody waits for (`outbox.rank`). `seal_next` encrypts for the current epoch and records its mailbox and `prev_commit_seq`: `READY`. It passes over groups with a commit or a request to leave waiting, and encrypts nothing more while something is ready: posts go in the order they were encrypted in.
 3. It's posted with the other devices' wake tokens. If accepted, the row is `ACCEPTED` and the message shows as sent.
 4. On 409 it's `CONFLICT`: someone committed first. After the next fetch it goes back to `QUEUED`, to be encrypted again in the new epoch.
 5. It comes back from the mailbox, recognised by its `client_msg_id`, and the row goes.

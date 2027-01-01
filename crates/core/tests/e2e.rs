@@ -9,6 +9,7 @@ use messenger_core::{
     AttachmentKind, AttachmentState, Client, ConversationKind, Error, LinkPreview, LocationFix, MessageStatus,
     NewAttachment, NewPreview, PushTarget, ReportReason, SendOptions, Site,
 };
+use messenger_protocol::MAX_PAYLOAD_BYTES;
 use messenger_server::push::{Delivery, PushConfig};
 use tempfile::TempDir;
 
@@ -271,6 +272,97 @@ fn another_network() {
         assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
         line.cut();
     });
+}
+
+/// A new look goes to every chat, which takes a while. No message waits for
+/// that, and nothing goes twice, whoever sends it.
+#[test]
+fn what_people_did_goes_first() {
+    let net = Devices::new();
+    let line = Line::to(&net.server.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    let bob = net.register("bob");
+    let groups: Vec<String> =
+        (0..30).map(|n| alice.create_group(&format!("Group {n}"), &["bob".into()], "").unwrap()).collect();
+    settle(&[&alice, &bob]);
+    alice.leave_sending(true);
+    line.slow_down(Duration::from_millis(100));
+    let before = line.asked();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            alice.set_profile("fox", "teal").unwrap();
+            while alice.send_queued().unwrap() {}
+        });
+        std::thread::sleep(Duration::from_millis(150));
+        let quick = alice.send_text(&groups[29], "quick", None).unwrap();
+        alice.send_queued().unwrap();
+        let messages = alice.messages(&groups[29], 10).unwrap();
+        assert_eq!(messages.iter().find(|m| m.id == quick).unwrap().status, MessageStatus::Sent);
+        let went = line.asked() - before;
+        assert!(went < 20, "{went} posts before it was sent");
+    });
+    assert_eq!(line.asked() - before, 31);
+    settle(&[&bob]);
+    assert_eq!(texts(&bob, &groups[29]), ["quick"]);
+    assert_eq!(looks(&bob), [("alice".into(), "fox".into(), "teal".into())]);
+}
+
+/// What the server won't take stays, and the other chats go on.
+#[test]
+fn a_message_that_cant_go_holds_up_no_other_chat() {
+    let net = Devices::new();
+    let line = Line::to(&net.server.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    let (bob, carol) = (net.register("bob"), net.register("carol"));
+    let (with_bob, with_carol) = (alice.start_direct_chat("bob").unwrap(), alice.start_direct_chat("carol").unwrap());
+    settle(&[&alice, &bob, &carol]);
+    alice.leave_sending(true);
+    line.cut();
+    let stuck = alice.send_text(&with_bob, "too big", None).unwrap();
+    // It's encrypted by now.
+    assert!(matches!(alice.send_queued(), Err(Error::Network(_))));
+    rusqlite::Connection::open(net.dir.path().join("alice/messenger.db"))
+        .unwrap()
+        .execute("UPDATE outbox SET payload = zeroblob(?1) WHERE payload IS NOT NULL", [MAX_PAYLOAD_BYTES as i64 + 1])
+        .unwrap();
+    line.mend();
+    let fine = alice.send_text(&with_carol, "fine", None).unwrap();
+    let status = |chat: &str, id: &str| {
+        let messages = alice.messages(chat, 10).unwrap();
+        messages.into_iter().find(|m| m.id == id).unwrap().status
+    };
+    // One went, which shows; then it says what's wrong.
+    assert!(alice.send_queued().unwrap());
+    assert_eq!(status(&with_carol, &fine), MessageStatus::Sent);
+    assert!(matches!(alice.send_queued(), Err(Error::Server { .. })));
+    assert_eq!(status(&with_bob, &stuck), MessageStatus::Sending);
+    carol.sync(0).unwrap();
+    assert_eq!(texts(&carol, &with_carol), ["fine"]);
+}
+
+/// A message says itself that nobody is typing any more.
+#[test]
+fn a_message_takes_the_place_of_typing() {
+    let net = Devices::new();
+    let line = Line::to(&net.server.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    alice.leave_sending(true);
+    line.cut();
+    alice.set_typing(&chat, true).unwrap();
+    alice.send_text(&chat, "there", None).unwrap();
+    line.mend();
+    let before = line.asked();
+    while alice.send_queued().unwrap() {}
+    assert_eq!(line.asked() - before, 1);
+    bob.sync(0).unwrap();
+    assert_eq!(texts(&bob, &chat), ["there"]);
+    assert!(bob.typing_users(&chat).unwrap().is_empty());
 }
 
 #[test]

@@ -46,6 +46,7 @@ use crate::{
     keys::{self, RecoveryKey, CIPHERSUITE},
     later, mentions,
     mls::{self as group_ops, MemberInfo},
+    outgoing::{self, Turns, What},
     pins, polls,
     previews::{self, NewPreview},
     provider::Provider,
@@ -379,6 +380,10 @@ pub struct Client {
     pub(crate) lost_messages: Mutex<BTreeSet<Vec<u8>>>,
     /// The app sends what people do itself (see [`Client::leave_sending`]).
     leaves_sending: AtomicBool,
+    pub(crate) turns: Turns,
+    /// Something went out, or can't, that the app shows, since
+    /// [`Client::send_queued`] last said so.
+    pub(crate) shows_news: AtomicBool,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -429,6 +434,8 @@ impl Client {
             knows_rules: AtomicBool::new(rules::READY || tries_rules()),
             lost_messages: Mutex::default(),
             leaves_sending: AtomicBool::new(false),
+            turns: Turns::default(),
+            shows_news: AtomicBool::new(false),
         };
         // Before anything is shown.
         client.let_due_messages_go();
@@ -935,7 +942,8 @@ impl Client {
             Ok(true)
         })?;
         if queued {
-            self.flush_quietly();
+            // By itself: nobody but us knows if there was anything to say.
+            self.send_quietly(What::In(&id));
         }
         Ok(())
     }
@@ -1600,16 +1608,25 @@ impl Client {
     /// from before aren't used any more.
     pub fn network_changed(&self) {
         self.api.forget_connections();
+        self.turns.forget();
     }
 
-    /// Sends what's queued, and returns whether there was anything. It fails
-    /// offline, and what didn't go stays queued.
+    /// Sends what's queued, first what people did. Returns true once some of
+    /// it went that the app shows, like a message that is now sent: show that,
+    /// and call this again for the rest. It fails offline, and what didn't go
+    /// stays queued.
     pub fn send_queued(&self) -> Result<bool> {
         self.retry_ops()?;
-        if !store::has_unsent(&self.lock()?.conn)? {
-            return Ok(false);
+        for what in [What::FirstOnly, What::Everything] {
+            let sent = twice(|| self.send_out(what));
+            // What did go is shown even if the rest failed: the next call
+            // fails too then.
+            if self.shows_news.swap(false, Ordering::Relaxed) {
+                return Ok(true);
+            }
+            sent?;
         }
-        twice(|| self.flush()).map(|_| true)
+        Ok(false)
     }
 
     /// Sends what's queued and fetches what's new, without waiting for more.
@@ -1621,7 +1638,7 @@ impl Client {
     /// After something was done in a chat.
     pub(crate) fn send_unless_left(&self) {
         if !self.leaves_sending.load(Ordering::Relaxed) {
-            self.flush_quietly();
+            self.send_quietly(What::Everything);
         }
     }
 
@@ -1637,8 +1654,8 @@ impl Client {
         Ok(store::outbox_len(&self.lock()?.conn)? > 0)
     }
 
-    pub(crate) fn flush_quietly(&self) {
-        if let Err(e) = self.flush() {
+    pub(crate) fn send_quietly(&self, what: What<'_>) {
+        if let Err(e) = self.send_out(what) {
             log::info!("send deferred: {e}");
         }
     }
@@ -2050,14 +2067,17 @@ pub(crate) fn plain_emoji(emoji: &str) -> String {
     }
 }
 
-/// Puts content in the outbox; it is encrypted when the group has no commit
-/// in flight (see `engine::encrypt_queued`). Ephemeral content (typing) is
+/// Puts content in the outbox; it is encrypted as it goes out, when the group
+/// has no commit in flight (see outgoing.rs). Ephemeral content (typing) is
 /// dropped rather than re-sent if it goes stale.
 pub(crate) fn queue_content(ctx: &Ctx<'_>, conv: &ConversationRow, content: &Content, ephemeral: bool) -> Result<i64> {
     if ctx.is_connector() {
         connector::check_saying(ctx, conv, &content.body)?;
     }
-    store::insert_outbox(
+    if matches!(content.body, Some(Body::Text(_))) {
+        store::delete_unsent_typing(ctx.conn, &conv.id)?;
+    }
+    let row = store::insert_outbox(
         ctx.conn,
         &OutboxRow {
             id: 0,
@@ -2078,5 +2098,10 @@ pub(crate) fn queue_content(ctx: &Ctx<'_>, conv: &ConversationRow, content: &Con
             notify: false,
             ring: false,
         },
-    )
+    )?;
+    let rank = outgoing::rank_of(content.body.as_ref());
+    if rank != store::rank::FIRST {
+        store::set_outbox_rank(ctx.conn, row, rank)?;
+    }
+    Ok(row)
 }

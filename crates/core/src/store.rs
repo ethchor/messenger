@@ -683,6 +683,10 @@ const MIGRATIONS: &[&str] = &[
         DELETE FROM past_call_people WHERE call_id = OLD.call_id;
     END;
     "#,
+    // 31: what goes out first (see outgoing.rs).
+    r#"
+    ALTER TABLE outbox ADD COLUMN rank INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -1916,12 +1920,12 @@ pub fn has_message(conn: &Connection, conversation_id: &[u8], content_id: &[u8])
         .query_row(params![conversation_id, content_id], |r| r.get(0))?)
 }
 
-pub fn set_message_status(conn: &Connection, conversation_id: &[u8], content_id: &[u8], status: i64) -> Result<()> {
-    conn.execute(
-        "UPDATE messages SET status = ?3 WHERE conversation_id = ?1 AND content_id = ?2",
+/// Returns whether that's news about a message that's there.
+pub fn set_message_status(conn: &Connection, conversation_id: &[u8], content_id: &[u8], status: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE messages SET status = ?3 WHERE conversation_id = ?1 AND content_id = ?2 AND status != ?3",
         params![conversation_id, content_id, status],
-    )?;
-    Ok(())
+    )? > 0)
 }
 
 /// Applies an edit if `sender` wrote the target message. Returns whether it applied.
@@ -2421,10 +2425,91 @@ pub fn insert_outbox(conn: &Connection, row: &OutboxRow) -> Result<i64> {
     Ok(conn.last_insert_rowid())
 }
 
-/// Whether anything of ours hasn't been accepted by the server yet.
-pub fn has_unsent(conn: &Connection) -> Result<bool> {
-    let states = params![outbox_state::QUEUED, outbox_state::READY];
-    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM outbox WHERE state IN (?1, ?2))", states, |r| r.get(0))?)
+/// What goes out first when a lot waits. What starts a call goes before all
+/// of it.
+pub mod rank {
+    /// What people did.
+    pub const FIRST: i64 = 0;
+    /// What's only good for a while: that someone is typing, or where they are.
+    pub const SOON: i64 = 1;
+    /// What nobody waits for.
+    pub const ANY_TIME: i64 = 2;
+}
+
+/// Lets others go before an outbox row.
+pub fn set_outbox_rank(conn: &Connection, id: i64, rank: i64) -> Result<()> {
+    conn.execute("UPDATE outbox SET rank = ?2 WHERE id = ?1", params![id, rank])?;
+    Ok(())
+}
+
+/// An outbox row that's still to go out, without what's in it.
+pub struct Waiting {
+    pub id: i64,
+    pub conversation_id: Vec<u8>,
+    /// Where it goes, or would go now if it still has to be encrypted.
+    pub mailbox: Vec<u8>,
+    pub ready: bool,
+    /// An invitation: where the commit it waits for goes.
+    pub behind: Option<Vec<u8>>,
+    pub commit: bool,
+    pub ring: bool,
+    pub rank: i64,
+}
+
+pub fn waiting_to_go(conn: &Connection) -> Result<Vec<Waiting>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT o.id, o.conversation_id, COALESCE(o.mailbox, c.mailbox, x''), o.state = ?2, w.mailbox, o.kind = 1, \
+         o.ring, o.rank \
+         FROM outbox o LEFT JOIN conversations c ON c.id = o.conversation_id \
+         LEFT JOIN outbox w ON w.id = o.depends_on AND w.state = ?2 \
+         WHERE o.state = ?1 OR o.state = ?2 AND o.mailbox IS NOT NULL AND o.payload IS NOT NULL \
+         OR o.state = ?3 AND o.mailbox IS NOT NULL AND w.mailbox IS NOT NULL ORDER BY o.id",
+    )?;
+    let rows = stmt
+        .query_map(params![outbox_state::QUEUED, outbox_state::READY, outbox_state::BLOCKED], |r| {
+            Ok(Waiting {
+                id: r.get(0)?,
+                conversation_id: r.get(1)?,
+                mailbox: r.get(2)?,
+                ready: r.get(3)?,
+                behind: r.get(4)?,
+                commit: r.get(5)?,
+                ring: r.get(6)?,
+                rank: r.get(7)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// The next message to post to this mailbox.
+pub fn next_ready(conn: &Connection, mailbox: &[u8]) -> Result<Option<OutboxRow>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {OUTBOX_COLUMNS} FROM outbox WHERE mailbox = ?1 AND state = ?2 AND payload IS NOT NULL ORDER BY id LIMIT 1"
+    ))?;
+    Ok(stmt.query_row(params![mailbox, outbox_state::READY], outbox_from_row).optional()?)
+}
+
+/// What to encrypt next in a chat: up to `most` of what people did, or else
+/// one of the others, so that nothing people do next waits for more of them.
+pub fn next_queued(conn: &Connection, conversation_id: &[u8], most: usize) -> Result<Vec<OutboxRow>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {OUTBOX_COLUMNS}, rank FROM outbox WHERE conversation_id = ?1 AND state = ?2 ORDER BY rank, id LIMIT ?3"
+    ))?;
+    let rows = stmt
+        .query_map(params![conversation_id, outbox_state::QUEUED, most as i64], |r| {
+            Ok((outbox_from_row(r)?, r.get::<_, i64>("rank")?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let first = rows.iter().take_while(|(_, rank)| *rank == rank::FIRST).count().max(1);
+    Ok(rows.into_iter().take(first).map(|(row, _)| row).collect())
+}
+
+/// Drops what would say that we're typing, or stopped: a message says it.
+pub fn delete_unsent_typing(conn: &Connection, conversation_id: &[u8]) -> Result<()> {
+    conn.prepare_cached("DELETE FROM outbox WHERE conversation_id = ?1 AND ephemeral = 1 AND state IN (?2, ?3, ?4)")?
+        .execute(params![conversation_id, outbox_state::QUEUED, outbox_state::READY, outbox_state::CONFLICT])?;
+    Ok(())
 }
 
 pub fn outbox_in_state(conn: &Connection, state: i64) -> Result<Vec<OutboxRow>> {

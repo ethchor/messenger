@@ -42,6 +42,7 @@ use crate::{
     error::mls,
     info, keys,
     mls::{self as group_ops, MemberInfo},
+    outgoing::What,
     provider::Provider,
     store::{self, conversation_kind, latest_only, outbox_state, ConversationRow, OutboxRow},
     views::ChatCheck,
@@ -1654,7 +1655,7 @@ impl Client {
                 }
             }
             // What rings them goes out before anything else.
-            self.flush_quietly();
+            self.send_quietly(What::FirstOnly);
         }
         self.settle();
         let state = self.lock()?;
