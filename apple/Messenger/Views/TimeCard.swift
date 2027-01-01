@@ -632,6 +632,8 @@ struct OnTimeCard: ViewModifier {
     #endif
     /// Said until it has been used once.
     @AppStorage("sendLater.used") private var used = false
+    /// How tall the card was last, for its room to close without it.
+    @State private var last = CardRoom.Last()
     /// How far it's pulled down, on its way to being put away.
     @State private var pulled: CGFloat = 0
     @State private var pulls: Bool?
@@ -650,27 +652,38 @@ struct OnTimeCard: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             content
-            if let tray, tray.showsTime, let pick = tray.time {
-                TimeCard(pick: pick, use: .sending, note: used ? nil : Self.note, canPick: canSend) { at in
-                    used = true
-                    done(at)
-                }
-                // What's in it stays clear of the home bar; the card itself is under that.
-                .padding(.bottom, max(14, under - 8))
-                .frame(maxWidth: 440)
-                .background { TimeCardGround() }
-                .padding(.horizontal, 8)
-                .padding(.top, 4)
-                .padding(.bottom, 8 - under)
-                .offset(y: pulled)
-                .simultaneousGesture(pull)
-                #if os(macOS)
-                .onExitCommand { tray.close() }
-                #endif
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            CardRoom(open: tray?.showsTime == true ? 1 : 0, instead: tray?.instead ?? 0, last: last) {
+                if let tray, tray.showsTime, let pick = tray.time { card(pick, tray) }
+            }
+            .transaction(value: tray?.showsTime) { change in
+                // The keyboard has room of its own.
+                if tray?.givesWay == true { change.animation = nil }
             }
         }
+        .geometryGroup()
         .animation(.smooth(duration: 0.3), value: tray?.showsTime)
+    }
+
+    private func card(_ pick: TimePick, _ tray: AttachmentTray) -> some View {
+        TimeCard(pick: pick, use: .sending, note: used ? nil : Self.note, canPick: canSend) { at in
+            used = true
+            done(at)
+        }
+        // What's in it stays clear of the home bar; the card itself is under that.
+        .padding(.bottom, max(14, under - 8))
+        .frame(maxWidth: 440)
+        .background { TimeCardGround() }
+        .padding(.horizontal, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 8 - under)
+        .offset(y: pulled)
+        .simultaneousGesture(pull)
+        #if os(macOS)
+        .onExitCommand { tray.close() }
+        #endif
+        // It hangs on the text box, and comes and goes with that. What goes
+        // has to change a little, or it's gone at once.
+        .transition(.asymmetric(insertion: .identity, removal: .offset(y: 1)))
     }
 
     /// An iPhone can't wake up for it, and a Mac or an Android phone has to be on.
@@ -694,6 +707,31 @@ struct OnTimeCard: ViewModifier {
                 if goes { tray?.close() }
                 withAnimation(.smooth(duration: 0.3)) { pulled = 0 }
             }
+    }
+}
+
+/// The room for the card, which opens and closes step by step: the messages
+/// over it go along. From the keyboard's room, when it comes `instead` of that.
+private struct CardRoom: Layout {
+    final class Last { var height: CGFloat = 0 }
+
+    var open: Double
+    let instead: CGFloat
+    let last: Last
+
+    var animatableData: Double {
+        get { open }
+        set { open = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let card = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        if let card { last.height = card.height }
+        return CGSize(width: proposal.width ?? card?.width ?? 0, height: max(0, instead + (last.height - instead) * open))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.midX, y: bounds.minY), anchor: .top, proposal: ProposedViewSize(width: bounds.width, height: nil))
     }
 }
 

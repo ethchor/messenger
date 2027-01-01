@@ -236,7 +236,8 @@ struct ChatView: View {
             )
             .overlay(alignment: .bottom) { VanishPullHint(pull: pull, turningOn: !inVanish) }
             .overlay {
-                if messages.isEmpty, waiting.isEmpty, let conversation, conversation.active {
+                // Not before they're read: a chat that has some isn't empty for a moment.
+                if model.messages[conversationId]?.isEmpty == true, waiting.isEmpty, let conversation, conversation.active {
                     VStack(spacing: 14) {
                         ZStack(alignment: .topLeading) {
                             ShapeSticker(kind: .bubble, size: 101, delay: 0.02).offset(x: 11, y: 0)

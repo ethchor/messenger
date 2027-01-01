@@ -376,6 +376,12 @@ final class AttachmentTray {
     private(set) var time: TimePick?
     /// The card to pick it is open under the composer.
     private(set) var showsTime = false
+    /// What the keyboard takes of the page.
+    @ObservationIgnored var keyboard: CGFloat = 0
+    /// What it took as the card came in its place.
+    private(set) var instead: CGFloat = 0
+    /// The keyboard is taking the card's place.
+    private(set) var givesWay = false
     /// The menu of the held send button.
     let choices = SendChoices()
 
@@ -383,6 +389,7 @@ final class AttachmentTray {
     var isOpen: Bool { panel != nil || showsTime }
 
     func open(_ side: MediaSide) {
+        instead = 0
         showsTime = false
         panel = side
     }
@@ -391,6 +398,7 @@ final class AttachmentTray {
     func pickTime() {
         if time == nil { time = TimePick() }
         panel = nil
+        (instead, givesWay) = (keyboard, false)
         showsTime = true
     }
 
@@ -399,6 +407,7 @@ final class AttachmentTray {
     func close() -> Bool {
         guard isOpen else { return false }
         if showsTime { time = nil }
+        instead = 0
         showsTime = false
         panel = nil
         return true
@@ -406,6 +415,7 @@ final class AttachmentTray {
 
     /// The message doesn't wait after all.
     func sendsNow() {
+        instead = 0
         showsTime = false
         time = nil
     }
@@ -424,12 +434,15 @@ final class AttachmentTray {
         Task {
             // With a keyboard on the desk, none comes.
             try? await Task.sleep(for: .milliseconds(600))
-            keyboardCame()
+            stopAwaiting(it: false)
         }
     }
 
-    func keyboardCame() {
+    func keyboardCame() { stopAwaiting(it: true) }
+
+    private func stopAwaiting(it came: Bool) {
         guard awaitsKeyboard else { return }
+        (instead, givesWay) = (0, came)
         withAnimation(.smooth(duration: 0.3)) {
             awaitsKeyboard = false
             showsTime = false

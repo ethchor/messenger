@@ -674,6 +674,30 @@ extension View {
     /// keyboard would be: no room is made for the keyboard as well.
     func aboveMediaSheet(_ tray: AttachmentTray) -> some View {
         ignoresSafeArea(tray.holdsBottom ? .keyboard : [], edges: .bottom)
+            .background { KeyboardRoom(tray: tray) }
+    }
+}
+
+/// Measures what the keyboard takes of a page.
+private struct KeyboardRoom: View {
+    let tray: AttachmentTray
+
+    private final class Edges { var (above, floor) = (CGFloat.zero, CGFloat.zero) }
+    @State private var edges = Edges()
+
+    var body: some View {
+        ZStack {
+            edge { edges.above = $0 }
+            edge { edges.floor = $0 }.ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func edge(_ found: @escaping (CGFloat) -> Void) -> some View {
+        Color.clear.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
+            found($0)
+            tray.keyboard = max(0, edges.floor - edges.above)
+        }
     }
 }
 #endif
