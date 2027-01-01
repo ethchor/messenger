@@ -182,7 +182,6 @@ final class AppModel {
     /// for another.
     @ObservationIgnored private var sending = false
     @ObservationIgnored private var sendAgain = false
-    @ObservationIgnored private var sendingRound: Task<Void, Never>?
     @ObservationIgnored private var sendingPause: Task<Void, Never>?
     /// Goes up with every new network: a round from before may hang.
     @ObservationIgnored private var sendingOver = 0
@@ -909,7 +908,7 @@ final class AppModel {
         guard !sending else { return }
         sending = true
         let over = sendingOver
-        sendingRound = Task {
+        Task {
             #if os(iOS)
             // Long enough, usually, to finish if the app is sent away meanwhile.
             let background = BackgroundTime("Sending")
@@ -1502,8 +1501,9 @@ final class AppModel {
             try? await Task.sleep(for: .milliseconds(250))
         }
         await syncNow()
-        // iOS puts the app back to sleep after this.
-        await sendingRound?.value
+        // iOS puts the app back to sleep after this, so what there is to send
+        // gets one try here.
+        while let client, (try? await core.run({ try client.sendQueued() })) == true {}
     }
     #endif
 
