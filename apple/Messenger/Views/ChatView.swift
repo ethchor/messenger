@@ -1172,7 +1172,7 @@ struct MessageRow: View, Equatable {
             } else if message.outgoing && message.status == .sending && !model.isOnline {
                 Text("Waiting to send")
             } else {
-                Text(shortTime(message.sentAtMs))
+                Text(shortTime(message.sentAtMs, today: model.today))
             }
             statusIcon
         }

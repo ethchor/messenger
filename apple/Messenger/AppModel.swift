@@ -89,6 +89,8 @@ final class AppModel {
     @ObservationIgnored private var looking = false
     /// Goes up with each going somewhere: what's in the way makes room.
     private(set) var arrivals = 0
+    /// A moment of the day it is: times from before that day are dates.
+    private(set) var today = Date.now
     /// A message to be reminded of later, asked for from its notification.
     var remindLater: SavedMessage?
     /// Your profile and settings, in the Mac window's detail pane in place of a chat.
@@ -1179,10 +1181,16 @@ final class AppModel {
         Task { _ = try? await core.run { try client.setTyping(conversationId: conversationId, typing: isTyping) } }
     }
 
+    /// Midnight went by, or it's another day where the device is now.
+    func noteDay() {
+        if !Calendar.current.isDateInToday(today) { today = .now }
+    }
+
     /// The app came to the front and is unlocked, or went away or locked.
     func setVisible(_ visible: Bool) {
         let cameBack = visible && !isVisible
         isVisible = visible
+        noteDay()
         guard cameBack, phase == .ready else { return }
         if let id = selectedConversationId {
             Task { await markRead(id) }

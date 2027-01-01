@@ -320,7 +320,7 @@ struct ThreadSummaryRow: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Palette.marigold)
                 } else {
-                    Text(shortTime(thread.lastReplyAtMs))
+                    Text(shortTime(thread.lastReplyAtMs, today: model.today))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
