@@ -130,7 +130,7 @@ data class ConnectorChoice(val chats: Set<String> = emptySet(), val maySend: Boo
 data class Destination(
     val conversationId: String,
     val thread: String? = null,
-    /** The messages that wait to go out there. */
+    /** To the chat's end, where its messages to send later are. */
     val waiting: Boolean = false,
     /** To this message, in [thread] if that's set. */
     val message: String? = null,
@@ -172,8 +172,10 @@ data class UiState(
     val openThread: String? = null,
     /** That message, then the replies, oldest first. */
     val threadMessages: List<MessageView> = emptyList(),
-    /** Over the open chat: its messages that wait to go out. */
-    val waitingOpen: Boolean = false,
+    /** The messages of the open chat that wait for their time, the next one first. */
+    val waiting: List<LaterMessage> = emptyList(),
+    /** The open chat is to go to its end, where those are. */
+    val endWanted: Boolean = false,
     /** To be brought into view; null once it is. */
     val focus: Focus? = null,
     /** Set while [messages] aren't the latest ones. */
@@ -1022,9 +1024,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val asked = _state.value.around
                 val (list, around) = readPage(conversationId)
+                // After the page: one that goes out in between is in neither
+                // of them for a moment, instead of in both.
+                val waiting = laterMessages(conversationId)
                 _state.update {
                     // Not if we've gone elsewhere in it meanwhile: that's read next.
-                    if (it.openConversationId == conversationId && it.around === asked) it.copy(messages = list, around = around) else it
+                    if (it.openConversationId == conversationId && it.around === asked) it.copy(messages = list, around = around, waiting = waiting ?: it.waiting) else it
                 }
                 fetchAutomatically(conversationId, list)
             } catch (e: Exception) {
@@ -1311,7 +1316,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** [at]: the message to open it at, instead of at its end. */
     fun openConversation(id: String, at: String? = null) {
         trays.keys.filter { it != id && !it.startsWith("$id/") }.forEach(::dropTray)
-        _state.update { it.copy(openConversationId = id, messages = emptyList(), openThread = null, threadMessages = emptyList(), waitingOpen = false, focus = at?.let(::Focus), around = null) }
+        _state.update {
+            it.copy(
+                openConversationId = id, messages = emptyList(), waiting = emptyList(), endWanted = false,
+                openThread = null, threadMessages = emptyList(), focus = at?.let(::Focus), around = null,
+            )
+        }
         Notifier.cancel(getApplication<Application>(), id)
         if (_state.value.callsOffered) Calls.warmUp(getApplication<Application>())
         viewModelScope.launch {
@@ -1359,10 +1369,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ?.message?.takeUnless { it.alsoInChat }?.threadRoot
         val isOpen = _state.value.openConversationId == id
         when {
-            to.waiting -> {
-                if (!isOpen) openConversation(id)
+            to.waiting && isOpen -> {
                 if (_state.value.openThread != null) closeThread()
-                showWaiting(true)
+                leaveLookingBack()
+                // What's wrong with one of them may be new.
+                loadMessages(id)
+                _state.update { it.copy(endWanted = it.openConversationId == id) }
             }
             // From within the chat: what's being written there stays.
             isOpen && message != null && thread == null -> {
@@ -1370,7 +1382,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val isHere = _state.value.messages.any { it.id == message }
                 _state.update {
                     it.copy(
-                        openThread = null, threadMessages = emptyList(), waitingOpen = false,
+                        openThread = null, threadMessages = emptyList(),
                         focus = Focus(message), around = it.around.takeIf { isHere },
                     )
                 }
@@ -1398,13 +1410,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeConversation() {
         trays.keys.toList().forEach(::dropTray)
-        _state.update { it.copy(openConversationId = null, messages = emptyList(), openThread = null, threadMessages = emptyList(), waitingOpen = false, focus = null, around = null) }
+        _state.update {
+            it.copy(
+                openConversationId = null, messages = emptyList(), waiting = emptyList(), endWanted = false,
+                openThread = null, threadMessages = emptyList(), focus = null, around = null,
+            )
+        }
         viewModelScope.launch { refreshConversations() }
     }
 
     /** Opens the thread under a message in the open chat, [at] one of its messages or at its end. */
     fun openThread(rootId: String, at: String? = null) {
-        _state.update { it.copy(openThread = rootId, threadMessages = emptyList(), waitingOpen = false, focus = at?.let(::Focus)) }
+        _state.update { it.copy(openThread = rootId, threadMessages = emptyList(), focus = at?.let(::Focus)) }
         viewModelScope.launch {
             loadThread()
             // Its "new" count under the message in the chat goes.
@@ -1461,13 +1478,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun sendLater(conversationId: String, text: String, replyTo: String?, inThread: Boolean, preview: NewPreview?, way: SendWay): Boolean = detached {
         try {
             core { it.sendText(conversationId, text, options(replyTo, inThread, way), preview) }
-            way.atMs?.let { showToast("It goes out ${dayAndTimeWithin(it)}") }
+            showsNew(conversationId)
             true
         } catch (e: Exception) {
             _state.update { it.copy(error = e.userMessage) }
             false
         } finally {
-            laterChanged()
+            laterChanged(conversationId)
         }
     }
 
@@ -1475,26 +1492,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun laterMessages(conversationId: String?): List<LaterMessage>? =
         runCatching { core { it.laterMessages(conversationId) } }.getOrNull()
 
-    suspend fun changeLater(message: LaterMessage, text: String? = null, atMs: Long? = null) = withLater { it.changeLater(message.id, text, atMs) }
+    suspend fun changeLater(message: LaterMessage, text: String? = null, atMs: Long? = null) = withLater(message) { it.changeLater(message.id, text, atMs) }
 
-    suspend fun sendLaterNow(message: LaterMessage) = withLater { it.sendLaterNow(message.id) }
+    /** Doesn't wait any more. That's also our OK for one that can't go by itself. */
+    suspend fun sendLaterNow(message: LaterMessage) = withLater(message, sends = true) { it.sendLaterNow(message.id) }
 
-    suspend fun cancelLater(message: LaterMessage) = withLater { it.cancelLater(message.id) }
+    suspend fun cancelLater(message: LaterMessage) = withLater(message) { it.cancelLater(message.id) }
 
-    private suspend fun withLater(work: (MessengerClient) -> Unit) = detached {
+    private suspend fun withLater(message: LaterMessage, sends: Boolean = false, work: (MessengerClient) -> Unit) = detached {
         try {
             core(work)
+            if (sends) SentSound.play(getApplication<Application>())
         } catch (e: Exception) {
             _state.update { it.copy(error = e.userMessage) }
         }
-        laterChanged()
-        // One that went out is in the chat now.
-        _state.value.openConversationId?.let { readMessages(it) }
-        if (_state.value.openThread != null) readingThread()
+        laterChanged(message.conversationId)
     }
 
-    /** Shows the messages that wait in the open chat, or the chat again. */
-    fun showWaiting(open: Boolean) = _state.update { it.copy(waitingOpen = open && it.openConversationId != null) }
+    /** What waits can be late as time passes, without a word from the server. */
+    suspend fun lookAtWaiting() {
+        _state.value.openConversationId?.let { readMessages(it) }
+    }
+
+    /** The chat is at its end. */
+    fun atEnd() = _state.update { it.copy(endWanted = false) }
 
     // ---- finding ----
 
@@ -1552,9 +1573,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- messages that wait ----
 
-    /** What waits is different now: the other devices hear of it, and the phone wakes up for it. */
-    private suspend fun laterChanged() {
+    /** What waits in a chat is different now: the chat shows it, the other devices hear of it, and the phone wakes up for it. */
+    private suspend fun laterChanged(conversationId: String) {
         Sending.now()
+        if (_state.value.openConversationId == conversationId) {
+            readMessages(conversationId)
+            if (_state.value.openThread != null) readingThread()
+        }
         refreshReminders()
         refreshConversations()
     }

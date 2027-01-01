@@ -155,6 +155,39 @@ internal object Glyphs {
         line("M12,6.8V12l3.6,2.2")
     }
 
+    // For the messages that go later, as drawn: each as thick as its size asks for.
+
+    /** clock, in a menu */
+    val Later = clock("Later", width = 1.95f)
+
+    /** clock, on the button that sends */
+    val ClockBold = clock("ClockBold", width = 2.1f)
+
+    /** clock, in small print */
+    val ClockSmall = clock("ClockSmall", width = 2.4f)
+
+    private fun clock(name: String, width: Float) = glyph(name) {
+        line(circle(12f, 12f, 8.6f), width)
+        line("M12,7.2V12l3.2,2", width)
+    }
+
+    /** exclamationmark.triangle, in small print */
+    val WarningSmall = glyph("WarningSmall") { line("M12,4.5l8.5,15h-17zM12,10v4.5M12,17.2v0.1", width = 2.2f) }
+
+    /** bell.slash, in a menu and in small print */
+    val Silent = glyph("Silent", box = 22f) { line("M5,15.5V10a6,6 0 0 1 9.5,-4.9M17,9.5v6H7M9,18.5a2.2,2.2 0 0 0 4,0M3,3l16,16", width = 1.8f) }
+
+    /** bubble.left */
+    val Bubble = glyph("Bubble", box = 22f) {
+        line("M4,4.5h14a1.5,1.5 0 0 1 1.5,1.5v8a1.5,1.5 0 0 1 -1.5,1.5h-7l-4,3.5v-3.5H4a1.5,1.5 0 0 1 -1.5,-1.5V6A1.5,1.5 0 0 1 4,4.5z", width = 1.8f)
+    }
+
+    /** arrow.turn.down.right */
+    val InThread = glyph("InThread") { line("M5,5v6a4,4 0 0 0 4,4h9M14,11l4,4 -4,4", width = 1.95f) }
+
+    /** arrow.up, in a menu */
+    val Up = glyph("Up") { line("M12,19V5.5M5.8,11.2 12,5l6.2,6.2", width = 1.95f) }
+
     /** bookmark */
     val Bookmark = glyph("Bookmark") { line("M7.5,3.5h9A1.5,1.5 0 0 1 18,5v15.5l-6,-4.6 -6,4.6V5a1.5,1.5 0 0 1 1.5,-1.5z") }
 
@@ -450,8 +483,8 @@ internal object Glyphs {
     private fun circle(cx: Float, cy: Float, r: Float) =
         "M${cx - r},${cy}a$r,$r 0 1 0 ${2 * r},0a$r,$r 0 1 0 ${-2 * r},0z"
 
-    private fun glyph(name: String, draw: Builder.() -> Unit): ImageVector {
-        val b = ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+    private fun glyph(name: String, box: Float = 24f, draw: Builder.() -> Unit): ImageVector {
+        val b = ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = box, viewportHeight = box)
         Builder(b).draw()
         return b.build()
     }

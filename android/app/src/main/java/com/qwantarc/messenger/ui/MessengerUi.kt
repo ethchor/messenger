@@ -240,7 +240,7 @@ private fun Screens(state: UiState, model: AppViewModel, lock: AppLock.State, on
         is Phase.Failed -> Box(Modifier.fillMaxSize())
     }
     state.postponing?.takeIf { state.phase == Phase.Ready }?.let { (conversationId, messageId) ->
-        WhenSheet("Remind me later", TimeFor.Reminding, onPick = { model.postponeUntil(conversationId, messageId, it) }, onDismiss = model::stopPostponing)
+        TimeSheet(TimeFor.Reminding, onPick = { model.postponeUntil(conversationId, messageId, it) }, onDismiss = model::stopPostponing)
     }
     state.error?.let { message ->
         AlertDialog(

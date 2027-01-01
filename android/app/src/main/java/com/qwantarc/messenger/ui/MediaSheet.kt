@@ -136,6 +136,7 @@ internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -
         onPoll = if (onPoll != null) ({ makingPoll = true }) else null,
         onExpense = onExpense,
         onHeight = { tray.cardHeight = it },
+        instead = { tray.timeHeight.value },
     )
     if (makingPoll && onPoll != null) {
         // Over the card, which goes along with it once the poll is sent.
@@ -176,6 +177,8 @@ internal fun BoxScope.MediaSheet(
     onExpense: (() -> Unit)? = null,
     /** How much of the screen the small card takes, in pixels. */
     onHeight: (Float) -> Unit = {},
+    /** How high what it takes the place of is: it starts there. */
+    instead: () -> Float = { 0f },
     /** Darkens what's behind it; a tap there closes it. */
     dims: Boolean = false,
 ) {
@@ -198,6 +201,8 @@ internal fun BoxScope.MediaSheet(
         LaunchedEffect(side, full) {
             if (side != null) {
                 last = side
+                val start = min(instead(), small)
+                if (height.value < start) height.snapTo(start)
                 if (height.value < small) height.animateTo(small, settling)
             } else {
                 height.animateTo(0f, tween(220))
