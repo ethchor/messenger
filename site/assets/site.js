@@ -31,7 +31,7 @@
   // The film's pause button.
   for (const film of $$('.film')) {
     const canvas = $('canvas', film), hold = $('.hold', film);
-    const mark = () => { const p = canvas.film.playing; hold.setAttribute('aria-label', p ? 'Pause' : 'Play'); hold.innerHTML = p ? '<svg viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M5 3.5v9l7.5-4.5z"/></svg>'; };
+    const mark = () => { const p = canvas.film.playing; hold.setAttribute('aria-label', p ? 'Pause the film' : 'Play the film'); hold.classList.toggle('wide-hold', !p); hold.innerHTML = p ? '<svg viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M5 3.5v9l7.5-4.5z"/></svg>Play'; };
     if (canvas.film) { mark(); hold.addEventListener('click', () => { canvas.film.play(!canvas.film.playing); mark(); }); }
   }
 
