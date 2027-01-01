@@ -135,7 +135,7 @@ struct ChatView: View {
     /// One item in the list: a message, or a vanish-mode note (of a run of
     /// those, only the newest shows).
     @ViewBuilder
-    private func messageItem(_ index: Int, _ message: MessageView, fold: VanishFold) -> some View {
+    private func messageItem(_ index: Int, _ message: MessageView, isGroup: Bool, fold: VanishFold) -> some View {
         if let note = fold.notes[message.id] {
             // Vanish mode on and off: of a run of these notes
             // only the newest shows.
@@ -147,7 +147,7 @@ struct ChatView: View {
         MessageRow(
             message: message,
             conversationId: conversationId,
-            isGroup: conversation?.kind == .group,
+            isGroup: isGroup,
             run: MessageRun(at: index, in: messages),
             onReply: { replyTo = message.asAnswered },
             onReplyInThread: { openThread(message) },
@@ -160,6 +160,7 @@ struct ChatView: View {
             onHold: { held = message },
             onOpenAttachment: { opened.open($0, of: message, in: conversationId) }
         )
+        .equatable()
         .modifier(LitUp(id: message.id, found: found))
         .onAppear {
             found.appeared(message.id)
@@ -201,9 +202,9 @@ struct ChatView: View {
         ScrollViewReader { proxy in
             MessageScroll(onTap: { tray.close() }) {
                 LazyVStack(spacing: 0) {
-                    let fold = VanishFold(messages)
+                    let (fold, isGroup) = (VanishFold(messages), conversation?.kind == .group)
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
-                        messageItem(index, message, fold: fold)
+                        messageItem(index, message, isGroup: isGroup, fold: fold)
                     }
                     ForEach(waiting, id: \.row) { WaitingBubble(message: $0, change: change) }
                     // Seen when the list is scrolled to its end, where a
@@ -514,11 +515,6 @@ struct ChatView: View {
         .onChange(of: messages.count) { _, _ in
             Task { await model.markRead(conversationId) }
         }
-        .onChange(of: draft) { _, text in
-            // Not for what was left here before.
-            guard keeper.isTyped(text) else { return }
-            model.setTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, in: conversationId)
-        }
         .onDisappear {
             model.setTyping(false, in: conversationId)
             // Full-screen covers (the camera, the photo viewer) also hide the
@@ -657,6 +653,7 @@ struct ChatView: View {
             }
         }
         .disabled(!canSend)
+        .modifier(TellsTyping(keeper: keeper, conversationId: conversationId, text: $draft))
         .modifier(KeepsDraft(keeper: keeper, conversationId: conversationId, text: $draft, replyTo: $replyTo))
     }
 
@@ -803,8 +800,25 @@ struct StaysAtEnd: ViewModifier {
     }
 }
 
+/// Tells the others that we're typing. Not in the chat itself: what reads the
+/// text there is drawn again with every letter, and so would all messages be.
+private struct TellsTyping: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let keeper: DraftKeeper
+    let conversationId: String
+    @Binding var text: String
+
+    func body(content: Content) -> some View {
+        content.onChange(of: text) { _, text in
+            // Not for what was left here before.
+            guard keeper.isTyped(text) else { return }
+            model.setTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, in: conversationId)
+        }
+    }
+}
+
 /// Where a message sits among consecutive messages from the same person.
-struct MessageRun {
+struct MessageRun: Equatable {
     var first = true
     var last = true
 }
@@ -825,7 +839,9 @@ extension MessageRun {
     }
 }
 
-struct MessageRow: View {
+/// One message. Drawn again only when there's something else to show: what it
+/// does depends on nothing but that.
+struct MessageRow: View, Equatable {
     @State private var forwarding = false
     @State private var reporting: ReportTarget?
     @State private var reminding = false
@@ -856,6 +872,11 @@ struct MessageRow: View {
 
     static let quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
     @State private var heartBurst = 0
+
+    nonisolated static func == (before: MessageRow, now: MessageRow) -> Bool {
+        before.message == now.message && before.run == now.run && before.isGroup == now.isGroup
+            && before.conversationId == now.conversationId
+    }
 
     private var myReaction: String? {
         message.reactions.first(where: \.mine)?.emoji

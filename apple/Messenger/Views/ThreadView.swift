@@ -67,6 +67,7 @@ struct ThreadView: View {
             ScrollViewReader { proxy in
                 MessageScroll(onTap: { tray.close() }) {
                     LazyVStack(spacing: 0) {
+                        let replies = replies
                         if let root {
                             row(root, run: MessageRun())
                             HStack(spacing: 10) {
@@ -203,6 +204,7 @@ struct ThreadView: View {
             onDelete: { Task { await model.delete(message, in: ref.conversationId) } },
             onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) }
         )
+        .equatable()
         .modifier(LitUp(id: message.id, found: found))
         .id(message.id)
     }
