@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import android.app.Activity
 import android.content.Context
 import android.os.Build
 import android.text.format.DateFormat
@@ -178,8 +179,7 @@ internal fun TimeCard(
 ) {
     // A month to pick another day from, in place of the time.
     var showsMonth by remember(pick) { mutableStateOf(false) }
-    // On its side, a phone has no height for a time this big.
-    val low = LocalConfiguration.current.screenHeightDp < 480
+    val low = isLow()
     val note = timeNote(use)
     LaunchedEffect(pick) {
         while (true) {
@@ -191,22 +191,26 @@ internal fun TimeCard(
     // Large text grows here only a little: there's no room for more.
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.2f))) {
         Column(
-            modifier.fillMaxWidth().padding(top = 18.dp).semantics { paneTitle = if (use == TimeFor.Sending) "Send later" else "Remind me" },
+            modifier.fillMaxWidth().padding(top = if (low) 12.dp else 18.dp).semantics { paneTitle = if (use == TimeFor.Sending) "Send later" else "Remind me" },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            DayChips(pick, showsMonth) { showsMonth = it }
+            // Beside the time where it's low, to leave the text box in sight.
+            if (!low || showsMonth) DayChips(pick, showsMonth) { showsMonth = it }
             Crossfade(showsMonth, animationSpec = tween(280), label = "month") { month ->
                 if (month) {
                     MonthPicker(pick, low) { showsMonth = false }
                 } else {
                     Column {
-                        SlidingTime(pick, low)
-                        Spacer(Modifier.height(if (low) 12.dp else 16.dp))
-                        PickButton(use.words(pick), canPick) { pick.moment()?.let(onDone) }
+                        Box {
+                            SlidingTime(pick, low)
+                            if (low) DayChips(pick, showsMonth, Modifier.padding(top = 6.dp, end = 150.dp), Alignment.CenterStart) { showsMonth = it }
+                        }
+                        Spacer(Modifier.height(if (low) 8.dp else 16.dp))
+                        PickButton(use.words(pick), canPick, if (low) 48.dp else 54.dp) { pick.moment()?.let(onDone) }
                     }
                 }
             }
-            if (note != null) NoteLine(note)
+            if (note != null && !(low && showsMonth)) NoteLine(note)
             if (onNone != null) {
                 val source = remember { MutableInteractionSource() }
                 Box(
@@ -218,6 +222,10 @@ internal fun TimeCard(
     }
 }
 
+/** On its side, a phone has no height for a time this big. */
+@Composable
+private fun isLow() = LocalConfiguration.current.screenHeightDp < 480
+
 private val CARD = RoundedCornerShape(36.dp)
 
 /** The card's black, in light mode too, with a little light on its upper edge. */
@@ -226,11 +234,11 @@ private fun Modifier.timeCardGround(): Modifier = clip(CARD)
     .border(1.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = 0.17f), 0.14f to Color.White.copy(alpha = 0.05f)), CARD)
 
 @Composable
-private fun PickButton(words: String, enabled: Boolean, onClick: () -> Unit) {
+private fun PickButton(words: String, enabled: Boolean, height: Dp, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.01).em, color = Palette.Ink)
     BoxWithConstraints(
-        Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(54.dp).pressScale(source).clip(CircleShape)
+        Modifier.padding(horizontal = 14.dp).fillMaxWidth().height(height).pressScale(source).clip(CircleShape)
             .background(Palette.Marigold.copy(alpha = if (enabled) 1f else 0.45f))
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 18.dp),
@@ -300,11 +308,11 @@ private fun NoteLine(note: TimeNote) {
 
 /** The next days, and the way to all others. */
 @Composable
-private fun DayChips(pick: TimePick, showsMonth: Boolean, onMonth: (Boolean) -> Unit) {
+private fun DayChips(pick: TimePick, showsMonth: Boolean, modifier: Modifier = Modifier, alignment: Alignment = Alignment.Center, onMonth: (Boolean) -> Unit) {
     val view = LocalView.current
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 14.dp), contentAlignment = alignment) {
         val room = constraints.maxWidth
         fun fits(days: List<LocalDate>): Boolean {
             val words = days.sumOf { measurer.measure(pick.name(it), chipStyle(true), softWrap = false).size.width }
@@ -366,14 +374,14 @@ private fun MonthPicker(pick: TimePick, low: Boolean, onPicked: () -> Unit) {
                 onDragStarted = { across = 0f },
                 onDragStopped = { if (abs(across) > far) turn(if (across < 0) 1 else -1) },
             )
-            .padding(start = 14.dp, end = 14.dp, top = 10.dp),
+            .padding(start = 14.dp, end = 14.dp, top = if (low) 4.dp else 10.dp),
     ) {
-        Row(Modifier.height(34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(Modifier.height(if (low) 30.dp else 34.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Text(month.words(), style = displayStyle(19.sp), color = Night.text, maxLines = 1, modifier = Modifier.weight(1f).padding(start = 9.dp).semantics { heading() })
-            Turn(Glyphs.Back, "The month before", pick.month(month, -1) != null) { turn(-1) }
-            Turn(Glyphs.Forward, "The next month", pick.month(month, 1) != null) { turn(1) }
+            Turn(Glyphs.Back, "The month before", pick.month(month, -1) != null, low) { turn(-1) }
+            Turn(Glyphs.Forward, "The next month", pick.month(month, 1) != null, low) { turn(1) }
         }
-        Row(Modifier.height(22.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.height(if (low) 16.dp else 22.dp).clearAndSetSemantics {}, verticalAlignment = Alignment.CenterVertically) {
             weekdays().forEach {
                 Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Night.quiet, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             }
@@ -391,7 +399,7 @@ private fun MonthPicker(pick: TimePick, low: Boolean, onPicked: () -> Unit) {
         ) { shown ->
             Column {
                 shown.weeks().forEach { week ->
-                    Row(Modifier.height(if (low) 27.dp else 33.dp)) {
+                    Row(Modifier.height(if (low) 23.dp else 33.dp)) {
                         week.forEach { day ->
                             if (day == null) Spacer(Modifier.weight(1f)) else MonthDay(pick, day, low) {
                                 pick.choose(day)
@@ -411,14 +419,14 @@ private fun RowScope.MonthDay(pick: TimePick, day: LocalDate, low: Boolean, onPi
     val can = pick.has(day)
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.weight(1f).height(if (low) 27.dp else 33.dp).pressScale(source).alpha(if (can) 1f else 0.28f)
+        Modifier.weight(1f).height(if (low) 23.dp else 33.dp).pressScale(source).alpha(if (can) 1f else 0.28f)
             .clickable(source, indication = null, enabled = can, role = Role.Button, onClick = onPick)
             .semantics { selected = on },
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(42.dp, if (low) 26.dp else 31.dp).clip(CircleShape).background(if (on) Night.text else Color.Transparent), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(42.dp, if (low) 22.dp else 31.dp).clip(CircleShape).background(if (on) Night.text else Color.Transparent), contentAlignment = Alignment.Center) {
             Text(
-                "${day.dayOfMonth}", fontSize = 16.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                "${day.dayOfMonth}", fontSize = if (low) 14.sp else 16.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                 style = TextStyle(fontFeatureSettings = "tnum"),
                 color = if (on) Palette.Ink else if (day == pick.today) Palette.Marigold else Night.text,
                 modifier = Modifier.semantics { contentDescription = day.spoken() },
@@ -428,10 +436,10 @@ private fun RowScope.MonthDay(pick: TimePick, day: LocalDate, low: Boolean, onPi
 }
 
 @Composable
-private fun Turn(icon: ImageVector, label: String, can: Boolean, onClick: () -> Unit) {
+private fun Turn(icon: ImageVector, label: String, can: Boolean, low: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.size(34.dp).pressScale(source).alpha(if (can) 1f else 0.35f).clip(CircleShape).background(Night.chip)
+        Modifier.size(34.dp, if (low) 28.dp else 34.dp).pressScale(source).alpha(if (can) 1f else 0.35f).clip(CircleShape).background(Night.chip)
             .clickable(source, indication = null, enabled = can, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription = null, tint = Night.text, modifier = Modifier.size(15.dp)) }
@@ -565,23 +573,23 @@ private fun SlidingTime(pick: TimePick, low: Boolean) {
                 )
             },
     ) {
-        Spacer(Modifier.height(if (low) 8.dp else 22.dp))
-        BigTime(pick, minute, if (low) 46.dp else 88.dp)
-        Spacer(Modifier.height(if (low) 6.dp else 14.dp))
+        if (!low) Spacer(Modifier.height(22.dp))
+        BigTime(pick, minute, if (low) 46.dp else 88.dp, if (low) Alignment.End else Alignment.CenterHorizontally, Modifier.padding(end = if (low) 20.dp else 0.dp))
+        Spacer(Modifier.height(if (low) 4.dp else 14.dp))
         DayRuler(slide, first = pick.first(pick.day) ?: 0)
     }
 }
 
 /** "9:00", large, with a small "am" beside it. */
 @Composable
-private fun BigTime(pick: TimePick, minute: Int, size: Dp) {
+private fun BigTime(pick: TimePick, minute: Int, size: Dp, alignment: Alignment.Horizontal, modifier: Modifier) {
     val parts = pick.parts(minute)
     val other = pick.parts((minute + 720) % 1440)
     // As large as it's drawn, whatever size text is.
     val style = with(LocalDensity.current) { displayStyle(size.toSp()).copy(letterSpacing = (-0.055).em, fontFeatureSettings = "tnum", color = Night.text) }
     Row(
-        Modifier.fillMaxWidth().height(size).wrapContentHeight(unbounded = true),
-        horizontalArrangement = Arrangement.spacedBy(size * 0.1f, Alignment.CenterHorizontally),
+        modifier.fillMaxWidth().height(size).wrapContentHeight(unbounded = true),
+        horizontalArrangement = Arrangement.spacedBy(size * 0.1f, alignment),
     ) {
         if (parts.before != null) HalfOfDay(parts.before, other.before, style)
         Text(parts.time, style = style, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
@@ -605,7 +613,7 @@ private val AN_HOUR = 35.82.dp
 /** A day from midnight to midnight, what's picked at the needle in the middle. What's before [first] has passed. */
 @Composable
 private fun DayRuler(slide: Slide, first: Int) {
-    val twelve = !DateFormat.is24HourFormat(LocalContext.current)
+    val twelve = !HourCycle.is24
     val measurer = rememberTextMeasurer(cacheSize = 0)
     val density = LocalDensity.current
     val names = remember(twelve, density) {
@@ -724,7 +732,8 @@ internal fun BoxScope.ComposerTimeCard(tray: AttachmentTray, canPick: Boolean, o
             }
         }
     }
-    DisposableEffect(tray) { onDispose { tray.close() } }
+    // Not when Android only builds the page again, as for dark mode.
+    DisposableEffect(tray) { onDispose { if ((context as? Activity)?.isChangingConfigurations != true) tray.close() } }
     val pick = tray.time.takeIf { tray.showsTime } ?: last ?: return
 
     BackHandler(tray.showsTime) { tray.close() }
@@ -826,7 +835,8 @@ private fun TimeCardAtTheBottom(onCard: Modifier, modifier: Modifier = Modifier,
     val buttons = bar >= 40.dp
     Box(
         modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
-            .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = if (buttons) bar + 8.dp else 8.dp).widthIn(max = 440.dp),
+            .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = if (buttons) bar + 8.dp else 8.dp)
+            .widthIn(max = if (isLow()) 560.dp else 440.dp),
     ) {
         // A tap beside what's in it is no tap on what's behind it.
         Box(Modifier.timeCardGround().then(onCard).pointerInput(Unit) { detectTapGestures {} }) {

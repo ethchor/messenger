@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -96,6 +97,8 @@ internal fun WaitingBubble(
 private fun WaitingWords(message: LaterMessage, inThread: Boolean, modifier: Modifier = Modifier, words: Modifier = Modifier) {
     val t = tones()
     val color = if (message.problem != null) t.danger else if (isDark()) Palette.Marigold else Color(0xFF7A5600)
+    // They grow with the text beside them.
+    val icon = with(LocalDensity.current) { 13.sp.toDp() }
     Column(
         modifier.widthIn(max = 300.dp).drawBehind {
             val line = 1.5.dp.toPx()
@@ -107,7 +110,7 @@ private fun WaitingWords(message: LaterMessage, inThread: Boolean, modifier: Mod
     ) {
         if (message.threadRoot != null && !inThread) {
             Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Glyphs.InThread, contentDescription = null, tint = t.text.copy(alpha = 0.8f), modifier = Modifier.size(13.dp))
+                Icon(Glyphs.InThread, contentDescription = null, tint = t.text.copy(alpha = 0.8f), modifier = Modifier.size(icon))
                 Text(if (message.alsoInChat) "In a thread and the chat" else "In a thread", color = t.text.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -120,8 +123,8 @@ private fun WaitingWords(message: LaterMessage, inThread: Boolean, modifier: Mod
         Row(Modifier.align(Alignment.End).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             // "Tomorrow" is "Today" once it's midnight.
             val now = everyMinute()
-            if (message.silent) Icon(Glyphs.Silent, contentDescription = "Without a sound", tint = color, modifier = Modifier.size(13.dp))
-            Icon(if (message.problem == null) Glyphs.ClockSmall else Glyphs.WarningSmall, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+            if (message.silent) Icon(Glyphs.Silent, contentDescription = "Without a sound", tint = color, modifier = Modifier.size(icon))
+            Icon(if (message.problem == null) Glyphs.ClockSmall else Glyphs.WarningSmall, contentDescription = null, tint = color, modifier = Modifier.size(icon))
             Text(
                 message.problem?.inShort(missed = message.sendAtMs <= now) ?: dayAndTime(message.sendAtMs, now),
                 fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, color = color, textAlign = TextAlign.End,

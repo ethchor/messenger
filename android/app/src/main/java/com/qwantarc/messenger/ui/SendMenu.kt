@@ -23,10 +23,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -153,6 +156,7 @@ private val EDGE = 8.dp
 private val Density.grown: Float get() = fontScale.coerceIn(1f, 1.2f)
 
 /** Goes over a page with a composer: the menu of its send button. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BoxScope.SendChoicesMenu(choices: SendChoices) {
     val density = LocalDensity.current
@@ -161,6 +165,9 @@ internal fun BoxScope.SendChoicesMenu(choices: SendChoices) {
     var page by remember { mutableStateOf(Offset.Zero) }
     // Before whatever else there is to go back from.
     if (choices.isOpen) BackHandler { choices.close() }
+    // The keyboard gets to go back first, and takes the menu along.
+    val keyboard = WindowInsets.imeAnimationTarget.getBottom(density) > 0
+    LaunchedEffect(keyboard) { if (!keyboard) choices.close() }
     LaunchedEffect(choices.pointed) { if (choices.pointed != null) view.tick() }
     Box(Modifier.matchParentSize().onGloballyPositioned { page = it.positionInWindow() }) {
         if (choices.isOpen) {

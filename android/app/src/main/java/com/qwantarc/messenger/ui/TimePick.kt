@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -12,11 +13,11 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
@@ -215,13 +216,33 @@ internal data class TimeParts(val before: String?, val time: String, val after: 
 
 // ---- how times are written ----
 
-/** A day written the way it is here: "14 January", or "January 14". */
-private fun written(parts: String): DateTimeFormatter =
-    DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(Locale.getDefault(), parts))
+/**
+ * Whether the phone is set to 24 hours: what Java writes goes by the language
+ * only. Read again each time the app comes to the front.
+ */
+internal object HourCycle {
+    var is24 by mutableStateOf(false)
+        private set
 
-/** "9:00 am" or "21:00", always in small letters. */
-internal fun clockTime(at: ZonedDateTime): String =
-    at.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)).lowercase().replace('\u202F', '\u00A0')
+    fun read(context: Context) {
+        is24 = DateFormat.is24HourFormat(context)
+    }
+}
+
+/** A day or a time written the way it is here: "14 January", or "January 14". */
+private fun written(parts: String): DateTimeFormatter {
+    val here = Locale.getDefault()
+    return formats.getOrPut(here to parts) { DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(here, parts)) }
+}
+
+/** Android takes a while to look up how. */
+private val formats = ConcurrentHashMap<Pair<Locale, String>, DateTimeFormatter>()
+
+/** "9:00 AM" or "21:00", as the phone is set. */
+internal fun hourAndMinute(at: ZonedDateTime): String = at.format(written(if (HourCycle.is24) "Hm" else "hm"))
+
+/** The same, always in small letters. */
+internal fun clockTime(at: ZonedDateTime): String = hourAndMinute(at).lowercase().replace('\u202F', '\u00A0')
 
 /** "Today, 2:05 pm", "Tomorrow, 9:00 am", "Mon, 4 Jan, 9:00 am". */
 internal fun dayAndTime(ms: Long, now: Long = System.currentTimeMillis()): String {

@@ -142,7 +142,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 /** [onTurnOnLock] asks for the fingerprint, face or screen lock before app lock goes on. */
 @Composable
@@ -819,7 +818,7 @@ fun shortTime(milliseconds: Long): String {
     val zone = ZoneId.systemDefault()
     val time = Instant.ofEpochMilli(milliseconds).atZone(zone)
     return if (time.toLocalDate() == LocalDate.now(zone)) {
-        time.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+        hourAndMinute(time)
     } else {
         time.format(DateTimeFormatter.ofPattern("d MMM"))
     }

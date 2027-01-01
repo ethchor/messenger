@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import android.app.Activity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.TopAppBarDefaults
@@ -19,10 +20,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -63,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.SendWay
 import com.qwantarc.messenger.UiState
@@ -143,6 +147,15 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     val waiting = state.waiting.filter { it.threadRoot == rootId }
     val change = rememberWaitingChange(model)
 
+    // It's dark at the bottom in light mode too, unlike at the top.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val bars = (context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+        val before = bars?.isAppearanceLightNavigationBars
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose { if (before != null) bars.isAppearanceLightNavigationBars = before }
+    }
+
     BackHandler { model.closeThread() }
     LaunchedEffect(state.threadMessages.size, waiting.size) {
         val end = (if (root == null) 0 else 2) + replies.size + waiting.size - 1
@@ -168,20 +181,16 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
             )
         },
     ) { padding ->
-        // On the chat's dark sheet, like the chat itself.
+        // On a dark sheet, down to the very bottom.
         Box(
             Modifier
-                .padding(padding)
-                // The bar at the bottom is in there, so not in the keyboard's room again.
-                .consumeWindowInsets(padding)
-                .padding(top = 6.dp)
+                .padding(top = padding.calculateTopPadding() + 6.dp)
                 .fillMaxSize()
-                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                .background(sheetColor()),
+                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
         ) {
         CompositionLocalProvider(LocalForceDark provides true) {
-        MessengerTheme(appearance) {
-        Column(Modifier.fillMaxSize().imePadding()) {
+        MessengerTheme(appearance, systemBars = false) {
+        Column(Modifier.fillMaxSize().background(sheetColor()).imePadding().navigationBarsPadding()) {
             val liveTouch = rememberLiveTouch()
             Box(Modifier.weight(1f).fillMaxWidth().liveTouch(liveTouch)) {
                 PaperBackground(
