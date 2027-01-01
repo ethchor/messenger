@@ -38,8 +38,9 @@ The product is called Qchat. In the code it's still `messenger`, and the package
 |---|---|
 | `core/backup.rs` | The chat backup: sealing it, when it's made, bringing it back |
 | `core/client.rs` | `Client`, its lock and transactions, sign-up, recovery, chats, sending |
-| `core/engine.rs` | Outbox, sync rounds, commits, everything that arrives |
-| `core/store.rs` | The app's tables, migrations, queries |
+| `core/engine.rs` | Sync rounds, commits, everything that arrives |
+| `core/outgoing.rs` | The outbox: what goes first, and which chats at once |
+| `core/store.rs`, `core/ahead.rs` | The app's tables, migrations, queries; reading the file ahead as it's opened |
 | `core/mls.rs`, `core/keys.rs`, `core/provider.rs` | Group settings and the one way to commit; keys, certificates, key packages; OpenMLS on our SQLite connection |
 | `core/judge.rs`, `core/rules.rs`, `core/pins.rs` | Whether a chat's rules allow a change; the rules; pinned messages. Switched off, see [section 9](#9-built-planned-and-broken) |
 | `core/devices.rs`, `core/sync.rs`, `core/back.rs`, `core/inviters.rs` | Linking; keeping one person's devices in step and history transfer; coming back after a long absence; checking who an invitation is from |
@@ -169,7 +170,19 @@ The core's end-to-end tests start a real server on a random port with real clien
 
 ### Threads and calls
 
-Every method of `Client` blocks. The apps call it from background threads. `sync(wait_ms)` waits for news for as long as you ask, and other calls don't wait for it. The apps turn on `leave_sending(true)`: an action then returns once it's saved here, and the app calls `send_queued()` to post it. That returns true once something the app shows has gone, like a message that's now sent; the rest goes with the next call, so an app calls it until it returns false.
+Every method of `Client` blocks. The apps call it from background threads. `sync(wait_ms)` waits for news for as long as you ask, and other calls don't wait for it. They do wait for the state lock, in the order they ask for it (`core/client.rs::lock`), so a chat can be opened in the middle of taking in hundreds of messages.
+
+The apps turn on `leave_sending(true)`: an action then returns once it's saved here, a sync only takes in, and the app calls `send_queued()` after both to post what there is. That returns true once something the app shows has gone, like a message that's now sent; the rest goes with the next call, so an app calls it until it returns false. An action after which the app forgets that stays on the phone until the next one or the next sync. Changing a group (its name, its members) does it all by itself.
+
+### Reading
+
+The apps keep nothing of their own: after every action and every sync they read again what's on screen. So these queries have to stay quick however much there is:
+
+- The list of chats reads each table once for all of them (`core/views.rs::conversations`). A chat finds its page of messages first, and then only what's about those (`on_page`, in each file that keeps something about messages). `a_long_chat_costs_no_more_than_a_short_one` counts SQLite's steps for these.
+- **Say the order you need.** A statement without one follows whichever index SQLite picks, and that's another with the next index.
+- `core/ahead.rs` has the system read the file from one end to the other as it's opened. With nothing of it in memory, as on a phone that was just started, SQLite asks for a page here and a page there, and that takes several times as long. It keeps the file open until the connection is closed: a process that closes any handle of a file loses all its locks on it, SQLite's too.
+
+`crates/core/tests/speed.rs` measures this on a large database, and all that waits for the network over a slow line. Its first lines say how to run it.
 
 ### Tables
 
@@ -191,7 +204,7 @@ Every method of `Client` blocks. The apps call it from background threads. `sync
 ### Sending a message
 
 1. `core/client.rs::send_message` checks the chat and its rules. In one transaction it adds the message, as sending, and an outbox row, `QUEUED`, with padded plaintext (`core/client.rs::queue_content`).
-2. `core/outgoing.rs::send_out` posts to up to 4 mailboxes at once, one thread at a time for each (`Turns`), and looks anew after every post for the most urgent: what starts a call, then what people did, then typing and receipts, then what nobody waits for (`outbox.rank`). `seal_next` encrypts for the current epoch and records its mailbox and `prev_commit_seq`: `READY`. It passes over groups with a commit or a request to leave waiting, and encrypts nothing more while something is ready: posts go in the order they were encrypted in.
+2. `core/outgoing.rs::send_out` posts to up to 4 mailboxes at once, one thread at a time for each (`Turns`), and looks anew after every post for the most urgent: what starts, answers or ends a call, then what people did, then typing and receipts, then what nobody waits for (`outbox.rank`). `seal_next` encrypts for the current epoch and records its mailbox and `prev_commit_seq`: `READY`. It passes over groups with a commit or a request to leave waiting, and encrypts nothing more while something is ready: posts go in the order they were encrypted in.
 3. It's posted with the other devices' wake tokens. If accepted, the row is `ACCEPTED` and the message shows as sent.
 4. On 409 it's `CONFLICT`: someone committed first. After the next fetch it goes back to `QUEUED`, to be encrypted again in the new epoch.
 5. It comes back from the mailbox, recognised by its `client_msg_id`, and the row goes.
@@ -218,10 +231,10 @@ Leaving is a proposal another member commits: MLS doesn't let anyone commit thei
 
 `core/engine.rs::sync_once` is the loop, at most 16 rounds (`MAX_ROUNDS`) in one call:
 
-1. Before fetching: add newly linked devices, ask for settings, see to calls, retry ops, flush.
+1. Before fetching: add newly linked devices, ask for settings, see to calls, retry ops, and send. For an app that sends by itself it's only what a call needs, and if a call changed the sync returns there and then: a phone rings before it has its way into the room.
 2. Fetch the invitation inbox, every chat, and the device and connector mailboxes in one request. Only the first round waits.
-3. Invitations go to `process_intro` and `join_from_welcome`, messages to `process_mailbox` and `process_envelope`, content to `apply_content`.
-4. Once caught up: send what was due, tend devices and connectors, top up key packages, index for search.
+3. Invitations go to `process_intro` and `join_from_welcome`, messages to `process_mailbox` and `process_envelope`, content to `apply_content`. Messages of one mailbox share a transaction for up to 25 ms (`take_in`), each in a savepoint of its own: one that can't be saved takes none of the others with it.
+4. Once caught up: send what was due, tend devices and connectors, index for search. Confirming what came and topping up key packages belongs to sending, so it's done in `send_queued()` for an app that calls that.
 
 It returns a `SyncReport` saying what changed. The app then reads those views again.
 
