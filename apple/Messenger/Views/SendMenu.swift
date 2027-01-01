@@ -142,7 +142,8 @@ private struct SendChoicesMenu: View {
         }
         .padding(.vertical, SendChoices.edge)
         .frame(width: SendChoices.width)
-        .background(dark ? Color(rgb: 0x3A3A40).opacity(0.92) : .white, in: shape)
+        // Not see-through: the words under it would be in the way.
+        .background(dark ? Color(rgb: 0x38383D) : .white, in: shape)
         .clipShape(shape)
         .overlay { shape.strokeBorder(dark ? .white.opacity(0.18) : .black.opacity(0.08), lineWidth: 0.7) }
         .shadow(color: .black.opacity(dark ? 0.5 : 0.22), radius: 22, y: 14)

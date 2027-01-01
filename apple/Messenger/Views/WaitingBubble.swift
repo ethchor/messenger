@@ -96,7 +96,9 @@ private struct WaitingWords: View {
                     .fontWeight(.semibold)
                     .accessibilityHidden(true)
                 Text(message.problem?.inShort(missed: message.sendAtMs <= now.date.ms) ?? dayAndTime(message.sendAtMs))
-                    .lineLimit(1)
+                    // One, but for the largest text.
+                    .lineLimit(2)
+                    .multilineTextAlignment(.trailing)
             }
             .font(.caption.weight(.medium))
             .foregroundStyle(color)

@@ -634,7 +634,8 @@ struct OnTimeCard: ViewModifier {
     @AppStorage("sendLater.used") private var used = false
     /// How tall the card was last, for its room to close without it.
     @State private var last = CardRoom.Last()
-    /// How far it's pulled down, on its way to being put away.
+    /// How far it's pulled down, on its way to being put away. The text box
+    /// goes along.
     @State private var pulled: CGFloat = 0
     @State private var pulls: Bool?
 
@@ -652,7 +653,7 @@ struct OnTimeCard: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             content
-            CardRoom(open: tray?.showsTime == true ? 1 : 0, instead: tray?.instead ?? 0, last: last) {
+            CardRoom(open: tray?.showsTime == true ? 1 : 0, pulled: pulled, instead: tray?.instead ?? 0, last: last) {
                 if let tray, tray.showsTime || tray.givesWay, let pick = tray.time { card(pick, tray) }
             }
             .transaction(value: tray?.showsTime) { change in
@@ -676,7 +677,6 @@ struct OnTimeCard: ViewModifier {
         .padding(.horizontal, 8)
         .padding(.top, 4)
         .padding(.bottom, 8 - under)
-        .offset(y: pulled)
         .simultaneousGesture(pull)
         #if os(macOS)
         .onExitCommand { tray.close() }
@@ -696,7 +696,8 @@ struct OnTimeCard: ViewModifier {
     }
 
     private var pull: some Gesture {
-        DragGesture(minimumDistance: 10)
+        // By the screen: the card itself moves.
+        DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .onChanged { value in
                 if pulls == nil { pulls = value.translation.height > abs(value.translation.width) }
                 if pulls == true { pulled = max(0, value.translation.height) }
@@ -716,18 +717,19 @@ private struct CardRoom: Layout {
     final class Last { var height: CGFloat = 0 }
 
     var open: Double
+    var pulled: CGFloat
     let instead: CGFloat
     let last: Last
 
-    var animatableData: Double {
-        get { open }
-        set { open = newValue }
+    var animatableData: AnimatablePair<Double, CGFloat> {
+        get { AnimatablePair(open, pulled) }
+        set { (open, pulled) = (newValue.first, newValue.second) }
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let card = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
         if let card { last.height = card.height }
-        return CGSize(width: proposal.width ?? card?.width ?? 0, height: max(0, instead + (last.height - instead) * open))
+        return CGSize(width: proposal.width ?? card?.width ?? 0, height: max(0, instead + (last.height - instead) * open - pulled))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
