@@ -90,7 +90,8 @@ pub(crate) fn router(operator: &Operator, retention: Duration) -> Router<Arc<App
 /// What the website's pages may load: their own files. Their markup carries
 /// small styles of its own.
 const SITE_POLICY: &str = "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; \
-                           img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+                           img-src 'self'; media-src 'self'; form-action 'none'; base-uri 'none'; \
+                           frame-ancestors 'none'";
 
 fn files(dir: &Path, found: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in std::fs::read_dir(dir)? {

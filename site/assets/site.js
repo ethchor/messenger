@@ -28,11 +28,18 @@
   sheet.addEventListener('click', (e) => e.target.closest('a') && setSheet(false));
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { setSheet(false); more.focus(); } });
 
-  // The film's pause button.
+  // The film's buttons: pause, and sound, which is off until you ask for it.
   for (const film of $$('.film')) {
-    const canvas = $('canvas', film), hold = $('.hold', film);
-    const mark = () => { const p = canvas.film.playing; hold.setAttribute('aria-label', p ? 'Pause the film' : 'Play the film'); hold.classList.toggle('wide-hold', !p); hold.innerHTML = p ? '<svg viewBox="0 0 16 16"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>' : '<svg viewBox="0 0 16 16"><path d="M5 3.5v9l7.5-4.5z"/></svg>Play'; };
-    if (canvas.film) { mark(); hold.addEventListener('click', () => { canvas.film.play(!canvas.film.playing); mark(); }); }
+    const canvas = $('canvas', film), hold = $('.hold', film), sound = $('.sound', film), reel = canvas.film;
+    const svg = (d) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
+    const mark = () => {
+      const p = reel.playing, l = reel.loud;
+      hold.setAttribute('aria-label', p ? 'Pause the film' : 'Play the film'); hold.classList.toggle('wide-hold', !p);
+      hold.innerHTML = p ? svg('<path d="M5.5 3.5v9M10.5 3.5v9"/>') : svg('<path d="M5 3.5v9l7.5-4.5z"/>') + 'Play';
+      sound.setAttribute('aria-label', l ? 'Turn the sound off' : 'Play with sound'); sound.classList.toggle('wide-hold', !l);
+      sound.innerHTML = svg('<path d="M2.5 6.2v3.6h2.3L8 12.5v-9L4.8 6.2z"/>' + (l ? '<path d="M10.3 6a2.8 2.8 0 0 1 0 4M12.2 4.2a5.4 5.4 0 0 1 0 7.6"/>' : '<path d="M10.5 6.3l3.4 3.4M13.9 6.3l-3.4 3.4"/>')) + (l ? '' : 'Sound');
+    };
+    if (reel) { reel.changed = mark; mark(); hold.addEventListener('click', () => { reel.play(!reel.playing); mark(); }); sound.addEventListener('click', () => { reel.listen(!reel.loud); mark(); }); }
   }
 
   for (const bar of $$('.reel-bar')) {

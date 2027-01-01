@@ -257,6 +257,7 @@
   // that isn't theirs. The Q goes round the letter, and through it there's
   // only cipher, an eye that has to close, a lock, and our name on the
   // fingers. Then it starts again. Twelve pictures a second, as old films had.
+  // The cuts are on the beats of film.mp3 (../score.mjs).
   const ease = (v) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); };
   const PASS = 1.1; // how long the ring takes from one scene to the next
   function ring(g, x, y, r, round = 1, tail = 1) {
@@ -264,32 +265,33 @@
     if (round > .01) { g.strokeStyle = C.yellow; g.lineWidth = 9 * k; g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * round); g.stroke(); }
     if (tail > .01) { g.strokeStyle = C.coral; g.lineWidth = 11 * k; g.beginPath(); g.moveTo(x + 15.78 * k, y + 15.78 * k); g.lineTo(x + (15.78 + 24.34 * tail) * k, y + (15.78 + 24.34 * tail) * k); g.stroke(); }
   }
+  const SPELL = [['spell-q', C.lilac, 1, 0], ['spell-c', C.pink, 1, 0], ['spell-h', C.mint, 0, 0], ['spell-a', C.sky, .5, 1], ['spell-t', C.coral, 0, 1]];
   const scenes = [
-    { long: 6.4, needs: 'postoffice', draw(g, x, y, w, h, t) {
+    { long: 7.2, needs: 'postoffice', draw(g, x, y, w, h, t) {
       field(g, x, y, w, h, '#efe6d6');
       const p = lay(g, 'postoffice', x, y, w, h, { at: [.62, .36 - ease(t / 7) * .05], zoom: (h > w * 1.3 ? 1.1 : 1.12) + ease(t / 7) * .2 });
       if (!p) return null;
       const at = { x: p.x(.632), y: p.y(.258), r: scans.postoffice.image.width * p.s * .103 };
-      ring(g, at.x, at.y, at.r, ease((t - .5) / 1.9), ease((t - 2.5) / .3));
+      ring(g, at.x, at.y, at.r, ease((t - .6) / 1.75), ease((t - 2.3) / .25));
       return at;
     } },
-    { long: 4.4, needs: 'cipher', draw(g, x, y, w, h, t) {
+    { long: 6.4, needs: 'cipher', draw(g, x, y, w, h, t) {
       field(g, x, y, w, h, C.paper);
-      const at = [.3 + t * .045, .2 + t * .035], i = scans.cipher?.image, s = Math.max(w, h) * .05;
+      const at = [.3 + t * .034, .2 + t * .027], i = scans.cipher?.image, s = Math.max(w, h) * .05;
       // The yellow goes under the ink, so the spots move with the paper.
       if (i) {
         const k = Math.max(w / i.width, h / i.height) * 1.7, X = (u) => x + w / 2 + (u - at[0]) * i.width * k, Y = (v) => y + h / 2 + (v - at[1]) * i.height * k;
-        [[.28, .1], [.55, .19], [.33, .36], [.62, .5], [.42, .6]].forEach(([u, v], n) => { const b = ease((t - 1 - n * .42) / .2); if (b) disc(g, X(u), Y(v), s * b, C.yellow); });
+        [[.28, .1], [.55, .19], [.33, .36], [.62, .5], [.42, .6]].forEach(([u, v], n) => { const b = ease((t - 1.15 - n * .4) / .15); if (b) disc(g, X(u), Y(v), s * b, C.yellow); });
         g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.globalCompositeOperation = 'multiply'; g.drawImage(i, X(0), Y(0), i.width * k, i.height * k); g.restore();
       }
       return { x: x + w * .5, y: y + h * .5, r: 0 };
     } },
-    { long: 4.8, needs: 'eye', draw(g, x, y, w, h, t) {
+    { long: 6.4, needs: 'eye', draw(g, x, y, w, h, t) {
       field(g, x, y, w, h, C.black);
-      const look = t < 1.3 ? 0 : t < 2.1 ? -1 : 1;
+      const look = t < 1.6 ? 0 : t < 2.4 ? -1 : t < 3.2 ? 1 : 0;
       lay(g, 'eye', x, y, w, h, { at: [.505 + look * .012, .462], zoom: (w > h ? 1.9 : 2.3) + t * .09, mode: 'source-over' });
       // It closes, and stays closed.
-      const shut = ease((t - 2.9) / .45) * h / 2;
+      const shut = ease((t - 3.6) / .4) * h / 2;
       field(g, x, y, w, shut, C.pink); field(g, x, y + h - shut, w, shut, C.pink);
       if (shut > h * .49) {
         const r = Math.min(w, h) * .26, X = x + w / 2, Y = y + h / 2;
@@ -297,21 +299,21 @@
       }
       return { x: x + w / 2, y: y + h / 2, r: 0 };
     } },
-    { long: 3.8, needs: 'padlock', draw(g, x, y, w, h, t) {
+    { long: 5.6, needs: 'padlock', draw(g, x, y, w, h, t) {
       // The bolt falls, and the paper changes colour.
-      const fell = t > 1.9, knock = t > 1.9 && t < 2.1 ? h * .012 : 0;
+      const fell = t > 2.36, knock = t > 2.36 && t < 2.56 ? h * .012 : 0;
       field(g, x, y, w, h, fell ? C.mint : C.sky); squares(g, x, y, w, h, 22, 'rgba(20,20,19,.14)');
       lay(g, 'padlock', x, y + knock, w, h, { at: [.52, .47], zoom: 1.02 + t * .02 });
       return { x: x + w * .5, y: y + h * .5, r: 0 };
     } },
-    // Q, C, H, A, T, on the fingers.
-    { long: 5.4, needs: 'hands', draw(g, x, y, w, h, t) {
-      const letters = [[.012, .655, .305, .143, C.lilac], [.695, .002, .29, .148, C.pink], [.012, .33, .305, .145, C.mint], [.012, 0, .305, .155, C.sky], [.008, .818, .18, .172, C.coral]];
-      const n = Math.min(4, Math.max(0, Math.floor((t - .5) / .8))), [u, v, a, b, c] = letters[n], i = scans.hands?.image;
+    // Q, C, H, A, T, on the fingers, a letter a beat. Every arm comes in from
+    // the edge its engraver cut it off at.
+    { long: 6.4, needs: 'spell-q', draw(g, x, y, w, h, t) {
+      const n = Math.min(4, Math.max(0, Math.floor((t - .76) / .8))), [name, c, ax, ay] = SPELL[n], i = scans[name]?.image;
       field(g, x, y, w, h, c); if (!i) return null;
-      const W = a * i.width, H = b * i.height, s = Math.min(w / W, h / H) * (1.02 + ((t - .5) % .8) * .03);
+      const since = t - .76 - n * .8, s = Math.min(w / i.width, h * .97 / i.height) * (since < 0 ? 1 : 1 + .05 * Math.exp(-since * 7));
       g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.globalCompositeOperation = 'multiply';
-      g.drawImage(i, u * i.width, v * i.height, W, H, x + w / 2 - W * s / 2, y + h / 2 - H * s / 2, W * s, H * s); g.restore();
+      g.drawImage(i, x + (w - i.width * s) * ax, y + (h - i.height * s) * ay, i.width * s, i.height * s); g.restore();
       return { x: x + w / 2, y: y + h / 2, r: 0 };
     } },
   ];
@@ -319,6 +321,7 @@
   // A scene that's all there: the ring round the letter.
   const STILL = 3600;
 
+  // Draws the film at `ms` and says which scene the words should go with.
   function film({ g, w, h }, ms) {
     const tall = innerWidth <= 760, x = tall ? 0 : w * .42, y = tall ? h * .49 : 0, W = w - x, H = h - y;
     const step = Math.floor(ms / 83), jolt = Math.sin(step * 12.9898) * .7;
@@ -335,6 +338,7 @@
     }
     g.restore();
     paper(g, w, h, 9 + step % 5);
+    return k > .6 ? (n + 1) % scenes.length : n;
   }
 
   // ---- Putting them on the page -------------------------------------------
@@ -352,18 +356,33 @@
   document.fonts?.ready.then(printAll);
 
   for (const canvas of document.querySelectorAll('canvas[data-film]')) {
-    let on = !still.matches, seen = true, t = on ? 0 : STILL, last = 0;
-    const draw = () => { const f = fit(canvas); if (f) film(f, t); };
+    const says = canvas.parentNode.querySelectorAll('.say'), sound = canvas.parentNode.querySelector('audio');
+    let on = !still.matches, seen = true, loud = false, heard = false, t = on ? 0 : STILL, last = 0;
+    const draw = () => {
+      const f = fit(canvas); if (!f) return;
+      const n = film(f, t); says.forEach((s, i) => s.classList.toggle('on', i === n));
+    };
+    // The sound runs only while the film does, and then the film keeps to it.
+    const hear = () => {
+      if (loud && on && seen && !document.hidden) { if (sound.paused) { sound.currentTime = (t / 1000) % LONG; sound.play().catch(() => { loud = false; canvas.film.changed?.(); }); } }
+      else sound?.pause();
+    };
     const loop = (now) => {
       // It starts once the first picture is there.
-      if (on && seen && scans.postoffice.image && now - last > 82) { t += Math.min(now - last, 120); last = now; draw(); }
+      if (on && seen && scans.postoffice.image && now - last > 82) {
+        t = loud && !sound.paused && sound.currentTime > 0 ? sound.currentTime * 1000 : t + Math.min(now - last, 120);
+        last = now; draw();
+      }
       requestAnimationFrame(loop);
     };
-    new IntersectionObserver(([e]) => { seen = e.isIntersecting; }).observe(canvas);
+    new IntersectionObserver(([e]) => { seen = e.isIntersecting; hear(); }).observe(canvas);
+    document.addEventListener('visibilitychange', hear);
     new ResizeObserver(draw).observe(canvas);
     document.fonts?.ready.then(draw);
-    canvas.film = { draw, play(v) { on = v; }, show(ms) { t = ms; on = false; draw(); }, get playing() { return on; } };
-    for (const s of scenes) scan(s.needs).then(draw, () => {});
+    canvas.film = { draw, play(v) { on = v; hear(); }, show(ms) { t = ms; on = false; hear(); draw(); }, get playing() { return on; }, get loud() { return loud; },
+      // The first time, the music starts at its beginning, and so does the film.
+      listen(v) { loud = v; if (v) { on = true; if (!heard) t = 0; heard = true; } hear(); } };
+    for (const name of [...scenes.map((s) => s.needs), ...SPELL.map(([n]) => n)]) scan(name).then(draw, () => {});
     draw(); requestAnimationFrame(loop);
   }
 })();

@@ -86,10 +86,13 @@ canvas, img, svg { display: block; max-width: 100%; }
 .film { --in: calc(1 - var(--p, 0)); position: relative; height: min(56.25vw, 86vh); min-height: 560px; margin-bottom: clamp(40px, 5vw, 80px); clip-path: inset(0 calc(var(--edge) * var(--in)) round calc(5px * var(--in))); color: var(--ink); background: var(--night); }
 .film canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .film h2 { font: 500 clamp(36px, 4.7vw, 76px)/1 var(--serif); letter-spacing: -.02em; }
-.film h2 span { display: block; animation: arrive .9s .15s var(--out) both; } .film h2 span + span { animation-delay: .3s; }
+.film h2 span { display: block; } .film .on h2 span { animation: arrive .9s .05s var(--out) both; } .film .on h2 span + span { animation-delay: .17s; }
+/* Every scene has its words, all in one place, so nothing moves about. */
+.film .says { display: grid; } .film .say { grid-area: 1 / 1; display: grid; align-content: start; gap: inherit; visibility: hidden; } .film .say.on { visibility: visible; }
+.film .says { gap: 18px; }
 .film p { max-width: 25em; font-size: clamp(16px, 1.35vw, 20px); line-height: 1.42; }
 .film .words { position: absolute; inset: 0; width: 42%; display: grid; place-content: center start; justify-items: start; gap: 18px; padding: 40px 22px 40px calc(var(--edge) + clamp(20px, 3vw, 56px)); }
-.film .hold { position: absolute; right: calc(var(--edge) * var(--in) + 20px); bottom: 20px; background: #fff; }
+.film .holds { position: absolute; right: calc(var(--edge) * var(--in) + 20px); bottom: 20px; display: flex; gap: 8px; } .film .holds .box { background: #fff; }
 @media (max-width: 760px) {
   .film { height: 700px; } .film .words { width: auto; place-content: start; padding: 28px calc(var(--edge) + 14px) 0 calc(var(--edge) + 20px); gap: 12px; }
 }
@@ -188,4 +191,4 @@ canvas, img, svg { display: block; max-width: 100%; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 619px) { .log pre { font-size: 11.5px; } }
-.hold.wide-hold { width: auto; padding: 0 14px 0 10px; gap: 6px; font-size: 14px; font-weight: 600; }
+.film .wide-hold { width: auto; padding: 0 14px 0 10px; gap: 6px; font-size: 14px; font-weight: 600; }

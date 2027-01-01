@@ -97,7 +97,8 @@ if (preview) {
   const data = (f, type) => `data:${type};base64,${read(f).toString('base64')}`;
   const scans = Object.fromEntries(readdirSync(join(here, 'assets/archive')).map((f) => [f.replace('.jpg', ''), data(join(here, 'assets/archive', f), 'image/jpeg')]));
   const one = (t) => t.replace(/href="([\w-]+)\.html(?:#([\w-]+))?"/g, (_, p, f) => `href="#${f ?? p}"`).replace('href="#content"', 'href="#index"')
-    .replace(/src="assets\/avatars\/(\w+)\.svg"/g, (_, n) => `src="${data(join(repo, 'design/avatars', `${n}.svg`), 'image/svg+xml')}"`);
+    .replace(/src="assets\/avatars\/(\w+)\.svg"/g, (_, n) => `src="${data(join(repo, 'design/avatars', `${n}.svg`), 'image/svg+xml')}"`)
+    .replace('src="assets/film.mp3"', () => `src="${data(join(here, 'assets/film.mp3'), 'audio/mpeg')}"`);
   const css = `<style>${read(join(here, 'assets/site.css'), 'utf8').replace(/url\(fonts\/([\w-]+\.woff2)\)/g, (_, f) => `url(${data(join(here, 'assets/fonts', f), 'font/woff2')})`)}</style>`;
   write(join(dist, 'preview.html'), one(`${head('Qchat website', pages[0].about, css).replace('assets/icon.svg', data(join(dist, 'assets/icon.svg'), 'image/svg+xml'))}${top}\n${pages.map((p, i) => `<main id="${p.name}" data-page="${p.name}"${i ? ' hidden' : ''}>\n${p.body}\n</main>`).join('\n')}\n${end}`) + `\n<script>window.QCHAT_SCANS=${JSON.stringify(scans)}</script>\n<script>${read(join(here, 'assets/art.js'), 'utf8')}</script>\n<script>${read(join(here, 'assets/site.js'), 'utf8')}</script>\n</body>\n</html>\n`);
 }
