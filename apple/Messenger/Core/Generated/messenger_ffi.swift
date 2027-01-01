@@ -753,7 +753,8 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func cancelLater(messageId: String) throws 
     
     /**
-     * Sends what's queued and fetches what's new, without waiting for more.
+     * For a call: sends what was done to it, fetches what's new without
+     * waiting for more, and gets ready to connect to one that rings.
      */
     func catchUp() 
     
@@ -937,8 +938,9 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     
     /**
      * With `on`, what people do returns as soon as it's kept here, for the
-     * app to show at once. The app then calls `send_queued`, or `catch_up`
-     * after something was done to a call.
+     * app to show at once, and `sync` only takes in. The app sends: it calls
+     * `send_queued` after each of them until that returns false, or
+     * `catch_up` after something was done to a call.
      */
     func leaveSending(on: Bool) 
     
@@ -1048,8 +1050,10 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     /**
      * The second half, which takes a few trips to the server: rings them.
      * Returns the id of the call we're on, another one if theirs came in
-     * first. If it can't be put through, the call is over and this says why.
-     * After an answer or a join it sends that.
+     * first. If theirs turns up only after this, a sync says so: ours is
+     * over then, and theirs is the one we're on. If it can't be put through,
+     * the call is over and this says why. After an answer or a join it sends
+     * that.
      */
     func placeCall(callId: String) throws  -> String
     
@@ -1233,8 +1237,10 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func sendPoll(conversationId: String, question: String, answers: [String], multiple: Bool, options: SendOptions) throws  -> String
     
     /**
-     * Sends what's queued, and returns whether there was anything. Offline
-     * it fails, and what didn't go waits for the next time, or the next sync.
+     * Sends what's queued, what people did first. Returns true once
+     * something the app shows as on its way has gone: show that, and call
+     * this again, as there may be more. False: that was all. Offline it
+     * fails, and what didn't go waits for the next time.
      */
     func sendQueued() throws  -> Bool
     
@@ -1451,8 +1457,9 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
     func stopSharingLocation(conversationId: String) throws 
     
     /**
-     * Sends queued work and fetches new messages; waits up to `wait_ms`
-     * for something to arrive.
+     * Fetches what's new; waits up to `wait_ms` for something to arrive.
+     * Also sends what's queued, unless the app does that itself (see
+     * `leave_sending`).
      */
     func sync(waitMs: UInt32) throws  -> SyncReport
     
@@ -1895,7 +1902,8 @@ open func cancelLater(messageId: String)throws   {try rustCallWithError(FfiConve
 }
     
     /**
-     * Sends what's queued and fetches what's new, without waiting for more.
+     * For a call: sends what was done to it, fetches what's new without
+     * waiting for more, and gets ready to connect to one that rings.
      */
 open func catchUp()  {try! rustCall() {
         uniffiCallStatus in
@@ -2355,8 +2363,9 @@ open func leaveConversation(conversationId: String)throws   {try rustCallWithErr
     
     /**
      * With `on`, what people do returns as soon as it's kept here, for the
-     * app to show at once. The app then calls `send_queued`, or `catch_up`
-     * after something was done to a call.
+     * app to show at once, and `sync` only takes in. The app sends: it calls
+     * `send_queued` after each of them until that returns false, or
+     * `catch_up` after something was done to a call.
      */
 open func leaveSending(on: Bool)  {try! rustCall() {
         uniffiCallStatus in
@@ -2626,8 +2635,10 @@ open func pinnedMessages(conversationId: String)throws  -> [PinnedMessage]  {
     /**
      * The second half, which takes a few trips to the server: rings them.
      * Returns the id of the call we're on, another one if theirs came in
-     * first. If it can't be put through, the call is over and this says why.
-     * After an answer or a join it sends that.
+     * first. If theirs turns up only after this, a sync says so: ours is
+     * over then, and theirs is the one we're on. If it can't be put through,
+     * the call is over and this says why. After an answer or a join it sends
+     * that.
      */
 open func placeCall(callId: String)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -3073,8 +3084,10 @@ open func sendPoll(conversationId: String, question: String, answers: [String], 
 }
     
     /**
-     * Sends what's queued, and returns whether there was anything. Offline
-     * it fails, and what didn't go waits for the next time, or the next sync.
+     * Sends what's queued, what people did first. Returns true once
+     * something the app shows as on its way has gone: show that, and call
+     * this again, as there may be more. False: that was all. Offline it
+     * fails, and what didn't go waits for the next time.
      */
 open func sendQueued()throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -3608,8 +3621,9 @@ open func stopSharingLocation(conversationId: String)throws   {try rustCallWithE
 }
     
     /**
-     * Sends queued work and fetches new messages; waits up to `wait_ms`
-     * for something to arrive.
+     * Fetches what's new; waits up to `wait_ms` for something to arrive.
+     * Also sends what's queued, unless the app does that itself (see
+     * `leave_sending`).
      */
 open func sync(waitMs: UInt32)throws  -> SyncReport  {
     return try  FfiConverterTypeSyncReport_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
@@ -15866,7 +15880,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_cancel_later() != 36779) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_catch_up() != 35111) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_catch_up() != 12447) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_change_later() != 63377) {
@@ -15974,7 +15988,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() != 15632) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_sending() != 4786) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_leave_sending() != 35043) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go() != 41877) {
@@ -16037,7 +16051,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages() != 37880) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_place_call() != 22860) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_place_call() != 60955) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture() != 35285) {
@@ -16133,7 +16147,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_poll() != 43847) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_queued() != 63104) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_send_queued() != 12586) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_text() != 42781) {
@@ -16250,7 +16264,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_stop_sharing_location() != 11808) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_sync() != 10939) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_sync() != 35984) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_take_notifications() != 576) {
