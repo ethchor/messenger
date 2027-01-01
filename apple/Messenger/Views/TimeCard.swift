@@ -36,19 +36,24 @@ struct TimeCard: View {
         // On its side, a phone has no height for a time this big.
         let low = height == .compact
         VStack(spacing: 0) {
-            DayChips(pick: pick, showsMonth: $showsMonth)
+            // Beside the time then, to leave the text box in sight.
+            if !low || showsMonth { DayChips(pick: pick, showsMonth: $showsMonth) }
             if showsMonth {
-                MonthPicker(pick: pick) { show(month: false) }
+                MonthPicker(pick: pick, low: low) { show(month: false) }
                     .frame(height: low ? nil : SlidingTime.height(low: false) + 70)
                     .transition(.opacity)
             } else {
-                VStack(spacing: 16) {
-                    SlidingTime(pick: pick, low: low).padding(.horizontal, -14)
-                    button(use.words(pick))
+                VStack(spacing: low ? 8 : 16) {
+                    SlidingTime(pick: pick, low: low)
+                        .padding(.horizontal, -14)
+                        .overlay(alignment: .topLeading) {
+                            if low { DayChips(pick: pick, showsMonth: $showsMonth, alignment: .leading).padding(.top, 6).padding(.trailing, 150) }
+                        }
+                    button(use.words(pick), height: low ? 48 : 54)
                 }
                 .transition(.opacity)
             }
-            if let note {
+            if let note, !low || !showsMonth {
                 Text(note)
                     .font(.system(size: 13))
                     .foregroundStyle(Self.quiet)
@@ -66,7 +71,7 @@ struct TimeCard: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.top, 18)
+        .padding(.top, low ? 12 : 18)
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(use == .sending ? "Send later" : "Remind me")
@@ -86,7 +91,7 @@ struct TimeCard: View {
         withAnimation(.smooth(duration: 0.28)) { showsMonth = month }
     }
 
-    private func button(_ words: String) -> some View {
+    private func button(_ words: String, height: CGFloat) -> some View {
         Button {
             if let at = pick.moment() { done(at) }
         } label: {
@@ -97,7 +102,7 @@ struct TimeCard: View {
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(Palette.ink)
                 .padding(.horizontal, 18)
-                .frame(maxWidth: .infinity, minHeight: 54, maxHeight: 54)
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
                 .background(Palette.marigold, in: Capsule())
         }
         .buttonStyle(PressScale())
@@ -147,6 +152,7 @@ struct TimeCardGround: View {
 private struct DayChips: View {
     let pick: TimePick
     @Binding var showsMonth: Bool
+    var alignment: Alignment = .center
 
     var body: some View {
         // As many as there's room for: four on most phones.
@@ -156,7 +162,7 @@ private struct DayChips: View {
             row(2)
             row(1)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: alignment)
         .sensoryFeedback(.selection, trigger: pick.day)
     }
 
@@ -215,14 +221,17 @@ private struct DayChips: View {
 /// A month in the card, to pick any day from: a year ahead is the furthest.
 private struct MonthPicker: View {
     let pick: TimePick
+    /// Without the height for six weeks as they are.
+    let low: Bool
     /// A day was picked.
     let picked: () -> Void
     @State private var month: Date
     /// The way it was turned, which is where the next one comes from.
     @State private var onward = true
 
-    init(pick: TimePick, picked: @escaping () -> Void) {
+    init(pick: TimePick, low: Bool, picked: @escaping () -> Void) {
         self.pick = pick
+        self.low = low
         self.picked = picked
         _month = State(initialValue: pick.month(of: pick.day))
     }
@@ -240,8 +249,8 @@ private struct MonthPicker: View {
                 turn("chevron.left", "The month before", by: -1)
                 turn("chevron.right", "The next month", by: 1)
             }
-            .frame(height: 34)
-            .padding(.top, 10)
+            .frame(height: low ? 30 : 34)
+            .padding(.top, low ? 4 : 10)
             HStack(spacing: 0) {
                 ForEach(Array(pick.weekdays.enumerated()), id: \.offset) { _, name in
                     Text(name)
@@ -250,7 +259,7 @@ private struct MonthPicker: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .frame(height: 22)
+            .frame(height: low ? 16 : 22)
             .accessibilityHidden(true)
             VStack(spacing: 0) {
                 ForEach(Array(pick.weeks(of: month).enumerated()), id: \.offset) { _, week in
@@ -259,7 +268,7 @@ private struct MonthPicker: View {
                             if let day { self.day(day) } else { Color.clear.frame(maxWidth: .infinity) }
                         }
                     }
-                    .frame(height: 33)
+                    .frame(height: low ? 23 : 33)
                 }
             }
             .id(month)
@@ -285,9 +294,9 @@ private struct MonthPicker: View {
             picked()
         } label: {
             Text(String(pick.number(of: day)))
-                .font(.system(size: 16, weight: on ? .semibold : .medium).monospacedDigit())
+                .font(.system(size: low ? 14 : 16, weight: on ? .semibold : .medium).monospacedDigit())
                 .foregroundStyle(on ? Palette.ink : day == pick.today ? Palette.marigold : TimeCard.text)
-                .frame(width: 42, height: 31)
+                .frame(width: 42, height: low ? 22 : 31)
                 .background { if on { Capsule().fill(TimeCard.text) } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -305,8 +314,8 @@ private struct MonthPicker: View {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(TimeCard.text)
-                .frame(width: 34, height: 34)
-                .background(.white.opacity(0.08), in: Circle())
+                .frame(width: 34, height: low ? 28 : 34)
+                .background(.white.opacity(0.08), in: Capsule())
                 .contentShape(Rectangle().inset(by: -5))
         }
         .buttonStyle(PressScale())
@@ -357,20 +366,22 @@ private struct SlidingTime: View {
         _glide = State(initialValue: Glide(at: Double(pick.minute)))
     }
 
-    static func height(low: Bool) -> CGFloat { (low ? 8 + 46 + 6 : 22 + 88 + 14) + 70 }
+    static func height(low: Bool) -> CGFloat { (low ? 46 + 4 : 22 + 88 + 14) + 70 }
 
     var body: some View {
         TimelineView(.animation(paused: glide.rests)) { frame in
             let position = glide.position(at: frame.date)
             VStack(spacing: 0) {
-                BigTime(pick: pick, minute: shown(at: position), size: low ? 46 : 88)
-                    .padding(.top, low ? 8 : 22)
-                    .padding(.bottom, low ? 6 : 14)
+                BigTime(pick: pick, minute: shown(at: position), size: low ? 46 : 88, alignment: low ? .trailing : .center)
+                    .padding(.trailing, low ? 20 : 0)
+                    .padding(.top, low ? 0 : 22)
+                    .padding(.bottom, low ? 4 : 14)
                 DayRuler(position: position, first: pick.first(on: pick.day) ?? 0)
-                    .sensoryFeedback(trigger: Int((position / 10).rounded(.down))) { _, line in
+                    .sensoryFeedback(trigger: Int((position / 10).rounded(.down))) { before, line in
                         // For a line that goes by, and a little more for an hour.
+                        // Going back, that's the one it was past.
                         guard byHand else { return nil }
-                        return line % 6 == 0 ? .impact(weight: .light, intensity: 0.8) : .selection
+                        return max(before, line) % 6 == 0 ? .impact(weight: .light, intensity: 0.8) : .selection
                     }
             }
             .onChange(of: glide.isOver(at: frame.date)) { _, over in
@@ -488,6 +499,7 @@ private struct BigTime: View {
     let pick: TimePick
     let minute: Int
     let size: CGFloat
+    let alignment: Alignment
 
     var body: some View {
         let (before, time, after) = pick.parts(of: minute)
@@ -503,7 +515,7 @@ private struct BigTime: View {
         .lineLimit(1)
         .fixedSize()
         .frame(height: size)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: alignment)
     }
 
     /// As wide as the other half of the day's, for the time to stay in place.
@@ -650,6 +662,15 @@ struct OnTimeCard: ViewModifier {
         #endif
     }
 
+    /// A low one is wider, with the days beside the time.
+    private var widest: CGFloat {
+        #if os(iOS)
+        height == .compact ? 560 : 440
+        #else
+        440
+        #endif
+    }
+
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             content
@@ -672,7 +693,7 @@ struct OnTimeCard: ViewModifier {
         }
         // What's in it stays clear of the home bar; the card itself is under that.
         .padding(.bottom, max(14, under - 8))
-        .frame(maxWidth: 440)
+        .frame(maxWidth: widest)
         .background { TimeCardGround() }
         .padding(.horizontal, 8)
         .padding(.top, 4)
@@ -686,12 +707,12 @@ struct OnTimeCard: ViewModifier {
         .transition(.asymmetric(insertion: .identity, removal: .offset(y: 1)))
     }
 
-    /// An iPhone can't wake up for it, and a Mac or an Android phone has to be on.
+    /// An iPhone can't wake up for it. All others have to be on.
     static var note: String {
         #if os(iOS)
         "If Qchat is closed then, it goes out once you open it."
         #else
-        "This Mac has to be on then, and online."
+        "One of your devices has to be on then, and online."
         #endif
     }
 
