@@ -27,7 +27,7 @@ const fill = (t) => t
   .replace(/\{\{proof "([^"]*)" "([^"]*)" (\S+) "([^"]*)"\}\}/g, (_, a, b, href, label) => `<details class="proof"><summary aria-label="What this rests on"></summary><div class="card-pop"><b>What this rests on</b><p>${a}</p><b>Where it ends</b><p>${b}</p><a href="${href}">${label}</a></div></details>`)
   .replace(/\{\{icon (\w+)\}\}/g, (_, n) => icon[n])
   .replace(/\{\{avatar (\w+)( \w+)?( #\w+)?\}\}/g, (_, n, c, bg) => `<img class="face${c ?? ''}" style="background:${(bg ?? ' #2a2a2f').trim()}" src="assets/avatars/${n}.svg" alt="">`)
-  .replace(/\{\{credits\}\}/g, credits.map((c) => `<li><div class="row"><b>${c.title}</b><p>${c.what} ${c.when}. ${c.use}</p><a class="go" href="https://wellcomecollection.org/works/${c.id}">Wellcome Collection ${icon.out}</a></div></li>`).join(''))
+  .replace(/\{\{credits\}\}/g, credits.map((c) => `<li><div class="row"><b>${c.title}</b><p>${c.what} ${c.when}. ${c.use}</p><a class="go" href="${c.url ?? `https://wellcomecollection.org/works/${c.id}`}">${c.from ?? 'Wellcome Collection'} ${icon.out}</a></div></li>`).join(''))
   .replace(/\{\{(contact|name|days|hosting|app|code)\}\}/g, (_, k) => site[k]);
 
 const menus = [
@@ -95,10 +95,10 @@ for (const p of pages) {
 
 if (preview) {
   const data = (f, type) => `data:${type};base64,${read(f).toString('base64')}`;
-  const scans = Object.fromEntries(readdirSync(join(here, 'assets/archive')).map((f) => [f.replace('.jpg', ''), data(join(here, 'assets/archive', f), 'image/jpeg')]));
+  const scans = Object.fromEntries(readdirSync(join(here, 'assets/archive')).filter((f) => !f.startsWith('spell-')).map((f) => [f.replace('.jpg', ''), data(join(here, 'assets/archive', f), 'image/jpeg')]));
   const one = (t) => t.replace(/href="([\w-]+)\.html(?:#([\w-]+))?"/g, (_, p, f) => `href="#${f ?? p}"`).replace('href="#content"', 'href="#index"')
     .replace(/src="assets\/avatars\/(\w+)\.svg"/g, (_, n) => `src="${data(join(repo, 'design/avatars', `${n}.svg`), 'image/svg+xml')}"`)
-    .replace('src="assets/film.mp3"', () => `src="${data(join(here, 'assets/film.mp3'), 'audio/mpeg')}"`);
+    .replace('src="assets/film.mp4"', () => `src="${data(join(here, 'assets/film.mp4'), 'video/mp4')}"`).replace('poster="assets/film.jpg"', () => `poster="${data(join(here, 'assets/film.jpg'), 'image/jpeg')}"`);
   const css = `<style>${read(join(here, 'assets/site.css'), 'utf8').replace(/url\(fonts\/([\w-]+\.woff2)\)/g, (_, f) => `url(${data(join(here, 'assets/fonts', f), 'font/woff2')})`)}</style>`;
   write(join(dist, 'preview.html'), one(`${head('Qchat website', pages[0].about, css).replace('assets/icon.svg', data(join(dist, 'assets/icon.svg'), 'image/svg+xml'))}${top}\n${pages.map((p, i) => `<main id="${p.name}" data-page="${p.name}"${i ? ' hidden' : ''}>\n${p.body}\n</main>`).join('\n')}\n${end}`) + `\n<script>window.QCHAT_SCANS=${JSON.stringify(scans)}</script>\n<script>${read(join(here, 'assets/art.js'), 'utf8')}</script>\n<script>${read(join(here, 'assets/site.js'), 'utf8')}</script>\n</body>\n</html>\n`);
 }

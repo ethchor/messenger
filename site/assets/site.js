@@ -29,8 +29,26 @@
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { setSheet(false); more.focus(); } });
 
   // The film's buttons: pause, and sound, which is off until you ask for it.
+  // Each part has its own words (F in ../film/film.html has the times).
+  const PARTS = [0, 5, 9.5, 14.5, 18.5];
   for (const film of $$('.film')) {
-    const canvas = $('canvas', film), hold = $('.hold', film), sound = $('.sound', film), reel = canvas.film;
+    const video = $('video', film), hold = $('.hold', film), sound = $('.sound', film), says = $$('.say', film);
+    let on = !still.matches, seen = false, heard = false;
+    const run = () => {
+      if (on && seen && !document.hidden) video.play().catch(() => {});
+      else video.pause();
+    };
+    const words = () => { const n = PARTS.findLastIndex((t) => video.currentTime >= t - .04); says.forEach((s, i) => s.classList.toggle('on', i === n)); };
+    const reel = {
+      get playing() { return on; }, get loud() { return !video.muted; },
+      play(v) { on = v; run(); },
+      // The first time, the music starts at its beginning, and so does the film.
+      listen(v) { video.muted = !v; if (v) { on = true; if (!heard) video.currentTime = 0; heard = true; } run(); },
+    };
+    const tick = () => { words(); if (!video.paused) requestAnimationFrame(tick); };
+    video.addEventListener('play', tick); video.addEventListener('seeked', words);
+    new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }).observe(video);
+    document.addEventListener('visibilitychange', run);
     const svg = (d) => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
     const mark = () => {
       const p = reel.playing, l = reel.loud;
@@ -39,7 +57,7 @@
       sound.setAttribute('aria-label', l ? 'Turn the sound off' : 'Play with sound'); sound.classList.toggle('wide-hold', !l);
       sound.innerHTML = svg('<path d="M2.5 6.2v3.6h2.3L8 12.5v-9L4.8 6.2z"/>' + (l ? '<path d="M10.3 6a2.8 2.8 0 0 1 0 4M12.2 4.2a5.4 5.4 0 0 1 0 7.6"/>' : '<path d="M10.5 6.3l3.4 3.4M13.9 6.3l-3.4 3.4"/>')) + (l ? '' : 'Sound');
     };
-    if (reel) { reel.changed = mark; mark(); hold.addEventListener('click', () => { reel.play(!reel.playing); mark(); }); sound.addEventListener('click', () => { reel.listen(!reel.loud); mark(); }); }
+    mark(); hold.addEventListener('click', () => { reel.play(!reel.playing); mark(); }); sound.addEventListener('click', () => { reel.listen(!reel.loud); mark(); });
   }
 
   for (const bar of $$('.reel-bar')) {
