@@ -22,6 +22,7 @@ struct WaitingBubble: View {
             // As far from the other side as what's sent.
             Spacer(minLength: 48)
             WaitingWords(message: message, inThread: inThread)
+                .asksToDelete(message, change)
                 .contentShape(Rectangle())
                 #if os(iOS)
                 .onLongPressGesture(minimumDuration: 0.43) {
@@ -302,7 +303,7 @@ private struct WaitingHeld: View {
     }
 }
 
-/// Other words, another time, or not at all: what each of them asks for.
+/// Other words, or another time: what each of them asks for.
 struct ChangesWaiting: ViewModifier {
     @Environment(AppModel.self) private var model
     @Bindable var change: WaitingChange
@@ -319,16 +320,32 @@ struct ChangesWaiting: ViewModifier {
                     change.make { await model.changeLater(message, at: ms) }
                 }
             }
-            .confirmationDialog(
-                "Delete this message?",
-                isPresented: Binding(get: { change.dropping != nil }, set: { if !$0 { change.dropping = nil } }),
-                titleVisibility: .visible,
-                presenting: change.dropping
-            ) { message in
-                Button("Delete", role: .destructive) { change.make { await model.cancelLater(message) } }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("It won't be sent. It goes from your other devices too.")
-            }
+    }
+}
+
+extension View {
+    /// The question before a waiting message goes. It's asked at the message:
+    /// an iPhone points at what this is on.
+    func asksToDelete(_ message: LaterMessage, _ change: WaitingChange) -> some View {
+        modifier(AsksToDelete(message: message, change: change))
+    }
+}
+
+private struct AsksToDelete: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let message: LaterMessage
+    let change: WaitingChange
+
+    private var asks: Binding<Bool> {
+        Binding(get: { change.dropping?.id == message.id }, set: { if !$0 { change.dropping = nil } })
+    }
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Delete this message?", isPresented: asks, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { change.make { await model.cancelLater(message) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("It won't be sent. It goes from your other devices too.")
+        }
     }
 }

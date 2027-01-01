@@ -380,7 +380,7 @@ final class AttachmentTray {
     @ObservationIgnored var keyboard: CGFloat = 0
     /// What it took as the card came in its place.
     private(set) var instead: CGFloat = 0
-    /// The keyboard is taking the card's place.
+    /// The keyboard is taking the card's place, and isn't over all of it yet.
     private(set) var givesWay = false
     /// The menu of the held send button.
     let choices = SendChoices()
@@ -442,10 +442,15 @@ final class AttachmentTray {
 
     private func stopAwaiting(it came: Bool) {
         guard awaitsKeyboard else { return }
-        (instead, givesWay) = (0, came)
+        (instead, givesWay) = (0, came && showsTime)
         withAnimation(.smooth(duration: 0.3)) {
             awaitsKeyboard = false
             showsTime = false
+        }
+        guard givesWay else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            givesWay = false
         }
     }
     #endif

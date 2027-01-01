@@ -79,10 +79,11 @@ private struct LaterCard: View {
                 FlowRow(spacing: 8) {
                     let ways = change.ways(for: message, model)
                     ForEach(ways) { way in
-                        CardButton(
+                        let button = CardButton(
                             way.title, filled: message.canSend && way.id == ways.first?.id,
                             color: way.danger ? Palette.danger : Palette.text, action: way.action
                         )
+                        if way.danger { button.asksToDelete(message, change) } else { button }
                     }
                 }
             }

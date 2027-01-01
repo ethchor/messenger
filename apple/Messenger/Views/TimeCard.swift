@@ -653,7 +653,7 @@ struct OnTimeCard: ViewModifier {
         VStack(spacing: 0) {
             content
             CardRoom(open: tray?.showsTime == true ? 1 : 0, instead: tray?.instead ?? 0, last: last) {
-                if let tray, tray.showsTime, let pick = tray.time { card(pick, tray) }
+                if let tray, tray.showsTime || tray.givesWay, let pick = tray.time { card(pick, tray) }
             }
             .transaction(value: tray?.showsTime) { change in
                 // The keyboard has room of its own.
