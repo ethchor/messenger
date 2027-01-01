@@ -32,7 +32,6 @@ use messenger_protocol::{
 use prost::Message as _;
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::outgoing::What;
 use crate::{
     client::{is_one_emoji, leaving, meta_key, queue_content, Client, Ctx},
     keys,
@@ -386,7 +385,7 @@ fn said(what: &str, text: &str, most: usize) -> Result<String> {
 impl Client {
     fn change_profile(&self, parts: Vec<(Part, Message)>) -> Result<()> {
         if self.with_tx(|ctx| change(ctx, parts))? {
-            self.send_quietly(What::Everything);
+            self.send_unless_left();
         }
         Ok(())
     }
@@ -478,7 +477,7 @@ impl Client {
             change(ctx, vec![(Part::TimeZone, Message { time_zone: zone.into(), ..blank() })])
         })?;
         if told {
-            self.send_quietly(What::Everything);
+            self.send_unless_left();
         }
         Ok(())
     }

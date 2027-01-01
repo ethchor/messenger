@@ -21,7 +21,6 @@ use messenger_protocol::{
 };
 use rusqlite::Connection;
 
-use crate::outgoing::What;
 use crate::{
     api::{PostResult, RequestSigner},
     client::{leaving, meta_key, queue_content, Client, Ctx},
@@ -114,7 +113,7 @@ impl Client {
             Ok(true)
         })?;
         if shared {
-            self.send_quietly(What::Everything);
+            self.send_unless_left();
         }
         Ok(())
     }
@@ -139,7 +138,7 @@ impl Client {
             Ok(true)
         })?;
         if told {
-            self.send_quietly(What::Everything);
+            self.send_unless_left();
         }
         Ok(())
     }

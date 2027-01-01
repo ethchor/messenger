@@ -2425,9 +2425,10 @@ pub fn insert_outbox(conn: &Connection, row: &OutboxRow) -> Result<i64> {
     Ok(conn.last_insert_rowid())
 }
 
-/// What goes out first when a lot waits. What starts a call goes before all
-/// of it.
+/// What goes out first when a lot waits.
 pub mod rank {
+    /// What starts, answers or ends a call.
+    pub const CALL: i64 = -1;
     /// What people did.
     pub const FIRST: i64 = 0;
     /// What's only good for a while: that someone is typing, or where they are.
@@ -2452,14 +2453,13 @@ pub struct Waiting {
     /// An invitation: where the commit it waits for goes.
     pub behind: Option<Vec<u8>>,
     pub commit: bool,
-    pub ring: bool,
     pub rank: i64,
 }
 
 pub fn waiting_to_go(conn: &Connection) -> Result<Vec<Waiting>> {
     let mut stmt = conn.prepare_cached(
         "SELECT o.id, o.conversation_id, COALESCE(o.mailbox, c.mailbox, x''), o.state = ?2, w.mailbox, o.kind = 1, \
-         o.ring, o.rank \
+         o.rank \
          FROM outbox o LEFT JOIN conversations c ON c.id = o.conversation_id \
          LEFT JOIN outbox w ON w.id = o.depends_on AND w.state = ?2 \
          WHERE o.state = ?1 OR o.state = ?2 AND o.mailbox IS NOT NULL AND o.payload IS NOT NULL \
@@ -2474,8 +2474,7 @@ pub fn waiting_to_go(conn: &Connection) -> Result<Vec<Waiting>> {
                 ready: r.get(3)?,
                 behind: r.get(4)?,
                 commit: r.get(5)?,
-                ring: r.get(6)?,
-                rank: r.get(7)?,
+                rank: r.get(6)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -2501,11 +2500,11 @@ pub fn next_queued(conn: &Connection, conversation_id: &[u8], most: usize) -> Re
             Ok((outbox_from_row(r)?, r.get::<_, i64>("rank")?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let first = rows.iter().take_while(|(_, rank)| *rank == rank::FIRST).count().max(1);
+    let first = rows.iter().take_while(|(_, rank)| *rank <= rank::FIRST).count().max(1);
     Ok(rows.into_iter().take(first).map(|(row, _)| row).collect())
 }
 
-/// Drops what would say that we're typing, or stopped: a message says it.
+/// Drops what would say that we're typing, or stopped: what comes next says it.
 pub fn delete_unsent_typing(conn: &Connection, conversation_id: &[u8]) -> Result<()> {
     conn.prepare_cached("DELETE FROM outbox WHERE conversation_id = ?1 AND ephemeral = 1 AND state IN (?2, ?3, ?4)")?
         .execute(params![conversation_id, outbox_state::QUEUED, outbox_state::READY, outbox_state::CONFLICT])?;
@@ -2634,6 +2633,13 @@ pub fn delete_accepted_in_mailbox(conn: &Connection, mailbox: &[u8]) -> Result<(
 pub fn delete_proposals(conn: &Connection, conversation_id: &[u8]) -> Result<()> {
     conn.execute("DELETE FROM outbox WHERE conversation_id = ?1 AND kind = 3", params![conversation_id])?;
     Ok(())
+}
+
+/// Goes up with every message and change to a chat that's queued.
+pub fn queued_ever(conn: &Connection) -> Result<i64> {
+    let mut stmt =
+        conn.prepare_cached("SELECT COALESCE(SUM(seq), 0) FROM sqlite_sequence WHERE name IN ('outbox', 'ops')")?;
+    Ok(stmt.query_row([], |r| r.get(0))?)
 }
 
 pub fn outbox_len(conn: &Connection) -> Result<u32> {

@@ -107,10 +107,16 @@ impl Net {
     }
 }
 
+/// As the apps send: until there's nothing left.
+fn send_all(client: &Client) {
+    while client.send_queued().unwrap() {}
+}
+
 fn settle(clients: &[&Client]) {
     for _ in 0..4 {
         for client in clients {
             client.sync(0).unwrap();
+            send_all(client);
         }
     }
 }
@@ -592,11 +598,11 @@ fn how_quick_it_is() {
     meter.often("marking a chat read, with nothing new", || alice.mark_read(&group).unwrap());
     meter.often("looking for a word", || drop(alice.search("station", None, None, 20).unwrap()));
     meter.often("keeping a message to send", || drop(alice.send_text(&group, "hello there", None).unwrap()));
-    meter.once("sending those on, 15 at once", || alice.send_queued().unwrap());
+    meter.once("sending those on, 15 at once", || send_all(&alice));
     let message = alice.messages(&group, 5).unwrap().pop().unwrap().id;
     meter.often("keeping a reaction", || alice.react(&group, &message, Some("👍")).unwrap());
     meter.often("keeping an edit", || alice.edit_message(&group, &message, "hello again").unwrap());
-    alice.send_queued().unwrap();
+    send_all(&alice);
     settle(&[&alice]);
     meter.often("a sync with nothing new", || drop(alice.sync(0).unwrap()));
     settle(&everyone);
@@ -607,7 +613,7 @@ fn how_quick_it_is() {
         }
         meter.once(&format!("a sync with {count} new"), || assert_eq!(alice.sync(0).unwrap().new_messages, count));
         meter.once("marking them read", || alice.mark_read(&group).unwrap());
-        alice.send_queued().unwrap();
+        send_all(&alice);
         settle(&[&alice, bob]);
     }
 
@@ -621,7 +627,7 @@ fn how_quick_it_is() {
     let mut runs = Vec::new();
     for n in 0..5 {
         runs.push(meter.until(&alice, news, || bob.send_text(&group, &format!("news {n}"), None).unwrap()).1);
-        alice.send_queued().unwrap();
+        send_all(&alice);
         settle(&[&alice, bob]);
     }
     meter.say("a message that arrives, until the app knows", runs);
@@ -639,12 +645,17 @@ fn how_quick_it_is() {
                     // The text box is empty now.
                     s.spawn(|| alice.set_typing(&group, false).unwrap());
                     alice.send_text(&group, &format!("typed {n}"), None).unwrap();
+                    let went = s.spawn(|| {
+                        // Unless it was back before the server's answer: then
+                        // the sync has said so.
+                        alice.send_queued().unwrap();
+                        began.elapsed()
+                    });
                     alice.messages(&group, 500).unwrap();
                     shows.push((began.elapsed(), [0; 3]));
-                    alice.send_queued().unwrap();
-                    sent.push((began.elapsed(), [0; 3]));
-                    alice.conversations().unwrap();
+                    sent.push((went.join().unwrap(), [0; 3]));
                 });
+                send_all(&alice);
             });
             theirs.push(run);
         });
@@ -662,7 +673,7 @@ fn how_quick_it_is() {
                 alice.send_text(chat, &format!("{n}"), None).unwrap();
             }
         }
-        meter.once(what, || alice.send_queued().unwrap());
+        meter.once(what, || send_all(&alice));
     };
     send("one message on its way", &ids[..1], 1);
     send("five messages in one chat", &ids[..1], 5);
@@ -673,7 +684,7 @@ fn how_quick_it_is() {
     bob.send_text(&group, "read this", None).unwrap();
     alice.sync(0).unwrap();
     alice.mark_read(&group).unwrap();
-    meter.once("saying that one was read", || alice.send_queued().unwrap());
+    meter.once("saying that one was read", || send_all(&alice));
     settle(&[&alice, bob]);
 
     // A while away: one message in each of 20 chats.
@@ -682,15 +693,14 @@ fn how_quick_it_is() {
         friend.send_text(id, "while you were away", None).unwrap();
     }
     meter.once("coming back to 20 messages in 20 chats", || assert_eq!(alice.sync(0).unwrap().new_messages, 20));
-    meter.once("and saying they're here", || alice.send_queued().unwrap());
+    meter.once("and saying they're here", || send_all(&alice));
     settle(&[&alice]);
 
     // A new name goes to every chat, and then something has to be said.
     std::thread::scope(|s| {
         let telling = s.spawn(|| {
             let back = meter.run(|| alice.set_about("Alice Rao", "", "").unwrap()).1;
-            alice.send_queued().unwrap();
-            back
+            (back, meter.run(|| send_all(&alice)).1)
         });
         std::thread::sleep(Duration::from_millis(1000));
         let (_, run) = meter.until(bob, news, || {
@@ -698,13 +708,15 @@ fn how_quick_it_is() {
             alice.send_queued().unwrap();
         });
         meter.say("a message just after a new name, until they have it", vec![run]);
-        meter.say("a new name, until the page is back", vec![telling.join().unwrap()]);
+        let (back, told) = telling.join().unwrap();
+        meter.say("a new name, until the page is back", vec![back]);
+        meter.say("until every chat knows", vec![told]);
     });
     settle(&everyone);
     settle(&[&alice]);
 
     meter.once("starting a group with five people", || drop(alice.create_group("Five", &names, "").unwrap()));
-    alice.send_queued().unwrap();
+    send_all(&alice);
     settle(&everyone);
     settle(&[&alice]);
     meter.once("renaming a group", || alice.rename_group(&group, "Friends!").unwrap());
@@ -729,10 +741,12 @@ fn how_quick_it_is() {
         meter.say("until it rings there", vec![rang]);
         assert!(connects(&alice, &call));
         meter.say("until we could connect", placed.into_iter().collect());
+        send_all(&alice);
         assert_eq!(bob.call(&call).unwrap().state, CallState::Ringing);
         let answered = |_: &SyncReport| alice.call(&call).unwrap().state == CallState::Active;
         let (_, run) = meter.until(&alice, answered, || bob.answer_call(&call).unwrap());
         meter.say("they answer, until we know", vec![run]);
+        send_all(&alice);
         alice.end_call(&call).unwrap();
         alice.catch_up();
         settle(&[bob, &alice]);
@@ -758,6 +772,7 @@ fn how_quick_it_is() {
     );
     meter.say("being called, until it rings", vec![(rang.into_inner().unwrap().unwrap() - began, [0; 3])]);
     meter.say("until we could connect", vec![connected]);
+    send_all(&alice);
     let state = |who: &Client| who.call(&call).unwrap().state;
     let (_, run) = meter.until(
         bob,
@@ -768,6 +783,8 @@ fn how_quick_it_is() {
         },
     );
     meter.say("until they know", vec![run]);
+    alice.end_call(&call).unwrap();
+    settle(&[&alice, bob]);
 
     drop(alice);
     let alice = meter.once("opening the app, until the chat list shows", || {
@@ -776,7 +793,7 @@ fn how_quick_it_is() {
         alice.conversations().unwrap();
         alice
     });
-    meter.once("its first sync", || drop(alice.sync(25_000).unwrap()));
+    meter.once("its first sync", || drop(alice.sync(0).unwrap()));
 }
 
 // ---- what it says ----

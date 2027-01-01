@@ -47,6 +47,9 @@ const INVITATION_TRIES: usize = 3;
 /// When this goes, if a lot waits.
 pub(crate) fn rank_of(body: Option<&Body>) -> i64 {
     match body {
+        Some(Body::CallOffer(_) | Body::CallAnswer(_) | Body::CallEnd(_) | Body::CallJoin(_) | Body::CallMoved(_)) => {
+            rank::CALL
+        }
         Some(Body::Typing(_) | Body::Receipt(_) | Body::Location(_)) => rank::SOON,
         Some(
             Body::Delivered(_)
@@ -152,7 +155,6 @@ struct Post {
     /// The chat with something still to encrypt for it.
     chat: Option<Vec<u8>>,
     ready: bool,
-    rings: bool,
     rank: i64,
     oldest: i64,
 }
@@ -172,6 +174,8 @@ pub(crate) enum What<'a> {
     Everything,
     /// What people did, and what has to go before it.
     FirstOnly,
+    /// What starts, answers or ends a call, and what has to go before it.
+    CallsOnly,
     /// What's for this chat.
     In(&'a [u8]),
 }
@@ -300,22 +304,22 @@ impl Client {
                 mailbox: row.mailbox.clone(),
                 chat: None,
                 ready: false,
-                rings: false,
                 rank: row.rank,
                 oldest: row.id,
             });
             post.ready |= row.ready;
-            post.rings |= row.ring;
             post.rank = post.rank.min(row.rank);
             if !row.ready {
                 post.chat = Some(row.conversation_id.clone());
             }
         }
-        let mut posts: Vec<Post> = posts.into_values().collect();
-        if let What::FirstOnly = go.what {
-            posts.retain(|post| post.rank == rank::FIRST);
-        }
-        posts.sort_by_key(|p| (!p.rings, p.rank, p.oldest));
+        let least = match go.what {
+            What::Everything | What::In(_) => rank::ANY_TIME,
+            What::FirstOnly => rank::FIRST,
+            What::CallsOnly => rank::CALL,
+        };
+        let mut posts: Vec<Post> = posts.into_values().filter(|post| post.rank <= least).collect();
+        posts.sort_by_key(|p| (p.rank, p.oldest));
         let (mut next, mut free, mut taken) = (None, 0, HashSet::new());
         for post in posts {
             if next.is_some() {

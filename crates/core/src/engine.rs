@@ -10,7 +10,7 @@
 //!   everything ordered before it. A commit that loses the race is discarded
 //!   and its operation retried in the next epoch.
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Instant};
 
 use messenger_protocol::{
     api::{Cursor, Envelope, FetchRequest, MailboxBatch, MessageKind},
@@ -42,6 +42,7 @@ use crate::{
     mentions,
     mls::{self as group_ops, MemberInfo},
     names::{mark, mark_all},
+    outgoing::What,
     pins, polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
@@ -124,8 +125,12 @@ impl Client {
     ///
     /// During a call it returns sooner, when the call needs something done:
     /// keep calling it.
+    ///
+    /// For an app that sends by itself ([`Client::leave_sending`]) this only
+    /// takes in, so that what's new shows as soon as it's here: it calls
+    /// [`Client::send_queued`] after each.
     pub fn sync(&self, wait_ms: u32) -> Result<SyncReport> {
-        let mut report = self.sync_once(wait_ms)?;
+        let mut report = self.sync_once(wait_ms, !self.leaves_sending())?;
         report.updated_conversations.extend(self.take_lost_messages());
         report.updated_conversations.sort();
         report.updated_conversations.dedup();
@@ -135,22 +140,32 @@ impl Client {
 
     /// A sync whose report the app won't see: changed calls, and chats that
     /// lost messages, wait for one it will.
-    pub(crate) fn sync_once(&self, wait_ms: u32) -> Result<SyncReport> {
+    ///
+    /// One that doesn't send leaves what there is to say to
+    /// [`Client::send_queued`], all but what a call needs. It returns at once
+    /// when a call changed, and only then does what that leads to: it rings
+    /// before this device is in its room.
+    pub(crate) fn sync_once(&self, wait_ms: u32, sends: bool) -> Result<SyncReport> {
         self.let_due_messages_go();
         // The app hears of those right away.
         let wait_ms = if self.has_lost_messages() { 0 } else { wait_ms };
         if self.lock()?.is_connector() {
             return self.sync_connector(wait_ms);
         }
-        let mut report = SyncReport::default();
+        let (mut report, began) = (SyncReport::default(), Instant::now());
+        let queued = store::queued_ever(&self.lock()?.conn)?;
         if let Err(e) = self.add_linked_devices() {
             log::warn!("adding a linked device to our chats failed, will retry: {e}");
         }
         self.ask_for_settings()?;
         self.speak_up_everywhere()?;
+        // What those queued goes first.
+        let wait_ms = if !sends && store::queued_ever(&self.lock()?.conn)? > queued { 0 } else { wait_ms };
         self.tend_calls()?;
-        self.retry_ops()?;
-        self.flush()?;
+        if !sends && self.calls_changed()? {
+            return Ok(report);
+        }
+        self.send_along(sends)?;
         let mut wait = self.wait_for_later(self.wait_for_calls(wait_ms)?)?;
         let mut tended = false;
         for _ in 0..MAX_ROUNDS {
@@ -162,6 +177,7 @@ impl Client {
             let response = self.api.fetch(&FetchRequest { cursors, wait_ms: wait })?;
             wait = 0;
             let news = !response.batches.is_empty();
+            let all_known = !sends && news && self.knows_all(&response.batches)?;
             let mut again = false;
             for batch in response.batches {
                 again |= batch.more;
@@ -177,13 +193,20 @@ impl Client {
                 }
             }
             again |= self.process_held_invitations(&mut report)?;
+            if !sends && self.calls_changed()? {
+                return Ok(report);
+            }
             if news {
-                self.with_tx(|ctx| store::release_conflicts(ctx.conn).map(|_| ()))?;
+                let released = self.with_tx(|ctx| store::release_conflicts(ctx.conn))?;
                 self.tend_calls()?;
-                self.retry_ops()?;
                 // A commit we just posted (say, for someone leaving) comes
                 // back in the next round, where we merge it.
-                again |= self.flush()?;
+                again |= self.send_along(sends)?;
+                let left = wait_ms.saturating_sub(began.elapsed().as_millis() as u32);
+                if all_known && !again && released == 0 && left > 0 {
+                    wait = self.wait_for_later(self.wait_for_calls(left)?)?;
+                    continue;
+                }
             }
             // Only once we've caught up: a device that was away mustn't undo
             // what the others of ours decided meanwhile, nor send what they
@@ -193,7 +216,7 @@ impl Client {
                 self.note_caught_up();
                 match self.send_due() {
                     Ok(chats) => {
-                        again = !chats.is_empty();
+                        again = sends && !chats.is_empty();
                         report.updated_conversations.extend(chats.iter().map(hex::encode));
                     }
                     Err(e) => log::warn!("sending what was due failed, will retry: {e}"),
@@ -209,7 +232,7 @@ impl Client {
                     log::warn!("bringing our devices back into chats failed, will retry: {e}");
                     false
                 });
-                if connectors || devices {
+                if sends && (connectors || devices) {
                     self.retry_ops()?;
                     self.flush()?;
                     again = true;
@@ -219,13 +242,12 @@ impl Client {
                 break;
             }
         }
-        self.confirm_deliveries();
-        // While an account is being removed, its invitation keys must stay gone.
-        let removing = store::meta_get(&self.lock()?.conn, meta_key::PENDING_REMOVAL)?.is_some();
-        if !removing {
-            if let Err(e) = self.top_up_key_packages(!report.joined_conversations.is_empty()) {
-                log::warn!("key package top-up failed: {e}");
-            }
+        if !report.joined_conversations.is_empty() {
+            self.with_tx(|ctx| store::meta_set_u64(ctx.conn, meta_key::KP_CHECKED_AT, 0))?;
+        }
+        if sends {
+            self.confirm_deliveries();
+            self.look_after_key_packages()?;
         }
         if let Err(e) = self.purge_deleted() {
             log::warn!("finishing deleted chats: {e}");
@@ -250,6 +272,36 @@ impl Client {
             list.dedup();
         }
         Ok(report)
+    }
+
+    /// Sends what this sync is to send: everything, or only what a call needs.
+    /// Returns whether a commit of ours was accepted.
+    fn send_along(&self, sends: bool) -> Result<bool> {
+        let what = match sends {
+            true => What::Everything,
+            false if self.has_calls()? => What::FirstOnly,
+            false => return Ok(false),
+        };
+        self.retry_ops()?;
+        self.send_out(what)
+    }
+
+    /// Whether all of this is our own, and we know that it went: there's
+    /// nothing in it to show.
+    fn knows_all(&self, batches: &[MailboxBatch]) -> Result<bool> {
+        let conn = &self.lock()?.conn;
+        for batch in batches {
+            for envelope in &batch.messages {
+                let own = store::own_outbox_row(conn, &batch.mailbox, &envelope.client_msg_id)?;
+                let known = own.is_some_and(|own| {
+                    own.kind == MessageKind::Application.as_i64() && own.state == outbox_state::ACCEPTED
+                });
+                if !known {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(batches.iter().all(|batch| !batch.missed && !batch.messages.is_empty()))
     }
 
     /// Records someone starting or stopping typing. Returns whether that
@@ -1251,15 +1303,17 @@ fn process_envelope(
         }
         store::delete_outbox(ctx.conn, own.id)?;
         calls::own_message_back(ctx, conv, &own)?;
+        let mut effects = Effects::default();
         if let Some(content_id) = &own.content_id {
-            store::set_message_status(ctx.conn, &conv.id, content_id, message_status::SENT)?;
+            // It may be back before the server's answer to us is.
+            effects.changed = store::set_message_status(ctx.conn, &conv.id, content_id, message_status::SENT)?;
             store::set_message_position(ctx.conn, &conv.id, content_id, conv.epoch, envelope.seq)?;
             disappearing::sent(ctx, &conv.id, content_id)?;
             later::sent(ctx, content_id)?;
         }
         conv.cursor = envelope.seq;
         store::update_position(ctx.conn, conv)?;
-        return Ok((Step::Continue, Effects::default()));
+        return Ok((Step::Continue, effects));
     }
 
     let processed = savepoint(ctx.conn, |_| {

@@ -711,6 +711,7 @@ fn what_is_done_to_a_call_shows_before_it_is_sent() {
     bob.leave_sending(true);
     let call = alice.begin_call(&chat, false).unwrap();
     alice.place_call(&call).unwrap();
+    assert!(alice.call(&call).unwrap().media.is_some(), "she's in the room");
     bob.sync(0).unwrap();
     bob.answer_call(&call).unwrap();
     assert_eq!(state(&bob, &call), CallState::Active);
@@ -728,6 +729,93 @@ fn what_is_done_to_a_call_shows_before_it_is_sent() {
     alice.catch_up();
     bob.sync(0).unwrap();
     assert_eq!(ended(&bob, &call), Some(EndReason::HungUp));
+}
+
+/// It rings as soon as it's known, and only then does this device go into the
+/// call's room, which takes a trip to the server.
+#[test]
+fn a_call_rings_before_we_are_in_its_room() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    bob.leave_sending(true);
+    let call = alice.start_call(&chat, false).unwrap();
+    assert_eq!(bob.sync(0).unwrap().calls_changed, [call.as_str()]);
+    assert_eq!(state(&bob, &call), CallState::Ringing);
+    assert!(bob.call(&call).unwrap().media.is_none());
+    assert_eq!(bob.sync(25_000).unwrap().calls_changed, [call.as_str()]);
+    assert!(bob.call(&call).unwrap().media.is_some());
+
+    // Keys change during a call, and what that takes is sent by the sync.
+    bob.answer_call(&call).unwrap();
+    bob.catch_up();
+    settle(&[&alice, &bob]);
+    let before = media(&bob, &call).key_index;
+    skip(&[&alice, &bob], 11 * MINUTE);
+    for _ in 0..3 {
+        bob.sync(0).unwrap();
+        alice.sync(0).unwrap();
+    }
+    assert_ne!(media(&bob, &call).key_index, before);
+    assert_connected(&[&alice, &bob], &call);
+}
+
+/// Two apps that send by themselves call each other at the same moment, and
+/// end up in one call.
+#[test]
+fn calls_that_cross_while_apps_send_by_themselves() {
+    let net = Net::new();
+    let (alice, bob, chat) = net.pair();
+    for client in [&alice, &bob] {
+        client.leave_sending(true);
+    }
+    for _ in 0..4 {
+        let calls = [&alice, &bob].map(|client| client.begin_call(&chat, false).unwrap());
+        std::thread::scope(|s| {
+            s.spawn(|| alice.place_call(&calls[0]).unwrap());
+            s.spawn(|| bob.place_call(&calls[1]).unwrap());
+        });
+        for _ in 0..4 {
+            for client in [&alice, &bob] {
+                client.sync(0).unwrap();
+                while client.send_queued().unwrap() {}
+            }
+        }
+        let call = only_call(&alice).id;
+        assert!(calls.contains(&call));
+        assert_connected(&[&alice, &bob], &call);
+        alice.end_call(&call).unwrap();
+        alice.catch_up();
+        bob.sync(0).unwrap();
+        assert!(alice.calls().unwrap().is_empty() && bob.calls().unwrap().is_empty());
+    }
+}
+
+/// A new name is on its way to every chat: a call doesn't wait for that.
+#[test]
+fn a_call_goes_out_before_anything_else() {
+    let net = Net::new();
+    let line = Line::to(&net.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    alice.set_calls_enabled(true).unwrap();
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    for n in 0..20 {
+        alice.create_group(&format!("Group {n}"), &["bob".into()], "").unwrap();
+    }
+    settle(&[&alice, &bob]);
+    alice.leave_sending(true);
+    alice.set_about("Alice Rao", "", "").unwrap();
+    alice.send_text(&chat, "call me", None).unwrap();
+    let call = alice.begin_call(&chat, false).unwrap();
+    let before = line.asked();
+    alice.place_call(&call).unwrap();
+    // Who bob is, his key packages, a room, what's new, the offer, the message
+    // before it, and into the room.
+    let asked = line.asked() - before;
+    assert!(asked <= 7, "{asked} requests");
+    bob.sync(0).unwrap();
+    assert_eq!(state(&bob, &call), CallState::Ringing);
 }
 
 #[test]

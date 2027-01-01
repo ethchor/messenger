@@ -10,7 +10,6 @@ use std::collections::HashSet;
 
 use messenger_protocol::v1::{content::Body, Content, Location};
 
-use crate::outgoing::What;
 use crate::{
     client::{active_conversation, leaving, queue_content, Client, Ctx},
     keys,
@@ -152,7 +151,7 @@ impl Client {
             Ok(sent)
         })?;
         if sent > 0 {
-            self.send_quietly(What::Everything);
+            self.send_unless_left();
         }
         Ok(sent)
     }

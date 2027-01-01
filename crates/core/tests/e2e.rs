@@ -342,6 +342,76 @@ fn a_message_that_cant_go_holds_up_no_other_chat() {
     assert_eq!(texts(&carol, &with_carol), ["fine"]);
 }
 
+/// An app that sends by itself hears what's new at once. That it came, and was
+/// read, is said when it sends next, however much that is by then.
+#[test]
+fn what_is_new_shows_before_anything_is_said_in_return() {
+    let net = Devices::new();
+    let line = Line::to(&net.server.url);
+    let alice = Client::open(net.dir.path().join("alice"), &line.url).unwrap();
+    alice.register("alice").unwrap();
+    let bob = net.register("bob");
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    alice.leave_sending(true);
+    let has_it = |id: &str| {
+        bob.sync(0).unwrap();
+        bob.message_info(&chat, id).unwrap().people.iter().any(|p| p.delivered_at_ms.is_some())
+    };
+    let new = bob.send_text(&chat, "new", None).unwrap();
+    let before = line.asked();
+    assert_eq!(alice.sync(0).unwrap().new_messages, 1);
+    assert_eq!(line.asked() - before, 1);
+    assert!(!has_it(&new));
+    while alice.send_queued().unwrap() {}
+    assert!(has_it(&new));
+
+    let several: Vec<_> = (0..8)
+        .map(|n| {
+            let id = bob.send_text(&chat, &format!("{n}"), None).unwrap();
+            alice.sync(0).unwrap();
+            if n % 2 == 0 {
+                alice.mark_read(&chat).unwrap();
+            }
+            id
+        })
+        .collect();
+    alice.mark_read(&chat).unwrap();
+    alice.send_text(&chat, "first of all", None).unwrap();
+    assert!(alice.send_queued().unwrap());
+    bob.sync(0).unwrap();
+    assert_eq!(texts(&bob, &chat).last().unwrap(), "first of all");
+    while alice.send_queued().unwrap() {}
+    bob.sync(0).unwrap();
+    for id in several {
+        assert!(bob.message_info(&chat, &id).unwrap().people.iter().all(|p| p.read_at_ms.is_some()));
+    }
+}
+
+/// What we sent comes back to us, which is no news: an app that waits for some
+/// isn't woken for that.
+#[test]
+fn our_own_words_coming_back_end_no_wait() {
+    let net = Devices::new();
+    let (alice, bob) = (net.register("alice"), net.register("bob"));
+    let chat = alice.start_direct_chat("bob").unwrap();
+    settle(&[&alice, &bob]);
+    alice.leave_sending(true);
+    std::thread::scope(|s| {
+        let waits = s.spawn(|| alice.sync(10_000).unwrap());
+        std::thread::sleep(Duration::from_millis(300));
+        alice.set_typing(&chat, true).unwrap();
+        alice.send_text(&chat, "mine", None).unwrap();
+        while alice.send_queued().unwrap() {}
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!waits.is_finished());
+        // It was there all the same.
+        assert!(!alice.waiting_to_send().unwrap());
+        bob.send_text(&chat, "his", None).unwrap();
+        assert_eq!(waits.join().unwrap().new_messages, 1);
+    });
+}
+
 /// A message says itself that nobody is typing any more.
 #[test]
 fn a_message_takes_the_place_of_typing() {
@@ -362,6 +432,25 @@ fn a_message_takes_the_place_of_typing() {
     assert_eq!(line.asked() - before, 1);
     bob.sync(0).unwrap();
     assert_eq!(texts(&bob, &chat), ["there"]);
+    assert!(bob.typing_users(&chat).unwrap().is_empty());
+
+    // As when Send is tapped: the text box is empty, and the message goes.
+    alice.set_typing(&chat, true).unwrap();
+    let before = line.asked();
+    std::thread::scope(|s| {
+        let stops = s.spawn(|| alice.set_typing(&chat, false).unwrap());
+        std::thread::sleep(Duration::from_millis(50));
+        alice.send_text(&chat, "and there", None).unwrap();
+        while alice.send_queued().unwrap() {}
+        stops.join().unwrap();
+    });
+    assert_eq!(line.asked() - before, 1);
+    // Nothing sent: it's said after a moment.
+    alice.set_typing(&chat, true).unwrap();
+    bob.sync(0).unwrap();
+    assert_eq!(bob.typing_users(&chat).unwrap(), ["alice"]);
+    alice.set_typing(&chat, false).unwrap();
+    bob.sync(0).unwrap();
     assert!(bob.typing_users(&chat).unwrap().is_empty());
 }
 
@@ -636,6 +725,29 @@ fn key_packages_are_replenished() {
     }
     settle(&[&alice]);
     assert_eq!(alice.conversations().unwrap().len(), 22);
+}
+
+/// An app that sends by itself sees to that when it sends.
+#[test]
+fn key_packages_are_replenished_without_holding_up_a_sync() {
+    let net = Devices::new();
+    let (alice, bob) = (net.register("alice"), net.register("bob"));
+    alice.leave_sending(true);
+    let claim = || -> Vec<u8> {
+        let mut response =
+            ureq::post(&format!("{}/v1/directory/alice/key-package", net.server.url)).send_empty().unwrap();
+        response.body_mut().read_to_vec().unwrap()
+    };
+    for _ in 0..20 {
+        claim();
+    }
+    let last_resort = claim();
+    assert_eq!(claim(), last_resort);
+    bob.start_direct_chat("alice").unwrap();
+    assert_eq!(alice.sync(0).unwrap().joined_conversations.len(), 1);
+    assert_eq!(claim(), last_resort);
+    while alice.send_queued().unwrap() {}
+    assert_ne!(claim(), last_resort);
 }
 
 #[test]

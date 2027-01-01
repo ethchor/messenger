@@ -533,7 +533,7 @@ impl Client {
             Ok(())
         })?;
         for _ in 0..2 {
-            if let Err(e) = self.sync(0) {
+            if let Err(e) = self.sync_once(0, true) {
                 log::info!("couldn't post leaving every chat: {e}");
                 break;
             }

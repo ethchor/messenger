@@ -282,10 +282,16 @@ impl Client {
     /// Tells the others what reached this device. That it couldn't is no
     /// reason for a sync to fail: it's said with the next.
     pub(crate) fn confirm_deliveries(&self) {
-        let said = self.with_tx(confirm).and_then(|queued| if queued { self.flush().map(|_| ()) } else { Ok(()) });
+        let said = self.queue_confirmations().and_then(|queued| if queued { self.flush().map(|_| ()) } else { Ok(()) });
         if let Err(e) = said {
             log::warn!("saying what reached us failed, will retry: {e}");
         }
+    }
+
+    /// Queues word of what reached this device. Returns whether there was any.
+    pub(crate) fn queue_confirmations(&self) -> Result<bool> {
+        let any = self.lock()?.conn.query_row("SELECT EXISTS (SELECT 1 FROM to_confirm)", [], |r| r.get(0))?;
+        Ok(any && self.with_tx(confirm)?)
     }
 
     /// When a message was sent and came in, and for one of ours, who has it
