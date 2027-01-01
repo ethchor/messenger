@@ -14,6 +14,7 @@
 //! # Ok::<(), messenger_core::Error>(())
 //! ```
 
+mod ahead;
 mod api;
 mod back;
 mod backup;

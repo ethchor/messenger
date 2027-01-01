@@ -814,6 +814,23 @@ fn how_quick_it_is() {
         run
     });
     meter.say("opening the app, until the chat list shows", opened.collect());
+
+    // On a Mac, a copy isn't in the system's memory yet.
+    let (file, aside) = (data.join("messenger.db"), net.dir.path().join("aside.db"));
+    std::fs::copy(&file, &aside).unwrap();
+    let cold = (0..5).map(|_| {
+        std::fs::remove_file(&file).unwrap();
+        std::fs::copy(&aside, &file).unwrap();
+        let (alice, run) = meter.run(|| {
+            let alice = net.open("alice", &line.url);
+            alice.conversations().unwrap();
+            alice.messages(&group, 500).unwrap();
+            alice
+        });
+        drop(alice);
+        run
+    });
+    meter.say("the same and a chat (500), with all of it still on the disk", cold.collect());
     let alice = net.open("alice", &line.url);
     alice.leave_sending(true);
     meter.once("its first sync", || drop(alice.sync(0).unwrap()));

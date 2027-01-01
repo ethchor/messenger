@@ -35,6 +35,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    ahead::ReadAhead,
     api::{Api, RequestSigner},
     backup, calls,
     chats::check_can_send,
@@ -174,6 +175,8 @@ pub(crate) struct State {
     pub conn: Connection,
     pub account: Option<Account>,
     pub signer: Option<Arc<SignatureKeyPair>>,
+    /// After `conn`, so that it's dropped after it.
+    pub ahead: Option<ReadAhead>,
 }
 
 impl State {
@@ -407,11 +410,13 @@ impl Client {
     pub fn open_with_key(data_dir: impl AsRef<Path>, server_url: &str, db_key: Option<&[u8]>) -> Result<Self> {
         let dir = data_dir.as_ref();
         std::fs::create_dir_all(dir).map_err(|e| Error::Storage(format!("create {}: {e}", dir.display())))?;
+        let mut ahead = ReadAhead::of(&dir.join(DB_FILE));
         let mut conn = store::open_with_key(&dir.join(DB_FILE), db_key)?;
         if store::meta_get(&conn, meta_key::PENDING_REMOVAL)?.is_some() {
             // The server side of a deletion or sign-out went through, then the
             // app stopped before the local wipe.
             conn = wipe_database(conn, dir, db_key)?;
+            ahead = None;
         }
         sweep_history_leftovers(dir);
         if let Err(e) = crate::media::follow_files(&mut conn, dir) {
@@ -424,7 +429,7 @@ impl Client {
         let url = store::meta_get_string(&conn, meta_key::SERVER_URL)?.unwrap_or_else(|| server_url.to_string());
         let (account, signer) = load_account(&conn, &crypto)?;
         let client = Self {
-            state: Mutex::new(State { conn, account, signer: signer.map(Arc::new) }),
+            state: Mutex::new(State { conn, account, signer: signer.map(Arc::new), ahead }),
             next: Mutex::new(()),
             api: Api::new(&url),
             crypto,
@@ -527,7 +532,7 @@ impl Client {
         let fault = self.fault.lock().map_err(|_| Error::Internal("fault lock".into()))?.clone();
         let now = self.now();
         let mut guard = self.lock()?;
-        let State { conn, account, signer } = &mut *guard;
+        let State { conn, account, signer, .. } = &mut *guard;
         let account = account.as_ref().ok_or(Error::NotRegistered)?;
         let signer = signer.as_deref().ok_or(Error::NotRegistered)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -863,7 +868,10 @@ impl Client {
     pub(crate) fn erase_local_data(&self) -> Result<()> {
         let mut state = self.lock()?;
         let conn = std::mem::replace(&mut state.conn, Connection::open_in_memory()?);
-        state.conn = wipe_database(conn, &self.data_dir, self.db_key.as_deref())?;
+        let wiped = wipe_database(conn, &self.data_dir, self.db_key.as_deref());
+        // The old file isn't gone while this has it open.
+        state.ahead = None;
+        state.conn = wiped?;
         state.account = None;
         state.signer = None;
         drop(state);
