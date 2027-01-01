@@ -23,7 +23,7 @@ struct Place: Equatable {
     let conversationId: String
     /// The message its thread hangs off.
     var thread: String?
-    /// The chat's messages to send later.
+    /// To the chat's end, where its messages to send later are.
     var waiting = false
     /// To this message, in `thread` if that's set.
     var message: String?
@@ -137,8 +137,10 @@ final class AppModel {
     @ObservationIgnored private var fetchingPhotos: Set<String> = []
     /// A short confirmation at the foot of the screen, gone after 1.7 s.
     var toast: String?
-    /// The chat whose messages to send later are on screen, over it.
-    var showingWaiting: String?
+    /// The messages that wait for their time, by chat: read with its messages.
+    private(set) var waiting: [String: [LaterMessage]] = [:]
+    /// The chat that's to go to its end, where those are.
+    var endWanted: String?
     /// Somewhere in a locked chat, once whoever holds the device has shown
     /// it's them (see RootView).
     var lockedPlace: Place?
@@ -639,10 +641,11 @@ final class AppModel {
         account = nil
         conversations = []
         messages = [:]
+        waiting = [:]
         openThread = nil
         threads = [:]
         typing = [:]
-        showingWaiting = nil
+        endWanted = nil
         lockedPlace = nil
         remindLater = nil
         selectedConversationId = nil
@@ -937,7 +940,7 @@ final class AppModel {
         // Drop cached messages of conversations that changed in the background.
         let elsewhere = report.updatedConversations.filter { $0 != selectedConversationId }
         for id in elsewhere {
-            messages[id] = nil
+            forgetMessages(of: id)
         }
         if let id = selectedConversationId {
             await loadMessages(id)
@@ -954,6 +957,12 @@ final class AppModel {
         if report.newMessages > 0 {
             await fetchNewMedia(in: elsewhere)
         }
+    }
+
+    /// A chat that isn't open is read again once it is.
+    private func forgetMessages(of conversationId: String) {
+        messages[conversationId] = nil
+        waiting[conversationId] = nil
     }
 
     func refreshConversations() async {
@@ -989,12 +998,16 @@ final class AppModel {
         do {
             let asked = selectedConversationId == conversationId ? around : nil
             let (list, now) = try await readPage(client, conversationId)
+            // After the page: one that goes out in between is in neither of
+            // them for a moment, instead of in both.
+            let later = await laterMessages(in: conversationId)
             if selectedConversationId == conversationId {
                 // Gone elsewhere in it meanwhile: that's read next.
                 guard around == asked else { return }
                 if around != now { around = now }
             }
             if list != messages[conversationId] { messages[conversationId] = list }
+            if let later, later != waiting[conversationId] ?? [] { waiting[conversationId] = later }
             fetchAutomatically(list, in: conversationId)
         } catch {
             errorMessage = error.userMessage
@@ -1389,14 +1402,12 @@ final class AppModel {
         // What's open over the chat goes, unless it's what's asked for.
         let ref = thread.map { ThreadRef(conversationId: id, rootId: $0) }
         if openThread != ref { openThread = nil }
-        if !place.waiting { showingWaiting = nil }
         #if os(iOS)
         // A sheet comes up only once the one before it has gone.
-        if place.fromPage, ref != nil || place.waiting { try? await Task.sleep(for: .milliseconds(600)) }
+        if place.fromPage, ref != nil { try? await Task.sleep(for: .milliseconds(600)) }
         #endif
         guard selectedConversationId == id else { return }
         openThread = ref
-        if place.waiting { showingWaiting = id }
         if let message = place.message { focus = Focus(messageId: message) }
         if let ref {
             await loadThread(ref)
@@ -1404,8 +1415,13 @@ final class AppModel {
             guard !isHere else { return }
             around = nil
             await loadMessages(id)
-        } else if !place.waiting {
+        } else {
             await showLatest()
+            if place.waiting {
+                // What's wrong with one of them may be new.
+                await loadMessages(id)
+                endWanted = id
+            }
         }
     }
 
@@ -1459,8 +1475,8 @@ final class AppModel {
     ) async -> Bool {
         let how = way.options(replyTo: replyTo, inThread: inThread)
         let waits = await perform { _ = try $0.sendText(conversationId: conversationId, text: text, options: how, preview: preview) }
-        if waits, let at = way.atMs { showToast("It goes out \(dayAndTime(at, within: true))") }
-        await laterChanged()
+        if waits, !inThread { leaveLookingBack(conversationId) }
+        await laterChanged(in: conversationId)
         return waits
     }
 
@@ -1546,30 +1562,28 @@ final class AppModel {
     /// Other words for a message that waits, or another time.
     func changeLater(_ message: LaterMessage, text: String? = nil, at ms: Int64? = nil) async {
         let id = message.id
-        let changed = await perform { try $0.changeLater(messageId: id, text: text, atMs: ms) }
-        if changed, let ms { showToast("It goes out \(dayAndTime(ms, within: true))") }
-        await laterChanged()
+        await perform { try $0.changeLater(messageId: id, text: text, atMs: ms) }
+        await laterChanged(in: message.conversationId)
     }
 
     /// Doesn't wait any more. That's also our OK for one that can't go by itself.
     func sendLaterNow(_ message: LaterMessage) async {
         let id = message.id
-        let sent = await perform { try $0.sendLaterNow(messageId: id) }
-        await reload(message.conversationId)
-        if sent { soundSent() }
-        await laterChanged()
+        if await perform({ try $0.sendLaterNow(messageId: id) }) { soundSent() }
+        await laterChanged(in: message.conversationId)
     }
 
     func cancelLater(_ message: LaterMessage) async {
         let id = message.id
         await perform { try $0.cancelLater(messageId: id) }
-        await laterChanged()
+        await laterChanged(in: message.conversationId)
     }
 
-    /// What waits is different now: the other devices hear of it, and the
-    /// system has something to show at its time.
-    private func laterChanged() async {
+    /// What waits in a chat is different now: the chat shows it, the other
+    /// devices hear of it, and the system has something to show at its time.
+    private func laterChanged(in conversationId: String) async {
         sendNow()
+        if selectedConversationId == conversationId { await reload(conversationId) } else { forgetMessages(of: conversationId) }
         await refreshReminders()
         await refreshConversations()
     }
@@ -2216,7 +2230,7 @@ extension AppModel {
     func deleteChat(_ id: String) async {
         if selectedConversationId == id { selectedConversationId = nil }
         await chatAction { try $0.deleteConversation(conversationId: id) }
-        messages[id] = nil
+        forgetMessages(of: id)
         notifications.clear(conversationId: id)
     }
 }

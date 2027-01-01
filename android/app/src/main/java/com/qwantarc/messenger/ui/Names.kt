@@ -149,7 +149,7 @@ fun untilWhen(ms: Long, now: Long = System.currentTimeMillis()): String {
     val zone = ZoneId.systemDefault()
     val end = Instant.ofEpochMilli(ms).atZone(zone)
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
-    val time = end.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    val time = hourAndMinute(end)
     if (end.toLocalDate() == today) return "until $time"
     val day = if (end.toLocalDate() == today.plusDays(1)) "tomorrow" else end.format(DateTimeFormatter.ofPattern("d MMM"))
     // Midnight is where a whole day ends: the day says enough.
@@ -158,7 +158,7 @@ fun untilWhen(ms: Long, now: Long = System.currentTimeMillis()): String {
 
 /** What a clock in another time zone says: "11:40 PM". */
 fun clockIn(zone: ZoneId, now: Long = System.currentTimeMillis()): String =
-    Instant.ofEpochMilli(now).atZone(zone).format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT))
+    hourAndMinute(Instant.ofEpochMilli(now).atZone(zone))
 
 /** The time in milliseconds, and again at every full minute: for clocks, and for what ends. */
 @Composable
@@ -500,7 +500,7 @@ fun StatusPage(state: UiState, model: AppViewModel, back: String, onBack: () -> 
             KitCard(radius = 24.dp) {
                 KitRow("Until") {
                     PickedValue(end.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)), "Pick another day") { pickingDay = true }
-                    PickedValue(end.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)), "Pick another time") { pickingTime = true }
+                    PickedValue(hourAndMinute(end), "Pick another time") { pickingTime = true }
                 }
             }
         }

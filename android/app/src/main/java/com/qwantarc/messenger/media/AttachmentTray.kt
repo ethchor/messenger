@@ -2,12 +2,15 @@ package com.qwantarc.messenger.media
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.qwantarc.messenger.core.NewAttachment
+import com.qwantarc.messenger.ui.SendChoices
+import com.qwantarc.messenger.ui.TimePick
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -19,8 +22,9 @@ enum class MediaSide { Choices, Camera }
 /**
  * Files picked for the next message in a chat or a thread, made ready to
  * send as soon as they're picked. They go with the message, its text as
- * their caption. The view model keeps them, so they outlive rotating the
- * screen and the trip to the photo picker or the camera.
+ * their caption. And what's open around the composer meanwhile. The view
+ * model keeps it, so the files outlive rotating the screen and the trip to
+ * the photo picker or the camera.
  */
 class AttachmentTray(/** What the pickers know it by. */ val key: String, private val context: Context, private val scope: CoroutineScope) {
     sealed interface State {
@@ -43,6 +47,63 @@ class AttachmentTray(/** What the pickers know it by. */ val key: String, privat
 
     /** How much of the screen that takes, in pixels. */
     var cardHeight by mutableFloatStateOf(0f)
+
+    /** When the message goes, if that's later. It stays picked while one goes back to the text. */
+    internal var time by mutableStateOf<TimePick?>(null)
+        private set
+
+    /** The card to pick it is open under the composer. */
+    var showsTime by mutableStateOf(false)
+        private set
+
+    /** The keyboard, or the other card, is taking that card's place, and isn't over all of it yet. */
+    var givesWay by mutableStateOf(false)
+
+    /** How much of the screen it takes, in pixels. The card itself moves it. */
+    internal val timeHeight = Animatable(0f)
+
+    /** The menu of the held send button. */
+    internal val choices = SendChoices()
+
+    /** One of the cards is there. */
+    val isOpen: Boolean get() = panel != null || showsTime
+
+    /** What there is to add, where the keyboard or the card with the time was. */
+    fun open(side: MediaSide) {
+        givesWay = showsTime
+        showsTime = false
+        panel = side
+    }
+
+    /** The card with the time that's picked, or one to start with. */
+    fun pickTime() {
+        if (time == null) time = TimePick()
+        panel = null
+        givesWay = false
+        showsTime = true
+    }
+
+    /** Puts away what's open. Without the card, the message goes at once again. */
+    fun close(): Boolean {
+        if (!isOpen) return false
+        if (showsTime) time = null
+        showsTime = false
+        panel = null
+        return true
+    }
+
+    /** The message doesn't wait after all. */
+    fun sendsNow() {
+        showsTime = false
+        time = null
+    }
+
+    /** The cursor is in the text: the keyboard takes the place of what's open. */
+    fun typing() {
+        panel = null
+        if (showsTime) givesWay = true
+        showsTime = false
+    }
 
     /** The composer puts the cursor in the text, with the keyboard, and turns this off. */
     var wantsText by mutableStateOf(false)

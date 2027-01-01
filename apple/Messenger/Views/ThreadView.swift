@@ -28,8 +28,9 @@ struct ThreadView: View {
     @State private var end = ChatEnd()
     /// The next reply shows in the chat too. Asked for each time.
     @State private var alsoInChat = false
-    @State private var pickingTime = false
     @State private var found = Found()
+    /// Of the replies that wait for their time.
+    @State private var change = WaitingChange()
 
     private var conversation: ConversationSummary? {
         model.conversations.first { $0.id == ref.conversationId }
@@ -47,6 +48,11 @@ struct ThreadView: View {
         messages.filter { $0.id != ref.rootId }
     }
 
+    /// The replies that wait for their time, the next one first.
+    private var waiting: [LaterMessage] {
+        (model.waiting[ref.conversationId] ?? []).filter { $0.threadRoot == ref.rootId }
+    }
+
     private var isGroup: Bool {
         conversation?.kind == .group
     }
@@ -59,7 +65,7 @@ struct ThreadView: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-                MessageScroll(onTap: { tray.panel = nil }) {
+                MessageScroll(onTap: { tray.close() }) {
                     LazyVStack(spacing: 0) {
                         if let root {
                             row(root, run: MessageRun())
@@ -75,6 +81,9 @@ struct ThreadView: View {
                         ForEach(Array(replies.enumerated()), id: \.element.id) { index, reply in
                             row(reply, run: MessageRun(at: index, in: replies))
                         }
+                        ForEach(waiting, id: \.row) { message in
+                            WaitingBubble(message: message, inThread: true, change: change)
+                        }
                         Color.clear
                             .frame(height: 1)
                             .id("end")
@@ -88,6 +97,11 @@ struct ThreadView: View {
                     if model.focus == nil, found.id == nil { proxy.scrollTo("end", anchor: .bottom) }
                 })
                 .modifier(LooksBack(found: found, messages: messages, isThread: true, proxy: proxy))
+                // One more that waits is at the end.
+                .onChange(of: waiting.last?.id) { _, last in
+                    guard last != nil, model.focus == nil, found.id == nil else { return }
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
@@ -106,7 +120,7 @@ struct ThreadView: View {
                     },
                     more: SendMenu(
                         silently: { send(silent: true) },
-                        later: conversation?.vanishMode == true || !tray.isEmpty ? nil : { pickingTime = true },
+                        later: conversation?.vanishMode == true || !tray.isEmpty ? nil : { sendLater(at: $0) },
                         alsoInChat: $alsoInChat
                     )
                 )
@@ -116,15 +130,14 @@ struct ThreadView: View {
                     keeper: keeper, conversationId: ref.conversationId, thread: ref.rootId,
                     text: $draft, replyTo: .constant(nil)
                 ))
-                .sheet(isPresented: $pickingTime) {
-                    WhenSheet(title: "Send later", use: .sending) { sendLater(at: $0) }
-                }
                 .messagesFadeBehind(into: Palette.sheet)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { end.bottom = $0 }
             }
             #if os(iOS)
             .aboveMediaSheet(tray)
             #endif
+            .modifier(HoldsWaiting(change: change, inThread: true))
+            .sendChoices(tray.choices)
             .asksBeforeLinks()
             .modifier(ClosesPoll(message: $closingPoll, conversationId: ref.conversationId))
             // On the chat's dark sheet, like the chat itself.
@@ -237,7 +250,6 @@ struct ThreadView: View {
 /// What a message answers, quoted over it. Of a reply that shows in the chat
 /// too, it says so, and a tap opens the thread.
 struct Quote: View {
-    @Environment(AppModel.self) private var model
     let message: MessageView
     /// Nil in the thread itself.
     let openThread: (() -> Void)?
@@ -263,15 +275,22 @@ struct Quote: View {
 
     @ViewBuilder
     private var quoted: some View {
-        if let reply = message.replyTo {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(model.name(reply.sender)).font(.caption.bold())
-                Text(reply.text).font(.caption).lineLimit(2)
-            }
-            .padding(6)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        if let reply = message.replyTo { QuotedReply(reply: reply) }
+    }
+}
+
+struct QuotedReply: View {
+    @Environment(AppModel.self) private var model
+    let reply: ReplyPreview
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(model.name(reply.sender)).font(.caption.bold())
+            Text(reply.text).font(.caption).lineLimit(2)
         }
+        .padding(6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

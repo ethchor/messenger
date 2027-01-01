@@ -64,8 +64,8 @@ internal fun rememberSaveActions(model: AppViewModel, conversationId: String): S
 /** Asks when to be reminded of [message]. Null is not at all, for one with a reminder. */
 @Composable
 private fun RemindSheet(message: MessageView, onPick: (Long?) -> Unit, onDismiss: () -> Unit) {
-    WhenSheet(
-        "Remind me", TimeFor.Reminding, picked = message.remindAtMs,
+    TimeSheet(
+        TimeFor.Reminding, picked = message.remindAtMs,
         onNone = if (message.remindAtMs == null) null else ({ onPick(null) }),
         onPick = { onPick(it) }, onDismiss = onDismiss,
     )

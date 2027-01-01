@@ -631,7 +631,8 @@ struct OnMediaSheet: ViewModifier {
     private var sitsUnder: Bool { width == .compact && height == .regular }
 
     private var lift: CGFloat {
-        guard sitsUnder, let tray, tray.holdsBottom else { return 0 }
+        // The card with the time takes its own room (OnTimeCard).
+        guard sitsUnder, let tray, tray.holdsBottom, !tray.showsTime else { return 0 }
         let window = TypingField.window
         let floor = (window?.bounds.height ?? 0) - (window?.safeAreaInsets.bottom ?? 0)
         let card = (tray.panel == nil ? nil : top) ?? Self.usual ?? floor * 0.62
@@ -673,6 +674,30 @@ extension View {
     /// keyboard would be: no room is made for the keyboard as well.
     func aboveMediaSheet(_ tray: AttachmentTray) -> some View {
         ignoresSafeArea(tray.holdsBottom ? .keyboard : [], edges: .bottom)
+            .background { KeyboardRoom(tray: tray) }
+    }
+}
+
+/// Measures what the keyboard takes of a page.
+private struct KeyboardRoom: View {
+    let tray: AttachmentTray
+
+    private final class Edges { var (above, floor) = (CGFloat.zero, CGFloat.zero) }
+    @State private var edges = Edges()
+
+    var body: some View {
+        ZStack {
+            edge { edges.above = $0 }
+            edge { edges.floor = $0 }.ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+        .accessibilityHidden(true)
+    }
+
+    private func edge(_ found: @escaping (CGFloat) -> Void) -> some View {
+        Color.clear.onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: {
+            found($0)
+            tray.keyboard = max(0, edges.floor - edges.above)
+        }
     }
 }
 #endif
