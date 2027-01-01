@@ -175,6 +175,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - Everything feels quick next to a server on the same machine. The live one is a third of a second to a second away from India for each trip, and a call takes eight. Try the apps behind a line that slow (a few lines of Python between the app and the server) before calling something done: what waits for the network shows at once.
 - iOS: a `contextMenu` takes the keyboard away, and the text box with it. What's held beside the text box opens a menu of our own (`SendMenu.swift`).
 - Android: Java's localized times go by the phone's language, not by its 12 or 24 hours. Write them with `hourAndMinute`, which asks (`HourCycle`).
+- Swift: `dateComponents([.day], from:to:)` counts full days. Where the clocks change at midnight that day starts at 1:00, and tomorrow is 0 days away. Ask `isDateInTomorrow`, or round as `TimePick` does, and go through a whole year of such sums with `TZ=Africa/Cairo`.
 - Kotlin: `ExperimentalLayoutApi` is in `androidx.compose.foundation.layout`.
 - Android: that the phone was unlocked (`ACTION_USER_PRESENT`) is told by the lock screen, an app of its own, so a receiver that isn't exported never hears of it. Android still lets nobody else send it.
 - Google passes on 20 pushes of one topic to a phone, and then one every 3 minutes; what waits past its time is dropped, though the server was told it's sent. Whoever tests with many calls or messages in a row meets that first.

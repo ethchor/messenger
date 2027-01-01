@@ -227,6 +227,8 @@ struct HoldsWaiting: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Not for VoiceOver to wander off to.
+            .accessibilityHidden(held != nil)
             .overlay {
                 if let held { WaitingHeld(message: held, inThread: inThread, change: change, close: close).transition(.opacity) }
             }

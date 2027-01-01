@@ -123,16 +123,28 @@ final class TimePick {
     }
 
     func date(of minute: Int) -> Date {
-        // An hour that the clocks skip that day is the next one there is.
-        calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day) ?? day.addingTimeInterval(Double(minute) * 60)
+        let at = date(of: minute, .first)
+        // A time that comes twice, as the clocks go back, can be over once.
+        return at > now ? at : date(of: minute, .last)
+    }
+
+    private func date(of minute: Int, _ which: Calendar.RepeatedTimePolicy) -> Date {
+        let at = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0, of: day, repeatedTimePolicy: which)
+        // A time that the clocks skip is the next one there is. Where they skip
+        // only half an hour, the calendar finds that on another day.
+        if let at, calendar.isDate(at, inSameDayAs: day) { return at }
+        return calendar.timeZone.nextDaylightSavingTimeTransition(after: day) ?? day.addingTimeInterval(Double(minute) * 60)
     }
 
     // MARK: - Words
 
+    /// How many days on from today it is. Not by full days: one is an hour
+    /// short where the clocks change, and then starts at 1:00 in some places.
+    private func daysOn(_ day: Date) -> Int { Int((day.timeIntervalSince(today) / 86_400).rounded()) }
+
     /// "tomorrow at 9:00 am", "on Sunday at 9:00 am", "on 14 January at 9:00 am".
     var words: String {
-        let days = calendar.dateComponents([.day], from: today, to: day).day ?? 0
-        let on: String = switch days {
+        let on: String = switch daysOn(day) {
         case 0: "today"
         case 1: "tomorrow"
         case ..<7: "on " + day.formatted(.dateTime.weekday(.wide))
@@ -169,7 +181,7 @@ final class TimePick {
 
     /// For a chip: "Today", "Tomorrow", "Sun", "14 Jan".
     func name(of day: Date) -> String {
-        switch calendar.dateComponents([.day], from: today, to: day).day ?? 0 {
+        switch daysOn(day) {
         case 0: "Today"
         case 1: "Tomorrow"
         case ..<7: day.formatted(.dateTime.weekday(.abbreviated))
