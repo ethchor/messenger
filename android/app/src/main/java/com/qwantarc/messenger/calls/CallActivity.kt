@@ -212,7 +212,7 @@ class CallActivity : ComponentActivity() {
 /** With the pictures of [people], each fetched first if it isn't on this phone. */
 private fun Faces.withPhotos(client: MessengerClient, people: Collection<String>) = copy(
     photos = photos + people.filter { it !in photos && profiles[it]?.hasPhoto == true }
-        .mapNotNull { name -> runCatching { client.profilePhoto(name) }.getOrNull()?.let { name to it } },
+        .mapNotNull { name -> (profiles[name]?.photoPath ?: runCatching { client.profilePhoto(name) }.getOrNull())?.let { name to it } },
 )
 
 private fun Faces.withGroupPhoto(client: MessengerClient) = copy(

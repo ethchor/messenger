@@ -29,6 +29,7 @@ import androidx.work.workDataOf
 import com.qwantarc.messenger.MainActivity
 import com.qwantarc.messenger.MessengerCore
 import com.qwantarc.messenger.R
+import com.qwantarc.messenger.Sending
 import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.Reminder
@@ -225,7 +226,7 @@ class WakeUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // A sync sends what's due, once it knows that no other device has.
         val offline = try {
             client.sync(0u)
-            client.sendQueued()
+            Sending.all(client)
             false
         } catch (e: MessengerException.Network) {
             true

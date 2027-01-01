@@ -15,8 +15,8 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
- * Uploads files waiting to go and sends their messages once the app has left
- * the screen, so a video on its way up still goes. Tries again later while
+ * Sends what's left once the app has left the screen: messages, and the files
+ * waiting to go up, so a video on its way still goes. Tries again later while
  * some are left: offline, or still going up from the app itself.
  */
 class MediaUploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
@@ -24,6 +24,7 @@ class MediaUploadWorker(context: Context, params: WorkerParameters) : CoroutineW
         val client = runCatching { MessengerCore.openExisting(applicationContext) }.getOrNull()
             ?: return@withContext Result.success()
         if (runCatching { client.account() }.getOrNull() == null) return@withContext Result.success()
+        runCatching { Sending.all(client) }
         try {
             client.sendPending()
         } catch (e: MessengerException.Network) {

@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.util.Base64
 import android.util.Log
 import com.qwantarc.messenger.MessengerCore
+import com.qwantarc.messenger.Sending
 import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.PushTarget
 import kotlinx.coroutines.CoroutineScope
@@ -269,8 +270,11 @@ object Push {
         scope.launch { runCatching { tellServer(app) { it.clearPushTarget() } } }
     }
 
-    private suspend fun tellServer(context: Context, what: (MessengerClient) -> Unit) =
+    /** The server, and then the chats, which wake us or no longer do. */
+    private suspend fun tellServer(context: Context, what: (MessengerClient) -> Unit) {
         telling.withLock { what(MessengerCore.openExisting(context)) }
+        Sending.now()
+    }
 
     /**
      * The account is leaving this device (removed, deleted or wiped): forget
