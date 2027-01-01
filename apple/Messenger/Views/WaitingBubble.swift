@@ -53,7 +53,7 @@ private struct WaitingWords: View {
     let message: LaterMessage
     let inThread: Bool
 
-    private static let shape = UnevenRoundedRectangle(
+    static let shape = UnevenRoundedRectangle(
         topLeadingRadius: 22, bottomLeadingRadius: 22, bottomTrailingRadius: 8, topTrailingRadius: 22, style: .continuous
     )
 
@@ -217,6 +217,7 @@ final class WaitingChange {
 struct HoldsWaiting: ViewModifier {
     @Environment(AppModel.self) private var model
     let change: WaitingChange
+    var inThread = false
 
     /// As it is now. Nil once it's gone, sent by then or dropped elsewhere.
     private var held: LaterMessage? {
@@ -227,7 +228,7 @@ struct HoldsWaiting: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if let held { WaitingHeld(message: held, change: change, close: close).transition(.opacity) }
+                if let held { WaitingHeld(message: held, inThread: inThread, change: change, close: close).transition(.opacity) }
             }
             .onChange(of: held == nil) { _, gone in if gone { change.held = nil } }
             .modifier(ChangesWaiting(change: change))
@@ -242,6 +243,7 @@ struct HoldsWaiting: ViewModifier {
 private struct WaitingHeld: View {
     @Environment(AppModel.self) private var model
     let message: LaterMessage
+    let inThread: Bool
     let change: WaitingChange
     let close: () -> Void
     @State private var shown = false
@@ -268,8 +270,8 @@ private struct WaitingHeld: View {
 
     private func lifted(top: CGFloat) -> some View {
         VStack(alignment: .trailing, spacing: 10) {
-            WaitingWords(message: message, inThread: false)
-                .background(Palette.chatSheet, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            WaitingWords(message: message, inThread: inThread)
+                .background(Palette.chatSheet, in: WaitingWords.shape)
                 .shadow(color: .black.opacity(0.18), radius: 15, y: 10)
                 .frame(maxWidth: 300, maxHeight: 260, alignment: .trailing)
                 .fixedSize(horizontal: false, vertical: true)

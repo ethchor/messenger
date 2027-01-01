@@ -3,7 +3,6 @@ package com.qwantarc.messenger.ui
 import android.app.Activity
 import android.content.Context
 import android.os.Build
-import android.text.format.DateFormat
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.activity.compose.BackHandler

@@ -294,7 +294,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                 readLink = if (state.linkPreviews) model::readLink else null,
             )
         }
-        HoldsWaiting(change, waiting)
+        HoldsWaiting(change, waiting, inThread = true)
         }
         }
         }

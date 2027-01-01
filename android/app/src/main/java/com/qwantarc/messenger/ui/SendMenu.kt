@@ -145,7 +145,6 @@ internal class SendChoices {
     fun letGo() {
         pointed?.let(::choose)
     }
-
 }
 
 private val WIDTH = 262.dp
