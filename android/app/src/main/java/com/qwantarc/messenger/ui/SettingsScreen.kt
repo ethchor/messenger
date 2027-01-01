@@ -181,7 +181,7 @@ fun SettingsScreen(state: UiState, model: AppViewModel, lock: AppLock.State, onT
         page == RESET_IDENTITY -> ResetIdentityPage(model, above(ACCOUNT))
         page == INVITE -> InvitePage(state, model) { page = MAIN }
         page == SAVED -> SavedPage(state, model, conversationId = null, back = "You", onBack = { page = MAIN }, onOpen = model::go)
-        page == LATER -> LaterPage(state, model, conversationId = null, back = "You") { page = MAIN }
+        page == LATER -> LaterPage(state, model, back = "You") { page = MAIN }
         page.startsWith(STATUS) -> {
             val from = page.removePrefix(STATUS)
             StatusPage(state, model, back = if (from == PROFILE) "Profile" else "You") { page = from }

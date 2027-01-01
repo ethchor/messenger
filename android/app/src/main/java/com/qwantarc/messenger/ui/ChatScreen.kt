@@ -263,7 +263,6 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val info = rememberInfoActions(model, conversationId, conversation?.kind == ConversationKind.GROUP)
     // `@everyone` is a lot of people here: how many, while we ask.
     var notifyingAll by remember { mutableStateOf<Pair<Int, SendWay>?>(null) }
-    var pickingTime by remember { mutableStateOf(false) }
     var countingEveryone by remember { mutableStateOf(false) }
     val sending = rememberCoroutineScope()
 
@@ -312,9 +311,28 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     BackHandler { model.closeConversation() }
     val found = rememberFound(state, model, listState) { id -> state.messages.indexOfFirst { it.id == id } }
     LooksFurther(state, model, listState)
-    LaunchedEffect(state.messages.size, state.around == null) {
+    // What waits for its time is at the end of the chat, so not under messages from further up.
+    val waiting = if (state.around?.moreAfter == true) emptyList() else state.waiting
+    val change = rememberWaitingChange(model)
+    val end = state.messages.size + waiting.size - 1
+    LaunchedEffect(state.messages.size, waiting.size, state.around == null) {
         // Not away from a message that's looked for, or looked at further up.
-        if (state.messages.isNotEmpty() && state.focus == null && state.around == null) listState.animateScrollToItem(state.messages.lastIndex)
+        if (end >= 0 && state.focus == null && state.around == null) listState.animateScrollToItem(end)
+    }
+    LaunchedEffect(state.endWanted) {
+        if (!state.endWanted) return@LaunchedEffect
+        try {
+            if (end >= 0) listState.animateScrollToItem(end)
+        } finally {
+            model.atEnd()
+        }
+    }
+    // What waits can be late as time passes, without a word from the server.
+    LaunchedEffect(waiting.isEmpty()) {
+        while (waiting.isNotEmpty()) {
+            delay(60_000)
+            model.lookAtWaiting()
+        }
     }
     // Typing indicators expire on their own; look again after a while.
     LaunchedEffect(conversationId, typingNames) {
@@ -423,7 +441,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     // Rises with the finger, then resists.
                     VanishPullHint(vanishPull, turningOn = !inVanish, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).graphicsLayer { translationY = -vanishLift })
                 }
-                if (state.messages.isEmpty() && conversation?.active == true) {
+                if (state.messages.isEmpty() && waiting.isEmpty() && conversation?.active == true) {
                     Column(Modifier.fillMaxSize().padding(top = underHeader), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Box(Modifier.size(140.dp, 101.dp)) {
                             ShapeSticker(ShapeKind.Bubble, Modifier.align(Alignment.BottomStart).offset(x = 11.dp), size = 101.dp, delayMs = 20)
@@ -460,7 +478,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     modifier = Modifier.fillMaxSize()
                         .nestedScroll(keyboardAway)
                         .pointerInput(Unit) {
-                            detectTapGestures { keyboard?.hide(); focusManager.clearFocus(); tray.panel = null }
+                            detectTapGestures { keyboard?.hide(); focusManager.clearFocus(); tray.close() }
                         },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = underHeader + 14.dp, bottom = 8.dp),
                     // A few messages are down by the text box.
@@ -502,6 +520,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                         )
                         }
                     }
+                    items(waiting, key = { it.row }) { WaitingBubble(it, change) }
                 }
                 if (state.around != null) {
                     Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp)) {
@@ -510,9 +529,6 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 }
             }
             if (conversation?.kind == ConversationKind.DIRECT && conversation.active && !conversation.blocked) WritingToThem(conversation.title)
-            if (conversation != null && conversation.later > 0u) {
-                WaitingBar(conversation.later.toInt(), conversation.laterStuck) { model.showWaiting(true) }
-            }
             replyTo?.let { reply ->
                 Row(
                     Modifier
@@ -565,7 +581,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                 onSend = { askThenSend() },
                 more = SendMenu(
                     silently = { askThenSend(SendWay(silent = true)) },
-                    later = if (inVanish || tray.items.isNotEmpty()) null else ({ pickingTime = true }),
+                    later = if (inVanish || tray.items.isNotEmpty()) null else ({ askThenSend(SendWay(atMs = it)) }),
                 ),
                 tray = tray,
                 onVoiceNote = { note ->
@@ -581,6 +597,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             }
             }
             header()
+            HoldsWaiting(change, waiting)
         }
         }
         }
@@ -595,6 +612,8 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             }) else null,
             onExpense = if (conversation?.takesExpenses == true) ({ addingExpense = true }) else null,
         )
+        ComposerTimeCard(tray, canPick = canSend && draft.isNotBlank()) { askThenSend(SendWay(atMs = it)) }
+        CompositionLocalProvider(LocalForceDark provides inVanish) { SendChoicesMenu(tray.choices) }
     }
 
     if (addingExpense) ExpenseForm(conversationId, state, model, onDone = { tray.panel = null }) { addingExpense = false }
@@ -602,10 +621,6 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     if (showsExpenses) ChatExpensesSheet(conversationId, "Expenses", state, model) { showsExpenses = false }
 
     notifyingAll?.let { (people, way) -> NotifyAllDialog(people, onSend = { send(way) }) { notifyingAll = null } }
-
-    if (pickingTime) {
-        WhenSheet("Send later", TimeFor.Sending, onPick = { askThenSend(SendWay(atMs = it)) }) { pickingTime = false }
-    }
 
     forwarding?.let { message ->
         ForwardSheet(conversationId, message, state, model) { forwarding = null }
@@ -648,12 +663,6 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
             },
             dismissButton = { TextButton(onClick = { ringEveryone = null }) { Text("Cancel") } },
         )
-    }
-
-    if (state.waitingOpen) {
-        ScreenDialog({ model.showWaiting(false) }, lightTop = !isDark()) {
-            LaterPage(state, model, conversationId, back = "Chat") { model.showWaiting(false) }
-        }
     }
 
     if (showInfo) {
@@ -2094,117 +2103,143 @@ private fun MessageMenu(
     onMore: () -> Unit,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
-    ScreenDialog(onDismiss, lightBottom = false) {
+    HeldPage(onDismiss, message.outgoing) {
         val t = tones()
         val dark = isDark()
-        val surface = if (dark) Color(0xFF18181B) else Color.White
-        val lift = remember { Animatable(0.94f) }
-        val card = remember { Animatable(0f) }
-        LaunchedEffect(Unit) {
-            launch { lift.animateTo(1.02f, tween(260, easing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1.2f))) }
-            card.animateTo(1f, tween(240, easing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1.1f)))
+        // Reactions, popping in one after another.
+        if (!selecting) Row(
+            Modifier.shadow(20.dp, CircleShape).clip(CircleShape).background(heldSurface()).padding(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val pops = CubicBezierEasing(0.3f, 1.6f, 0.5f, 1f)
+            listOf("❤️", "😂", "👍", "😮", "😢", "🙏").forEachIndexed { i, emoji ->
+                val pop = remember { Animatable(0.4f) }
+                LaunchedEffect(Unit) { delay(i * 28L); pop.animateTo(1f, tween(340, easing = pops)) }
+                Box(
+                    Modifier.size(42.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                        .clip(CircleShape).background(if (mine == emoji) Palette.Marigold.copy(alpha = if (dark) 0.16f else 0.42f) else Color.Transparent)
+                        .clickable { onReact(emoji) }.semantics { contentDescription = "React with $emoji" },
+                    contentAlignment = Alignment.Center,
+                ) { Text(emoji, fontSize = 23.sp) }
+            }
+            val pop = remember { Animatable(0.4f) }
+            LaunchedEffect(Unit) { delay(200); pop.animateTo(1f, tween(340, easing = pops)) }
+            Box(
+                Modifier.size(42.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                    .clip(CircleShape).background(if (dark) Color(0xFF26262B) else Color(0xFFF1EFE8))
+                    .clickable(onClick = onMore).semantics { contentDescription = "More reactions" },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Glyphs.Plus, contentDescription = null, tint = t.text, modifier = Modifier.size(18.dp)) }
         }
+        val poll = message.poll
         Box(
-            Modifier.fillMaxSize().background(if (dark) Color.Black.copy(alpha = 0.5f) else Color(0xFF17171A).copy(alpha = 0.32f))
+            Modifier.widthIn(max = if (poll == null && message.money == null) 300.dp else PollWidth).heldBubble(RoundedCornerShape(18.dp)).background(bubbleColor)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+        ) {
+            if (selecting) SelectableWords(message.words(LocalProfiles.current, textColor), textColor)
+            else if (poll != null) PollCard(
+                poll,
+                message,
+                PollColors(bubbleColor, textColor, message.outgoing),
+                remember { PressedLink() },
+                polls,
+                onLongPress = {},
+                most = 3,
+            ) {}
+            else if (message.money != null) message.money?.let { MoneyCard(it, PollColors(bubbleColor, textColor, message.outgoing), null, polls?.me.orEmpty()) {} }
+            else Text(
+                if (message.text.isNotEmpty()) {
+                    message.words(LocalProfiles.current, textColor)
+                } else {
+                    AnnotatedString(
+                        when (message.attachments.firstOrNull()?.kind) {
+                            null -> "Message"
+                            com.qwantarc.messenger.core.AttachmentKind.VOICE -> "Voice message"
+                            com.qwantarc.messenger.core.AttachmentKind.PHOTO -> if (message.attachments.size > 1) "${message.attachments.size} photos" else "Photo"
+                            com.qwantarc.messenger.core.AttachmentKind.VIDEO -> "Video"
+                            else -> "File"
+                        },
+                    )
+                },
+                color = textColor, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (!selecting) HeldCard {
+            if (message.outgoing && message.readBy.isNotEmpty()) {
+                val profiles = LocalProfiles.current
+                HeldNote("Read by ${message.readBy.joinToString(", ") { profiles.nameOf(it) }}")
+            }
+            actions()
+        }
+    }
+}
+
+// What a held message is lifted with, one that waits too (WaitingBubble.kt).
+
+/** The chat, darker, and on the message's side of it what there is about that. A tap beside it all goes back. */
+@Composable
+internal fun HeldPage(onDismiss: () -> Unit, outgoing: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    ScreenDialog(onDismiss, lightBottom = false) {
+        Box(
+            Modifier.fillMaxSize().background(if (isDark()) Color.Black.copy(alpha = 0.5f) else Color(0xFF17171A).copy(alpha = 0.32f))
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClick = onDismiss),
         ) {
             Column(
                 // More actions than fit a small phone scroll.
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 170.dp, bottom = 14.dp),
-                horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start,
+                horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // Reactions, popping in one after another.
-                if (!selecting) Row(
-                    Modifier.shadow(20.dp, CircleShape).clip(CircleShape).background(surface).padding(5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val pops = CubicBezierEasing(0.3f, 1.6f, 0.5f, 1f)
-                    listOf("❤️", "😂", "👍", "😮", "😢", "🙏").forEachIndexed { i, emoji ->
-                        val pop = remember { Animatable(0.4f) }
-                        LaunchedEffect(Unit) { delay(i * 28L); pop.animateTo(1f, tween(340, easing = pops)) }
-                        Box(
-                            Modifier.size(42.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-                                .clip(CircleShape).background(if (mine == emoji) Palette.Marigold.copy(alpha = if (dark) 0.16f else 0.42f) else Color.Transparent)
-                                .clickable { onReact(emoji) }.semantics { contentDescription = "React with $emoji" },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(emoji, fontSize = 23.sp) }
-                    }
-                    val pop = remember { Animatable(0.4f) }
-                    LaunchedEffect(Unit) { delay(200); pop.animateTo(1f, tween(340, easing = pops)) }
-                    Box(
-                        Modifier.size(42.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
-                            .clip(CircleShape).background(if (dark) Color(0xFF26262B) else Color(0xFFF1EFE8))
-                            .clickable(onClick = onMore).semantics { contentDescription = "More reactions" },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Glyphs.Plus, contentDescription = null, tint = t.text, modifier = Modifier.size(18.dp)) }
-                }
-                // The bubble, lifted.
-                val poll = message.poll
-                Box(
-                    Modifier.widthIn(max = if (poll == null && message.money == null) 300.dp else PollWidth).graphicsLayer { scaleX = lift.value; scaleY = lift.value }
-                        .shadow(16.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(bubbleColor)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                ) {
-                    if (selecting) SelectableWords(message.words(LocalProfiles.current, textColor), textColor)
-                    else if (poll != null) PollCard(
-                        poll,
-                        message,
-                        PollColors(bubbleColor, textColor, message.outgoing),
-                        remember { PressedLink() },
-                        polls,
-                        onLongPress = {},
-                        most = 3,
-                    ) {}
-                    else if (message.money != null) message.money?.let { MoneyCard(it, PollColors(bubbleColor, textColor, message.outgoing), null, polls?.me.orEmpty()) {} }
-                    else Text(
-                        if (message.text.isNotEmpty()) {
-                            message.words(LocalProfiles.current, textColor)
-                        } else {
-                            AnnotatedString(
-                                when (message.attachments.firstOrNull()?.kind) {
-                                    null -> "Message"
-                                    com.qwantarc.messenger.core.AttachmentKind.VOICE -> "Voice message"
-                                    com.qwantarc.messenger.core.AttachmentKind.PHOTO -> if (message.attachments.size > 1) "${message.attachments.size} photos" else "Photo"
-                                    com.qwantarc.messenger.core.AttachmentKind.VIDEO -> "Video"
-                                    else -> "File"
-                                },
-                            )
-                        },
-                        color = textColor, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                // The actions.
-                if (!selecting) Column(
-                    Modifier.width(230.dp)
-                        .graphicsLayer {
-                            val p = card.value
-                            alpha = p
-                            val s = 0.92f + 0.08f * p
-                            scaleX = s; scaleY = s
-                            translationY = -6.dp.toPx() * (1 - p)
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                        }
-                        .shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(surface),
-                ) {
-                    if (message.outgoing && message.readBy.isNotEmpty()) {
-                        val profiles = LocalProfiles.current
-                        Text(
-                            "Read by ${message.readBy.joinToString(", ") { profiles.nameOf(it) }}", fontSize = 13.sp, color = t.secondary,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        )
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
-                    }
-                    actions()
-                }
-            }
+                content = content,
+            )
         }
     }
 }
 
 @Composable
-private fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, danger: Boolean = false, last: Boolean = false, onClick: () -> Unit) {
+private fun heldSurface(): Color = if (isDark()) Color(0xFF18181B) else Color.White
+
+/** The message itself, lifted. */
+@Composable
+internal fun Modifier.heldBubble(shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val lift = remember { Animatable(0.94f) }
+    LaunchedEffect(Unit) { lift.animateTo(1.02f, tween(260, easing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1.2f))) }
+    return graphicsLayer { scaleX = lift.value; scaleY = lift.value }.shadow(16.dp, shape).clip(shape)
+}
+
+/** What can be done about it. */
+@Composable
+internal fun HeldCard(content: @Composable ColumnScope.() -> Unit) {
+    val card = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { card.animateTo(1f, tween(240, easing = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1.1f))) }
+    Column(
+        Modifier.width(230.dp)
+            .graphicsLayer {
+                val p = card.value
+                alpha = p
+                val s = 0.92f + 0.08f * p
+                scaleX = s; scaleY = s
+                translationY = -6.dp.toPx() * (1 - p)
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+            }
+            .shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(heldSurface()),
+        content = content,
+    )
+}
+
+/** Something to know about it, over what can be done. */
+@Composable
+internal fun HeldNote(text: String, title: String? = null) {
+    val t = tones()
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (title != null) Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = t.secondary)
+        Text(text, fontSize = 13.sp, color = t.secondary)
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(t.line))
+}
+
+@Composable
+internal fun MenuAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, danger: Boolean = false, last: Boolean = false, onClick: () -> Unit) {
     val t = tones()
     val color = if (danger) t.danger else t.text
     Column {

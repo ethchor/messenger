@@ -63,3 +63,64 @@ private struct NaturalHeight: Layout {
         subviews[1].place(at: bounds.origin, proposal: ProposedViewSize(width: 1, height: natural))
     }
 }
+
+/// A sheet with a title and something to close it with, as tall as what's in it.
+struct KitSheet<Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    var close = "Cancel"
+    /// While something is being done that closing it wouldn't stop.
+    var locked = false
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text(title).font(.display(22)).foregroundStyle(Palette.text).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(close) { dismiss() }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Palette.secondary)
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(locked)
+            }
+            .padding(.horizontal, 20)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) { content }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, Kit.sheetEnd)
+            }
+        }
+        .padding(.top, 20)
+        .interactiveDismissDisabled(locked)
+        .fittedSheet()
+    }
+}
+
+/// The button at the end of a sheet for something that can't be undone.
+struct KitDanger: View {
+    let label: String
+    let working: Bool
+    let disabled: Bool
+    let action: () -> Void
+
+    init(_ label: String, working: Bool, disabled: Bool, action: @escaping () -> Void) {
+        (self.label, self.working, self.disabled, self.action) = (label, working, disabled, action)
+    }
+
+    var body: some View {
+        Button(role: .destructive, action: action) {
+            Group {
+                if working { ProgressView() } else { Text(label) }
+            }
+            .font(.system(size: 17, weight: .bold))
+            .foregroundStyle(disabled ? Palette.secondary : .white)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(disabled ? Palette.line : Color(rgb: 0xC8322B), in: Capsule())
+        }
+        .buttonStyle(PressScale())
+        .disabled(disabled || working)
+        .padding(.top, 4)
+    }
+}

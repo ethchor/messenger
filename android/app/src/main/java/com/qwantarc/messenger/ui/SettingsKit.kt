@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -264,3 +265,33 @@ fun KitPill(text: String, dot: Color = Kit.OkGreen) {
 /** Space between cards that belong apart. */
 @Composable
 fun KitGap() = Spacer(Modifier.height(8.dp))
+
+/** A sheet from the bottom with a title and something to close it with. */
+@Composable
+internal fun BottomSheet(title: String, close: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val t = tones()
+    ScreenDialog(onDismiss) {
+        Box(
+            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
+                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onDismiss),
+        ) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).statusBarsPadding().fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(t.home)
+                    .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {}
+                    .navigationBarsPadding().imePadding().padding(top = 10.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).size(40.dp, 5.dp).clip(CircleShape).background(t.line))
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = displayStyle(22.sp), color = t.text, modifier = Modifier.weight(1f).semantics { heading() })
+                    Text(
+                        close, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = t.secondary,
+                        modifier = Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onDismiss).padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                content()
+            }
+        }
+    }
+}

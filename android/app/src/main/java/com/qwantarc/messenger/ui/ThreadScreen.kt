@@ -1,5 +1,6 @@
 package com.qwantarc.messenger.ui
 
+import android.app.Activity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.TopAppBarDefaults
@@ -12,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,10 +23,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -40,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,19 +54,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.SendWay
 import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.MessageView
+import com.qwantarc.messenger.core.ReplyPreview
 import com.qwantarc.messenger.core.ThreadSummary
 import kotlinx.coroutines.launch
 
@@ -84,7 +95,6 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     var draft by writing::text
     // The next reply shows in the chat too. Asked for each time.
     var alsoInChat by remember(rootId) { mutableStateOf(false) }
-    var pickingTime by remember { mutableStateOf(false) }
     val sending = rememberCoroutineScope()
     val polls = remember(conversationId) { model.pollActions(conversationId) }
     var editing by remember { mutableStateOf<MessageView?>(null) }
@@ -133,10 +143,23 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     // The first message and the line under it come before the replies.
     val found = rememberFound(state, model, listState) { id -> if (id == rootId && root != null) 0 else replies.indexOfFirst { it.id == id }.let { if (it < 0 || root == null) it else it + 2 } }
 
+    // The replies that wait for their time are under those that are sent.
+    val waiting = state.waiting.filter { it.threadRoot == rootId }
+    val change = rememberWaitingChange(model)
+
+    // It's dark at the bottom in light mode too, unlike at the top.
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val bars = (context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+        val before = bars?.isAppearanceLightNavigationBars
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose { if (before != null) bars.isAppearanceLightNavigationBars = before }
+    }
+
     BackHandler { model.closeThread() }
-    LaunchedEffect(state.threadMessages.size) {
-        val items = listState.layoutInfo.totalItemsCount
-        if (items > 0 && state.focus == null) listState.animateScrollToItem(items - 1)
+    LaunchedEffect(state.threadMessages.size, waiting.size) {
+        val end = (if (root == null) 0 else 2) + replies.size + waiting.size - 1
+        if (end >= 0 && state.focus == null) listState.animateScrollToItem(end)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -158,18 +181,16 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
             )
         },
     ) { padding ->
-        // On the chat's dark sheet, like the chat itself.
+        // On a dark sheet, down to the very bottom.
         Box(
             Modifier
-                .padding(padding)
-                .padding(top = 6.dp)
+                .padding(top = padding.calculateTopPadding() + 6.dp)
                 .fillMaxSize()
-                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
-                .background(sheetColor()),
+                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
         ) {
         CompositionLocalProvider(LocalForceDark provides true) {
-        MessengerTheme(appearance) {
-        Column(Modifier.fillMaxSize().imePadding()) {
+        MessengerTheme(appearance, systemBars = false) {
+        Column(Modifier.fillMaxSize().background(sheetColor()).imePadding().navigationBarsPadding()) {
             val liveTouch = rememberLiveTouch()
             Box(Modifier.weight(1f).fillMaxWidth().liveTouch(liveTouch)) {
                 PaperBackground(
@@ -179,9 +200,16 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                     touch = liveTouch,
                     pulse = replies.lastOrNull()?.let { LivePulse(it.id, it.outgoing) },
                 )
+                // A tap beside the text box puts away what's under it, as in the chat.
+                val focus = LocalFocusManager.current
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().pointerInput(tray) {
+                        detectTapGestures {
+                            focus.clearFocus()
+                            tray.close()
+                        }
+                    },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     if (root != null) {
@@ -243,6 +271,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                         )
                         }
                     }
+                    items(waiting, key = { it.row }) { WaitingBubble(it, change, inThread = true) }
                 }
             }
             if (alsoInChat) AlsoInChatBar { alsoInChat = false }
@@ -254,7 +283,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                 onSend = { send() },
                 more = SendMenu(
                     silently = { send(silent = true) },
-                    later = if (conversation?.vanishMode == true || tray.items.isNotEmpty()) null else ({ pickingTime = true }),
+                    later = if (conversation?.vanishMode == true || tray.items.isNotEmpty()) null else ::sendLater,
                     alsoInChat = alsoInChat,
                     onAlsoInChat = { alsoInChat = it },
                 ),
@@ -265,14 +294,15 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                 readLink = if (state.linkPreviews) model::readLink else null,
             )
         }
+        HoldsWaiting(change, waiting)
         }
         }
         }
     }
     ComposerMediaSheet(tray, onPoll = if (canSend) ({ poll -> model.sendPoll(conversationId, poll, rootId, inThread = true, way()) }) else null)
+    ComposerTimeCard(tray, canPick = canSend && draft.isNotBlank(), onPick = ::sendLater)
+    CompositionLocalProvider(LocalForceDark provides true) { SendChoicesMenu(tray.choices) }
     }
-
-    if (pickingTime) WhenSheet("Send later", TimeFor.Sending, onPick = ::sendLater) { pickingTime = false }
 
     editing?.let { message ->
         var text by remember(message.id) { mutableStateOf(message.text) }
@@ -319,12 +349,16 @@ internal fun Quote(message: MessageView, color: Color, openThread: (() -> Unit)?
                 Text("Replied in a thread", color = color.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (reply != null) {
-            Column(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.08f), RoundedCornerShape(8.dp)).padding(6.dp)) {
-                Text(LocalProfiles.current.nameOf(reply.sender), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = color)
-                Text(reply.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, color = color)
-            }
-        }
+        if (reply != null) QuotedReply(reply, color)
+    }
+}
+
+/** Who wrote what a message answers, and how it starts. */
+@Composable
+internal fun QuotedReply(reply: ReplyPreview, color: Color, ground: Color = Color.Black.copy(alpha = 0.08f)) {
+    Column(Modifier.fillMaxWidth().background(ground, RoundedCornerShape(8.dp)).padding(6.dp)) {
+        Text(LocalProfiles.current.nameOf(reply.sender), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = color)
+        Text(reply.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = color)
     }
 }
 

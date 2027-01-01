@@ -221,7 +221,7 @@ struct RootView: View {
             Text(model.errorMessage ?? "")
         }
         .sheet(item: remindLater) { item in
-            RemindSheet(message: item.message, conversationId: item.conversationId, title: "Remind me later")
+            RemindSheet(message: item.message, conversationId: item.conversationId)
         }
         // Something in a locked chat: once the app itself is open, and
         // whoever holds the device has shown it's them.

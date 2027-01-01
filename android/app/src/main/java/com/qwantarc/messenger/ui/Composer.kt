@@ -6,10 +6,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -102,21 +99,10 @@ interface Pickers {
 
 val LocalPickers = staticCompositionLocalOf<Pickers> { error("MainActivity provides the pickers") }
 
-/** The other ways to send a message, in the menu of a held send button. */
-internal class SendMenu(
-    val silently: () -> Unit,
-    /** Null where nothing can wait: files, and in vanish mode. */
-    val later: (() -> Unit)?,
-    /** In a thread: whether the reply shows in the chat too. Null elsewhere. */
-    val alsoInChat: Boolean? = null,
-    val onAlsoInChat: (Boolean) -> Unit = {},
-)
-
 /**
  * The box under a chat or a thread: text, the files going with it, and a
  * button to hold for a voice message. Without a [tray], it's only text.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MessageComposer(
     draft: String,
@@ -187,6 +173,22 @@ internal fun MessageComposer(
         if (note != null) voiceNote?.invoke(note) else hint = "Hold to record, and let go to send."
     }
 
+    fun sendNow() {
+        tray?.sendsNow()
+        tray?.close()
+        onSend()
+    }
+
+    fun send() {
+        val time = tray?.time ?: return sendNow()
+        // The clock: to the card, or at the time that's picked there.
+        if (!tray.showsTime) return tray.pickTime()
+        val at = time.moment() ?: return
+        knowsSendLater(context)
+        tray.close()
+        more?.later?.invoke(at)
+    }
+
     Column(Modifier.fillMaxWidth()) {
         if (tray != null && tray.items.isNotEmpty()) {
             TrayStrip(tray) {
@@ -246,7 +248,7 @@ internal fun MessageComposer(
                         .weight(1f)
                         .focusRequester(text)
                         // The keyboard takes the card's place.
-                        .onFocusChanged { if (it.isFocused) tray?.panel = null }
+                        .onFocusChanged { if (it.isFocused) tray?.typing() }
                         .heightIn(min = 46.dp)
                         .background(if (isDark()) Palette.Cream else Color.White, RoundedCornerShape(23.dp))
                         // On the light chat a hairline keeps the white field visible.
@@ -308,57 +310,23 @@ internal fun MessageComposer(
                     Icon(Glyphs.Mic, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(20.dp))
                 }
             } else {
-                val source = remember { MutableInteractionSource() }
-                var choosing by remember { mutableStateOf(false) }
-                Box {
-                    Box(
-                        Modifier
-                            .pressScale(source)
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(Palette.Marigold.copy(alpha = if (canSend) 1f else 0.45f))
-                            .combinedClickable(
-                                enabled = canSend,
-                                interactionSource = source,
-                                indication = null,
-                                role = Role.Button,
-                                onLongClickLabel = if (more == null) null else "More ways to send",
-                                onLongClick = if (more == null) null else ({ choosing = true }),
-                            ) {
-                                tray?.panel = null
-                                onSend()
-                            }
-                            .semantics { contentDescription = "Send" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Glyphs.ArrowUp, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(21.dp))
-                    }
-                    if (more != null) SendChoices(choosing, more, onDismiss = { choosing = false })
-                }
+                SendButton(tray, canSend, more, onSend = ::send, onSendNow = ::sendNow)
             }
         }
         if (tray != null) CardRoom(tray)
     }
     val focus = LocalFocusManager.current
-    LaunchedEffect(tray?.panel) { if (tray?.panel != null) focus.clearFocus() }
+    LaunchedEffect(tray?.isOpen) { if (tray?.isOpen == true) focus.clearFocus() }
+    // Once there's something in the message that can't wait, or nothing any more.
+    val canWait = more?.later != null
+    LaunchedEffect(canWait) { if (!canWait) tray?.sendsNow() }
+    LaunchedEffect(hasText) { if (!hasText && tray?.isOpen != true) tray?.sendsNow() }
     LaunchedEffect(tray?.wantsText) {
         if (tray?.wantsText != true) return@LaunchedEffect
         tray.wantsText = false
         if (!enabled) return@LaunchedEffect
         text.requestFocus()
         keyboard?.show()
-    }
-}
-
-/** What the held send button offers. The keyboard stays under it. */
-@Composable
-private fun SendChoices(open: Boolean, more: SendMenu, onDismiss: () -> Unit) {
-    PopMenu(open, onDismissRequest = onDismiss, whileTyping = true) {
-        PopMenuItem("Send without a sound", Glyphs.BellSlash, first = true) { onDismiss(); more.silently() }
-        more.later?.let { later -> PopMenuItem("Send later", Glyphs.Clock) { onDismiss(); later() } }
-        more.alsoInChat?.let { on ->
-            PopMenuItem(if (on) "Only in the thread" else "Show in the chat too", if (on) Glyphs.Thread else Glyphs.Chats) { onDismiss(); more.onAlsoInChat(!on) }
-        }
     }
 }
 
@@ -411,7 +379,7 @@ internal fun StaysAtEnd(list: LazyListState) {
     }
 }
 
-/** Where the card with the camera or the photos is, if it's open: the composer sits on it as it does on the keyboard. */
+/** Where the card with the camera or the time is, if it's open: the composer sits on it as it does on the keyboard. */
 @Composable
 private fun CardRoom(tray: AttachmentTray) {
     val keyboard = WindowInsets.ime
@@ -419,7 +387,7 @@ private fun CardRoom(tray: AttachmentTray) {
     Spacer(
         Modifier.layout { _, limits ->
             val under = max(keyboard.getBottom(this), bars.getBottom(this))
-            layout(limits.minWidth, (tray.cardHeight - under).coerceAtLeast(0f).roundToInt()) {}
+            layout(limits.minWidth, (max(tray.cardHeight, tray.timeHeight.value) - under).coerceAtLeast(0f).roundToInt()) {}
         },
     )
 }
@@ -438,7 +406,7 @@ private fun AttachButton(enabled: Boolean, tray: AttachmentTray) {
             .background(if (isDark()) Palette.Cream else Color.White)
             .border(1.dp, if (isDark()) Color.Transparent else Color(0xFFE2DED2), CircleShape)
             .clickable(enabled = enabled, role = Role.Button) {
-                if (tray.panel == MediaSide.Choices) tray.backToText() else tray.panel = MediaSide.Choices
+                if (tray.panel == MediaSide.Choices) tray.backToText() else tray.open(MediaSide.Choices)
             }
             .semantics { contentDescription = "Attach" },
         contentAlignment = Alignment.Center,

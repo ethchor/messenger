@@ -56,7 +56,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal
 tokio-util = { version = "0.7", features = ["io"] }
 futures-util = { version = "0.3", default-features = false }
 axum = "0.8"
-tower-http = { version = "0.6", features = ["limit", "trace"] }
+tower-http = { version = "0.6", features = ["fs", "limit", "set-header", "trace"] }
 ureq = { version = "3.4", default-features = false, features = ["rustls", "json", "gzip"] }
 # Server-side pushes. APNs needs HTTP/2; rustls uses the ring provider the
 # rest of the tree already has.

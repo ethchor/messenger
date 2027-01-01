@@ -152,7 +152,7 @@ message Status {
   - **The copy is only as true as the app that made it.** Someone who doesn't have the message can't check it. It's also part of the chat's state: a device that's offline when a pin goes hides it, and lets go of the copy when it's back; one that has left the chat hides it too, and lets go when the chat is deleted there.
   - **A 1:1 chat that starts again** because a device fell behind brings its pins along. One that either person left or deleted doesn't, nor one where the other person has a new key: they'd get back words they no longer have.
 - **A description** says what a group is about, in up to 2,000 characters, with marks and links as in a message. It's in `ChatRules` too, so people added later see it, and it follows the edit rule. The chat notes who changed it.
-- **A thread reply can show in the chat too** (`Text.also_in_chat = 11`), by a tick box under the reply. It's one message in both places, marked "replied in a thread", and it notifies like any message in the chat. Older apps show it in the thread only.
+- **A thread reply can show in the chat too** (`Text.also_in_chat = 11`): the send button's menu has it, and it's asked for each time. It's one message in both places, marked "replied in a thread", and it notifies like any message in the chat. Older apps show it in the thread only.
 - **Polls** travel inside a text message whose text is the poll written out, so older apps show that:
 
   ```proto
@@ -191,16 +191,17 @@ message Status {
 - **Drafts** are kept for each chat and each thread, in the encrypted database, until sent, with the message they answer. A chat with one says "Draft" in the list. They stay on the device they were written on. A chat in vanish mode has none, and clearing a chat clears its drafts.
 - **Send later.** The server can't hold a message for later: a message is locked to the chat as it is when it's sealed, and the chat may have changed by then. So your own devices hold it, as a setting they share, with its message id already chosen ([ARCHITECTURE.md](ARCHITECTURE.md#messages-that-wait)).
   - At its time, the device it was written on sends it. If that one is off, the next does 20 seconds later, and so on. So a Mac or an Android phone sends on time. An iPhone alone shows "Your message to Design is ready to send", and sends it once the app is open.
-  - It can be changed, sent now or dropped on any of your devices until then.
+  - It can be changed, sent now or dropped on any of your devices until then. It's in its chat, after the last message, in a dashed bubble with its time; a tap on that has all three. You has a list of them for all chats.
+  - The time is slid to, in steps of five minutes, on a ruler of its day, in a card where the keyboard was. It starts at nine on the morning that comes next. The next days are a tap away, and a month is behind them for all others.
   - Some don't go by themselves, and say why: your devices were all off for more than an hour after its time, since what it says may no longer hold; the other person's safety number has changed since you wrote it; you blocked them; the chat has ended, or you may no longer post there. The first two go when you say so.
   - Text, replies and polls can wait, up to a year, and 100 of them at a time. Files can't yet: the server keeps a file 30 days, so it would have to go up at the last moment. In a chat in vanish mode nothing waits. What waits in a locked chat shows only inside it.
 - **Send without a sound** (`Text.silent = 12`): no device is woken, and the ones that are awake don't notify. It still counts as unread, with the @ if it's for you. An app from before this notifies if it happens to be running.
-- Both are in the send button's menu.
+- Both are in the menu that holding the send button opens.
 - **Saved messages** are a list of your own, the same on all your devices. What passes between them is which message, in which chat and when to remind you, never what it says. So each device lists the ones it has, as they read now ([ARCHITECTURE.md](ARCHITECTURE.md#saved-messages-and-reminders)).
   - One that's deleted or disappears leaves the list. Clearing a chat takes its messages off the list on that device only.
   - Notices can't be saved, nor what's said in vanish mode. What's saved in a locked chat shows only inside it.
   - 1,000 at most. Nobody else knows what you saved, Claude included.
-- **Reminders** ("in 20 minutes", "tomorrow at 9", or a time, up to a year ahead) are for saved messages. Each of your devices shows one once, as a notification of its own, with "Done" and "Later". Done on one is done on all: the message leaves the list, and the notification goes. Later gives it a new time.
+- **Reminders** (at a time slid to as for sending later, up to a year ahead) are for saved messages. Each of your devices shows one once, as a notification of its own, with "Done" and "Later". Done on one is done on all: the message leaves the list, and the notification goes. Later gives it a new time.
   - It shows in a muted chat too, and while notifications are paused: you picked the time. For a locked chat it says only that there's something.
   - An iPhone's app can't wake up at a time, so the system is told ahead. One that sleeps may still show a reminder that was done on your Mac meanwhile, or the words from before an edit.
   - In the same way a device says that a message you meant to send later is ready, or didn't go.

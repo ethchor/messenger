@@ -43,6 +43,8 @@ struct LooksBack: ViewModifier {
     @Environment(AppModel.self) private var model
     let found: Found
     let messages: [MessageView]
+    /// The row at the end, which isn't always a message's.
+    var last: String?
     let isThread: Bool
     let proxy: ScrollViewProxy
 
@@ -82,7 +84,7 @@ struct LooksBack: ViewModifier {
                     RoundButton(systemImage: "chevron.down", label: "Back to the latest messages") {
                         Task {
                             await model.showLatest()
-                            if let last = messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
+                            if let last { proxy.scrollTo(last, anchor: .bottom) }
                         }
                     }
                     .padding(.trailing, 14)
