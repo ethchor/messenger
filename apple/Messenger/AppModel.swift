@@ -1905,7 +1905,7 @@ final class AppModel {
 
     /// New photos and voice messages in chats that aren't open, so they're
     /// there when the chat is.
-    private func fetchNewMedia(in conversationIds: [String]) async {
+    private func fetchNewMedia(in conversationIds: Set<String>) async {
         guard let client else { return }
         for id in conversationIds {
             if let recent = try? await core.run({ try client.messages(conversationId: id, limit: 30) }) {

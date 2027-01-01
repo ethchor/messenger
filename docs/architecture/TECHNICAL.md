@@ -6,7 +6,7 @@ Written on 31 December 2026 from commit `220335a`. When this and the code disagr
 
 **Read in this order:** the [rules that must stay true](#2-rules-that-must-stay-true), then the [recipe](#8-to-change-something-start-here) for your change, then [HANDOFF.md](../HANDOFF.md) for how work is done here ("Working rules"), what's next, and the traps found so far ("Things learned the hard way"). The design behind each part is in [ARCHITECTURE.md](../ARCHITECTURE.md), [LINKED-DEVICES.md](../LINKED-DEVICES.md), [CALLS.md](../CALLS.md) and [TEAMS.md](../TEAMS.md).
 
-**How code is named here:** `core/engine.rs::flush` is the symbol `flush` in that file. Search for the symbol; line numbers move.
+**How code is named here:** `core/outgoing.rs::flush` is the symbol `flush` in that file. Search for the symbol; line numbers move.
 
 | Short form | Folder |
 |---|---|
