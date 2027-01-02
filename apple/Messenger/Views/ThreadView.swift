@@ -137,20 +137,24 @@ struct ThreadView: View {
             #if os(iOS)
             .aboveMediaSheet(tray)
             #endif
-            .modifier(HoldsWaiting(change: change, inThread: true))
-            .sendChoices(tray.choices)
-            .asksBeforeLinks()
-            .modifier(ClosesPoll(message: $closingPoll, conversationId: ref.conversationId))
-            // On the chat's dark sheet, like the chat itself.
+            // On a dark sheet of its own, down to the very bottom. Messages
+            // scrolled up go under its rounded top, not past it.
             .background {
                 PaperView(
                     paper: appearance.paper(for: ref.conversationId),
                     ink: appearance.ink,
                     pulse: replies.last.map { LivePulse(id: $0.id, outgoing: $0.outgoing) }
                 )
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous))
                 .ignoresSafeArea(edges: .bottom)
             }
+            .mask {
+                UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
+                    .ignoresSafeArea(edges: .bottom)
+            }
+            .modifier(HoldsWaiting(change: change, inThread: true))
+            .sendChoices(tray.choices)
+            .asksBeforeLinks()
+            .modifier(ClosesPoll(message: $closingPoll, conversationId: ref.conversationId))
             .environment(\.colorScheme, .dark)
             .padding(.top, 6)
             .background { HomeGround().ignoresSafeArea() }

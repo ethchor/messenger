@@ -1,8 +1,16 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Size
@@ -76,6 +85,31 @@ internal fun LooksFurther(state: UiState, model: AppViewModel, list: LazyListSta
             }
         }.collect { if (it != null) model.lookFurther(before = it.second) }
     }
+}
+
+/**
+ * The way back down, in the corner of a chat or a thread. It comes once there's
+ * more than a screen of messages under what's in sight, or [always].
+ */
+@Composable
+internal fun BoxScope.BackDown(list: LazyListState, always: Boolean = false, onClick: () -> Unit) {
+    var far by remember(list) { mutableStateOf(false) }
+    LaunchedEffect(list) { snapshotFlow { list.layoutInfo }.collect { far = it.isFar(far) } }
+    AnimatedVisibility(
+        far || always,
+        Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp),
+        enter = fadeIn(tween(160)) + scaleIn(tween(200, easing = EaseOut), initialScale = 0.7f),
+        exit = fadeOut(tween(140)) + scaleOut(tween(160, easing = EaseOut), targetScale = 0.7f),
+    ) { RoundButton(Glyphs.Down, "Back to the latest messages", onClick = onClick) }
+}
+
+/** About, as messages that were never in sight have no height yet. It stays far until it's only half a screen. */
+private fun LazyListLayoutInfo.isFar(before: Boolean): Boolean {
+    val last = visibleItemsInfo.lastOrNull() ?: return before
+    val cut = last.offset + last.size - (viewportEndOffset - afterContentPadding)
+    val each = visibleItemsInfo.sumOf { it.size } / visibleItemsInfo.size
+    val under = cut + (totalItemsCount - 1 - last.index) * each
+    return under > if (before) viewportSize.height / 2 else viewportSize.height
 }
 
 /** What the ring around a message goes by: the bubble, a picture on its own, or the cards of an album. */

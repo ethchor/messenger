@@ -1279,36 +1279,47 @@ struct MessageRow: View, Equatable {
         }
     }
 
+    /// On the bubble's lower edge: a tap reacts with the same, or takes ours
+    /// back. Any other comes with holding the message.
     private var reactions: some View {
-        HStack(spacing: 4) {
+        FlowRow(spacing: 1, hugs: message.outgoing ? .trailing : .leading) {
             ForEach(message.reactions, id: \.emoji) { reaction in
+                let names = reaction.usernames.map { model.name($0) }.joined(separator: ", ")
                 Button {
                     onReact(reaction.mine ? nil : reaction.emoji)
                 } label: {
-                    Text(reaction.count > 1 ? "\(reaction.emoji) \(reaction.count)" : reaction.emoji)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(reaction.mine ? Palette.marigold : Palette.cream))
-                        .overlay(Capsule().strokeBorder(Palette.chatSheet, lineWidth: 2.5))
+                    ReactionPill(reaction: reaction)
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
                 .buttonStyle(.plain)
-                .help(reaction.usernames.map { model.name($0) }.joined(separator: ", "))
+                .help(names)
+                .accessibilityLabel("\(reaction.emoji) from \(names)")
             }
-            Button(action: onMoreReactions) {
-                Image(systemName: "plus")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Palette.cream))
-                    .overlay(Capsule().strokeBorder(Palette.chatSheet, lineWidth: 2.5))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Palette.ink)
-            .accessibilityLabel("Add a reaction")
         }
+    }
+}
+
+/// An emoji under a message, nearly round on its own, and how many sent it.
+private struct ReactionPill: View {
+    let reaction: ReactionSummary
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Text(reaction.emoji).font(.system(size: 15))
+            if reaction.count > 1 {
+                Text("\(reaction.count)").font(.system(size: 13, weight: .semibold)).monospacedDigit()
+            }
+        }
+        .fixedSize()
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, reaction.count > 1 ? 8 : 5)
+        .frame(minWidth: 31)
+        .frame(height: 27)
+        .background(Capsule().fill(reaction.mine ? Palette.marigold : Palette.cream))
+        // What keeps it apart from the bubble goes around it, not over it.
+        .padding(2.5)
+        .background(Capsule().fill(Palette.chatSheet))
+        .contentShape(Rectangle().inset(by: -4))
     }
 }
 

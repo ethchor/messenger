@@ -3,6 +3,7 @@ package com.qwantarc.messenger.ui
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.shadow
@@ -533,10 +534,8 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     }
                     items(waiting, key = { it.row }) { WaitingBubble(it, change) }
                 }
-                if (state.around != null) {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp)) {
-                        RoundButton(Glyphs.Down, "Back to the latest messages", onClick = model::showLatest)
-                    }
+                BackDown(listState, always = state.around != null) {
+                    if (state.around != null) model.showLatest() else if (end >= 0) sending.launch { listState.animateScrollToItem(end) }
                 }
             }
             if (conversation?.kind == ConversationKind.DIRECT && conversation.active && !conversation.blocked) WritingToThem(conversation.title)
@@ -1041,11 +1040,16 @@ internal fun MessageRow(
                 }
             }
             if (message.reactions.isNotEmpty()) {
-                ReactionChips(
+                ReactionPills(
                     message.reactions,
                     onToggle = { emoji, isMine -> onReact(if (isMine) null else emoji) },
-                    onMore = onMoreReactions,
-                    modifier = Modifier.offset(y = (-12).dp).padding(horizontal = 10.dp),
+                    // Up over the bubble's edge, with no more room under them for it.
+                    modifier = Modifier.layout { pills, limits ->
+                        val up = 9.dp.roundToPx()
+                        val placed = pills.measure(limits)
+                        layout(placed.width, placed.height - up) { placed.place(0, -up) }
+                    }.padding(horizontal = 10.dp),
+                    atEnd = message.outgoing,
                 )
             }
             val thread = message.thread

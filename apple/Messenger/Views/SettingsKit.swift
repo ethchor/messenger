@@ -487,18 +487,20 @@ struct InkSwatches: View {
 /// Chips that wrap onto more lines.
 struct FlowRow: Layout {
     var spacing: CGFloat = 8
+    /// As wide as the chips, each line at this end, and not all there is.
+    var hugs: HorizontalAlignment?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         let height = rows.last.map { $0.y + $0.height } ?? 0
         let width = rows.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? width, height: height)
+        return CGSize(width: hugs == nil ? proposal.width ?? width : width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let rows = arrange(width: bounds.width, subviews: subviews)
         for row in rows {
-            var x = bounds.minX
+            var x = hugs == .trailing ? bounds.maxX - row.width : bounds.minX
             for index in row.items {
                 let size = subviews[index].sizeThatFits(.unspecified)
                 subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))
