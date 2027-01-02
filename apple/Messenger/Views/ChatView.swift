@@ -1137,6 +1137,10 @@ struct MessageRow: View, Equatable {
                     }
                     .modifier(RingedPart(outline: MessageOutline(corners: bubbleCorners)))
             }
+            #if os(macOS)
+            // What can be done with it shows beside it, clear of the arrow.
+            .padding(message.outgoing ? .leading : .trailing, 54)
+            #endif
         } else {
             card
         }

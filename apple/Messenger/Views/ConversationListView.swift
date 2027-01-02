@@ -967,6 +967,8 @@ struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var tab = MainTab.chats
+    /// The keyboard lies over the pill, which would shine through it.
+    @State private var isCovered = false
     @AppStorage(ExpensesTab.key) private var expensesTab = false
 
     var body: some View {
@@ -1011,12 +1013,18 @@ struct MainTabs: View {
         .overlay(alignment: .bottom) {
             if !(tab == .chats && model.selectedConversationId != nil) {
                 FloatingTabBar(tab: $tab, tabs: MainTab.shown(expenses: expensesTab), unread: AppModel.badge(model.conversations))
+                    .opacity(isCovered ? 0 : 1)
                     .padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.spring(duration: 0.36, bounce: 0.2), value: model.selectedConversationId == nil)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            // With a keyboard of one's own there's only a bar, lower than the pill.
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            withAnimation(.easeOut(duration: 0.2)) { isCovered = UIScreen.main.bounds.maxY - frame.minY > 150 }
+        }
     }
 }
 #endif
