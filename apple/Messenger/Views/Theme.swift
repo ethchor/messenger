@@ -503,6 +503,11 @@ struct SearchBar: View {
     @Binding var query: String
     let cancel: () -> Void
     @FocusState private var focused: Bool
+    /// Whether the keyboard comes up with the field. On the way back from a
+    /// page it does only if it was up before: once put away, to see more of
+    /// what was found, it stays away.
+    @State private var typing = true
+    @State private var isShown = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -541,7 +546,17 @@ struct SearchBar: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Palette.text)
         }
-        .onAppear { focused = true }
+        .onAppear { (isShown, focused) = (true, typing) }
+        .onDisappear { isShown = false }
+        .onChange(of: focused) { _, now in
+            guard !now else { return typing = true }
+            Task {
+                // Leaving the page takes the keyboard too, and that's not
+                // putting it away.
+                try? await Task.sleep(for: .seconds(0.7))
+                if isShown, !focused { typing = false }
+            }
+        }
     }
 }
 

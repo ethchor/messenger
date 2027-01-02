@@ -223,6 +223,7 @@ struct FoundChatRow: View {
         .padding(.vertical, 9)
         // All of it can be held.
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 
