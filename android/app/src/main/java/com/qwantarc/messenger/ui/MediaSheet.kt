@@ -336,7 +336,7 @@ private fun BoxScope.ChoicesSide(
     // On a small phone they're a little lower, so that all six are in sight.
     val low = LocalConfiguration.current.screenHeightDp < 700
     Column(
-        Modifier.fillMaxSize().then(scrolls).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = if (low) 30.dp else 44.dp, bottom = 12.dp),
+        Modifier.fillMaxSize().then(scrolls).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = if (low) 38.dp else 52.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (low) 8.dp else 10.dp),
     ) {
         choices.chunked(2).forEach { two ->

@@ -41,9 +41,9 @@ extension SearchKind {
         }
     }
 
-    /// Three bars, as tall as a letter.
-    private static let bars = Image(size: CGSize(width: 11.6, height: 13)) { context in
-        for (x, height) in [(0.0, 8.2), (4.7, 13.0), (9.4, 6.2)] {
+    /// Three bars, as tall as a letter, with the room around them that a symbol has.
+    private static let bars = Image(size: CGSize(width: 14.6, height: 13)) { context in
+        for (x, height) in [(1.5, 8.2), (6.2, 13.0), (10.9, 6.2)] {
             context.fill(Path(roundedRect: CGRect(x: x, y: 13 - height, width: 2.2, height: height), cornerRadius: 1.1), with: .color(.black))
         }
     }.renderingMode(.template)

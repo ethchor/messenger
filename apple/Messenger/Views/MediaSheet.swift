@@ -149,7 +149,7 @@ struct MediaSheet: View {
                 case .expense: addingExpense = true
                 }
             }
-            .padding(.top, needsClose ? 58 : 22)
+            .padding(.top, needsClose ? 58 : 30)
         }
         .scrollBounceBehavior(.basedOnSize)
         .overlay(alignment: .topLeading) { if needsClose { RoundGlass("xmark", "Close", action: close).padding(13) } }
