@@ -180,6 +180,8 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - What isn't drawn again keeps showing the time of day after midnight. Rows pass `shortTime` the day it is: `model.today` (Swift), `LocalToday` (Kotlin).
 - iOS: a `contextMenu` takes the keyboard away, and the text box with it. What's held beside the text box opens a menu of our own (`SendMenu.swift`).
 - Android: Java's localized times go by the phone's language, not by its 12 or 24 hours. Write them with `hourAndMinute`, which asks (`HourCycle`).
+- Swift: `dateComponents([.day], from:to:)` counts full days. Where the clocks change at midnight that day starts at 1:00, and tomorrow is 0 days away. Ask `isDateInTomorrow`, or round as `TimePick` does, and go through a whole year of such sums with `TZ=Africa/Cairo`.
+- SwiftUI: `accessibilityHidden(false)` isn't nothing. Around a chat it kept every message from being found by touch in a test (`isHittable`), and so most likely by a finger with VoiceOver, though it all looked right. With `accessibilityElement(children: .contain)` before it, it's fine (`outOfReach`). `.isModal` on what lies over it changed nothing that a test could see.
 - Kotlin: `ExperimentalLayoutApi` is in `androidx.compose.foundation.layout`.
 - Android: that the phone was unlocked (`ACTION_USER_PRESENT`) is told by the lock screen, an app of its own, so a receiver that isn't exported never hears of it. Android still lets nobody else send it.
 - Google passes on 20 pushes of one topic to a phone, and then one every 3 minutes; what waits past its time is dropped, though the server was told it's sent. Whoever tests with many calls or messages in a row meets that first.

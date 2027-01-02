@@ -126,11 +126,12 @@ internal class TimePick(picked: Long? = null, now: ZonedDateTime = ZonedDateTime
         return null
     }
 
-    /** An hour that the clocks skip that day is the next one there is. */
+    /** A time that the clocks skip is the next one there is. One that comes twice, as they go back, can be over once. */
     fun at(minute: Int): ZonedDateTime {
         val local = day.atTime(minute / 60, minute % 60)
         val skipped = now.zone.rules.getTransition(local)?.takeIf { it.isGap }
-        return (skipped?.dateTimeAfter ?: local).atZone(now.zone)
+        val at = (skipped?.dateTimeAfter ?: local).atZone(now.zone)
+        return if (at > now) at else at.withLaterOffsetAtOverlap()
     }
 
     // ---- words ----

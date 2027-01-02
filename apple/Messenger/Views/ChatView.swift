@@ -370,6 +370,7 @@ struct ChatView: View {
     /// together are more than Xcode 26 can work out in one go.
     private var withHeader: some View {
         sheet
+        .outOfReach(held != nil)
         .overlay {
             if let message = held {
                 MessageHoldOverlay(
@@ -1973,6 +1974,7 @@ struct MessageHoldOverlay: View {
             }
         }
         .onAppear { shown = true }
+        .accessibilityAction(.escape, close)
     }
 
     /// The message with what can be done about it.
@@ -2124,6 +2126,15 @@ struct HeldGround: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close message menu")
+    }
+}
+
+extension View {
+    /// Not for VoiceOver while something is lifted over it. It has to be one
+    /// group: with `accessibilityHidden` alone, touch finds nothing in a chat
+    /// any more, even with `false`.
+    func outOfReach(_ behind: Bool) -> some View {
+        accessibilityElement(children: .contain).accessibilityHidden(behind)
     }
 }
 
