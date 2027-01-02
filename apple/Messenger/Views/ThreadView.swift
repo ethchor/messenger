@@ -100,9 +100,9 @@ struct ThreadView: View {
                     if model.focus == nil, found.id == nil { proxy.scrollToEnd() }
                 })
                 .modifier(LooksBack(found: found, messages: messages, isThread: true, proxy: proxy))
-                // One more that waits is at the end.
-                .onChange(of: waiting.last?.id) { _, last in
-                    guard last != nil, model.focus == nil, found.id == nil else { return }
+                // One more that waits is at the end, if not always the last there.
+                .onChange(of: waiting.count) { before, now in
+                    guard now > before, model.focus == nil, found.id == nil else { return }
                     proxy.follow(end)
                 }
                 // And what we send. Others' replies leave whoever reads further

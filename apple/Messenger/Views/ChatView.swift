@@ -106,11 +106,13 @@ struct ChatView: View {
     private struct Last: Equatable {
         let message: String?
         let waiting: String?
+        /// They're in the order of their times: a new one isn't always the last.
+        let waits: Int
 
         var row: String? { waiting ?? message }
     }
 
-    private var last: Last { Last(message: messages.last?.id, waiting: waiting.last?.row) }
+    private var last: Last { Last(message: messages.last?.id, waiting: waiting.last?.row, waits: waiting.count) }
 
     private var canSend: Bool {
         guard let conversation else { return false }
