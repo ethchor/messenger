@@ -93,11 +93,12 @@ struct ThreadView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                    .saysHowFar(found)
                 }
                 .modifier(StaysAtEnd(end: end) {
                     if model.focus == nil, found.id == nil { proxy.scrollTo("end", anchor: .bottom) }
                 })
-                .modifier(LooksBack(found: found, messages: messages, isThread: true, proxy: proxy))
+                .modifier(LooksBack(found: found, messages: messages, last: "end", isThread: true, proxy: proxy))
                 // One more that waits is at the end.
                 .onChange(of: waiting.last?.id) { _, last in
                     guard last != nil, model.focus == nil, found.id == nil else { return }

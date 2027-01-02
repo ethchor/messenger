@@ -95,6 +95,8 @@ class Tones(dark: Boolean) {
     val homeGrid = if (dark) Color(0xFF17171B) else Color(0xFFECE9DE)
     val ground = if (dark) Color(0xFF0F0F11) else Color(0xFFFAF9F6)
     val surface = if (dark) Color(0xFF18181B) else Color(0xFFFFFFFF)
+    /** What there is to pick on a card. */
+    val choice = if (dark) Color(0xFF26262B) else Color(0xFFF4F2EA)
     val text = if (dark) Color(0xFFF3F2EE) else Color(0xFF141414)
     val secondary = if (dark) Color(0xFFA3A1A9) else Color(0xFF4A4840)
     val line = if (dark) Color(0xFF2A2A2F) else Color(0xFFE8E6DF)

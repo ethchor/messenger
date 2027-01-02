@@ -18,6 +18,8 @@ final class Found {
     @ObservationIgnored private var moved = Date.distantPast
     /// More from further up is on its way.
     @ObservationIgnored var looksUp = false
+    /// There's more than a screen of messages under what's in sight.
+    var isFar = false
 
     func appeared(_ id: String) {
         inSight.insert(id)
@@ -37,8 +39,22 @@ final class Found {
     }
 }
 
+extension View {
+    /// Goes on the messages of a chat or a thread: says whether its end is far.
+    func saysHowFar(_ found: Found) -> some View {
+        onGeometryChange(for: Bool?.self) { list in
+            guard let seen = list.bounds(of: .scrollView(axis: .vertical)) else { return nil }
+            let under = list.size.height - seen.maxY
+            // In between it stays what it was, or the way back would flicker.
+            return under > seen.height ? true : under < seen.height / 2 ? false : nil
+        } action: { far in
+            if let far, far != found.isFar { found.isFar = far }
+        }
+    }
+}
+
 /// Brings the message that's looked for into view, once it's there, and lights
-/// it up. Further up in a chat, a button leads back to its end.
+/// it up. Far up in a chat or a thread, a button leads back to its end.
 struct LooksBack: ViewModifier {
     @Environment(AppModel.self) private var model
     let found: Found
@@ -85,17 +101,29 @@ struct LooksBack: ViewModifier {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if !isThread, model.around != nil {
-                    RoundButton(systemImage: "chevron.down", label: "Back to the latest messages") {
-                        Task {
-                            await model.showLatest()
-                            if let last { proxy.scrollTo(last, anchor: .bottom) }
-                        }
+                let isPart = !isThread && model.around != nil
+                ZStack {
+                    if isPart || found.isFar {
+                        RoundButton(systemImage: "chevron.down", label: "Back to the latest messages") { back(from: isPart) }
+                            .transition(.scale(scale: 0.7).combined(with: .opacity))
                     }
-                    .padding(.trailing, 14)
-                    .padding(.bottom, 12)
                 }
+                .animation(.easeOut(duration: 0.2), value: isPart || found.isFar)
+                .padding(.trailing, 14)
+                .padding(.bottom, 12)
             }
+    }
+
+    /// From a part of the chat further up, the latest have to be read first.
+    private func back(from part: Bool) {
+        guard part else {
+            if let last { withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(last, anchor: .bottom) } }
+            return
+        }
+        Task {
+            await model.showLatest()
+            if let last { proxy.scrollTo(last, anchor: .bottom) }
+        }
     }
 }
 

@@ -657,8 +657,8 @@ private struct AttachMenu: View {
     #endif
 }
 
-/// The attach sheet: Photos, Camera, File, Location, Poll and Expense as
-/// coloured tiles, and live location's durations one step in.
+/// The attach sheet: Photos, Camera, File, Location, Poll and Expense in two
+/// columns, and live location's durations one step in.
 struct AttachSheet: View {
     enum Choice { case photos, camera, files, poll, expense }
     let conversationId: String?
@@ -671,6 +671,15 @@ struct AttachSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var choosingTime = false
     @State private var error: String?
+
+    /// On a small phone they're a little lower, so that all six are in sight.
+    private var isLow: Bool {
+        #if os(iOS)
+        UIScreen.main.bounds.height < 700
+        #else
+        false
+        #endif
+    }
 
     /// In a chat, not in a thread.
     private var canExpense: Bool { polls && conversationId.map { model.canAddExpense(in: $0) } == true }
@@ -687,31 +696,31 @@ struct AttachSheet: View {
         VStack(spacing: 14) {
             if choosingTime, let conversationId {
                 LiveLocationSetup(conversationId: conversationId) { dismiss() }
-                    .padding(.horizontal, -18)
+                    .padding(.horizontal, -16)
                     .transition(.opacity)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: hasCamera && canExpense ? 3 : 5), spacing: 14) {
-                    tile("Photos", "photo.on.rectangle", 0xFFD9E6, delay: 0) { pick(.photos) }
-                    if hasCamera { tile("Camera", "camera", 0xFFE58A, delay: 0.04) { pick(.camera) } }
-                    tile("File", "doc", 0xD9D2FF, delay: 0.08) { pick(.files) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: isLow ? 8 : 10) {
+                    row("Photos", "photo.on.rectangle", 0xFFD9E6) { pick(.photos) }
+                    if hasCamera { row("Camera", "camera", 0xFFE58A) { pick(.camera) } }
+                    row("File", "doc", 0xD9D2FF) { pick(.files) }
                     if conversationId != nil {
-                        tile("Location", "location", 0xBDEBCB, delay: 0.12) {
+                        row("Location", "location", 0xBDEBCB) {
                             withAnimation { choosingTime = true }
                             onTime()
                         }
                     }
-                    if polls { tile("Poll", "chart.bar.xaxis", 0xB9D3FF, delay: 0.16) { pick(.poll) } }
-                    if canExpense { tile("Expense", "indianrupeesign", 0xFFD0A8, delay: 0.2) { pick(.expense) } }
+                    if polls { row("Poll", "chart.bar.xaxis", 0xB9D3FF) { pick(.poll) } }
+                    if canExpense { row("Expense", "indianrupeesign", 0xFFD0A8) { pick(.expense) } }
                 }
-                .padding(.top, 6)
                 Text("Up to 10 at once. Photos and videos lose where, when and on what they were taken.")
                     .font(.system(size: 12.5))
                     .foregroundStyle(Palette.secondary)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, 12)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 20)
+        .padding(.horizontal, 16)
+        .padding(.top, isLow ? 8 : 22)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.surface)
@@ -720,18 +729,21 @@ struct AttachSheet: View {
         #endif
     }
 
-    private func tile(_ label: String, _ symbol: String, _ color: UInt32, delay: Double, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
+    private func row(_ label: String, _ symbol: String, _ color: UInt32, action: @escaping () -> Void) -> some View {
+        let high: CGFloat = isLow ? 52 : 60
+        return Button(action: action) {
+            HStack(spacing: 11) {
                 Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(Palette.ink)
-                    // Narrower where five don't fit.
-                    .frame(maxWidth: 58, minHeight: 58, maxHeight: 58)
-                    .background(Color(rgb: color), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.text)
+                    .frame(width: high - 16, height: high - 16)
+                    .background(Color(rgb: color), in: Circle())
+                Text(label).font(.system(size: 16, weight: .medium)).foregroundStyle(Palette.text).lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: high, maxHeight: high, alignment: .leading)
+            .background(Palette.choice, in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(PressScale())
     }

@@ -276,7 +276,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                     }
                     items(waiting, key = { it.row }) { WaitingBubble(it, change, inThread = true) }
                 }
-                BackDown(listState) { if (end >= 0) sending.launch { listState.animateScrollToItem(end) } }
+                BackDown(listState) { sending.launch { listState.goToEnd(end) } }
             }
             if (alsoInChat) AlsoInChatBar { alsoInChat = false }
             Apart {

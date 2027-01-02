@@ -31,9 +31,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -44,7 +41,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -78,6 +74,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -88,6 +85,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
@@ -312,7 +310,6 @@ private const val FULL = "${MediaLimits.FILES} is the most in one message"
 
 // ---- what there is to add ----
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoxScope.ChoicesSide(
     free: Int,
@@ -329,44 +326,54 @@ private fun BoxScope.ChoicesSide(
     val t = tones()
     val showToast = LocalShowToast.current
     val camera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    val choices = buildList {
+        add(Choice("Photos", Glyphs.Photos, 0xFFFFD9E6) { if (free > 0) onPhotos() else showToast(FULL) })
+        if (camera) add(Choice("Camera", Glyphs.Camera, 0xFFFFE58A, onCamera))
+        add(Choice("File", Glyphs.Doc, 0xFFD9D2FF) { if (free > 0) onFiles() else showToast(FULL) })
+        if (onLocation != null) add(Choice("Location", Glyphs.Location, 0xFFBDEBCB, onLocation))
+        if (onPoll != null) add(Choice("Poll", Glyphs.Poll, 0xFFB9D3FF, onPoll))
+        if (onExpense != null) add(Choice("Expense", Glyphs.Rupee, 0xFFFFD0A8, onExpense))
+    }
+    // On a small phone they're a little lower, so that all six are in sight.
+    val low = LocalConfiguration.current.screenHeightDp < 700
     Column(
-        Modifier.fillMaxSize().then(scrolls).verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, top = 84.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().then(scrolls).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = if (low) 66.dp else 80.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(if (low) 8.dp else 10.dp),
     ) {
-        // Six don't fit in a row: then two of three.
-        FlowRow(
-            Modifier.fillMaxWidth(), maxItemsInEachRow = if (camera && onExpense != null) 3 else 5,
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Choice("Photos", Glyphs.Photos, 0xFFFFD9E6) { if (free > 0) onPhotos() else showToast(FULL) }
-            if (camera) Choice("Camera", Glyphs.Camera, 0xFFFFE58A, onCamera)
-            Choice("File", Glyphs.Doc, 0xFFD9D2FF) { if (free > 0) onFiles() else showToast(FULL) }
-            if (onLocation != null) Choice("Location", Glyphs.Location, 0xFFBDEBCB, onLocation)
-            if (onPoll != null) Choice("Poll", Glyphs.Poll, 0xFFB9D3FF, onPoll)
-            if (onExpense != null) Choice("Expense", Glyphs.Rupee, 0xFFFFD0A8, onExpense)
+        choices.chunked(2).forEach { two ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                two.forEach { ChoiceRow(it, if (low) 52.dp else 60.dp, Modifier.weight(1f)) }
+                if (two.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
         Text(
             "Up to ${MediaLimits.FILES} at once. Photos and videos lose where, when and on what they were taken.",
-            fontSize = 12.5.sp, color = t.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(),
+            fontSize = 12.5.sp, lineHeight = 16.sp, color = t.secondary, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
         )
     }
     RoundGlass(Glyphs.Cross, "Close", Modifier.padding(13.dp), dark = isDark(), onClick = onClose)
     Handle(t.secondary.copy(alpha = 0.45f))
 }
 
+private class Choice(val label: String, val icon: ImageVector, val color: Long, val onClick: () -> Unit)
+
+/** One of two in a row: the name beside a round icon. */
 @Composable
-private fun RowScope.Choice(label: String, icon: ImageVector, color: Long, onClick: () -> Unit) {
+private fun ChoiceRow(choice: Choice, high: Dp, modifier: Modifier) {
     val source = remember { MutableInteractionSource() }
-    Column(
-        Modifier.weight(1f).pressScale(source).clickable(interactionSource = source, indication = null, onClick = onClick).semantics { role = Role.Button },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val t = tones()
+    Row(
+        modifier.pressScale(source).height(high).clip(CircleShape).background(t.choice)
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = choice.onClick)
+            .padding(horizontal = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Narrower where five don't fit.
-        Box(Modifier.widthIn(max = 58.dp).fillMaxWidth().height(58.dp).clip(RoundedCornerShape(20.dp)).background(Color(color)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(24.dp))
+        Box(Modifier.size(high - 16.dp).background(Color(choice.color), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(choice.icon, contentDescription = null, tint = Palette.Ink, modifier = Modifier.size(23.dp))
         }
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = tones().text, maxLines = 1, softWrap = false)
+        Text(choice.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

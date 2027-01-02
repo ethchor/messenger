@@ -217,6 +217,7 @@ struct ChatView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                .saysHowFar(found)
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)

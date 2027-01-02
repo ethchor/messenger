@@ -535,7 +535,7 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                     items(waiting, key = { it.row }) { WaitingBubble(it, change) }
                 }
                 BackDown(listState, always = state.around != null) {
-                    if (state.around != null) model.showLatest() else if (end >= 0) sending.launch { listState.animateScrollToItem(end) }
+                    if (state.around != null) model.showLatest() else sending.launch { listState.goToEnd(end) }
                 }
             }
             if (conversation?.kind == ConversationKind.DIRECT && conversation.active && !conversation.blocked) WritingToThem(conversation.title)

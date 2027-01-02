@@ -406,6 +406,8 @@ enum Palette {
     static let homeGrid = Color(light: 0xECE9DE, dark: 0x17171B)
     /// Cards and rows.
     static let surface = Color(light: 0xFFFFFF, dark: 0x18181B)
+    /// What there is to pick on a card.
+    static let choice = Color(light: 0xF4F2EA, dark: 0x26262B)
     static let text = Color(light: 0x141414, dark: 0xF3F2EE)
     static let secondary = Color(light: 0x4A4840, dark: 0xA3A1A9)
     static let line = Color(light: 0xE8E6DF, dark: 0x2A2A2F)

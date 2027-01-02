@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CornerSize
@@ -101,6 +102,14 @@ internal fun BoxScope.BackDown(list: LazyListState, always: Boolean = false, onC
         enter = fadeIn(tween(160)) + scaleIn(tween(200, easing = EaseOut), initialScale = 0.7f),
         exit = fadeOut(tween(140)) + scaleOut(tween(160, easing = EaseOut), targetScale = 0.7f),
     ) { RoundButton(Glyphs.Down, "Back to the latest messages", onClick = onClick) }
+}
+
+/** All the way down: [last] may be taller than the screen. */
+internal suspend fun LazyListState.goToEnd(last: Int) {
+    if (last < 0) return
+    animateScrollToItem(last)
+    val tall = layoutInfo.visibleItemsInfo.lastOrNull()?.size ?: return
+    if (canScrollForward) animateScrollBy(tall.toFloat())
 }
 
 /** About, as messages that were never in sight have no height yet. It stays far until it's only half a screen. */

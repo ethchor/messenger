@@ -184,10 +184,11 @@ message Status {
 
 - **Search** is an FTS5 index of message text and file names inside the core's database, so SQLCipher encrypts it with everything else (built, but for its pages in the apps: [ARCHITECTURE.md](ARCHITECTURE.md#search)). FTS5 is already compiled into the bundled SQLite and SQLCipher. The index takes about one and a half times the room of the text.
   - It matches words and the starts of words, with `from:`, `in:`, `before:`, `after:`, and `has:` for a photo, video, voice note, file, link or poll.
-  - A result opens its chat, or its thread, at the message.
+  - In the apps, chips narrow it down to photos, links, files or polls, with words or without.
+  - A result opens its chat, or its thread, at the message, with a ring around it for a moment.
   - Vanish messages are never indexed. A message that's deleted or disappears leaves the index with it. What's in a locked chat is found only by searching inside it.
   - The messages already there are indexed once the app is updated.
-- **A chat's photos, files and links** have a page of their own in chat info, newest first, each opening at its message. It's what this device has.
+- **A chat's photos, files and links** have a page of their own in chat info, newest first, by month. Each can be opened at its message. It has what came to this device; a photo that wasn't fetched yet is once it's in sight.
 - **Drafts** are kept for each chat and each thread, in the encrypted database, until sent, with the message they answer. A chat with one says "Draft" in the list. They stay on the device they were written on. A chat in vanish mode has none, and clearing a chat clears its drafts.
 - **Send later.** The server can't hold a message for later: a message is locked to the chat as it is when it's sealed, and the chat may have changed by then. So your own devices hold it, as a setting they share, with its message id already chosen ([ARCHITECTURE.md](ARCHITECTURE.md#messages-that-wait)).
   - At its time, the device it was written on sends it. If that one is off, the next does 20 seconds later, and so on. So a Mac or an Android phone sends on time. An iPhone alone shows "Your message to Design is ready to send", and sends it once the app is open.
@@ -198,10 +199,11 @@ message Status {
 - **Send without a sound** (`Text.silent = 12`): no device is woken, and the ones that are awake don't notify. It still counts as unread, with the @ if it's for you. An app from before this notifies if it happens to be running.
 - Both are in the menu that holding the send button opens.
 - **Saved messages** are a list of your own, the same on all your devices. What passes between them is which message, in which chat and when to remind you, never what it says. So each device lists the ones it has, as they read now ([ARCHITECTURE.md](ARCHITECTURE.md#saved-messages-and-reminders)).
+  - The list is there to be ticked off: what's due first, by when, then what has no time.
   - One that's deleted or disappears leaves the list. Clearing a chat takes its messages off the list on that device only.
   - Notices can't be saved, nor what's said in vanish mode. What's saved in a locked chat shows only inside it.
   - 1,000 at most. Nobody else knows what you saved, Claude included.
-- **Reminders** (at a time slid to as for sending later, up to a year ahead) are for saved messages. Each of your devices shows one once, as a notification of its own, with "Done" and "Later". Done on one is done on all: the message leaves the list, and the notification goes. Later gives it a new time.
+- **Reminders** (at a time slid to as for sending later, up to a year ahead) are for saved messages. Each of your devices shows one once, as a notification of its own, with "Done", "Remind me in an hour" and "Remind me tomorrow". Done on one is done on all: the message leaves the list, and the notification goes. The other two give it a new time.
   - It shows in a muted chat too, and while notifications are paused: you picked the time. For a locked chat it says only that there's something.
   - An iPhone's app can't wake up at a time, so the system is told ahead. One that sleeps may still show a reminder that was done on your Mac meanwhile, or the words from before an edit.
   - In the same way a device says that a message you meant to send later is ready, or didn't go.
