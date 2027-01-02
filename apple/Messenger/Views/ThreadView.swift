@@ -126,7 +126,7 @@ struct ThreadView: View {
                     onVoiceNote: sendVoiceNote,
                     onPoll: { poll in
                         let way = nextWay()
-                        Task { await model.sendPoll(poll, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+                        sends { await model.sendPoll(poll, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
                     },
                     more: SendMenu(
                         silently: { send(silent: true) },
@@ -254,16 +254,21 @@ struct ThreadView: View {
         let way = nextWay(silent: silent)
         draft = ""
         if files.isEmpty {
-            Task { await model.replyInThread(text, to: ref, preview: preview, way: way) }
+            sends { await model.replyInThread(text, to: ref, preview: preview, way: way) }
         } else {
-            Task { await model.sendMedia(files, caption: text, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+            sends { await model.sendMedia(files, caption: text, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
         }
     }
 
     private func sendVoiceNote(_ note: VoiceNote) {
         let attachment = MediaPreparation.voiceNote(note)
         let way = nextWay()
-        Task { await model.sendMedia([attachment], caption: "", to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+        sends { await model.sendMedia([attachment], caption: "", to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+    }
+
+    /// If nothing came of it, there's nothing to bring into sight either.
+    private func sends(_ send: @escaping () async -> Bool) {
+        Task { if await !send() { followsOurs = false } }
     }
 }
 
