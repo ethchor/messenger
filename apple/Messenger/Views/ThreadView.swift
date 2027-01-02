@@ -28,6 +28,8 @@ struct ThreadView: View {
     @State private var end = ChatEnd()
     /// The next reply shows in the chat too. Asked for each time.
     @State private var alsoInChat = false
+    /// We're sending something from further up: it's to come into sight.
+    @State private var followsOurs = false
     @State private var found = Found()
     /// Of the replies that wait for their time.
     @State private var change = WaitingChange()
@@ -101,6 +103,13 @@ struct ThreadView: View {
                 // One more that waits is at the end.
                 .onChange(of: waiting.last?.id) { _, last in
                     guard last != nil, model.focus == nil, found.id == nil else { return }
+                    proxy.follow(end)
+                }
+                // And what we send. Others' replies leave whoever reads further
+                // up where they are.
+                .onChange(of: replies.last(where: \.outgoing)?.id) {
+                    guard followsOurs else { return }
+                    followsOurs = false
                     proxy.follow(end)
                 }
             }
@@ -219,6 +228,8 @@ struct ThreadView: View {
     /// How the next one goes, with what was asked for it.
     private func nextWay(silent: Bool = false, atMs: Int64? = nil) -> SendWay {
         defer { alsoInChat = false }
+        // At the very end, it stays in sight by itself.
+        followsOurs = atMs == nil && end.isOff
         return SendWay(silent: silent, atMs: atMs, alsoInChat: alsoInChat)
     }
 
