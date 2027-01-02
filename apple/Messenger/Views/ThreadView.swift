@@ -65,7 +65,7 @@ struct ThreadView: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-                MessageScroll(onTap: { tray.close() }) {
+                MessageScroll(end: end, onTap: { tray.close() }) {
                     LazyVStack(spacing: 0) {
                         let replies = replies
                         if let root {
@@ -87,7 +87,6 @@ struct ThreadView: View {
                         }
                         Color.clear
                             .frame(height: 1)
-                            .id("end")
                             .onAppear { end.inSight = true }
                             .onDisappear { end.inSight = false }
                     }
@@ -95,13 +94,13 @@ struct ThreadView: View {
                     .padding(.vertical, 8)
                 }
                 .modifier(StaysAtEnd(end: end) {
-                    if model.focus == nil, found.id == nil { proxy.scrollTo("end", anchor: .bottom) }
+                    if model.focus == nil, found.id == nil { proxy.scrollToEnd() }
                 })
                 .modifier(LooksBack(found: found, messages: messages, isThread: true, proxy: proxy))
                 // One more that waits is at the end.
                 .onChange(of: waiting.last?.id) { _, last in
                     guard last != nil, model.focus == nil, found.id == nil else { return }
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollToEnd() }
                 }
             }
             .safeAreaInset(edge: .bottom) {

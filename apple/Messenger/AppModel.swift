@@ -707,8 +707,6 @@ final class AppModel {
     /// Messages whose missing preview was looked for since the app started.
     @ObservationIgnored private var previewsSought: Set<String> = []
     @ObservationIgnored private var seekingPreview: Task<Void, Never>?
-    /// Goes up with each one found, whose message is taller from then on.
-    private(set) var previewsFilled = 0
 
     /// Gets the preview of a message that came without one: whoever wrote it
     /// has them off. Only for well-known sites (the core sees to that), as
@@ -732,7 +730,6 @@ final class AppModel {
             else { return }
             await loadMessages(conversationId)
             if let ref = openThread, ref.conversationId == conversationId { await loadThread(ref) }
-            previewsFilled += 1
         }
     }
 

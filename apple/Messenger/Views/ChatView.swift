@@ -200,7 +200,7 @@ struct ChatView: View {
     /// The messages, with the vanish pull at their end.
     private var messageList: some View {
         ScrollViewReader { proxy in
-            MessageScroll(onTap: { tray.close() }) {
+            MessageScroll(end: end, onTap: { tray.close() }) {
                 LazyVStack(spacing: 0) {
                     let (fold, isGroup) = (VanishFold(messages), conversation?.kind == .group)
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
@@ -261,28 +261,28 @@ struct ChatView: View {
             }
             .onChange(of: last) { before, now in
                 // One is looked for, or further up.
-                guard let last = now.row, model.focus == nil, model.around == nil else { return }
+                guard now.row != nil, model.focus == nil, model.around == nil else { return }
                 if before.row != nil {
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) }
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollToEnd() }
                     return
                 }
                 // The chat just opened: at its end at once, and again when
                 // what's in it has its real height.
-                proxy.scrollTo(last, anchor: .bottom)
+                proxy.scrollToEnd()
                 Task {
                     try? await Task.sleep(for: .milliseconds(150))
-                    if model.focus == nil, model.around == nil { proxy.scrollTo(last, anchor: .bottom) }
+                    if model.focus == nil, model.around == nil { proxy.scrollToEnd() }
                 }
             }
             .modifier(StaysAtEnd(end: end) {
-                if model.focus == nil, found.id == nil, let last = last.row { proxy.scrollTo(last, anchor: .bottom) }
+                if model.focus == nil, found.id == nil { proxy.scrollToEnd() }
             })
             .onChange(of: model.endWanted == conversationId, initial: true) { _, wanted in
                 guard wanted else { return }
                 model.endWanted = nil
-                if let last = last.row { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(last, anchor: .bottom) } }
+                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollToEnd() }
             }
-            .modifier(LooksBack(found: found, messages: messages, last: last.row, isThread: false, proxy: proxy))
+            .modifier(LooksBack(found: found, messages: messages, isThread: false, proxy: proxy))
         }
     }
 
@@ -732,6 +732,7 @@ extension MessageView: Identifiable {}
 /// above it would become an inset, which macOS 27 covers like the toolbar,
 /// hiding the messages under it.
 struct MessageScroll<Content: View>: View {
+    let end: ChatEnd
     /// A tap on the chat, which puts away what's open under the composer.
     var onTap: () -> Void = {}
     @ViewBuilder var content: Content
@@ -741,6 +742,11 @@ struct MessageScroll<Content: View>: View {
         ScrollView {
             content
                 .frame(minHeight: height, alignment: .bottom)
+                .id(ChatEnd.id)
+                .onGeometryChange(for: ChatEnd.Place.self) { list in
+                    let (seen, tall) = (list.bounds(of: .scrollView(axis: .vertical)) ?? .zero, list.size.height)
+                    return ChatEnd.Place(tall: tall, top: list.frame(in: .global).minY + seen.minY, under: tall - seen.maxY)
+                } action: { end.moved(to: $0) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .defaultScrollAnchor(.bottom)
@@ -763,6 +769,17 @@ struct MessageScroll<Content: View>: View {
 /// sight, and so on without end.
 @Observable
 final class ChatEnd {
+    /// The whole list, whose end is the chat's.
+    static let id = "messages"
+
+    /// How tall the messages are, where the room for them starts in the
+    /// window, and how much of them is below it.
+    struct Place: Equatable {
+        var tall: CGFloat = 0
+        var top: CGFloat = 0
+        var under: CGFloat = 0
+    }
+
     /// The newest message is in sight.
     @ObservationIgnored var inSight = false {
         didSet { if !inSight { left = .now } }
@@ -772,13 +789,38 @@ final class ChatEnd {
     @ObservationIgnored private(set) var left = Date.distantPast
     /// Where the chat ends and what's under it starts, in the window.
     var bottom: CGFloat = 0
+    @ObservationIgnored private var place = Place()
+    /// How often something may have taken the chat off its very end.
+    private(set) var shifts = 0
+
+    /// From further off than this SwiftUI doesn't keep a chat at its end.
+    var isOff: Bool { abs(place.under) > 0.5 }
+
+    func moved(to now: Place) {
+        let before = place
+        place = now
+        // Further up, whoever reads there stays there.
+        guard abs(before.under) < 4 else { return }
+        let (grew, went) = (now.tall - before.tall, now.under - before.under)
+        // A bar over the chat comes or goes, or a message grew and the end is
+        // off by just that, so nobody scrolled.
+        if abs(now.top - before.top) > 0.01 || (abs(grew) > 0.5 && abs(went - grew) < 0.9) { shifts += 1 }
+    }
+}
+
+extension ScrollViewProxy {
+    /// To the very end of a chat or a thread. SwiftUI mostly keeps it there by
+    /// itself, as messages grow, a bar comes or the keyboard opens, but not
+    /// from more than half a point short of it. The last message is further
+    /// off: there's room under it, and the list's height is rounded.
+    func scrollToEnd() { scrollTo(ChatEnd.id, anchor: .bottom) }
 }
 
 /// Keeps the end of a chat in sight as what's under it grows (a longer text,
-/// files, the keyboard, or the card that takes its place), and as a message
-/// gets its link's preview.
+/// files, the keyboard, or the card that takes its place), and at its very
+/// end where SwiftUI lets go of it: as a message gets its link's preview, a
+/// reaction or a reply, and as a bar over the chat comes or goes.
 struct StaysAtEnd: ViewModifier {
-    @Environment(AppModel.self) private var model
     let end: ChatEnd
     let scroll: () -> Void
     @State private var settling: Task<Void, Never>?
@@ -786,20 +828,25 @@ struct StaysAtEnd: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: end.bottom) { before, now in
-                if now < before { stay() }
+                if now < before, end.inSight || Date.now.timeIntervalSince(end.left) < 0.5 { stay() }
             }
-            .onChange(of: model.previewsFilled) { stay() }
+            .onChange(of: end.shifts) { stay() }
     }
 
     private func stay() {
-        guard end.inSight || Date.now.timeIntervalSince(end.left) < 0.5 else { return }
-        withAnimation(.easeOut(duration: 0.2)) { scroll() }
+        settle()
         // Again once it has stopped growing, with its real room.
         settling?.cancel()
         settling = Task {
             try? await Task.sleep(for: .milliseconds(350))
-            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { scroll() } }
+            if !Task.isCancelled { settle() }
         }
+    }
+
+    /// Not where SwiftUI has seen to it: that would undo it until the
+    /// keyboard is up.
+    private func settle() {
+        if end.isOff { withAnimation(.easeOut(duration: 0.2)) { scroll() } }
     }
 }
 
