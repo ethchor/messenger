@@ -202,10 +202,11 @@ struct ThreadView: View {
             onEdit: { editing = message },
             onClosePoll: { closingPoll = message },
             onDelete: { Task { await model.delete(message, in: ref.conversationId) } },
-            onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) }
+            onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) },
+            found: found
         )
         .equatable()
-        .modifier(LitUp(id: message.id, found: found))
+        .modifier(OverOthers(id: message.id, found: found))
         .onAppear { found.appeared(message.id) }
         .onDisappear { found.disappeared(message.id) }
         .id(message.id)

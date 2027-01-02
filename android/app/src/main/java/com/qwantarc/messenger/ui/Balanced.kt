@@ -103,6 +103,8 @@ class Tones(dark: Boolean) {
     val raisedLine = if (dark) Color.White.copy(alpha = 0.07f) else Color(0xFFE4E0D4)
     /** Marigold for words and thin lines: a dark one on light ground, to be seen. */
     val waits = if (dark) Palette.Marigold else Color(0xFF7A5600)
+    /** The ring around a message that was just come to. */
+    val arrived = if (dark) Palette.Marigold else Color(0xFFD99A00)
     /** A ring that isn't ticked, and the words of what is. */
     val ring = if (dark) Color(0xFF6C6A72) else Color(0xFF8C8980)
     val ticked = if (dark) Color(0xFF7D7B83) else Color(0xFF8C8980)

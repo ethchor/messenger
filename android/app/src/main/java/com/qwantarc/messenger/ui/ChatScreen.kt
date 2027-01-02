@@ -129,7 +129,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -497,7 +499,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             if (!note.folded) NotePill(message.text)
                             return@itemsIndexed
                         }
-                        Box(Modifier.litUp(message.id == found.id) { found.id = null }) {
+                        val lit = message.id == found.id
+                        // Over the ones beside it, which its ring reaches over.
+                        Box(Modifier.zIndex(if (lit) 1f else 0f)) {
                         MessageRow(
                             message = message,
                             conversationId = conversationId,
@@ -522,6 +526,8 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             money = money,
                             saving = saving,
                             info = info,
+                            lit = lit,
+                            onLitOut = { found.id = null },
                         )
                         }
                     }
@@ -691,7 +697,7 @@ internal fun runAt(messages: List<MessageView>, index: Int): MessageRun {
 /**
  * One message, with its reactions and, if it has one, its thread. [onReply]
  * quotes it in the chat's composer and [onOpenThread] opens its thread;
- * both are null inside a thread.
+ * both are null inside a thread. The one that was just come to is [lit].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -716,6 +722,8 @@ internal fun MessageRow(
     money: MoneyActions? = null,
     saving: SaveActions? = null,
     info: InfoActions? = null,
+    lit: Boolean = false,
+    onLitOut: () -> Unit = {},
 ) {
     if (message.system) {
         val call = message.call
@@ -762,11 +770,12 @@ internal fun MessageRow(
     val big = 22.dp
     val small = 8.dp
     val top = if (run.first) big else small
-    val shape = if (message.outgoing) {
-        RoundedCornerShape(topStart = big, topEnd = top, bottomEnd = small, bottomStart = big)
+    fun corners(least: Dp) = if (message.outgoing) {
+        RoundedCornerShape(topStart = big, topEnd = maxOf(top, least), bottomEnd = maxOf(small, least), bottomStart = big)
     } else {
-        RoundedCornerShape(topStart = top, topEnd = big, bottomEnd = big, bottomStart = small)
+        RoundedCornerShape(topStart = maxOf(top, least), topEnd = big, bottomEnd = big, bottomStart = maxOf(small, least))
     }
+    val shape = corners(0.dp)
 
     // Swipe a bubble right to reply: an arrow grows, and past the line it
     // ticks and quotes the message on release.
@@ -830,7 +839,13 @@ internal fun MessageRow(
             // Pictures alone (not forwarded, not a reply): just the cards, no bubble.
             val bare = !message.deleted && message.text.isEmpty() && !message.forwarded && message.replyTo == null &&
                 message.attachments.isNotEmpty() && message.attachments.all { it.isVisual }
-            Box {
+            val outline = when {
+                !bare -> MessageOutline(shape)
+                message.attachments.size > 1 -> albumOutline(message.attachments.size)
+                // Cut by its own corners and by the bubble's.
+                else -> MessageOutline(corners(PictureCorner))
+            }
+            Box(Modifier.litUp(lit, outline, onLitOut)) {
                 Surface(
                     color = if (bare) Color.Transparent else bubbleColor,
                     shape = shape,

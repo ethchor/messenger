@@ -1,8 +1,11 @@
 package com.qwantarc.messenger.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,13 +15,22 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // Opening a chat or a thread at one of its messages: one that was found, or
 // that we're reminded of.
@@ -66,16 +78,61 @@ internal fun LooksFurther(state: UiState, model: AppViewModel, list: LazyListSta
     }
 }
 
-/** The light on a message that was just come to, which goes out by itself. */
+/** What the ring around a message goes by: the bubble, a picture on its own, or the cards of an album. */
+internal class MessageOutline(
+    val corners: RoundedCornerShape,
+    /** What's free in its place, above it and at its end. */
+    val above: Dp = 0.dp,
+    val beside: Dp = 0.dp,
+)
+
+/**
+ * A message that was just come to: a ring closes in around it, and it gives a
+ * nudge. The ring goes by itself.
+ */
 @Composable
-internal fun Modifier.litUp(on: Boolean, onOut: () -> Unit): Modifier {
+internal fun Modifier.litUp(on: Boolean, outline: MessageOutline, onOut: () -> Unit): Modifier {
     if (!on) return this
     val still = reduceMotion()
+    val near = remember { Animatable(if (still) 1f else 0f) }
     val light = remember { Animatable(1f) }
+    val nudge = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        delay(1_000)
-        if (still) delay(1_000) else light.animateTo(0f, tween(900))
+        if (still) {
+            delay(2_000)
+        } else {
+            // A chat that's only just opening is drawn first.
+            delay(120)
+            launch { near.animateTo(1f, tween(260, easing = EaseOut)) }
+            launch {
+                nudge.animateTo(1f, tween(190, easing = EaseOut))
+                nudge.animateTo(0f, tween(260, easing = EaseOut))
+            }
+            delay(1_340)
+            light.animateTo(0f, tween(950, easing = EaseOut))
+        }
         onOut()
     }
-    return drawBehind { drawRoundRect(Palette.Marigold.copy(alpha = 0.3f * light.value), cornerRadius = CornerRadius(18.dp.toPx())) }
+    val color = tones().arrived
+    return graphicsLayer {
+        // A tall one grows by no more than a wide one.
+        val scale = 1f + nudge.value * minOf(0.045f, 14.dp.toPx() / maxOf(size.width, size.height, 1f))
+        scaleX = scale
+        scaleY = scale
+    }.drawWithContent {
+        drawContent()
+        val line = 2.5.dp.toPx()
+        // Its outer edge is this far out.
+        val out = (5f + 8f * (1f - near.value)).dp.toPx()
+        drawRing(outline, out - line / 2, line, color.copy(alpha = near.value * light.value))
+    }
+}
+
+private fun ContentDrawScope.drawRing(outline: MessageOutline, more: Float, line: Float, color: Color) {
+    val of = Size(size.width - outline.beside.toPx(), size.height - outline.above.toPx())
+    fun CornerSize.grown() = CornerSize(toPx(of, this@drawRing) + more)
+    val ring = with(outline.corners) { RoundedCornerShape(topStart.grown(), topEnd.grown(), bottomEnd.grown(), bottomStart.grown()) }
+        .createOutline(Size(of.width + 2 * more, of.height + 2 * more), layoutDirection, this)
+    val left = if (layoutDirection == LayoutDirection.Ltr) 0f else outline.beside.toPx()
+    translate(left - more, outline.above.toPx() - more) { drawOutline(ring, color, style = Stroke(line)) }
 }

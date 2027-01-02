@@ -158,10 +158,11 @@ struct ChatView: View {
             onClosePoll: { closingPoll = message },
             onDelete: { Task { await model.delete(message, in: conversationId) } },
             onHold: { held = message },
-            onOpenAttachment: { opened.open($0, of: message, in: conversationId) }
+            onOpenAttachment: { opened.open($0, of: message, in: conversationId) },
+            found: found
         )
         .equatable()
-        .modifier(LitUp(id: message.id, found: found))
+        .modifier(OverOthers(id: message.id, found: found))
         .onAppear {
             found.appeared(message.id)
             lookFurther(from: index)
@@ -872,6 +873,8 @@ struct MessageRow: View, Equatable {
     var onHold: (() -> Void)? = nil
     /// Show a photo or video in the viewer, or open a file.
     var onOpenAttachment: (AttachmentView) -> Void = { _ in }
+    /// Whether it's the one that was just come to.
+    var found: Found?
 
     static let quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
     @State private var heartBurst = 0
@@ -918,6 +921,7 @@ struct MessageRow: View, Equatable {
                             .padding(.horizontal, 14)
                     }
                     bubble
+                        .modifier(LitUp(id: message.id, found: found, outline: outline))
                         // Double-tap: a heart, with a little burst of them.
                         // On a poll, it's someone choosing two answers.
                         .simultaneousGesture(TapGesture(count: 2).onEnded {
@@ -1004,13 +1008,23 @@ struct MessageRow: View, Equatable {
     /// Rounded all round, except where it joins the next or previous bubble
     /// from the same person.
     private var bubbleShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(cornerRadii: bubbleCorners, style: .continuous)
+    }
+
+    private var bubbleCorners: RectangleCornerRadii {
         let big: CGFloat = 22
         let small: CGFloat = 8
         let top = run.first ? big : small
         // The corner by the tail stays tight.
         return message.outgoing
-            ? UnevenRoundedRectangle(topLeadingRadius: big, bottomLeadingRadius: big, bottomTrailingRadius: small, topTrailingRadius: top, style: .continuous)
-            : UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: small, bottomTrailingRadius: big, topTrailingRadius: big, style: .continuous)
+            ? RectangleCornerRadii(topLeading: big, bottomLeading: big, bottomTrailing: small, topTrailing: top)
+            : RectangleCornerRadii(topLeading: top, bottomLeading: small, bottomTrailing: big, topTrailing: big)
+    }
+
+    /// What shows of it, for the ring around it.
+    private var outline: MessageOutline {
+        guard bare else { return MessageOutline(corners: bubbleCorners) }
+        return visual.count > 1 ? AlbumStack.outline(of: visual.count) : MediaGrid.outline
     }
 
     private var visual: [AttachmentView] {

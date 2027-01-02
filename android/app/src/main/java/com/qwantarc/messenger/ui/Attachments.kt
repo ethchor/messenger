@@ -191,10 +191,22 @@ internal fun MediaGrid(
         AlbumStack(items, conversationId, messageId, fetching, onOpen, onDownload, onLongPress, modifier)
         return
     }
-    Column(modifier.width(MediaWidth).clip(RoundedCornerShape(14.dp)), verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column(modifier.width(MediaWidth).clip(RoundedCornerShape(PictureCorner)), verticalArrangement = Arrangement.spacedBy(gap)) {
         if (items.size == 1) tile(0, MediaWidth, singleHeight(items[0]))
     }
 }
+
+internal val PictureCorner = 14.dp
+private val CardCorner = 22.dp
+private val CardWidth = 214.dp
+private val CardHeight = 262.dp
+/** How far each card behind peeks over the one before it, and the room for that. */
+private val CardPeek = 14.dp
+private val CardRoom = 38.dp
+
+/** An album's cards, with what peeks over them. They don't fill a picture's width. */
+internal fun albumOutline(count: Int) =
+    MessageOutline(RoundedCornerShape(CardCorner), above = CardRoom - CardPeek * minOf(count - 1, 2), beside = MediaWidth - CardWidth)
 
 /**
  * An album, as designed: upright cards stacked, the next two peeking above
@@ -220,7 +232,7 @@ private fun AlbumStack(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val threshold = with(density) { 50.dp.toPx() }
     Box(
-        modifier.size(214.dp, 300.dp)
+        modifier.size(CardWidth, CardHeight + CardRoom)
             .pointerInput(count) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -248,15 +260,15 @@ private fun AlbumStack(
             val lift by androidx.compose.animation.core.animateFloatAsState(depth.toFloat(), flip, label = "lift")
             androidx.compose.runtime.key(item.position) {
                 Box(
-                    Modifier.size(214.dp, 262.dp)
+                    Modifier.size(CardWidth, CardHeight)
                         .graphicsLayer {
                             val s = 1f - 0.06f * lift
                             scaleX = s; scaleY = s
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                            translationY = if (isTop) -kotlin.math.abs(drag.value) * 0.06f else -14.dp.toPx() * lift
+                            translationY = if (isTop) -kotlin.math.abs(drag.value) * 0.06f else -CardPeek.toPx() * lift
                             translationX = if (isTop) drag.value else 0f
                             shadowElevation = 12.dp.toPx()
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(CardCorner)
                             clip = true
                         },
                 ) {

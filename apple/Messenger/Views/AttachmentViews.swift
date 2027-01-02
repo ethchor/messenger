@@ -162,7 +162,13 @@ struct MediaGrid: View {
     /// The bubble's column for text and other files; the grid reaches 9 pt
     /// past it on either side, nearly to the bubble's edge.
     static let columnWidth = width - 18
+    private static let corner: CGFloat = 14
     private let gap: CGFloat = 2
+
+    /// A picture on its own.
+    static var outline: MessageOutline {
+        MessageOutline(corners: RectangleCornerRadii(topLeading: corner, bottomLeading: corner, bottomTrailing: corner, topTrailing: corner))
+    }
 
     var body: some View {
         let width = Self.width
@@ -174,7 +180,7 @@ struct MediaGrid: View {
             case 1:
                 tile(0, maxPixel: 1000)
                     .frame(width: width, height: singleHeight(items[0], width: width))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
             default:
                 // Two or more sent together: an album, a stack of cards.
                 AlbumStack(items: items, conversationId: conversationId, messageId: messageId, onOpen: onOpen)
@@ -214,6 +220,18 @@ struct AlbumStack: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let size = CGSize(width: 214, height: 262)
+    private static let corner: CGFloat = 22
+    /// How far each card behind peeks over the one before it, and the room for that.
+    private static let peek: CGFloat = 14
+    private static let over: CGFloat = 38
+
+    /// The cards, with what peeks over them. They don't fill a picture's width.
+    static func outline(of count: Int) -> MessageOutline {
+        MessageOutline(
+            corners: RectangleCornerRadii(topLeading: corner, bottomLeading: corner, bottomTrailing: corner, topTrailing: corner),
+            free: EdgeInsets(top: over - peek * CGFloat(min(count - 1, 2)), leading: 0, bottom: 0, trailing: MediaGrid.width - size.width)
+        )
+    }
     private var flipSpring: Animation {
         reduceMotion ? .easeOut(duration: 0.01) : .timingCurve(0.3, 1.3, 0.5, 1, duration: 0.42)
     }
@@ -229,7 +247,7 @@ struct AlbumStack: View {
                 }
             }
         }
-        .frame(width: Self.size.width, height: Self.size.height + 38, alignment: .bottom)
+        .frame(width: Self.size.width, height: Self.size.height + Self.over, alignment: .bottom)
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 6)
@@ -279,10 +297,10 @@ struct AlbumStack: View {
                     .padding(10)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Self.corner, style: .continuous))
         .shadow(color: .black.opacity(0.35), radius: 12, y: 10)
         .scaleEffect(1 - 0.06 * CGFloat(depth), anchor: .top)
-        .offset(x: isTop ? drag : 0, y: isTop ? -abs(drag) * 0.06 : -14 * CGFloat(depth))
+        .offset(x: isTop ? drag : 0, y: isTop ? -abs(drag) * 0.06 : -Self.peek * CGFloat(depth))
     }
 }
 

@@ -413,6 +413,8 @@ enum Palette {
     /// A message that waits for its time: marigold, which can't be read on the
     /// light chat.
     static let waits = Color(light: 0x7A5600, dark: 0xFFD23F)
+    /// The ring around a message that was just come to.
+    static let arrived = Color(light: 0xD99A00, dark: 0xFFD23F)
     /// The sheet messages sit on: near-black in both modes.
     static let sheet = Color(light: 0x141414, dark: 0x1A1A1D)
     /// The chat's sheet: a light notepad in light mode, dark in dark mode.

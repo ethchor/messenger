@@ -99,34 +99,113 @@ struct LooksBack: ViewModifier {
     }
 }
 
-/// The light on a message that was just come to, which goes out by itself.
+/// What the ring around a message goes by: the bubble, a picture on its own,
+/// or the cards of an album.
+struct MessageOutline {
+    var corners: RectangleCornerRadii
+    /// What's free around it in its place.
+    var free = EdgeInsets()
+}
+
+/// A message that was just come to: a ring closes in around it, and it gives a
+/// nudge. The ring goes by itself.
 struct LitUp: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
-    let found: Found
-    @State private var light = 0.0
+    let found: Found?
+    let outline: MessageOutline
+    @State private var ringed = false
+    @State private var nudged = false
 
     func body(content: Content) -> some View {
         content
-            .background {
-                if light > 0 {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Palette.marigold.opacity(0.3 * light))
-                        .padding(.horizontal, -4)
+            .overlay {
+                if ringed {
+                    Ring(outline: outline, closesIn: !reduceMotion)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
             }
-            .onChange(of: found.id == id, initial: true) { _, on in
-                guard on else { return }
-                light = 1
-                Task {
-                    try? await Task.sleep(for: .seconds(reduceMotion ? 2 : 1))
-                    if reduceMotion {
-                        light = 0
-                    } else {
-                        withAnimation(.easeOut(duration: 0.9)) { light = 0 }
-                    }
-                    if found.id == id { found.id = nil }
-                }
+            .modifier(Nudge(by: nudged ? 1 : 0))
+            .onChange(of: found?.id == id, initial: true) { _, on in
+                if on { light() }
             }
+    }
+
+    private func light() {
+        ringed = true
+        if !reduceMotion {
+            withAnimation(.easeOut(duration: 0.19)) { nudged = true } completion: {
+                withAnimation(.easeOut(duration: 0.26)) { nudged = false }
+            }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(reduceMotion ? 2 : 1.34))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.95)) { ringed = false }
+            // Until it's gone it lies over the messages beside it.
+            if !reduceMotion { try? await Task.sleep(for: .seconds(0.95)) }
+            if found?.id == id { found?.id = nil }
+        }
+    }
+
+    private struct Ring: View {
+        let outline: MessageOutline
+        let closesIn: Bool
+        @State private var there = false
+
+        var body: some View {
+            let closed = there || !closesIn
+            Around(corners: outline.corners, out: closed ? 5 : 13)
+                .stroke(Palette.arrived, lineWidth: Around.line)
+                .opacity(closed ? 1 : 0)
+                .padding(outline.free)
+                .allowsHitTesting(false)
+                .onAppear { withAnimation(.easeOut(duration: 0.26)) { there = true } }
+        }
+    }
+
+    /// The outline again, with its outer edge this far out.
+    private struct Around: Shape {
+        static let line: CGFloat = 2.5
+        let corners: RectangleCornerRadii
+        var out: CGFloat
+
+        var animatableData: CGFloat {
+            get { out }
+            set { out = newValue }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            let more = out - Self.line / 2
+            return UnevenRoundedRectangle(
+                topLeadingRadius: corners.topLeading + more, bottomLeadingRadius: corners.bottomLeading + more,
+                bottomTrailingRadius: corners.bottomTrailing + more, topTrailingRadius: corners.topTrailing + more, style: .continuous
+            ).path(in: rect.insetBy(dx: -more, dy: -more))
+        }
+    }
+
+    /// A little larger for a moment. A tall one grows by no more than a wide one.
+    private struct Nudge: GeometryEffect {
+        var by: CGFloat
+
+        var animatableData: CGFloat {
+            get { by }
+            set { by = newValue }
+        }
+
+        func effectValue(size: CGSize) -> ProjectionTransform {
+            let scale = 1 + by * min(0.045, 14 / max(size.width, size.height, 1))
+            let (x, y) = (size.width / 2, size.height / 2)
+            return ProjectionTransform(CGAffineTransform(translationX: x, y: y).scaledBy(x: scale, y: scale).translatedBy(x: -x, y: -y))
+        }
+    }
+}
+
+/// That message's row lies over the ones beside it, which the ring reaches over.
+struct OverOthers: ViewModifier {
+    let id: String
+    let found: Found
+
+    func body(content: Content) -> some View {
+        content.zIndex(found.id == id ? 1 : 0)
     }
 }
