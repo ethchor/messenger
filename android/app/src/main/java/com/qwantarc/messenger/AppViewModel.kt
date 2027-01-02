@@ -684,6 +684,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The account is leaving this device: no more pushes or notifications, and the look and tips back to the start. */
     private fun forgetLocalState() {
+        // Whoever signs in next asks for themselves, perhaps another server.
+        asking?.cancel()
         serverAsked = false
         Calls.forget()
         Push.forget(getApplication<Application>())

@@ -332,6 +332,7 @@ The core decides; the apps show. They keep no messages of their own, and ask the
 | Opens the core | `kt/MessengerCore.kt` | `swift/Core/CoreBridge.swift` |
 | Sync loop | `startSync` | `startSyncLoop` |
 | Posts what's queued | `kt/Sending.kt` | `sendNow` |
+| Takes in what came while closed, without a push | `kt/Receiving.kt`, for the other workers | `backgroundRefresh` |
 | Screens | `kt/ui/`, Compose | `swift/Views/`, SwiftUI |
 | Calls | `kt/calls/` | `swift/Core/Calls/` |
 | Database key | `kt/DatabaseKey.kt`, Keystore | `swift/Core/DatabaseKey.swift`, Keychain |
@@ -340,6 +341,7 @@ The core decides; the apps show. They keep no messages of their own, and ask the
 
 - The long poll is 25 s. It has threads of its own, so it never holds up an action.
 - After a failure the loop backs off, and polls without waiting until it's back. On a new network it starts over.
+- Only one sync hears that a call changed, and it leaves the rest for the next one: what else came, what's due, and whether files wait. So whatever syncs has to let the call ring and sync again, work in the background too (`Receiving.all`). On Android a worker then hands the call to `PushSyncWorker`, which lasts for as long as it rings: one that WorkManager started again may run without a job, Android freezes the app after ten seconds, and the ringtone goes on by itself.
 - On screen, show people through `nameOf` (Kotlin) or `model.name` (Swift). What goes to the core is always the username.
 - Error text from the core is written for people. Show it as it is.
 

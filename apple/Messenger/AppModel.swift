@@ -348,14 +348,14 @@ final class AppModel {
         if asksServer, asking == nil {
             asking = Task {
                 await readServer()
-                asking = nil
+                if !Task.isCancelled { asking = nil }
             }
         }
         await asking?.value
     }
 
     private func readServer() async {
-        guard let client, let info = try? await core.run({ try client.serverInfo() }) else { return }
+        guard let client, let info = try? await core.run({ try client.serverInfo() }), !Task.isCancelled else { return }
         asksServer = false
         server = info
         #if os(iOS)
@@ -674,6 +674,10 @@ final class AppModel {
         selectedConversationId = nil
         EmojiCatalog.reset()
         unconfirmedRecoveryKey = nil
+        // Whoever signs in next asks for themselves, perhaps another server.
+        asking?.cancel()
+        asking = nil
+        asksServer = true
         server = nil
         backup = nil
         privacy = PrivacySettings(readReceipts: true, typingIndicators: true)
@@ -708,8 +712,6 @@ final class AppModel {
     /// Messages whose missing preview was looked for since the app started.
     @ObservationIgnored private var previewsSought: Set<String> = []
     @ObservationIgnored private var seekingPreview: Task<Void, Never>?
-    /// Goes up with each one found, whose message is taller from then on.
-    private(set) var previewsFilled = 0
 
     /// Gets the preview of a message that came without one: whoever wrote it
     /// has them off. Only for well-known sites (the core sees to that), as
@@ -733,7 +735,6 @@ final class AppModel {
             else { return }
             await loadMessages(conversationId)
             if let ref = openThread, ref.conversationId == conversationId { await loadThread(ref) }
-            previewsFilled += 1
         }
     }
 
@@ -946,15 +947,19 @@ final class AppModel {
     }
 
     /// One round now, without waiting (pull to refresh, back from background).
-    func syncNow() async {
-        guard phase == .ready, let client else { return }
+    /// Says whether it told of a call: that leaves the rest for the next one.
+    @discardableResult
+    func syncNow() async -> Bool {
+        guard phase == .ready, let client else { return false }
         await calls.prepare(client)
         do {
             let report = try await core.run { try client.sync(waitMs: 0) }
             gotThrough()
             await apply(report)
+            return !report.callsChanged.isEmpty
         } catch {
             if error.isNetworkError { gotNoAnswer() } else { errorMessage = error.userMessage }
+            return false
         }
     }
 
@@ -1501,9 +1506,12 @@ final class AppModel {
         for _ in 0..<20 where phase == .starting {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        await syncNow()
-        // iOS puts the app back to sleep after this, so what there is to send
-        // gets one try here.
+        for _ in 0..<5 {
+            guard await syncNow() else { break }
+        }
+        // iOS puts the app back to sleep after this. So whoever calls is in a
+        // notification by then, and what there is to send gets one try here.
+        await calls.refresh()
         while let client, (try? await core.run({ try client.sendQueued() })) == true {}
     }
     #endif

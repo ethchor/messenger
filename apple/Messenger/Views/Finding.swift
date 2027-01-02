@@ -59,8 +59,6 @@ struct LooksBack: ViewModifier {
     @Environment(AppModel.self) private var model
     let found: Found
     let messages: [MessageView]
-    /// The row at the end, which isn't always a message's.
-    var last: String?
     let isThread: Bool
     let proxy: ScrollViewProxy
 
@@ -116,13 +114,10 @@ struct LooksBack: ViewModifier {
 
     /// From a part of the chat further up, the latest have to be read first.
     private func back(from part: Bool) {
-        guard part else {
-            if let last { withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(last, anchor: .bottom) } }
-            return
-        }
+        guard part else { return withAnimation(.easeOut(duration: 0.3)) { proxy.scrollToEnd() } }
         Task {
             await model.showLatest()
-            if let last { proxy.scrollTo(last, anchor: .bottom) }
+            proxy.scrollToEnd()
         }
     }
 }
