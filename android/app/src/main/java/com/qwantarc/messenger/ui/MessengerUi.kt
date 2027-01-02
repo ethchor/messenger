@@ -128,6 +128,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qwantarc.messenger.push.Push
+import com.qwantarc.messenger.push.AndroidSaid
 import com.qwantarc.messenger.push.Notifier
 import com.qwantarc.messenger.AppLock
 import com.qwantarc.messenger.AppViewModel
@@ -171,33 +172,7 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
                     Box(if (tooOld) Modifier.clearAndSetSemantics {} else Modifier) { AsksBeforeLinks(model) { Screens(state, model, lock, onTurnOnLock) } }
                 }
                 reporting?.let { ReportSheet(it, state, model) { reporting = null } }
-                // Once, before the system asks: what notifications mean here.
-                val context = LocalContext.current
-                var asking by remember(state.phase) { mutableStateOf(state.phase == Phase.Ready && !Push.isDecided(context)) }
-                fun answer(yes: Boolean) {
-                    asking = false
-                    if (yes) {
-                        (context as? android.app.Activity)?.let(Push::turnOn)
-                    } else {
-                        Push.decline(context)
-                        model.showToast("You can turn them on in Settings › Notifications")
-                    }
-                }
-                // Android's own no counts, too: the push would come for nothing.
-                val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { answer(yes = it) }
-                if (gone && asking && !tooOld) {
-                    NotificationPrompt(
-                        byGoogle = remember { Push.isGoogle(context, Push.likelyService(context)) },
-                        onTurnOn = {
-                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU || Notifier.allowed(context)) {
-                                answer(yes = true)
-                            } else {
-                                ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        },
-                        onLater = { answer(yes = false) },
-                    )
-                }
+                AskAboutNotifications(state.phase, shown = gone && !tooOld, model)
                 ToastPill()
             }
             if (tooOld) UpdateRequiredScreen()
@@ -215,6 +190,71 @@ fun MessengerUi(model: AppViewModel, lock: AppLock.State, onTurnOnLock: () -> Un
             }
         }
     }
+}
+
+/**
+ * Once, before Android asks: what notifications mean here. Only "Not now" is a
+ * no. Android's own isn't theirs: their yes stands, and counts from when
+ * Android allows them. Back is no answer, here or to Android.
+ */
+@Composable
+private fun AskAboutNotifications(phase: Phase, shown: Boolean, model: AppViewModel) {
+    val context = LocalContext.current
+    val activity = context as? android.app.Activity
+    var asking by remember(phase) { mutableStateOf(phase == Phase.Ready && !Push.isDecided(context)) }
+    fun answer(yes: Boolean) {
+        asking = false
+        if (yes) activity?.let(Push::turnOn) else Push.decline(context)
+    }
+    fun sayWhere() = model.showToast("You can turn them on in Settings › Notifications")
+    fun allowInAndroid() {
+        runCatching { context.startActivity(Notifier.settingsIntent(context)) }
+    }
+    fun refusedOnce() = activity?.let(Notifier::wasRefusedOnce) == true
+    // Since when Android has been asking, if it is.
+    var askedAt by remember { mutableStateOf<Long?>(null) }
+    var refusedBefore by rememberSaveable { mutableStateOf(false) }
+    var saidNothing by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        val took = askedAt?.let { SystemClock.elapsedRealtime() - it } ?: Long.MAX_VALUE
+        askedAt = null
+        when (AndroidSaid.of(allowed, refusedBefore, refusedOnce(), took, againNothing = saidNothing)) {
+            AndroidSaid.Yes -> answer(yes = true)
+            AndroidSaid.No -> {
+                answer(yes = true)
+                sayWhere()
+            }
+            AndroidSaid.Nothing -> saidNothing = true
+            AndroidSaid.NoByItself -> {
+                answer(yes = true)
+                allowInAndroid()
+            }
+        }
+    }
+    if (!shown || !asking) return
+    NotificationPrompt(
+        byGoogle = remember { Push.isGoogle(context, Push.likelyService(context)) },
+        onTurnOn = {
+            when {
+                Notifier.allowed(context) -> answer(yes = true)
+                // A second tap would cancel its question.
+                askedAt != null -> Unit
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU -> {
+                    askedAt = SystemClock.elapsedRealtime()
+                    refusedBefore = refusedOnce()
+                    ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+                else -> {
+                    answer(yes = true)
+                    allowInAndroid()
+                }
+            }
+        },
+        onLater = {
+            answer(yes = false)
+            sayWhere()
+        },
+    )
 }
 
 @Composable

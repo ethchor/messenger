@@ -530,6 +530,8 @@ private fun NotificationsSection(appLockOn: Boolean, onKeywords: () -> Unit) {
     val name = service?.let { Push.nameOf(context, it) }
     val askToNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         allowed = Notifier.allowed(context)
+        // Until Android allowed them, nothing registered.
+        if (allowed) context.findActivity()?.let(Push::start)
     }
     // Back from Android's settings or a distributor app: look again.
     LifecycleResumeEffect(Unit) {

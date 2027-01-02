@@ -29,6 +29,7 @@ media3 = "1.5.1"
 # Each upgrade gets its frame encryption read again (docs/CALLS.md), and
 # CallMediaSession's CRYPTORS checked.
 livekit = "2.32.0"
+junit = "4.13.2"
 
 [libraries]
 androidx-emoji2-emojipicker = { group = "androidx.emoji2", name = "emoji2-emojipicker", version.ref = "emojipicker" }
@@ -62,6 +63,7 @@ androidx-media3-effect = { group = "androidx.media3", name = "media3-effect", ve
 androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplayer", version.ref = "media3" }
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 livekit-android = { group = "io.livekit", name = "livekit-android", version.ref = "livekit" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
