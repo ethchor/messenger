@@ -8,6 +8,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.scale
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.SolidColor
@@ -426,10 +433,12 @@ private fun CardRoom(tray: AttachmentTray) {
 
 /**
  * The round +: what there is to add, in a card where the keyboard would be.
- * From the camera or the photos in there, it's the way back to it.
+ * While it's open, this is the keyboard: the way back to the text. From the
+ * camera in there, + leads back to the card.
  */
 @Composable
 private fun AttachButton(enabled: Boolean, tray: AttachmentTray) {
+    val leadsToText = tray.panel == MediaSide.Choices
     Box(
         Modifier
             .size(46.dp)
@@ -438,12 +447,20 @@ private fun AttachButton(enabled: Boolean, tray: AttachmentTray) {
             .background(if (isDark()) Palette.Cream else Color.White)
             .border(1.dp, if (isDark()) Color.Transparent else Color(0xFFE2DED2), CircleShape)
             .clickable(enabled = enabled, role = Role.Button) {
-                if (tray.panel == MediaSide.Choices) tray.backToText() else tray.open(MediaSide.Choices)
+                if (leadsToText) tray.backToText() else tray.open(MediaSide.Choices)
             }
-            .semantics { contentDescription = "Attach" },
+            .semantics { contentDescription = if (leadsToText) "Keyboard" else "Attach" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Glyphs.Plus, contentDescription = null, tint = Palette.Ink.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(20.dp))
+        AnimatedContent(
+            leadsToText, label = "attach",
+            transitionSpec = { fadeIn(tween(180)) + scaleIn(tween(220), 0.6f) togetherWith fadeOut(tween(120)) + scaleOut(tween(180), 0.6f) },
+        ) { keyboard ->
+            Icon(
+                if (keyboard) Glyphs.Keyboard else Glyphs.Plus, contentDescription = null,
+                tint = Palette.Ink.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.size(24.dp).padding(if (keyboard) 0.dp else 2.dp),
+            )
+        }
     }
 }
 

@@ -251,6 +251,62 @@ func dayAndTime(_ ms: Int64, within: Bool = false) -> String {
     return day + ", " + clockTime(date)
 }
 
+/// How many days on from `today` it is, and less than nothing for one that's
+/// over. Not by full days: one is an hour short where the clocks change, and
+/// then starts at 1:00 in some places.
+private func daysOn(_ date: Date, from today: Date) -> Int {
+    let calendar = Calendar.current
+    return Int((calendar.startOfDay(for: date).timeIntervalSince(calendar.startOfDay(for: today)) / 86_400).rounded())
+}
+
+/// A day that's said without its year could be taken for another one's.
+private let farAway = 330
+
+/// Beside something in a list: "7:42 pm" today, "Yesterday", "12 Dec", and
+/// "12 Dec 2025" for what's long ago. What stays on screen passes the model's
+/// `today`, to be drawn again when that's over.
+func listTime(_ ms: Int64, today: Date = .now) -> String {
+    let date = Date(ms: ms)
+    let days = daysOn(date, from: today)
+    if days == 0 { return clockTime(date) }
+    if days == -1 { return "Yesterday" }
+    let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+    return date.formatted(abs(days) < farAway ? day : day.year())
+}
+
+/// Over what's due on a day: "Today", "Tomorrow", "Sunday", "14 January".
+func dueDay(_ date: Date, today: Date = .now) -> String {
+    let days = daysOn(date, from: today)
+    if days <= 0 { return "Today" }
+    if days == 1 { return "Tomorrow" }
+    if days < 7 { return date.formatted(.dateTime.weekday(.wide)) }
+    let day = Date.FormatStyle.dateTime.day().month(.wide)
+    return date.formatted(days < farAway ? day : day.year())
+}
+
+/// When something became due: "since 6:00 pm", "since yesterday", "since
+/// Friday", "since 12 December".
+func dueSince(_ ms: Int64, today: Date = .now) -> String {
+    let date = Date(ms: ms)
+    let days = daysOn(date, from: today)
+    let when: String = switch days {
+    case 0...: clockTime(date)
+    case -1: "yesterday"
+    case (-6)...: date.formatted(.dateTime.weekday(.wide))
+    default: date.formatted(days > -farAway ? .dateTime.day().month(.wide) : .dateTime.day().month(.wide).year())
+    }
+    return "since " + when
+}
+
+/// A month by its name, "December". Its year only where it would be taken for
+/// a later one.
+func monthName(_ month: Date, today: Date = .now) -> (name: String, year: String?) {
+    let calendar = Calendar.current
+    let start = { (date: Date) in calendar.dateInterval(of: .month, for: date)?.start ?? date }
+    let ago = calendar.dateComponents([.month], from: start(month), to: start(today)).month ?? 0
+    return (month.formatted(.dateTime.month(.wide)), ago < 12 ? nil : month.formatted(.dateTime.year()))
+}
+
 // MARK: - Sliding
 
 /// Where a ruler is that's slid and let go: it nears where it comes to rest by

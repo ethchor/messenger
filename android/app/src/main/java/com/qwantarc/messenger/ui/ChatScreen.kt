@@ -3,6 +3,7 @@ package com.qwantarc.messenger.ui
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.shadow
@@ -21,6 +22,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.unit.IntSize
 import com.qwantarc.messenger.core.ConversationSummary
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.clip
@@ -129,7 +131,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -497,7 +501,9 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             if (!note.folded) NotePill(message.text)
                             return@itemsIndexed
                         }
-                        Box(Modifier.litUp(message.id == found.id) { found.id = null }) {
+                        val lit = message.id == found.id
+                        // Over the ones beside it, which its ring reaches over.
+                        Box(Modifier.zIndex(if (lit) 1f else 0f)) {
                         MessageRow(
                             message = message,
                             conversationId = conversationId,
@@ -522,15 +528,15 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
                             money = money,
                             saving = saving,
                             info = info,
+                            lit = lit,
+                            onLitOut = { found.id = null },
                         )
                         }
                     }
                     items(waiting, key = { it.row }) { WaitingBubble(it, change) }
                 }
-                if (state.around != null) {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 12.dp)) {
-                        RoundButton(Glyphs.Down, "Back to the latest messages", onClick = model::showLatest)
-                    }
+                BackDown(listState, always = state.around != null) {
+                    if (state.around != null) model.showLatest() else sending.launch { listState.goToEnd(end) }
                 }
             }
             if (conversation?.kind == ConversationKind.DIRECT && conversation.active && !conversation.blocked) WritingToThem(conversation.title)
@@ -691,7 +697,7 @@ internal fun runAt(messages: List<MessageView>, index: Int): MessageRun {
 /**
  * One message, with its reactions and, if it has one, its thread. [onReply]
  * quotes it in the chat's composer and [onOpenThread] opens its thread;
- * both are null inside a thread.
+ * both are null inside a thread. The one that was just come to is [lit].
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -716,6 +722,8 @@ internal fun MessageRow(
     money: MoneyActions? = null,
     saving: SaveActions? = null,
     info: InfoActions? = null,
+    lit: Boolean = false,
+    onLitOut: () -> Unit = {},
 ) {
     if (message.system) {
         val call = message.call
@@ -762,11 +770,12 @@ internal fun MessageRow(
     val big = 22.dp
     val small = 8.dp
     val top = if (run.first) big else small
-    val shape = if (message.outgoing) {
-        RoundedCornerShape(topStart = big, topEnd = top, bottomEnd = small, bottomStart = big)
+    fun corners(least: Dp) = if (message.outgoing) {
+        RoundedCornerShape(topStart = big, topEnd = maxOf(top, least), bottomEnd = maxOf(small, least), bottomStart = big)
     } else {
-        RoundedCornerShape(topStart = top, topEnd = big, bottomEnd = big, bottomStart = small)
+        RoundedCornerShape(topStart = maxOf(top, least), topEnd = big, bottomEnd = big, bottomStart = maxOf(small, least))
     }
+    val shape = corners(0.dp)
 
     // Swipe a bubble right to reply: an arrow grows, and past the line it
     // ticks and quotes the message on release.
@@ -827,158 +836,190 @@ internal fun MessageRow(
                     modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
                 )
             }
-            // Pictures alone (not forwarded, not a reply): just the cards, no bubble.
-            val bare = !message.deleted && message.text.isEmpty() && !message.forwarded && message.replyTo == null &&
-                message.attachments.isNotEmpty() && message.attachments.all { it.isVisual }
-            Box {
-                Surface(
-                    color = if (bare) Color.Transparent else bubbleColor,
-                    shape = shape,
-                    border = if (message.deleted) androidx.compose.foundation.BorderStroke(1.dp, tones().secondary.copy(alpha = 0.6f)) else null,
-                    modifier = Modifier
-                        .then(if (poll == null) Modifier.widthIn(max = 300.dp) else Modifier.widthIn(max = PollWidth).fillMaxWidth())
-                        .linkActions(message, openLink)
-                        .then(with(pressed) { Modifier.forgetsLink() })
-                        .combinedClickable(
-                            onClick = {
-                                val link = pressed.link
-                                if (link != null) {
-                                    openLink(link)
-                                } else if (message.outgoing && message.status == MessageStatus.FAILED) {
-                                    retrying = true
-                                } else if (paid != null) {
-                                    money?.open?.invoke(paid)
-                                }
-                            },
-                            onLongClick = {
-                                val link = pressed.link
-                                if (link != null) holdLink(link) else if (!message.deleted) menuOpen = true
-                            },
-                            // Double-tap: a heart, with a little burst of them.
-                            // On a poll, it's someone choosing two answers.
-                            onDoubleClick = {
-                                if (!message.deleted && poll == null && paid == null) {
-                                    if (mine != "❤️") onReact("❤️")
-                                    hearts++
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                }
-                            },
-                        ),
+            val visual = if (message.deleted) emptyList() else message.attachments.filter { it.isVisual }
+            val others = if (message.deleted) emptyList() else message.attachments.filter { !it.isVisual }
+            val onlyPictures = visual.isNotEmpty() && others.isEmpty() && message.text.isEmpty()
+            // Pictures alone (not forwarded, not a reply): shown without a bubble.
+            val bare = onlyPictures && !message.forwarded && message.replyTo == null
+            // Two or more: cards that never have a bubble behind them. What came
+            // with them has its own, and an arrow goes from it to the cards.
+            val isAlbum = visual.size > 1
+            // Pictures with nothing else: the time goes on them.
+            val timeOnPictures = onlyPictures && (bare || !isAlbum)
+            val openMenu: () -> Unit = { if (!message.deleted) menuOpen = true }
+            val pictures: @Composable () -> Unit = {
+                Box {
+                    MediaGrid(
+                        items = visual,
+                        conversationId = conversationId,
+                        messageId = message.id,
+                        fetching = fetching,
+                        onOpen = onOpenAttachment,
+                        onDownload = onDownload,
+                        onLongPress = openMenu,
+                    )
+                    if (timeOnPictures) {
+                        MessageFooter(
+                            message,
+                            Color.White,
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .background(Color.Black.copy(alpha = 0.4f), CircleShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+            var bubbleSize by remember { mutableStateOf(IntSize.Zero) }
+            val arrowColor = when {
+                !message.outgoing -> tones().arrow
+                ink == Ink.Marigold -> tones().arrived
+                else -> ink.color(dark)
+            }
+            val outlines: () -> List<MessageOutline> = {
+                listOfNotNull(
+                    if (isAlbum) albumOutline(visual.size, message.outgoing) else null,
+                    when {
+                        isAlbum && bare -> null
+                        isAlbum -> albumWordsOutline(shape, { bubbleSize }, message.outgoing)
+                        // Cut by its own corners and by the bubble's.
+                        bare -> MessageOutline(corners(PictureCorner))
+                        else -> MessageOutline(shape)
+                    },
+                )
+            }
+            Box(Modifier.litUp(lit, outlines, onLitOut)) {
+                Column(
+                    horizontalAlignment = if (message.outgoing) Alignment.End else Alignment.Start,
+                    verticalArrangement = Arrangement.spacedBy(AlbumGap),
                 ) {
-                    val visual = if (message.deleted) emptyList() else message.attachments.filter { it.isVisual }
-                    val others = if (message.deleted) emptyList() else message.attachments.filter { !it.isVisual }
-                    val preview = message.preview?.takeUnless { message.deleted }
-                    // Pictures with nothing else: the time goes on them.
-                    val timeOnPictures = visual.isNotEmpty() && others.isEmpty() && message.text.isEmpty() && !message.deleted
-                    val openMenu: () -> Unit = { if (!message.deleted) menuOpen = true }
-                    Column(
-                        if (bare) Modifier.width(MediaWidth)
-                        // A link's card is as wide as a picture; the words keep to it.
-                        else (if (visual.isNotEmpty() || preview?.fromPage == true) Modifier.width(MediaWidth + 6.dp) else Modifier)
-                            .padding(
-                                top = if (message.replyTo == null && (visual.isNotEmpty() || (preview != null && !message.forwarded))) 3.dp else 8.dp,
-                                bottom = if (timeOnPictures) 3.dp else 8.dp,
+                    if (isAlbum) pictures()
+                    if (!isAlbum || !bare) Surface(
+                        color = if (bare) Color.Transparent else bubbleColor,
+                        shape = shape,
+                        border = if (message.deleted) androidx.compose.foundation.BorderStroke(1.dp, tones().secondary.copy(alpha = 0.6f)) else null,
+                        modifier = Modifier
+                            .then(if (poll == null) Modifier.widthIn(max = 300.dp) else Modifier.widthIn(max = PollWidth).fillMaxWidth())
+                            .then(if (isAlbum) Modifier.onSizeChanged { bubbleSize = it }.albumArrow(message.outgoing, arrowColor) else Modifier)
+                            .linkActions(message, openLink)
+                            .then(with(pressed) { Modifier.forgetsLink() })
+                            .combinedClickable(
+                                onClick = {
+                                    val link = pressed.link
+                                    if (link != null) {
+                                        openLink(link)
+                                    } else if (message.outgoing && message.status == MessageStatus.FAILED) {
+                                        retrying = true
+                                    } else if (paid != null) {
+                                        money?.open?.invoke(paid)
+                                    }
+                                },
+                                onLongClick = {
+                                    val link = pressed.link
+                                    if (link != null) holdLink(link) else if (!message.deleted) menuOpen = true
+                                },
+                                // Double-tap: a heart, with a little burst of them.
+                                // On a poll, it's someone choosing two answers.
+                                onDoubleClick = {
+                                    if (!message.deleted && poll == null && paid == null) {
+                                        if (mine != "❤️") onReact("❤️")
+                                        hearts++
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                },
                             ),
                     ) {
-                        if (message.forwarded && !message.deleted) {
-                            Row(
-                                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp).graphicsLayer { alpha = 0.7f },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Glyphs.Share, contentDescription = null, modifier = Modifier.size(12.dp), tint = LocalContentColor.current)
-                                Text("Forwarded", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        val preview = message.preview?.takeUnless { message.deleted }
+                        val hasPicture = visual.isNotEmpty() && !isAlbum
+                        Column(
+                            if (bare) Modifier.width(MediaWidth)
+                            // A link's card is as wide as a picture; the words keep to it.
+                            else (if (hasPicture || preview?.fromPage == true) Modifier.width(MediaWidth + 6.dp) else Modifier)
+                                .padding(
+                                    top = if (message.replyTo == null && (hasPicture || (preview != null && !message.forwarded))) 3.dp else 8.dp,
+                                    bottom = if (timeOnPictures) 3.dp else 8.dp,
+                                ),
+                        ) {
+                            if (message.forwarded && !message.deleted) {
+                                Row(
+                                    Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp).graphicsLayer { alpha = 0.7f },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Glyphs.Share, contentDescription = null, modifier = Modifier.size(12.dp), tint = LocalContentColor.current)
+                                    Text("Forwarded", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
-                        }
-                        if (message.replyTo != null || (message.alsoInChat && onOpenThread != null)) {
-                            Quote(message, textColor, onOpenThread, onLongPress = openMenu, Modifier.padding(horizontal = 12.dp))
-                            Spacer(Modifier.size(4.dp))
-                        }
-                        if (visual.isNotEmpty()) {
-                            // Nearly to the bubble's edge.
-                            Box(Modifier.padding(horizontal = if (bare) 0.dp else 3.dp)) {
-                                MediaGrid(
-                                    items = visual,
-                                    conversationId = conversationId,
-                                    messageId = message.id,
-                                    fetching = fetching,
-                                    onOpen = onOpenAttachment,
-                                    onDownload = onDownload,
-                                    onLongPress = openMenu,
+                            if (message.replyTo != null || (message.alsoInChat && onOpenThread != null)) {
+                                Quote(message, textColor, onOpenThread, onLongPress = openMenu, Modifier.padding(horizontal = 12.dp))
+                                Spacer(Modifier.size(4.dp))
+                            }
+                            if (hasPicture) {
+                                // Nearly to the bubble's edge.
+                                Box(Modifier.padding(horizontal = if (bare) 0.dp else 3.dp)) { pictures() }
+                                if (!timeOnPictures) Spacer(Modifier.size(4.dp))
+                            }
+                            others.forEach { attachment ->
+                                val ref = AttachmentRef(conversationId, message.id, attachment.position)
+                                Box(Modifier.padding(horizontal = 12.dp)) {
+                                    if (attachment.kind == AttachmentKind.VOICE) {
+                                        VoiceNoteRow(attachment, fetching = ref in fetching, color = textColor, onDownload = { onDownload(ref) })
+                                    } else {
+                                        FileRow(
+                                            attachment,
+                                            fetching = ref in fetching,
+                                            outgoing = message.outgoing,
+                                            color = textColor,
+                                            onOpen = { onOpenAttachment(attachment) },
+                                            onDownload = { onDownload(ref) },
+                                            onLongPress = openMenu,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.size(4.dp))
+                            }
+                            if (preview != null) {
+                                val fill = LocalFillPreview.current
+                                LaunchedEffect(message.id) { fill(conversationId, message) }
+                                // Nearly to the bubble's edge, like a picture.
+                                LinkPreviewView(
+                                    preview,
+                                    message.id,
+                                    conversationId,
+                                    textColor,
+                                    Modifier.padding(horizontal = 3.dp).then(with(pressed) { Modifier.isLink(preview.url) }),
                                 )
-                                if (timeOnPictures) {
-                                    MessageFooter(
-                                        message,
-                                        Color.White,
-                                        Modifier
-                                            .align(Alignment.BottomEnd)
-                                            .padding(6.dp)
-                                            .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
+                                Spacer(Modifier.size(6.dp))
                             }
-                            if (!timeOnPictures) Spacer(Modifier.size(4.dp))
-                        }
-                        others.forEach { attachment ->
-                            val ref = AttachmentRef(conversationId, message.id, attachment.position)
-                            Box(Modifier.padding(horizontal = 12.dp)) {
-                                if (attachment.kind == AttachmentKind.VOICE) {
-                                    VoiceNoteRow(attachment, fetching = ref in fetching, color = textColor, onDownload = { onDownload(ref) })
-                                } else {
-                                    FileRow(
-                                        attachment,
-                                        fetching = ref in fetching,
-                                        outgoing = message.outgoing,
-                                        color = textColor,
-                                        onOpen = { onOpenAttachment(attachment) },
-                                        onDownload = { onDownload(ref) },
-                                        onLongPress = openMenu,
-                                    )
-                                }
+                            val inBubble = Modifier.padding(start = 14.dp, end = 12.dp)
+                            // In its thread: whether it's in the chat as well.
+                            val inThread = onOpenThread == null
+                            if (message.deleted) {
+                                Text("Message deleted", color = textColor, fontStyle = FontStyle.Italic, modifier = inBubble)
+                            } else if (poll != null) {
+                                PollCard(
+                                    poll,
+                                    message,
+                                    PollColors(bubbleColor, textColor, message.outgoing),
+                                    pressed,
+                                    polls,
+                                    onLongPress = openMenu,
+                                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 1.dp),
+                                ) { MessageFooter(message, textColor, inThread = inThread) }
+                            } else if (paid != null) {
+                                MoneyCard(
+                                    paid,
+                                    PollColors(bubbleColor, textColor, message.outgoing),
+                                    money,
+                                    money?.me ?: polls?.me.orEmpty(),
+                                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 1.dp),
+                                ) { MessageFooter(message, textColor, inThread = inThread) }
+                            } else if (message.text.isNotEmpty()) {
+                                MessageParts(message.text, message.blocks, textColor, pressed, inBubble)
                             }
-                            Spacer(Modifier.size(4.dp))
+                            if (!timeOnPictures && poll == null && paid == null) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp), inThread)
                         }
-                        if (preview != null) {
-                            val fill = LocalFillPreview.current
-                            LaunchedEffect(message.id) { fill(conversationId, message) }
-                            // Nearly to the bubble's edge, like a picture.
-                            LinkPreviewView(
-                                preview,
-                                message.id,
-                                conversationId,
-                                textColor,
-                                Modifier.padding(horizontal = 3.dp).then(with(pressed) { Modifier.isLink(preview.url) }),
-                            )
-                            Spacer(Modifier.size(6.dp))
-                        }
-                        val inBubble = Modifier.padding(start = 14.dp, end = 12.dp)
-                        // In its thread: whether it's in the chat as well.
-                        val inThread = onOpenThread == null
-                        if (message.deleted) {
-                            Text("Message deleted", color = textColor, fontStyle = FontStyle.Italic, modifier = inBubble)
-                        } else if (poll != null) {
-                            PollCard(
-                                poll,
-                                message,
-                                PollColors(bubbleColor, textColor, message.outgoing),
-                                pressed,
-                                polls,
-                                onLongPress = openMenu,
-                                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 1.dp),
-                            ) { MessageFooter(message, textColor, inThread = inThread) }
-                        } else if (paid != null) {
-                            MoneyCard(
-                                paid,
-                                PollColors(bubbleColor, textColor, message.outgoing),
-                                money,
-                                money?.me ?: polls?.me.orEmpty(),
-                                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 1.dp),
-                            ) { MessageFooter(message, textColor, inThread = inThread) }
-                        } else if (message.text.isNotEmpty()) {
-                            MessageParts(message.text, message.blocks, textColor, pressed, inBubble)
-                        }
-                        if (!timeOnPictures && poll == null && paid == null) MessageFooter(message, textColor, Modifier.padding(horizontal = 12.dp), inThread)
                     }
                 }
                 HeartBurst(hearts, Modifier.align(Alignment.Center))
@@ -1026,11 +1067,16 @@ internal fun MessageRow(
                 }
             }
             if (message.reactions.isNotEmpty()) {
-                ReactionChips(
+                ReactionPills(
                     message.reactions,
                     onToggle = { emoji, isMine -> onReact(if (isMine) null else emoji) },
-                    onMore = onMoreReactions,
-                    modifier = Modifier.offset(y = (-12).dp).padding(horizontal = 10.dp),
+                    // Up over the bubble's edge, with no more room under them for it.
+                    modifier = Modifier.layout { pills, limits ->
+                        val up = 9.dp.roundToPx()
+                        val placed = pills.measure(limits)
+                        layout(placed.width, placed.height - up) { placed.place(0, -up) }
+                    }.padding(horizontal = 10.dp),
+                    atEnd = message.outgoing,
                 )
             }
             val thread = message.thread
@@ -1433,8 +1479,10 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
         }
     }
     if (showsShared) {
-        ScreenDialog({ showsShared = false }, lightTop = !isDark()) {
-            SharedPage(model, conversationId, onBack = { showsShared = false }, onOpen = ::open)
+        // White icons over pictures.
+        var pictures by remember { mutableStateOf(false) }
+        ScreenDialog({ showsShared = false }, lightTop = !pictures && !isDark()) {
+            SharedPage(model, conversationId, back = "info", onBack = { showsShared = false }, onPictures = { pictures = it }, onOpen = ::open)
         }
     }
     if (showsSaved) {

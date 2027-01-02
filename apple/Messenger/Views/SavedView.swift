@@ -52,16 +52,22 @@ extension SavedMessage: Identifiable {
     public var id: String { message.id }
 }
 
-/// The messages one saved, in one chat or in all of them, those whose reminder
-/// has come first. A tap opens one where it was said.
-struct SavedList: View {
+/// The messages one saved, in one chat or in all of them, as a list to tick
+/// off: first those whose reminder has come, then by the day they're for.
+/// What's ticked stays there, for another tap to take it back, and goes once
+/// the page is left. A tap on a message opens it where it was said.
+struct SavedPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var phase
     /// Nil for all chats.
     var conversationId: String?
+    /// The title of the page it goes back to.
+    let back: String
 
     @State private var saved: [SavedMessage]?
+    @State private var ticked: Set<String> = []
     @State private var changes = 0
-    @State private var now = Date.now.ms
+    @State private var now = Date.now
     @State private var reminding: SavedMessage?
 
     private struct Reading: Equatable {
@@ -69,49 +75,99 @@ struct SavedList: View {
         let changes: Int
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let saved {
-                ForEach(saved) { item in
-                    SavedCard(
-                        message: item.message,
-                        chat: chat(of: item),
-                        now: now,
-                        open: { open(item) },
-                        remind: { reminding = item },
-                        done: {
-                            Task {
-                                await model.unsave(item.message.id)
-                                changes += 1
-                            }
-                        }
-                    )
-                }
-                if saved.isEmpty {
-                    Text("Nothing saved. Hold a message and choose Save to find it here again.")
-                        .font(.system(size: 14.5))
-                        .foregroundStyle(Palette.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 30)
-                        .padding(.vertical, 40)
-                        .frame(maxWidth: .infinity)
-                }
+    /// Those for a day, or for now.
+    private struct Due: Identifiable {
+        let title: String
+        var hasCome = false
+        var items: [SavedMessage]
+        var id: String { title }
+    }
+
+    private var groups: [Due] {
+        let saved = saved ?? []
+        var groups: [Due] = []
+        let come = saved.filter { $0.isDue(at: now) }
+        if !come.isEmpty { groups.append(Due(title: "Now", hasCome: true, items: come)) }
+        let toCome = saved.compactMap { item in item.message.remindAtMs.map { (at: $0, item: item) } }
+            .filter { !$0.item.isDue(at: now) }
+            .sorted { $0.at < $1.at }
+        for (at, item) in toCome {
+            let day = dueDay(Date(ms: at), today: now)
+            if groups.last?.title == day {
+                groups[groups.count - 1].items.append(item)
+            } else {
+                groups.append(Due(title: day, items: [item]))
             }
-            KitFoot(foot)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        let rest = saved.filter { $0.message.remindAtMs == nil }
+        if !rest.isEmpty { groups.append(Due(title: "Any time", items: rest)) }
+        return groups
+    }
+
+    var body: some View {
+        GeometryReader { space in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let saved {
+                        ForEach(groups) { group in
+                            ListHeading(group.title, isFirst: group.id == groups.first?.id)
+                            ForEach(group.items) { row($0, hasCome: group.hasCome) }
+                        }
+                        if saved.isEmpty {
+                            NothingHere(text: "Nothing saved. Hold a message and choose Save to find it here again.")
+                        }
+                        KitFoot(saved.isEmpty ? foot : Self.hint + foot)
+                            .padding(.horizontal, 14)
+                            .padding(.top, 18)
+                    }
+                }
+                // Over what's opened from You there's the tab bar.
+                .padding(.bottom, conversationId == nil ? 90 : 40)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
+            }
+            #if os(iOS)
+            .pageHeader {
+                BigHeader(title: "Saved", back: back)
+                    .padding(.horizontal, 18)
+                    .padding(.top, PageTop.button(space.safeAreaInsets.top, atLeast: 24) - space.safeAreaInsets.top)
+            }
+            #else
+            .contentMargins(.top, 10, for: .scrollContent)
+            #endif
+        }
+        .background { Palette.home.ignoresSafeArea() }
+        .sensoryFeedback(.impact(weight: .light), trigger: ticked)
         .task(id: Reading(conversations: model.conversations, changes: changes)) {
             // Again as time passes, too: a reminder may have come.
             while !Task.isCancelled {
-                now = Date.now.ms
+                now = .now
                 if let list = await model.savedMessages(in: conversationId), !Task.isCancelled { saved = list }
                 try? await Task.sleep(for: .seconds(60))
             }
         }
+        .onDisappear(perform: clear)
         .sheet(item: $reminding) { item in
             RemindSheet(message: item.message, conversationId: item.conversationId) { changes += 1 }
         }
+        #if os(iOS)
+        .onChange(of: phase) { if phase == .background { clear() } }
+        .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
+        .background(PopGesture())
+        #else
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            model.tickOffAtOnce(ticked)
+        }
+        .navigationTitle("Saved messages")
+        #endif
     }
+
+    #if os(iOS)
+    private static let hint = "Hold a message to set a reminder or to remove it. "
+    #else
+    private static let hint = "Right-click a message to set a reminder or to remove it. "
+    #endif
 
     private var foot: String {
         let foot = "Only you know what you saved. It's the same on all your devices."
@@ -120,9 +176,35 @@ struct SavedList: View {
         return foot + " What you saved in a locked chat is in that chat's info."
     }
 
-    private func chat(of item: SavedMessage) -> String? {
-        guard conversationId == nil else { return nil }
-        return model.conversations.first { $0.id == item.conversationId }.map { model.name(of: $0) }
+    private func row(_ item: SavedMessage, hasCome: Bool) -> some View {
+        let message = item.message
+        return SavedRow(
+            message: message,
+            source: source(of: item),
+            time: message.remindAtMs.map { hasCome ? dueSince($0, today: now) : clockTime(Date(ms: $0)) },
+            hasCome: hasCome,
+            isTicked: ticked.contains(message.id),
+            tick: { withAnimation(.spring(duration: 0.3, bounce: 0.3)) { ticked.formSymmetricDifference([message.id]) } },
+            open: { open(item) }
+        )
+        .contextMenu {
+            Button { open(item) } label: { Label("Show in chat", systemImage: "bubble.left") }
+            Button { reminding = item } label: { Label(message.remindTitle, systemImage: "bell") }
+            Button(role: .destructive) {
+                Task {
+                    await model.unsave(message.id)
+                    changes += 1
+                }
+            } label: { Label("Remove", systemImage: "bookmark.slash") }
+        }
+    }
+
+    /// In a chat's own list only who it was: the chat is clear.
+    private func source(of item: SavedMessage) -> String {
+        let message = item.message
+        let who = message.outgoing ? "You" : model.name(message.sender)
+        guard conversationId == nil, let chat = model.conversations.first(where: { $0.id == item.conversationId }) else { return who }
+        return whoAndWhere(who, ours: message.outgoing, chat: model.name(of: chat), isGroup: chat.kind == .group)
     }
 
     private func open(_ item: SavedMessage) {
@@ -134,78 +216,119 @@ struct SavedList: View {
             fromPage: true
         ))
     }
+
+    /// What's ticked is done with, here and on the other devices.
+    private func clear() {
+        let done = ticked
+        guard !done.isEmpty else { return }
+        Task {
+            await model.tickOff(done)
+            saved?.removeAll { done.contains($0.message.id) }
+            ticked.subtract(done)
+        }
+    }
 }
 
-private struct SavedCard: View {
-    @Environment(AppModel.self) private var model
+private extension SavedMessage {
+    /// Its reminder has come.
+    func isDue(at now: Date) -> Bool { message.remindAtMs.map { Date(ms: $0) <= now } ?? false }
+}
+
+private struct SavedRow: View {
     let message: MessageView
-    /// Whose chat it's in, where that isn't clear.
-    let chat: String?
-    let now: Int64
+    /// Who said it, and where.
+    let source: String
+    /// When it's for, or since when.
+    let time: String?
+    let hasCome: Bool
+    let isTicked: Bool
+    let tick: () -> Void
     let open: () -> Void
-    let remind: () -> Void
-    let done: () -> Void
 
-    private var hasCome: Bool { message.remindAtMs.map { $0 <= now } ?? false }
-
-    private var who: String {
-        let who = message.outgoing ? "You" : model.name(message.sender)
-        guard let chat, chat != who else { return who }
-        return "\(who) · \(chat)"
-    }
-
-    private var remindLabel: String {
-        if message.remindAtMs == nil { return "Remind me" }
-        return hasCome ? "Later" : "Change reminder"
+    private var detail: Text {
+        guard let time, !isTicked else { return Text(source) }
+        let when = Text(time)
+        return Text(source + ", ") + (hasCome ? when.fontWeight(.semibold).foregroundStyle(Palette.waits) : when)
     }
 
     var body: some View {
-        KitCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Button(action: open) { said }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityHint("Opens it in the chat")
-                if let at = message.remindAtMs {
-                    HStack(spacing: 6) {
-                        Image(systemName: "bell").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
-                        Text("Reminder \(hasCome ? "from " : "")\(dayAndTime(at, within: true))")
-                            .font(.system(size: 13.5, weight: hasCome ? .semibold : .regular))
-                    }
-                    .foregroundStyle(hasCome ? Palette.text : Palette.secondary)
-                }
-                FlowRow(spacing: 8) {
-                    CardButton(hasCome ? "Done" : "Remove", filled: hasCome, action: done)
-                    CardButton(remindLabel, action: remind)
-                }
+        HStack(alignment: .top, spacing: 15) {
+            Button(action: tick) {
+                TickCircle(hasCome: hasCome, isTicked: isTicked)
+                    // More to hit than there's to see.
+                    .padding(9)
+                    .contentShape(Rectangle())
+                    .padding(-9)
             }
+            .buttonStyle(.plain)
+            .padding(.top, -1)
+            .accessibilityLabel("Done")
+            .accessibilityValue(isTicked ? "Ticked" : "Not ticked")
+            .accessibilityAddTraits(isTicked ? .isSelected : [])
+            Button(action: open) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(message.poll.map { "Poll: \($0.question)" } ?? message.previewText)
+                            .strikethrough(isTicked)
+                            .lines(17, 22)
+                            .foregroundStyle(isTicked ? Color(light: 0x8C8980, dark: 0x7D7B83) : Palette.text)
+                            .lineLimit(3)
+                        detail
+                            .lines(14, 18)
+                            .foregroundStyle(Palette.secondary)
+                            .lineLimit(2)
+                    }
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if let picture = message.attachments.first(where: \.isVisual) {
+                        SmallPicture(attachment: picture, messageId: message.id, maxPixel: 200)
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .opacity(isTicked ? 0.5 : 1)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityHint("Opens it in the chat")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 11)
+    }
+}
+
+/// A ring to tick: marigold once it's time.
+private struct TickCircle: View {
+    let hasCome: Bool
+    let isTicked: Bool
+
+    private struct Check: Shape {
+        func path(in rect: CGRect) -> Path {
+            func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+                CGPoint(x: rect.minX + x / 24 * rect.width, y: rect.minY + y / 24 * rect.height)
+            }
+            return Path { path in path.addLines([at(5.5, 12.6), at(9.9, 17), at(18.7, 7.4)]) }
         }
     }
 
-    private var said: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(who).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Spacer(minLength: 0)
-                Text(shortTime(message.sentAtMs)).font(.system(size: 13))
-            }
-            .foregroundStyle(Palette.secondary)
-            HStack(spacing: 10) {
-                if let picture = message.attachments.first(where: \.isVisual) {
-                    SmallPicture(attachment: picture, messageId: message.id, maxPixel: 160)
-                        .frame(width: 52, height: 52)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                Text(message.poll.map { "Poll: \($0.question)" } ?? message.previewText)
-                    .font(.system(size: 15.5))
-                    .lineSpacing(2)
-                    .lineLimit(6)
-                    .multilineTextAlignment(.leading)
-                    .foregroundStyle(Palette.text)
-            }
+    var body: some View {
+        ZStack {
+            Circle()
+                .strokeBorder(hasCome ? Palette.waits : Color(light: 0x8C8980, dark: 0x6C6A72), lineWidth: 2)
+                .opacity(isTicked ? 0 : 1)
+            Circle()
+                .fill(Palette.marigold)
+                .overlay(Circle().strokeBorder(Palette.stampLine, lineWidth: 1.5))
+                .scaleEffect(isTicked ? 1 : 0.5)
+                .opacity(isTicked ? 1 : 0)
+            Check()
+                .trim(from: 0, to: isTicked ? 1 : 0)
+                .stroke(Palette.ink, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                .frame(width: 19, height: 19)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
+        .frame(width: 28, height: 28)
     }
 }
 
@@ -214,6 +337,8 @@ struct SmallPicture: View {
     let attachment: AttachmentView
     let messageId: String
     let maxPixel: CGFloat
+    /// How long a video is, in the corner, where that says it's one.
+    var showsLength = false
 
     private var thumbnail: CGImage? {
         attachment.thumbnail.flatMap { ImageCache.thumbnail($0, key: "\(messageId)/\(attachment.position)") }
@@ -228,8 +353,18 @@ struct SmallPicture: View {
                     BlurredThumbnail(image: thumbnail)
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if attachment.kind == .video, showsLength {
+                    Text(durationText(milliseconds: attachment.durationMs))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 1.5, y: 1)
+                        .padding(.trailing, 7)
+                        .padding(.bottom, 6)
+                }
+            }
             .overlay {
-                if attachment.kind == .video {
+                if attachment.kind == .video, !showsLength {
                     Image(systemName: "play.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(.white)

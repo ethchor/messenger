@@ -54,9 +54,9 @@ internal object Glyphs {
 
     /** photo */
     val Photo = glyph("Photo") {
-        line("M5.2,4.8h13.6a2.2,2.2 0 0 1 2.2,2.2v10a2.2,2.2 0 0 1 -2.2,2.2H5.2a2.2,2.2 0 0 1 -2.2,-2.2V7a2.2,2.2 0 0 1 2.2,-2.2z")
-        line("M3,16.6 8.4,11.4 12.6,15.6 15.2,13.2 21,18")
-        fill(circle(15.6f, 9f, 1.5f))
+        line("M6.4,4.5h11.2a3.4,3.4 0 0 1 3.4,3.4v8.2a3.4,3.4 0 0 1 -3.4,3.4H6.4a3.4,3.4 0 0 1 -3.4,-3.4V7.9a3.4,3.4 0 0 1 3.4,-3.4z")
+        line(circle(8.7f, 9.8f, 1.7f))
+        line("M4,17l5,-4.4 3.4,3 3.6,-4 5,5")
     }
 
     /** video */
@@ -270,6 +270,16 @@ internal object Glyphs {
     /** plus */
     val Plus = glyph("Plus") { line("M12,5V19M5,12H19", width = 2.3f) }
 
+    /** keyboard */
+    val Keyboard = glyph("Keyboard") {
+        line("M4.7,5.4h14.6a2.7,2.7 0 0 1 2.7,2.7v7.8a2.7,2.7 0 0 1 -2.7,2.7H4.7a2.7,2.7 0 0 1 -2.7,-2.7V8.1a2.7,2.7 0 0 1 2.7,-2.7z", width = 1.9f)
+        for (x in listOf(5.8f, 8.9f, 12f, 15.1f, 18.2f)) {
+            fill(circle(x, 8.9f, 0.95f))
+            fill(circle(x, 12f, 0.95f))
+        }
+        line("M8.9,15.3h6.2", width = 1.7f)
+    }
+
     /** arrow.up */
     val ArrowUpRight = glyph("ArrowUpRight") { line("M7,17 17,7M8.5,7H17V15.5", width = 2.4f) }
     val ArrowUp = glyph("ArrowUp") { line("M12,19V5.5M6,11.5 12,5.5 18,11.5", width = 2.5f) }
@@ -392,11 +402,20 @@ internal object Glyphs {
         fill(circle(12f, 12f, 10f) + "M7.6,6.2H16.4V7.8H13.9Q14.5,8.4 14.7,9.2H16.4V10.8H14.7Q14.2,13.6 11,13.8L15.2,18H12.9L8.3,13.4V12.2H10.4Q12.6,12.2 13,10.8H7.6V9.2H13Q12.5,7.8 10.4,7.8H7.6z", evenOdd = true)
     }
 
+    /** link */
+    val Link = glyph("Link") {
+        line("M10,14a4.2,4.2 0 0 0 6,0.3l3,-3a4.2,4.2 0 0 0 -6,-6l-1.4,1.4", width = 2f)
+        line("M14,10a4.2,4.2 0 0 0 -6,-0.3l-3,3a4.2,4.2 0 0 0 6,6l1.4,-1.4", width = 2f)
+    }
+
     /** chart.bar.xaxis */
     val Poll = glyph("Poll") {
         line("M6,16v-4M12,16V4.5M18,16V8.5", width = 3f)
         line("M3.5,20h17")
     }
+
+    /** A poll, as small as a letter. */
+    val Bars = glyph("Bars") { line("M5,20V11M12,20V4M19,20v-6", width = 3.2f) }
 
     /** person.crop.circle */
     val Profile = glyph("Profile") {

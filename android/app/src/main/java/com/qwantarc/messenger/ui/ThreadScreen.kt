@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.SendWay
@@ -248,7 +249,9 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                         }
                     }
                     itemsIndexed(replies, key = { _, message -> message.id }) { index, reply ->
-                        Box(Modifier.litUp(reply.id == found.id) { found.id = null }) {
+                        val lit = reply.id == found.id
+                        // Over the ones beside it, which its ring reaches over.
+                        Box(Modifier.zIndex(if (lit) 1f else 0f)) {
                         MessageRow(
                             message = reply,
                             conversationId = conversationId,
@@ -266,11 +269,14 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
                             polls = polls,
                             saving = saving,
                             info = info,
+                            lit = lit,
+                            onLitOut = { found.id = null },
                         )
                         }
                     }
                     items(waiting, key = { it.row }) { WaitingBubble(it, change, inThread = true) }
                 }
+                BackDown(listState) { sending.launch { listState.goToEnd(end) } }
             }
             if (alsoInChat) AlsoInChatBar { alsoInChat = false }
             Apart {

@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -43,6 +44,7 @@ import com.qwantarc.messenger.core.NewExpense
 import com.qwantarc.messenger.core.PaymentView
 import com.qwantarc.messenger.ui.MoneyActions
 import com.qwantarc.messenger.ui.ProfilePhotoCache
+import com.qwantarc.messenger.ui.SearchWish
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
 import com.qwantarc.messenger.core.NewGroupPicture
@@ -183,8 +185,6 @@ data class UiState(
     val focus: Focus? = null,
     /** Set while [messages] aren't the latest ones. */
     val around: Around? = null,
-    /** A message whose reminder is to come again, once a time is picked: its chat, and which. */
-    val postponing: Pair<String, String>? = null,
     val online: Boolean = true,
     /** What the server says of this app's version, and the newest there is. */
     val update: AppUpdate = AppUpdate.NONE,
@@ -323,6 +323,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Files waiting for one of the few fetches that run at once. */
     private val fetchQueue = ArrayDeque<AttachmentRef>()
     private var fetchesRunning = 0
+
+    /** Where those are that came since the app opened, for a page with messages of its own. */
+    val fetched = mutableStateMapOf<AttachmentRef, String>()
 
     /** Uploads go one round at a time; asking during one asks for another. */
     private var uploading = false
@@ -692,6 +695,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trays.values.forEach { it.clear() }
         trays.clear()
         fetchQueue.clear()
+        fetched.clear()
         photosToFetch.clear()
         MediaFiles.removeTemporaryFiles(getApplication<Application>())
         EmojiCatalog.reset(getApplication<Application>())
@@ -1625,9 +1629,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- finding ----
 
-    /** The messages that fit what's [typed], the latest first: in one chat, or in all of them but locked ones. */
-    suspend fun search(typed: String, conversationId: String?, after: String?): SearchPage? =
-        runCatching { core { it.search(typed, conversationId, after, 40u) } }.getOrNull()
+    /** The messages that fit what's looked for, the latest first: in one chat, or in all of them but locked ones. */
+    internal suspend fun search(wish: SearchWish, conversationId: String?, after: String?): SearchPage? =
+        runCatching { core { it.search(wish.words, conversationId, after, 40u, wish.only) } }.getOrNull()
 
     /** The messages in a chat with something of a [kind] in them, the latest first, from [before] on. */
     suspend fun shared(conversationId: String, kind: SharedKind, before: String?): SharedPage? =
@@ -1654,10 +1658,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun unsave(messageId: String) = changeSaved("Removed from saved messages") { it.unsaveMessage(messageId) }
 
-    private suspend fun changeSaved(done: String, work: (MessengerClient) -> Unit) = detached {
+    /** Done with: these were ticked off in the list of what we saved. */
+    suspend fun tickOff(messageIds: Set<String>) = changeSaved(null) { client -> messageIds.forEach(client::unsaveMessage) }
+
+    /** The same as the list goes. */
+    fun tickOffLater(messageIds: Set<String>) {
+        if (messageIds.isNotEmpty()) viewModelScope.launch { tickOff(messageIds) }
+    }
+
+    private suspend fun changeSaved(done: String?, work: (MessengerClient) -> Unit) = detached {
         try {
             core(work)
-            showToast(done)
+            if (done != null) showToast(done)
         } catch (e: Exception) {
             _state.update { it.copy(error = e.userMessage) }
         }
@@ -1667,15 +1679,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _state.value.openConversationId?.let { readMessages(it) }
         if (_state.value.openThread != null) readingThread()
     }
-
-    /** "Later" on a reminder's notification: asks for when. */
-    fun postpone(conversationId: String, messageId: String) = _state.update { it.copy(postponing = conversationId to messageId) }
-
-    fun postponeUntil(conversationId: String, messageId: String, atMs: Long) {
-        viewModelScope.launch { save(conversationId, messageId, atMs) }
-    }
-
-    fun stopPostponing() = _state.update { it.copy(postponing = null) }
 
     // ---- messages that wait ----
 
@@ -1926,6 +1929,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 try {
                     val path = core { it.downloadAttachment(ref.conversationId, ref.messageId, ref.position) }
                     updateAttachment(ref) { it.copy(state = AttachmentState.READY, path = path) }
+                    fetched[ref] = path
                 } catch (e: MessengerException.InvalidInput) {
                     // Gone from the server, damaged, or the message went.
                     updateAttachment(ref) { it.copy(state = AttachmentState.FAILED, error = e.userMessage) }

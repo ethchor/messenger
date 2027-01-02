@@ -775,7 +775,7 @@ RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_saved_messages(uint64_
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEARCH
 #define UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEARCH
-RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_search(uint64_t ptr, RustBuffer typed, RustBuffer conversation_id, RustBuffer after, uint32_t limit, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_messenger_ffi_fn_method_messengerclient_search(uint64_t ptr, RustBuffer typed, RustBuffer conversation_id, RustBuffer after, uint32_t limit, RustBuffer only, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_MESSENGER_FFI_FN_METHOD_MESSENGERCLIENT_SEND_LATER_NOW

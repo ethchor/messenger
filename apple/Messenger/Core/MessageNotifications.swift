@@ -51,8 +51,8 @@ final class MessageNotifications: NSObject {
     /// "Done" on a reminder, with its message. Waited for: the app may be
     /// asleep again right after.
     @ObservationIgnored var onReminderDone: (@MainActor (String) async -> Void)?
-    /// "Later" on a reminder: its chat and its message.
-    @ObservationIgnored var onReminderLater: ((String, String) -> Void)?
+    /// To be reminded again: its chat, its message, and when.
+    @ObservationIgnored var onRemindAgain: (@MainActor (String, String, Date) async -> Void)?
     /// The reminders the system had are gone: it needs them again.
     @ObservationIgnored var onRemindersDropped: (() -> Void)?
     /// Apple handed out a device token, for the server.
@@ -85,9 +85,10 @@ final class MessageNotifications: NSObject {
             UNNotificationCategory(
                 identifier: Self.reminderCategory,
                 actions: [
-                    UNNotificationAction(identifier: Self.doneAction, title: "Done"),
-                    UNNotificationAction(identifier: Self.laterAction, title: "Later", options: [.foreground]),
-                ],
+                    UNNotificationAction(identifier: Self.doneAction, title: "Done", icon: .init(systemImageName: "checkmark")),
+                ] + RemindAgain.allCases.map {
+                    UNNotificationAction(identifier: $0.rawValue, title: $0.title, icon: .init(systemImageName: $0.symbol))
+                },
                 intentIdentifiers: []
             ),
         ])
@@ -98,7 +99,6 @@ final class MessageNotifications: NSObject {
     nonisolated private static let answerAction = "answer"
     nonisolated private static let declineAction = "decline"
     nonisolated private static let doneAction = "done"
-    nonisolated private static let laterAction = "later"
     private static let reminderCategory = "reminder"
 
     // MARK: - Settings
@@ -251,12 +251,16 @@ final class MessageNotifications: NSObject {
             case .notSent: content.body = "A message didn't go out"
             }
         } else {
+            content.body = reminder.text
             switch reminder.kind {
-            case .saved: content.title = "Reminder: \(reminder.title)"
+            case .saved:
+                content.title = "Reminder"
+                // It has no name for one of ours but "You".
+                let from = whoAndWhere(reminder.senderName, ours: reminder.senderName == "You", chat: reminder.title, isGroup: reminder.isGroup)
+                content.body = "\(from): \(reminder.text)"
             case .readyToSend: content.title = "Your message to \(reminder.title) is ready to send"
             case .notSent: content.title = "Your message to \(reminder.title) didn't go out"
             }
-            content.body = reminder.text
         }
         content.sound = .default
         // Apart from the chat's own, which go once it's read.
@@ -409,8 +413,8 @@ extension MessageNotifications: UNUserNotificationCenterDelegate {
         } else if let chat = answer.reminderChat {
             if let message = answer.reminderMessage, answer.action == Self.doneAction {
                 await onReminderDone?(message)
-            } else if let message = answer.reminderMessage, answer.action == Self.laterAction {
-                onReminderLater?(chat, message)
+            } else if let message = answer.reminderMessage, let again = RemindAgain(rawValue: answer.action) {
+                await onRemindAgain?(chat, message, again.date())
             } else if answer.waits {
                 onOpen?(Place(conversationId: chat, waiting: true))
             } else {
@@ -470,3 +474,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 #endif
+
+/// When to be reminded again: the buttons on a reminder, after "Done".
+enum RemindAgain: String, CaseIterable {
+    case inAnHour = "remind-in-an-hour"
+    case tomorrow = "remind-tomorrow"
+
+    var title: String {
+        switch self {
+        case .inAnHour: "Remind me in an hour"
+        case .tomorrow: "Remind me tomorrow"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .inAnHour: "clock"
+        case .tomorrow: "sun.max"
+        }
+    }
+
+    /// Tomorrow is at nine in the morning.
+    func date(from now: Date = .now) -> Date {
+        switch self {
+        case .inAnHour: return now.addingTimeInterval(3600)
+        case .tomorrow:
+            let calendar = Calendar.current
+            let day = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+            return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day.addingTimeInterval(9 * 3600)
+        }
+    }
+}

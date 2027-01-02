@@ -91,8 +91,6 @@ final class AppModel {
     private(set) var arrivals = 0
     /// A moment of the day it is: times from before that day are dates.
     private(set) var today = Date.now
-    /// A message to be reminded of later, asked for from its notification.
-    var remindLater: SavedMessage?
     /// Your profile and settings, in the Mac window's detail pane in place of a chat.
     var showingSettings = false {
         didSet { if showingSettings { showingExpenses = false } }
@@ -158,6 +156,9 @@ final class AppModel {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     /// Files on their way down.
     private(set) var fetching: Set<AttachmentRef> = []
+    /// Where those are that came since the app opened, for a page with
+    /// messages of its own.
+    private(set) var fetched: [AttachmentRef: String] = [:]
     /// This device's position, while we share it anywhere.
     @ObservationIgnored let location = LocationService()
     /// Message notifications, and pushes that wake the app for them.
@@ -214,7 +215,7 @@ final class AppModel {
         calls.nameOfChat = { [weak self] id in self?.conversations.first { $0.id == id }?.title }
         network = NetworkWatch { [weak self] isOnline in self?.networkChanged(isOnline) }
         notifications.onReminderDone = { [weak self] id in await self?.reminderDone(id) }
-        notifications.onReminderLater = { [weak self] chat, id in Task { await self?.askRemindLater(id, in: chat) } }
+        notifications.onRemindAgain = { [weak self] chat, id, at in await self?.remindAgain(id, in: chat, at: at) }
         notifications.onRemindersDropped = { [weak self] in Task { await self?.refreshReminders() } }
         notifications.onToken = { [weak self] token in self?.sendPushToken(token) }
         // iOS can launch the app in the background for a location update,
@@ -657,6 +658,7 @@ final class AppModel {
         AppFiles.removeTemporaryFiles()
         fetchQueue = []
         fetching = []
+        fetched = [:]
         photosToFetch = []
         sharedLocations = []
         locationShares = []
@@ -669,7 +671,6 @@ final class AppModel {
         typing = [:]
         endWanted = nil
         lockedPlace = nil
-        remindLater = nil
         selectedConversationId = nil
         EmojiCatalog.reset()
         unconfirmedRecoveryKey = nil
@@ -1556,11 +1557,13 @@ final class AppModel {
         return waits
     }
 
-    /// Messages that fit what was typed, in one chat or in all that aren't
+    /// Messages that fit what's looked for, in one chat or in all that aren't
     /// locked. Nil if that can't be read.
-    func search(_ typed: String, in conversationId: String?, after: String?, limit: UInt32) async -> SearchPage? {
+    func search(_ wish: SearchWish, in conversationId: String?, after: String?, limit: UInt32) async -> SearchPage? {
         guard let client else { return nil }
-        return try? await core.run { try client.search(typed: typed, conversationId: conversationId, after: after, limit: limit) }
+        return try? await core.run {
+            try client.search(typed: wish.words, conversationId: conversationId, after: after, limit: limit, only: wish.only)
+        }
     }
 
     /// The chat's messages with photos and videos, files or links, the latest
@@ -1600,31 +1603,56 @@ final class AppModel {
         await changeSaved("Removed from saved messages") { try $0.unsaveMessage(messageId: messageId) }
     }
 
-    private func changeSaved(_ done: String, _ action: @escaping @Sendable (MessengerClient) throws -> Void) async {
-        if await perform(action) { showToast(done) }
+    /// Done with: these were ticked off in the list of what we saved.
+    func tickOff(_ messageIds: Set<String>) async {
+        #if os(iOS)
+        // The list may go because the app does.
+        let background = BackgroundTime("Ticking off saved messages")
+        defer { background.end() }
+        #endif
+        await changeSaved(nil) { client in
+            for id in messageIds { try client.unsaveMessage(messageId: id) }
+        }
+    }
+
+    #if os(macOS)
+    /// The same while the app quits, which waits for nothing.
+    func tickOffAtOnce(_ messageIds: Set<String>) {
+        for id in messageIds { try? client?.unsaveMessage(messageId: id) }
+    }
+    #endif
+
+    private func changeSaved(_ done: String?, _ action: @escaping @Sendable (MessengerClient) throws -> Void) async {
+        if await perform(action), let done { showToast(done) }
         await refreshReminders()
         // The message says that it's saved.
         if let id = selectedConversationId { await reload(id) }
     }
 
-    /// "Done" on a reminder. The app may have been started for it, and goes
-    /// back to sleep after.
+    /// "Done" on a reminder.
     private func reminderDone(_ messageId: String) async {
-        for _ in 0..<20 where phase == .starting {
-            try? await Task.sleep(for: .milliseconds(250))
-        }
-        guard phase == .ready else { return }
+        guard await startedForAReminder() else { return }
         await unsave(messageId)
     }
 
-    /// "Later" on a reminder: asks until when.
-    private func askRemindLater(_ messageId: String, in conversationId: String) async {
+    /// "Remind me in an hour", or tomorrow, on a reminder.
+    private func remindAgain(_ messageId: String, in conversationId: String, at: Date) async {
+        guard await startedForAReminder() else { return }
+        // It may have been taken off the list on another device just now.
+        if await savedMessages(in: conversationId)?.contains(where: { $0.message.id == messageId }) == true {
+            await save(messageId, in: conversationId, remindAt: at.ms)
+        } else {
+            showToast("That message isn’t here any more")
+        }
+    }
+
+    /// The app may have been started for what was done with a reminder, and
+    /// goes back to sleep after.
+    private func startedForAReminder() async -> Bool {
         for _ in 0..<20 where phase == .starting {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        guard phase == .ready else { return }
-        remindLater = await savedMessages(in: conversationId)?.first { $0.message.id == messageId }
-        if remindLater == nil { showToast("That message isn’t here any more") }
+        return phase == .ready
     }
 
     /// The messages that wait for their time, in one chat or in all that
@@ -1882,6 +1910,7 @@ final class AppModel {
                         $0.state = .ready
                         $0.path = path
                     }
+                    fetched[ref] = path
                 } catch {
                     if case .InvalidInput(let message) = error as? MessengerError {
                         // Gone from the server, damaged, or the message went.

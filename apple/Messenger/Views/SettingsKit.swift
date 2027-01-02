@@ -15,6 +15,9 @@ enum Kit {
     static let segThumb = Color(light: 0xFFFFFF, dark: 0x4A4A52)
     /// "On" dots.
     static let okGreen = Color(rgb: 0x2E9E5B)
+    /// A round button that lies on the page, and its hairline.
+    static let raised = Color(light: 0xFFFFFF, dark: 0x1E1E22)
+    static let raisedLine = Color(light: 0xE4E0D4, dark: 0xFFFFFF, darkOpacity: 0.07)
 }
 
 /// A settings page: opened from You, with "‹ You" and its title on top.
@@ -86,6 +89,90 @@ struct KitHeader: View {
     }
 }
 
+/// A round way back, on a page with a big title or none.
+struct RoundBack: View {
+    /// What it goes back to.
+    let back: String
+    var size: CGFloat = 46
+    /// Over pictures: dark glass, whatever the mode.
+    var glass = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: size * 0.38, weight: .semibold))
+                .foregroundStyle(glass ? .white : Palette.text)
+                // Its point is what the eye goes by.
+                .offset(x: -1)
+                .frame(width: size, height: size)
+                .background {
+                    if glass {
+                        Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                        Circle().fill(Color(rgb: 0x46464E).opacity(0.3))
+                    } else {
+                        Circle().fill(Kit.raised)
+                    }
+                }
+                .overlay(Circle().strokeBorder(glass ? .white.opacity(0.2) : Kit.raisedLine, lineWidth: glass ? 0.7 : 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel("Back to \(back)")
+    }
+}
+
+/// Where a round button is, from the top of the screen: just under the status
+/// bar, or as far down as drawn where there is none.
+enum PageTop {
+    static func button(_ safe: CGFloat, atLeast drawn: CGFloat = 26) -> CGFloat { max(drawn, safe + 4) }
+}
+
+/// The top of a page with a big title: the way back, and the title beside it.
+struct BigHeader: View {
+    let title: String
+    let back: String
+    var size: CGFloat = 46
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RoundBack(back: back, size: size)
+            Text(title)
+                .font(.display(32))
+                .tracking(-0.02 * 32)
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Over a part of a list that lies on the page itself: a day, or a month.
+struct ListHeading: View {
+    let text: String
+    let isFirst: Bool
+
+    /// The first one on a page has a header over it, which keeps room itself.
+    init(_ text: String, isFirst: Bool = false) {
+        self.text = text
+        self.isFirst = isFirst
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.display(21))
+            .tracking(-0.02 * 21)
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 20)
+            .padding(.top, isFirst ? 6 : 22)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// A page with a long list: only what's in sight of it is made. It brings its
 /// own top.
 struct ListPage<Header: View, Content: View>: View {
@@ -101,7 +188,7 @@ struct ListPage<Header: View, Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.immediately)
-        .background { HomeGround().ignoresSafeArea() }
+        .background { Palette.home.ignoresSafeArea() }
         .pageHeader { header }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)
@@ -400,18 +487,20 @@ struct InkSwatches: View {
 /// Chips that wrap onto more lines.
 struct FlowRow: Layout {
     var spacing: CGFloat = 8
+    /// As wide as the chips, each line at this end, and not all there is.
+    var hugs: HorizontalAlignment?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
         let height = rows.last.map { $0.y + $0.height } ?? 0
         let width = rows.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? width, height: height)
+        return CGSize(width: hugs == nil ? proposal.width ?? width : width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let rows = arrange(width: bounds.width, subviews: subviews)
         for row in rows {
-            var x = bounds.minX
+            var x = hugs == .trailing ? bounds.maxX - row.width : bounds.minX
             for index in row.items {
                 let size = subviews[index].sizeThatFits(.unspecified)
                 subviews[index].place(at: CGPoint(x: x, y: bounds.minY + row.y), proposal: ProposedViewSize(size))

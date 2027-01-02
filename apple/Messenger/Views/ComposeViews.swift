@@ -415,9 +415,9 @@ private struct ChatPagesSection: View {
             NavigationLink { SharedPageView(conversationId: conversationId, back: back) } label: {
                 Label("Photos, files and links", systemImage: "photo.on.rectangle")
             }
-            NavigationLink {
-                DesignPage("Saved messages", back: back) { SavedList(conversationId: conversationId) }
-            } label: { Label("Saved messages", systemImage: "bookmark") }
+            NavigationLink { SavedPage(conversationId: conversationId, back: back) } label: {
+                Label("Saved messages", systemImage: "bookmark")
+            }
         }
         .foregroundStyle(Palette.text)
     }

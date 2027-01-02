@@ -35,6 +35,8 @@ import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.Reminder
 import com.qwantarc.messenger.core.ReminderKind
+import com.qwantarc.messenger.ui.whoAndWhere
+import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,8 +56,8 @@ object Reminders {
     /** With [Notifier.EXTRA_CONVERSATION]: the message to open it at. */
     const val EXTRA_MESSAGE = "com.qwantarc.messenger.MESSAGE"
 
-    /** With [EXTRA_MESSAGE]: ask for another time to be reminded of it, instead. */
-    const val EXTRA_LATER = "com.qwantarc.messenger.LATER"
+    /** With [EXTRA_MESSAGE], on a reminder's button: when it's to come again. Without it, it's done with. */
+    private const val EXTRA_AGAIN = "com.qwantarc.messenger.AGAIN"
     private const val CHANNEL = "reminders"
     private const val TAG = "reminder"
     private const val EXTRA_ID = "com.qwantarc.messenger.REMINDER"
@@ -133,8 +135,8 @@ object Reminders {
         if (hidden) {
             builder.setContentTitle("Qchat").setContentText(plainWords(reminder))
         } else {
-            builder.setContentTitle(title(reminder)).setContentText(reminder.text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(reminder.text))
+            val words = words(reminder)
+            builder.setContentTitle(title(reminder)).setContentText(words).setStyle(NotificationCompat.BigTextStyle().bigText(words))
         }
         manager.notify(TAG, reminder.id.hashCode(), builder.build())
     }
@@ -146,9 +148,16 @@ object Reminders {
     }
 
     private fun title(reminder: Reminder) = when (reminder.kind) {
-        ReminderKind.SAVED -> "Reminder: ${reminder.title}"
+        ReminderKind.SAVED -> "Reminder"
         ReminderKind.READY_TO_SEND -> "Your message to ${reminder.title} is ready to send"
         ReminderKind.NOT_SENT -> "Your message to ${reminder.title} didn't go out"
+    }
+
+    private fun words(reminder: Reminder): String {
+        if (reminder.kind != ReminderKind.SAVED) return reminder.text
+        // It has no name for one of ours but "You".
+        val from = whoAndWhere(reminder.senderName, ours = reminder.senderName == "You", reminder.title, reminder.isGroup)
+        return "$from: ${reminder.text}"
     }
 
     private fun builder(context: Context, reminder: Reminder): NotificationCompat.Builder {
@@ -162,29 +171,43 @@ object Reminders {
             .addExtras(Bundle().apply { putString(EXTRA_ID, reminder.id) })
             .setContentIntent(open(context, reminder))
         if (reminder.kind == ReminderKind.SAVED) {
-            builder.addAction(0, "Done", done(context, reminder)).addAction(0, "Later", later(context, reminder))
+            builder.addAction(0, "Done", answer(context, reminder, null))
+            // Android has less room for these than the iPhone.
+            Again.entries.forEach { builder.addAction(0, it.title, answer(context, reminder, it)) }
         }
         return builder
     }
 
-    /** Takes the message off what's saved, which is what a reminder is of. */
-    private fun done(context: Context, reminder: Reminder): PendingIntent {
+    /** When to be reminded again. */
+    private enum class Again(val title: String) {
+        IN_AN_HOUR("In an hour"),
+        TOMORROW("Tomorrow");
+
+        /** Tomorrow is at nine in the morning. */
+        fun at(now: ZonedDateTime = ZonedDateTime.now()): Long = when (this) {
+            IN_AN_HOUR -> now.plusHours(1)
+            TOMORROW -> now.toLocalDate().plusDays(1).atTime(9, 0).atZone(now.zone)
+        }.toInstant().toEpochMilli()
+    }
+
+    /** One of its buttons: to be reminded [again], or null for done. */
+    private fun answer(context: Context, reminder: Reminder, again: Again?): PendingIntent {
         val intent = Intent(context, ReminderDoneReceiver::class.java)
-            .setData(Uri.fromParts("reminder", reminder.id, null))
+            // Its own, next to those of other reminders and its other buttons.
+            .setData(Uri.fromParts("reminder", reminder.id, again?.name))
             .putExtra(EXTRA_ID, reminder.id)
             .putExtra(EXTRA_MESSAGE, reminder.messageId)
+            .putExtra(Notifier.EXTRA_CONVERSATION, reminder.conversationId)
+            .putExtra(EXTRA_AGAIN, again?.name)
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
 
-    internal fun onDone(context: Context, intent: Intent) {
+    internal fun onAnswer(context: Context, intent: Intent) {
         val message = intent.getStringExtra(EXTRA_MESSAGE) ?: return
+        val again = intent.getStringExtra(EXTRA_AGAIN)?.let { name -> Again.entries.firstOrNull { it.name == name } }
         NotificationManagerCompat.from(context).cancel(TAG, intent.getStringExtra(EXTRA_ID).hashCode())
-        WakeUpWorker.enqueueDone(context, message)
+        WakeUpWorker.enqueueAnswer(context, intent.getStringExtra(Notifier.EXTRA_CONVERSATION).orEmpty(), message, again?.at())
     }
-
-    /** Opens the app to ask for when. The notification stays until there's a new time. */
-    private fun later(context: Context, reminder: Reminder): PendingIntent =
-        activity(context, reminder, "later") { putExtra(EXTRA_MESSAGE, reminder.messageId).putExtra(EXTRA_LATER, true) }
 
     /** Opens the chat, at what it's about. */
     private fun open(context: Context, reminder: Reminder): PendingIntent = activity(context, reminder, "open") {
@@ -195,7 +218,7 @@ object Reminders {
 
     private fun activity(context: Context, reminder: Reminder, what: String, extras: Intent.() -> Intent): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
-            // Its own, next to those of other notifications and its other button.
+            // Its own, next to those of other notifications.
             .setData(Uri.fromParts("reminder", reminder.id, what))
             .putExtra(Notifier.EXTRA_CONVERSATION, reminder.conversationId)
             .extras()
@@ -212,9 +235,9 @@ class WakeUpReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = WakeUpWorker.enqueue(context, online = false)
 }
 
-/** "Done" on a reminder. */
+/** A button on a reminder: done, or again later. */
 class ReminderDoneReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Reminders.onDone(context, intent)
+    override fun onReceive(context: Context, intent: Intent) = Reminders.onAnswer(context, intent)
 }
 
 /** Sends the messages whose time has come, shows what's due, and sets the next alarm. */
@@ -224,7 +247,7 @@ class WakeUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             ?: return@withContext Result.success()
         if (runCatching { client.account() }.getOrNull() == null) return@withContext Result.success()
         // Kept even offline: the other devices hear of it when they can.
-        inputData.getString(DONE)?.let { runCatching { client.unsaveMessage(it) } }
+        inputData.getString(DONE)?.let { runCatching { client.answered(it) } }
         // A sync sends what's due, once it knows that no other device has.
         val cutShort = try {
             val report = Receiving.all(applicationContext, client)
@@ -245,6 +268,15 @@ class WakeUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         Result.success()
     }
 
+    /** Done with a reminder's message, or another time for it. */
+    private fun MessengerClient.answered(message: String) {
+        val chat = inputData.getString(CHAT).orEmpty()
+        val at = inputData.getLong(AGAIN_AT, 0)
+        if (at == 0L) return unsaveMessage(message)
+        // It may have been taken off the list on another device just now.
+        if (savedMessages(chat).any { it.message.id == message }) saveMessage(chat, message, at)
+    }
+
     /** Whether one should have gone by now. One in a locked chat isn't in the list, but its chat says how many wait. */
     private fun MessengerClient.laterIsDue(): Boolean {
         val now = System.currentTimeMillis()
@@ -263,12 +295,15 @@ class WakeUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         /** The one that waits for a network. An alarm meanwhile has its own. */
         const val ONLINE = "wake-up-online"
 
-        /** One was done with. Its input says which message under the same name. */
+        /** One was answered. Its input says which message under the same name, in which chat, and when it's to come again. */
         const val DONE = "reminder-done"
+        private const val CHAT = "chat"
+        private const val AGAIN_AT = "again-at"
 
-        fun enqueueDone(context: Context, messageId: String) {
+        /** [againAt]: null if it's done with. */
+        fun enqueueAnswer(context: Context, conversationId: String, messageId: String, againAt: Long?) {
             val request = OneTimeWorkRequestBuilder<WakeUpWorker>()
-                .setInputData(workDataOf(DONE to messageId))
+                .setInputData(workDataOf(DONE to messageId, CHAT to conversationId, AGAIN_AT to (againAt ?: 0L)))
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             // After one that was done with just before, not instead.

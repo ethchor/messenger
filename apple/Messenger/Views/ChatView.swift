@@ -158,10 +158,11 @@ struct ChatView: View {
             onClosePoll: { closingPoll = message },
             onDelete: { Task { await model.delete(message, in: conversationId) } },
             onHold: { held = message },
-            onOpenAttachment: { opened.open($0, of: message, in: conversationId) }
+            onOpenAttachment: { opened.open($0, of: message, in: conversationId) },
+            found: found
         )
         .equatable()
-        .modifier(LitUp(id: message.id, found: found))
+        .modifier(OverOthers(id: message.id, found: found))
         .onAppear {
             found.appeared(message.id)
             lookFurther(from: index)
@@ -216,6 +217,7 @@ struct ChatView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+                .saysHowFar(found)
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
@@ -919,6 +921,8 @@ struct MessageRow: View, Equatable {
     var onHold: (() -> Void)? = nil
     /// Show a photo or video in the viewer, or open a file.
     var onOpenAttachment: (AttachmentView) -> Void = { _ in }
+    /// Whether it's the one that was just come to.
+    var found: Found?
 
     static let quickReactions = ["👍", "❤️", "😂", "😮", "😢", "🙏"]
     @State private var heartBurst = 0
@@ -965,6 +969,7 @@ struct MessageRow: View, Equatable {
                             .padding(.horizontal, 14)
                     }
                     bubble
+                        .modifier(LitUp(id: message.id, found: found, outline: outline))
                         // Double-tap: a heart, with a little burst of them.
                         // On a poll, it's someone choosing two answers.
                         .simultaneousGesture(TapGesture(count: 2).onEnded {
@@ -1051,13 +1056,24 @@ struct MessageRow: View, Equatable {
     /// Rounded all round, except where it joins the next or previous bubble
     /// from the same person.
     private var bubbleShape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(cornerRadii: bubbleCorners, style: .continuous)
+    }
+
+    private var bubbleCorners: RectangleCornerRadii {
         let big: CGFloat = 22
         let small: CGFloat = 8
         let top = run.first ? big : small
         // The corner by the tail stays tight.
         return message.outgoing
-            ? UnevenRoundedRectangle(topLeadingRadius: big, bottomLeadingRadius: big, bottomTrailingRadius: small, topTrailingRadius: top, style: .continuous)
-            : UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: small, bottomTrailingRadius: big, topTrailingRadius: big, style: .continuous)
+            ? RectangleCornerRadii(topLeading: big, bottomLeading: big, bottomTrailing: small, topTrailing: top)
+            : RectangleCornerRadii(topLeading: top, bottomLeading: small, bottomTrailing: big, topTrailing: big)
+    }
+
+    /// What shows of it, for the ring around it. An album and what was written
+    /// with it have one each.
+    private var outline: MessageOutline? {
+        if isAlbum { return bare ? AlbumStack.outline : nil }
+        return bare ? MediaGrid.outline : MessageOutline(corners: bubbleCorners)
     }
 
     private var visual: [AttachmentView] {
@@ -1068,15 +1084,21 @@ struct MessageRow: View, Equatable {
         message.deleted ? [] : message.attachments.filter { !$0.isVisual }
     }
 
-    /// Pictures with nothing else: the time goes on them.
-    private var timeOnPictures: Bool {
+    private var onlyPictures: Bool {
         !visual.isEmpty && others.isEmpty && message.text.isEmpty && !message.deleted
     }
 
     /// Pictures alone (not forwarded, not a reply): shown without a bubble.
     private var bare: Bool {
-        timeOnPictures && !message.forwarded && message.replyTo == nil
+        onlyPictures && !message.forwarded && message.replyTo == nil
     }
+
+    /// Two or more pictures: cards that never have a bubble behind them. What
+    /// came with them has its own, and an arrow goes from it to the cards.
+    private var isAlbum: Bool { visual.count > 1 }
+
+    /// Pictures with nothing else: the time goes on them.
+    private var timeOnPictures: Bool { onlyPictures && (bare || !isAlbum) }
 
     /// Its poll, which has the time beside the votes.
     private var poll: PollView? { message.deleted ? nil : message.poll }
@@ -1096,7 +1118,83 @@ struct MessageRow: View, Equatable {
         AttachmentRef(conversationId: conversationId, messageId: message.id, position: attachment.position)
     }
 
+    private var pictures: some View {
+        MediaGrid(items: visual, conversationId: conversationId, messageId: message.id, onOpen: onOpenAttachment)
+            .overlay(alignment: .bottomTrailing) {
+                if timeOnPictures {
+                    footer
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.4), in: Capsule())
+                        .padding(6)
+                }
+            }
+    }
+
+    /// As wide as a picture with one in it, or a link's card; else as its words need.
+    private var width: CGFloat? {
+        if bare { return isAlbum ? nil : MediaGrid.width }
+        return hasCard || (!visual.isEmpty && !isAlbum) ? MediaGrid.columnWidth : nil
+    }
+
+    private var arrowColor: Color {
+        guard message.outgoing else { return Palette.arrow }
+        return appearance.ink == .marigold ? Palette.arrived : appearance.ink.color
+    }
+
     private var bubble: some View {
+        parts
+            // Hold: the designed reaction pill, lifted bubble and actions (set
+            // by the chat); elsewhere, and on the Mac, the system's menu.
+            .modifier(HoldOrMenu(onHold: message.deleted ? nil : onHold) { menu })
+            .onTapGesture {
+                if message.outgoing && message.status == .failed { retrying = true }
+            }
+            .confirmationDialog("Couldn't send", isPresented: $retrying, titleVisibility: .visible) {
+                Button("Try again") {
+                    model.sendPendingMedia()
+                    Task { await model.syncNow() }
+                    model.showToast(model.isOnline ? "Sending" : "It’ll go as soon as you’re online")
+                }
+                Button("Delete", role: .destructive) { onDelete() }
+            } message: {
+                Text("It stayed on this device. Try again, or delete it.")
+            }
+            .sheet(isPresented: $forwarding) {
+                ForwardSheet(conversationId: conversationId, message: message)
+            }
+            .sheet(item: $reporting) { ReportSheet(target: $0) }
+            .sheet(isPresented: $reminding) { RemindSheet(message: message, conversationId: conversationId) }
+            .sheet(isPresented: $asking) { MessageInfoSheet(message: message, conversationId: conversationId, isGroup: isGroup) }
+    }
+
+    @ViewBuilder
+    private var parts: some View {
+        if isAlbum && !bare {
+            VStack(alignment: message.outgoing ? .trailing : .leading, spacing: AlbumArrow.gap) {
+                pictures
+                    .modifier(RingedPart(outline: AlbumStack.outline))
+                card
+                    .overlay {
+                        AlbumArrow(outgoing: message.outgoing)
+                            .stroke(arrowColor, style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .modifier(RingedPart(outline: MessageOutline(corners: bubbleCorners)))
+            }
+            #if os(macOS)
+            // What can be done with it shows beside it, clear of the arrow.
+            .padding(message.outgoing ? .leading : .trailing, 54)
+            #endif
+        } else {
+            card
+        }
+    }
+
+    /// The bubble and what's on it.
+    private var card: some View {
         VStack(alignment: .leading, spacing: 4) {
             if message.forwarded && !message.deleted {
                 Label("Forwarded", systemImage: "arrowshape.turn.up.right.fill")
@@ -1104,19 +1202,9 @@ struct MessageRow: View, Equatable {
                     .opacity(0.7)
             }
             Quote(message: message, openThread: onOpenThread)
-            if !visual.isEmpty {
+            if !visual.isEmpty && (bare || !isAlbum) {
                 // Nearly to the bubble's edge.
-                MediaGrid(items: visual, conversationId: conversationId, messageId: message.id, onOpen: onOpenAttachment)
-                    .overlay(alignment: .bottomTrailing) {
-                        if timeOnPictures {
-                            footer
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.black.opacity(0.4), in: Capsule())
-                                .padding(6)
-                        }
-                    }
+                pictures
                     .padding(.horizontal, bare ? 0 : -9)
                     .padding(.top, bare || message.replyTo != nil ? 0 : -5)
                     .padding(.bottom, timeOnPictures && !bare ? -5 : 0)
@@ -1160,7 +1248,7 @@ struct MessageRow: View, Equatable {
                 footer
             }
         }
-        .frame(width: visual.isEmpty && !hasCard ? nil : (bare ? MediaGrid.width : MediaGrid.columnWidth), alignment: .leading)
+        .frame(width: width, alignment: .leading)
         .padding(.leading, bare ? 0 : 14)
         .padding(.trailing, bare ? 0 : 12)
         .padding(.top, bare ? 0 : 8)
@@ -1180,28 +1268,6 @@ struct MessageRow: View, Equatable {
                 bubbleShape.fill(Color.incomingBubble)
             }
         }
-        // Hold: the designed reaction pill, lifted bubble and actions (set
-        // by the chat); elsewhere, and on the Mac, the system's menu.
-        .modifier(HoldOrMenu(onHold: message.deleted ? nil : onHold) { menu })
-        .onTapGesture {
-            if message.outgoing && message.status == .failed { retrying = true }
-        }
-        .confirmationDialog("Couldn't send", isPresented: $retrying, titleVisibility: .visible) {
-            Button("Try again") {
-                model.sendPendingMedia()
-                Task { await model.syncNow() }
-                model.showToast(model.isOnline ? "Sending" : "It’ll go as soon as you’re online")
-            }
-            Button("Delete", role: .destructive) { onDelete() }
-        } message: {
-            Text("It stayed on this device. Try again, or delete it.")
-        }
-        .sheet(isPresented: $forwarding) {
-            ForwardSheet(conversationId: conversationId, message: message)
-        }
-        .sheet(item: $reporting) { ReportSheet(target: $0) }
-        .sheet(isPresented: $reminding) { RemindSheet(message: message, conversationId: conversationId) }
-        .sheet(isPresented: $asking) { MessageInfoSheet(message: message, conversationId: conversationId, isGroup: isGroup) }
     }
 
     private var footer: some View {
@@ -1312,36 +1378,49 @@ struct MessageRow: View, Equatable {
         }
     }
 
+    /// On the bubble's lower edge: a tap reacts with the same, or takes ours
+    /// back. Any other comes with holding the message.
     private var reactions: some View {
-        HStack(spacing: 4) {
+        FlowRow(spacing: 1, hugs: message.outgoing ? .trailing : .leading) {
             ForEach(message.reactions, id: \.emoji) { reaction in
+                let names = reaction.usernames.map { model.name($0) }.joined(separator: ", ")
                 Button {
                     onReact(reaction.mine ? nil : reaction.emoji)
                 } label: {
-                    Text(reaction.count > 1 ? "\(reaction.emoji) \(reaction.count)" : reaction.emoji)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Palette.ink)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(reaction.mine ? Palette.marigold : Palette.cream))
-                        .overlay(Capsule().strokeBorder(Palette.chatSheet, lineWidth: 2.5))
+                    ReactionPill(reaction: reaction)
                         .transition(.scale(scale: 0.4).combined(with: .opacity))
                 }
                 .buttonStyle(.plain)
-                .help(reaction.usernames.map { model.name($0) }.joined(separator: ", "))
+                .help(names)
+                .accessibilityLabel("\(reaction.emoji) from \(names)")
             }
-            Button(action: onMoreReactions) {
-                Image(systemName: "plus")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Palette.cream))
-                    .overlay(Capsule().strokeBorder(Palette.chatSheet, lineWidth: 2.5))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Palette.ink)
-            .accessibilityLabel("Add a reaction")
         }
+    }
+}
+
+/// An emoji under a message, nearly round on its own, and how many sent it.
+private struct ReactionPill: View {
+    let reaction: ReactionSummary
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Text(reaction.emoji).font(.system(size: 15))
+            if reaction.count > 1 {
+                Text("\(reaction.count)").font(.system(size: 13, weight: .semibold)).monospacedDigit()
+            }
+        }
+        .fixedSize()
+        .foregroundStyle(Palette.ink)
+        .padding(.horizontal, reaction.count > 1 ? 8 : 5)
+        .frame(minWidth: 31)
+        .frame(height: 27)
+        // Light like the text box, and on the light chat with its hairline.
+        .background(Capsule().fill(reaction.mine ? Palette.marigold : Palette.field))
+        .overlay(Capsule().strokeBorder(reaction.mine ? .clear : Palette.fieldLine, lineWidth: 1))
+        // What keeps it apart from the bubble goes around it, not over it.
+        .padding(2.5)
+        .background(Capsule().fill(Palette.chatSheet))
+        .contentShape(Rectangle().inset(by: -4))
     }
 }
 
