@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -127,6 +130,7 @@ internal class MessageSearch(private val model: AppViewModel, private val conver
             wish = wanted
             return
         }
+        if (wanted == wish) return
         // Not at every letter. What was found stays until then.
         if (wanted.words != wish.words) delay(180)
         val page = model.search(wanted, conversationId, null)
@@ -153,6 +157,13 @@ internal fun rememberMessageSearch(model: AppViewModel, wish: SearchWish, conver
     val search = remember(conversationId) { MessageSearch(model, conversationId) }
     LaunchedEffect(search, wish) { search.start(wish) }
     return search
+}
+
+/** As one scrolls through what was found, the keyboard makes room. */
+@Composable
+internal fun HidesKeyboard(list: LazyListState) {
+    val focus = LocalFocusManager.current
+    LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) focus.clearFocus() } }
 }
 
 /** Under the search field: only what has photos, links, files or polls. A second tap lets go of it. */
@@ -316,6 +327,7 @@ internal fun ChatSearchPage(state: UiState, model: AppViewModel, conversationId:
     val list = rememberLazyListState()
     // What's new starts at its top.
     LaunchedEffect(search.wish) { list.scrollToItem(0) }
+    HidesKeyboard(list)
     BackHandler(onBack = onBack)
     HeaderPage(moved = { list.moved }, header = {
         Column(Modifier.statusBarsPadding()) {

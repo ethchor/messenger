@@ -239,6 +239,9 @@ private fun written(parts: String): DateTimeFormatter {
 /** Android takes a while to look up how. */
 private val formats = ConcurrentHashMap<Pair<Locale, String>, DateTimeFormatter>()
 
+/** "12 Dec", or "Dec 12". */
+internal fun shortDay(at: ZonedDateTime): String = at.format(written("dMMM"))
+
 /** "9:00 AM" or "21:00", as the phone is set. */
 internal fun hourAndMinute(at: ZonedDateTime): String = at.format(written(if (HourCycle.is24) "Hm" else "hm"))
 

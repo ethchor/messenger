@@ -315,19 +315,24 @@ struct ChatSearchPage: View {
     }
 
     var body: some View {
-        ListPage(title: "Search this chat") {
-            VStack(alignment: .leading, spacing: 12) {
-                SearchBar(prompt: "Search this chat", query: $query) { dismiss() }
-                    .padding(.horizontal, 16)
-                SearchChips(only: $only)
+        ScrollViewReader { proxy in
+            ListPage(title: "Search this chat") {
+                VStack(alignment: .leading, spacing: 12) {
+                    SearchBar(prompt: "Search this chat", query: $query) { dismiss() }
+                        .padding(.horizontal, 16)
+                    SearchChips(only: $only)
+                }
+                .padding(.top, 8)
+            } content: {
+                Color.clear.frame(height: 0).id("top")
+                if search.hits.isEmpty { NothingHere(text: nothing) }
+                ForEach(search.hits) { HitRow(hit: $0, fromPage: true) }
+                if let next = search.next {
+                    Color.clear.frame(height: 1).task(id: next) { await search.more(in: conversationId, model) }
+                }
             }
-            .padding(.top, 8)
-        } content: {
-            if search.hits.isEmpty { NothingHere(text: nothing) }
-            ForEach(search.hits) { HitRow(hit: $0, fromPage: true) }
-            if let next = search.next {
-                Color.clear.frame(height: 1).task(id: next) { await search.more(in: conversationId, model) }
-            }
+            // What's new starts at its top.
+            .onChange(of: search.wish) { proxy.scrollTo("top", anchor: .top) }
         }
         .task(id: wish) { await search.start(wish, in: conversationId, model) }
     }

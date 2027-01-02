@@ -32,7 +32,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 
 // The Balanced design's colours, type and pieces. The iPhone and Mac app
@@ -168,12 +172,21 @@ fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
     return this.scale(scale)
 }
 
-/** What takes a title's place while something is looked for: a field and a way out. */
+/** What takes a title's place while something is looked for: a field and a way out. [typing]: with the keyboard up. */
 @Composable
-internal fun SearchBar(prompt: String, query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, onCancel: () -> Unit) {
+internal fun SearchBar(
+    prompt: String,
+    query: String,
+    onQuery: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    typing: Boolean = true,
+    onCancel: () -> Unit,
+) {
     val t = tones()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { if (typing) focus.requestFocus() }
+    // What's there from before, one goes on after it.
+    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -188,8 +201,8 @@ internal fun SearchBar(prompt: String, query: String, onQuery: (String) -> Unit,
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) Text(prompt, fontSize = 17.sp, color = t.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
-                    value = query,
-                    onValueChange = onQuery,
+                    value = if (field.text == query) field else TextFieldValue(query, TextRange(query.length)),
+                    onValueChange = { field = it; if (it.text != query) onQuery(it.text) },
                     singleLine = true,
                     textStyle = TextStyle(fontSize = 17.sp, color = t.text),
                     cursorBrush = SolidColor(t.waits),

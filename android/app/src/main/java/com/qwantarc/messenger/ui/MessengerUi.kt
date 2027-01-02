@@ -9,7 +9,6 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.fadeIn
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.runtime.key
@@ -28,6 +27,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.text.TextStyle
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -69,11 +69,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -142,7 +146,6 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** [onTurnOnLock] asks for the fingerprint, face or screen lock before app lock goes on. */
 @Composable
@@ -220,21 +223,24 @@ private fun Screens(state: UiState, model: AppViewModel, lock: AppLock.State, on
         Phase.Starting -> Box(Modifier.fillMaxSize())
         Phase.Onboarding -> OnboardingScreen(state, model)
         is Phase.RecoveryKey -> RecoveryKeyScreen(phase.key, state.busy, model = model, state = state, lock = lock, onTurnOnLock = onTurnOnLock, onConfirm = model::confirmRecoveryKeySaved)
-        Phase.Ready -> when {
-            state.openConversationId != null && state.openThread != null -> ThreadScreen(state, model)
-            // Nothing of one chat, such as an open menu, belongs in the next.
-            state.openConversationId != null -> key(state.openConversationId) { ChatScreen(state, model) }
-            // The tab roots, with the tab bar floating over their foot.
-            else -> Box(Modifier.fillMaxSize()) {
-                var taking by remember { mutableStateOf<MediaSide?>(null) }
-                when {
-                    state.mapOpen -> MapScreen(state, model)
-                    state.expensesOpen -> ExpensesScreen(state, model)
-                    state.settingsOpen -> SettingsScreen(state, model, lock, onTurnOnLock)
-                    else -> ChatListScreen(state, model, lock.panicWipe) { taking = MediaSide.Camera }
+        Phase.Ready -> {
+            val place = rememberSaveable(saver = remember { ChatListPlace.saver(model) }) { ChatListPlace(model) }
+            when {
+                state.openConversationId != null && state.openThread != null -> ThreadScreen(state, model)
+                // Nothing of one chat, such as an open menu, belongs in the next.
+                state.openConversationId != null -> key(state.openConversationId) { ChatScreen(state, model) }
+                // The tab roots, with the tab bar floating over their foot.
+                else -> Box(Modifier.fillMaxSize()) {
+                    var taking by remember { mutableStateOf<MediaSide?>(null) }
+                    when {
+                        state.mapOpen -> MapScreen(state, model)
+                        state.expensesOpen -> ExpensesScreen(state, model)
+                        state.settingsOpen -> SettingsScreen(state, model, lock, onTurnOnLock)
+                        else -> ChatListScreen(state, model, place, lock.panicWipe) { taking = MediaSide.Camera }
+                    }
+                    MainTabBar(state, model, Modifier.align(Alignment.BottomCenter))
+                    TakeForAChat(taking, { taking = it }, model)
                 }
-                MainTabBar(state, model, Modifier.align(Alignment.BottomCenter))
-                TakeForAChat(taking, { taking = it }, model)
             }
         }
         is Phase.Failed -> Box(Modifier.fillMaxSize())
@@ -271,22 +277,74 @@ private fun BoxScope.TakeForAChat(side: MediaSide?, onSide: (MediaSide?) -> Unit
     )
 }
 
+/**
+ * What's picked or looked for in the list of chats, and how far down one is.
+ * A chat takes the list's place, and on the way back it's all as it was.
+ */
+private class ChatListPlace(model: AppViewModel) {
+    var filter by mutableStateOf(ChatFilter.All)
+    var chats = LazyListState()
+        private set
+
+    var searching by mutableStateOf(false)
+        private set
+    var query by mutableStateOf("")
+        private set
+
+    /** Only messages with this, from the chips under the field. */
+    var only by mutableStateOf<SearchKind?>(null)
+        private set
+    val wish get() = SearchWish(query.trim(), only)
+    val found = MessageSearch(model, conversationId = null)
+
+    /** A search scrolls by itself: it starts at its top, and the chats stay where they were. */
+    val results = LazyListState()
+
+    /** Whether the keyboard comes with it. */
+    var typing = true
+
+    fun look(words: String = query, only: SearchKind? = this.only) {
+        if (!searching) typing = true
+        searching = true
+        query = words
+        this.only = only
+        results.requestScrollToItem(0)
+    }
+
+    fun endSearch() {
+        searching = false
+        query = ""
+        only = null
+    }
+
+    companion object {
+        /** For when the phone's look or language changes, and all is built again. */
+        fun saver(model: AppViewModel) = listSaver<ChatListPlace, Any?>(
+            save = { listOf(it.filter.name, it.chats.firstVisibleItemIndex, it.chats.firstVisibleItemScrollOffset, it.searching, it.query, it.only?.name) },
+            restore = { was ->
+                ChatListPlace(model).apply {
+                    filter = ChatFilter.valueOf(was[0] as String)
+                    chats = LazyListState(was[1] as Int, was[2] as Int)
+                    if (was[3] as Boolean) look(was[4] as String, (was[5] as String?)?.let(SearchKind::valueOf))
+                }
+            },
+        )
+    }
+}
+
 /** [panicWipe]: triple-tapping the title erases this device. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boolean, onCamera: () -> Unit) {
+private fun ChatListScreen(state: UiState, model: AppViewModel, place: ChatListPlace, panicWipe: Boolean, onCamera: () -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<String?>(null) }
-    var filter by remember { mutableStateOf(ChatFilter.All) }
     var menuFor by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<ChatConfirm?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    // Only messages with this, from the chips under the field.
-    var only by remember { mutableStateOf<SearchKind?>(null) }
-    val wish = SearchWish(query.trim(), only)
-    val found = rememberMessageSearch(model, wish, conversationId = null)
-    val endSearch = { searching = false; query = ""; only = null }
+    val filter = place.filter
+    val searching = place.searching
+    val wish = place.wish
+    val found = place.found
+    LaunchedEffect(found, wish) { found.start(wish) }
     // Pinned chats get cards of their own while nothing narrows the list.
     val showsPinned = filter == ChatFilter.All && !searching
     val pins = if (showsPinned) state.conversations.filter { it.pinned && !it.archived } else emptyList()
@@ -299,9 +357,10 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
         }
     }
     val t = tones()
-    if (filter != ChatFilter.All) BackHandler { filter = ChatFilter.All }
-    if (searching) BackHandler(onBack = endSearch)
-    val listState = rememberLazyListState()
+    if (filter != ChatFilter.All) BackHandler { place.filter = ChatFilter.All }
+    if (searching) BackHandler(onBack = place::endSearch)
+    val listState = if (searching) place.results else place.chats
+    HidesKeyboard(place.results)
     // The first pinned card comes in above the list's first line. Left to
     // itself the list stays with that line, and the card is out of sight.
     val hadPins = remember { booleanArrayOf(pins.isNotEmpty()) }
@@ -311,7 +370,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
     }
     // Scrolled well down: the title shrinks out of the way.
     val farPx = with(LocalDensity.current) { 44.dp.toPx() }
-    val scrolledFar by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > farPx } }
+    val scrolledFar by remember(listState) { derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > farPx } }
     val titleScale by androidx.compose.animation.core.animateFloatAsState(
         if (scrolledFar) 0.62f else 1f, tween(320, easing = CubicBezierEasing(0.2f, 0.85f, 0.2f, 1f)), label = "title",
     )
@@ -345,8 +404,15 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
         // The big title, the round buttons, and the filter chips.
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             if (searching) {
-                SearchBar("Search names and messages", query, { query = it }, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp), endSearch)
-                SearchChips(only, { only = it }, Modifier.padding(top = 12.dp))
+                // A message that was found takes the page, with the keyboard up or not.
+                val keyboard = WindowInsets.ime
+                val density = LocalDensity.current
+                DisposableEffect(place) { onDispose { place.typing = keyboard.getBottom(density) > 0 } }
+                SearchBar(
+                    "Search names and messages", place.query, { place.look(words = it) },
+                    Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp), typing = place.typing, onCancel = place::endSearch,
+                )
+                SearchChips(place.only, { place.look(only = it) }, Modifier.padding(top = 12.dp))
             } else Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -380,7 +446,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             })
                         },
                 )
-                RoundButton(Glyphs.Search, "Search chats") { searching = true }
+                RoundButton(Glyphs.Search, "Search chats") { place.look() }
                 RoundButton(Glyphs.Camera, "Camera", onClick = onCamera)
                 Box {
                     RoundButton(Glyphs.Plus, "New", filled = true) { menuOpen = true }
@@ -402,7 +468,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             ChatFilter.Archived -> state.conversations.count { it.archived }
                             else -> 0
                         }
-                        FilterChip(item.title, selected = filter == item, count = count) { filter = item }
+                        FilterChip(item.title, selected = filter == item, count = count) { place.filter = item }
                     }
                 }
             }
@@ -435,7 +501,13 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     MarigoldButton("New chat") { dialog = "chat" }
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = remember(top) { top.withBottom(120.dp) }, verticalArrangement = LastAtFoot) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    state = listState,
+                    contentPadding = remember(top) { top.withBottom(120.dp) },
+                    // While searching, the last is a chat or a message that was found.
+                    verticalArrangement = if (searching) Arrangement.Top else LastAtFoot,
+                ) {
                     // Only the recovery key gets a card: it's urgent. The
                     // design has no other tips on the list.
                     val tip = currentTip(state, model.dismissedTips)
@@ -824,7 +896,7 @@ fun shortTime(milliseconds: Long, today: LocalDate = LocalDate.now()): String {
     return if (time.toLocalDate() == today) {
         hourAndMinute(time)
     } else {
-        time.format(DateTimeFormatter.ofPattern("d MMM"))
+        shortDay(time)
     }
 }
 

@@ -190,7 +190,7 @@ fun untilWhen(ms: Long, now: Long = System.currentTimeMillis()): String {
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val time = hourAndMinute(end)
     if (end.toLocalDate() == today) return "until $time"
-    val day = if (end.toLocalDate() == today.plusDays(1)) "tomorrow" else end.format(DateTimeFormatter.ofPattern("d MMM"))
+    val day = if (end.toLocalDate() == today.plusDays(1)) "tomorrow" else shortDay(end)
     // Midnight is where a whole day ends: the day says enough.
     return if (end == end.toLocalDate().atStartOfDay(zone)) "until $day" else "until $day, $time"
 }
