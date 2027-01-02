@@ -1433,8 +1433,10 @@ private fun InfoDialog(conversationId: String, state: UiState, model: AppViewMod
         }
     }
     if (showsShared) {
-        ScreenDialog({ showsShared = false }, lightTop = !isDark()) {
-            SharedPage(model, conversationId, onBack = { showsShared = false }, onOpen = ::open)
+        // White icons over pictures.
+        var pictures by remember { mutableStateOf(false) }
+        ScreenDialog({ showsShared = false }, lightTop = !pictures && !isDark()) {
+            SharedPage(model, conversationId, back = "info", onBack = { showsShared = false }, onPictures = { pictures = it }, onOpen = ::open)
         }
     }
     if (showsSaved) {

@@ -1,5 +1,8 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
@@ -383,20 +386,33 @@ private fun MediaTile(
     }
 }
 
-/** A small picture of a photo or video, for a list. One that isn't on this phone is a blur. */
+/**
+ * A small picture of a photo or video, for a list. One that isn't on this
+ * phone is a blur. [wide]: in full, without round corners, with how long a
+ * video is rather than that it's one.
+ */
 @Composable
-internal fun Thumbnail(attachment: AttachmentView, messageId: String, modifier: Modifier = Modifier) {
+internal fun Thumbnail(attachment: AttachmentView, messageId: String, modifier: Modifier = Modifier, wide: Boolean = false) {
     val blurred = remember(messageId, attachment.position, attachment.thumbnail) {
         attachment.thumbnail?.let { Pictures.thumbnail(it, "$messageId/${attachment.position}") }
     }
     val video = attachment.kind == AttachmentKind.VIDEO
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+    val shape = if (wide) RectangleShape else RoundedCornerShape(10.dp)
+    BoxWithConstraints(modifier.clip(shape).background(tones().text.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
         val path = attachment.localPath
+        // Enough for a photo that's 4 to 3, whichever way up.
+        val maxSide = maxOf(constraints.maxWidth, constraints.maxHeight).coerceAtMost(1600) * 4 / 3
         when {
-            path != null -> LocalPicture(path, video, constraints.maxWidth, blurred, Modifier.matchParentSize())
+            path != null -> LocalPicture(path, video, maxSide, blurred, Modifier.matchParentSize())
             blurred != null -> BlurredThumbnail(blurred, Modifier.matchParentSize())
         }
-        if (video) Icon(Glyphs.Play, contentDescription = null, tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(6.dp).size(16.dp))
+        if (video && wide) {
+            val shadow = with(LocalDensity.current) { Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1.dp.toPx()), 2.5.dp.toPx()) }
+            Text(
+                durationText(attachment.durationMs.toLong()), fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+                style = TextStyle(shadow = shadow), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 6.dp),
+            )
+        } else if (video) Icon(Glyphs.Play, contentDescription = null, tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(6.dp).size(16.dp))
     }
 }
 

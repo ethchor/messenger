@@ -392,6 +392,12 @@ internal object Glyphs {
         fill(circle(12f, 12f, 10f) + "M7.6,6.2H16.4V7.8H13.9Q14.5,8.4 14.7,9.2H16.4V10.8H14.7Q14.2,13.6 11,13.8L15.2,18H12.9L8.3,13.4V12.2H10.4Q12.6,12.2 13,10.8H7.6V9.2H13Q12.5,7.8 10.4,7.8H7.6z", evenOdd = true)
     }
 
+    /** link */
+    val Link = glyph("Link") {
+        line("M10,14a4.2,4.2 0 0 0 6,0.3l3,-3a4.2,4.2 0 0 0 -6,-6l-1.4,1.4", width = 2f)
+        line("M14,10a4.2,4.2 0 0 0 -6,-0.3l-3,3a4.2,4.2 0 0 0 6,6l1.4,-1.4", width = 2f)
+    }
+
     /** chart.bar.xaxis */
     val Poll = glyph("Poll") {
         line("M6,16v-4M12,16V4.5M18,16V8.5", width = 3f)

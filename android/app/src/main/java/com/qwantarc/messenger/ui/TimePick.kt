@@ -265,6 +265,59 @@ internal fun dayAndTimeWithin(ms: Long): String {
     return if (listOf("Today", "Tomorrow", "Yesterday").any(words::startsWith)) words.replaceFirstChar(Char::lowercase) else words
 }
 
+/** A day that's said without its year could be taken for another one's. */
+private const val FAR_AWAY = 330L
+
+private fun day(ms: Long): ZonedDateTime = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
+
+/**
+ * Beside something in a list: "7:42 pm" today, "Yesterday", "12 Dec", and
+ * "12 Dec 2025" for what's long ago. What stays on screen passes [LocalToday],
+ * to be drawn again when that's over.
+ */
+internal fun listTime(ms: Long, today: LocalDate = LocalDate.now()): String {
+    val at = day(ms)
+    val days = ChronoUnit.DAYS.between(today, at.toLocalDate())
+    return when {
+        days == 0L -> clockTime(at)
+        days == -1L -> "Yesterday"
+        else -> at.format(written(if (abs(days) < FAR_AWAY) "dMMM" else "dMMMyyyy"))
+    }
+}
+
+/** When something in a list was sent, where the month is clear: "21 November". */
+internal fun sentDay(ms: Long): String = day(ms).format(written("dMMMM"))
+
+/** Over what's due on a day: "Today", "Tomorrow", "Sunday", "14 January". */
+internal fun dueDay(ms: Long, today: LocalDate = LocalDate.now()): String {
+    val at = day(ms)
+    val days = ChronoUnit.DAYS.between(today, at.toLocalDate())
+    return when {
+        days <= 0 -> "Today"
+        days == 1L -> "Tomorrow"
+        days < 7 -> at.format(DateTimeFormatter.ofPattern("EEEE"))
+        else -> at.format(written(if (days < FAR_AWAY) "dMMMM" else "dMMMMyyyy"))
+    }
+}
+
+/** When something became due: "since 6:00 pm", "since yesterday", "since Friday", "since 12 December". */
+internal fun dueSince(ms: Long, today: LocalDate = LocalDate.now()): String {
+    val at = day(ms)
+    val days = ChronoUnit.DAYS.between(today, at.toLocalDate())
+    return "since " + when {
+        days >= 0 -> clockTime(at)
+        days == -1L -> "yesterday"
+        days > -7 -> at.format(DateTimeFormatter.ofPattern("EEEE"))
+        else -> at.format(written(if (days > -FAR_AWAY) "dMMMM" else "dMMMMyyyy"))
+    }
+}
+
+/** A month by its name, "December". Its year only where it would be taken for a later one. */
+internal fun monthName(month: YearMonth, today: LocalDate = LocalDate.now()): Pair<String, String?> {
+    val name = month.format(DateTimeFormatter.ofPattern("LLLL")).replaceFirstChar(Char::titlecase)
+    return name to month.year.toString().takeIf { ChronoUnit.MONTHS.between(month, YearMonth.from(today)) >= 12 }
+}
+
 // ---- sliding ----
 
 /**

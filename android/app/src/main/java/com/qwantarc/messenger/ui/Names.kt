@@ -102,6 +102,16 @@ fun Profiles.bareNameOf(username: String): String = this[username]?.name.orEmpty
 fun Profiles.nameOf(chat: ConversationSummary): String =
     if (chat.kind == ConversationKind.DIRECT) nameOf(chat.title) else chat.title
 
+/**
+ * Who said something, and where: "Mira in Goa 2027", "You in Family", and in a
+ * 1:1 chat "Dev", or "You to Dev".
+ */
+fun whoAndWhere(who: String, ours: Boolean, chat: String, isGroup: Boolean): String = when {
+    isGroup -> "$who in $chat"
+    ours -> "$who to $chat"
+    else -> who
+}
+
 /** Whether someone's name or username has [query] in it. */
 fun Profiles.isCalled(username: String, query: String): Boolean {
     val wanted = query.trim().removePrefix("@").plain()

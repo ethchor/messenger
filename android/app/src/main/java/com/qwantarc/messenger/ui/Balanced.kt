@@ -98,6 +98,14 @@ class Tones(dark: Boolean) {
     val secondary = if (dark) Color(0xFFA3A1A9) else Color(0xFF4A4840)
     val line = if (dark) Color(0xFF2A2A2F) else Color(0xFFE8E6DF)
     val danger = if (dark) Color(0xFFFF8A7A) else Color(0xFFB42318)
+    /** A round button that lies on the page, and its hairline. */
+    val raised = if (dark) Color(0xFF1E1E22) else Color(0xFFFFFFFF)
+    val raisedLine = if (dark) Color.White.copy(alpha = 0.07f) else Color(0xFFE4E0D4)
+    /** Marigold for words and thin lines: a dark one on light ground, to be seen. */
+    val waits = if (dark) Palette.Marigold else Color(0xFF7A5600)
+    /** A ring that isn't ticked, and the words of what is. */
+    val ring = if (dark) Color(0xFF6C6A72) else Color(0xFF8C8980)
+    val ticked = if (dark) Color(0xFF7D7B83) else Color(0xFF8C8980)
     /** The floating tab bar. */
     val pill = if (dark) Color(0xFF1F1F23) else Color(0xFF141414)
     val pillLine = if (dark) Color(0xFF2E2E33) else Color(0xFF141414)
