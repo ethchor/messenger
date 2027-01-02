@@ -23,7 +23,7 @@ use crate::{
     mentions::unspaced,
     names::Names,
     store::{self, conversation_kind},
-    AttachmentKind, Error, Result,
+    AttachmentKind, AttachmentView, Error, Result,
 };
 
 /// A piece of the text in a result.
@@ -32,6 +32,37 @@ pub struct SearchRun {
     pub text: String,
     /// It's what was looked for.
     pub found: bool,
+}
+
+/// What a message has, for a search that's only for those that have it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchKind {
+    /// Or videos.
+    Photos,
+    Links,
+    Files,
+    Polls,
+}
+
+impl SearchKind {
+    /// In the index's own language.
+    fn for_index(self) -> &'static str {
+        match self {
+            Self::Photos => "kind : (photo OR video)",
+            Self::Links => "kind : link",
+            Self::Files => "kind : file",
+            Self::Polls => "kind : poll",
+        }
+    }
+}
+
+/// What a message that was found is, for the sign before its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HitKind {
+    Message,
+    /// It has a file, with or without words.
+    File,
+    Poll,
 }
 
 /// A message that was found.
@@ -47,6 +78,9 @@ pub struct SearchHit {
     pub sent_at_ms: i64,
     /// What it says around the words looked for, or the name of its file.
     pub text: Vec<SearchRun>,
+    pub kind: HitKind,
+    /// Its first photo or video.
+    pub picture: Option<AttachmentView>,
     /// Where a search goes on after it.
     pub(crate) place: String,
 }
@@ -277,6 +311,8 @@ pub(crate) struct Query {
     pub from: Vec<String>,
     chats: Vec<String>,
     pub has: Vec<String>,
+    /// Only messages with this. Nothing that's typed: it has a button.
+    only: Option<SearchKind>,
     before: Vec<String>,
     after: Vec<String>,
     /// From this time on, and before this one, by the senders' clocks.
@@ -355,7 +391,7 @@ impl Query {
         });
         // "has:p" may become a photo or a poll.
         let kinds = self.has.iter().filter_map(|h| kind_typed(h)).map(|k| format!("kind : \"{k}\" *"));
-        let all: Vec<String> = words.chain(kinds).collect();
+        let all: Vec<String> = words.chain(kinds).chain(self.only.map(|k| k.for_index().into())).collect();
         (!all.is_empty()).then(|| all.join(" AND "))
     }
 }
@@ -487,11 +523,24 @@ impl Client {
         after: Option<&str>,
         limit: u32,
     ) -> Result<SearchPage> {
+        self.search_only(None, typed, conversation_id, after, limit)
+    }
+
+    /// The same among the messages with photos, links, files or polls: all of
+    /// those, if nothing is typed.
+    pub fn search_only(
+        &self,
+        only: Option<SearchKind>,
+        typed: &str,
+        conversation_id: Option<&str>,
+        after: Option<&str>,
+        limit: u32,
+    ) -> Result<SearchPage> {
         let scope = match conversation_id {
             Some(id) => Scope::Only(vec![self.chat_id(id)?]),
             None => Scope::Everywhere,
         };
-        self.find(&Query::read(typed), &scope, after, limit, SNIPPET)
+        self.find(&Query { only, ..Query::read(typed) }, &scope, after, limit, SNIPPET)
     }
 
     pub(crate) fn find(
@@ -662,7 +711,9 @@ fn find(
     let limit = limit.clamp(1, 200);
     let mut stmt = conn.prepare(&format!(
         "SELECT m.conversation_id, m.content_id, CASE WHEN {} THEN m.thread_root END, m.sender_username, m.outgoing, \
-         m.sent_at, m.text, m.local_id FROM {from} WHERE {} ORDER BY m.sent_at DESC, m.local_id DESC LIMIT {}",
+         m.sent_at, m.text, m.local_id, EXISTS (SELECT 1 FROM polls p \
+             WHERE p.conversation_id = m.conversation_id AND p.content_id = m.content_id) \
+         FROM {from} WHERE {} ORDER BY m.sent_at DESC, m.local_id DESC LIMIT {}",
         store::ONLY_IN_THREAD,
         conditions.join(" AND "),
         limit + 1
@@ -677,9 +728,18 @@ fn find(
         }
         let (chat, content_id): (Vec<u8>, Vec<u8>) = (row.get(0)?, row.get(1)?);
         let sent_at_ms = row.get(5)?;
+        let attached = store::attachments(conn, &chat, &content_id)?;
         page.hits.push(SearchHit {
             place: format!("{sent_at_ms}.{}", row.get::<_, i64>(7)?),
-            text: excerpt(conn, &chat, &content_id, &row.get::<_, String>(6)?, &query.phrases, most)?,
+            text: excerpt(&row.get::<_, String>(6)?, &attached, query, most),
+            kind: if row.get(8)? {
+                HitKind::Poll
+            } else if attached.iter().any(is_file) {
+                HitKind::File
+            } else {
+                HitKind::Message
+            },
+            picture: attached.into_iter().find(is_picture).map(Into::into),
             conversation_id: hex::encode(&chat),
             message_id: hex::encode(&content_id),
             thread_root: row.get::<_, Option<Vec<u8>>>(2)?.map(hex::encode),
@@ -691,27 +751,37 @@ fn find(
     Ok(page)
 }
 
+fn is_file(attached: &store::AttachmentRow) -> bool {
+    AttachmentKind::from_code(attached.kind) == AttachmentKind::File
+}
+
+fn is_picture(attached: &store::AttachmentRow) -> bool {
+    matches!(AttachmentKind::from_code(attached.kind), AttachmentKind::Photo | AttachmentKind::Video)
+}
+
 /// What to show of a message that was found: its text, unless what was looked
-/// for is in the name of one of its files.
-fn excerpt(
-    conn: &Connection,
-    chat: &[u8],
-    content_id: &[u8],
-    text: &str,
-    phrases: &[Phrase],
-    most: usize,
-) -> Result<Vec<SearchRun>> {
-    let said = snippet(&formatting::plain(text), phrases, most);
-    if said.iter().any(|r| r.found) {
-        return Ok(said);
+/// for is in the name of something attached. Among files, it's their names,
+/// unless only the text has it.
+fn excerpt(text: &str, attached: &[store::AttachmentRow], query: &Query, most: usize) -> Vec<SearchRun> {
+    let shown = |text: &str| snippet(text, &query.phrases, most);
+    let has_it = |runs: &Vec<SearchRun>| runs.iter().any(|r| r.found);
+    let said = shown(&formatting::plain(text));
+    if query.only == Some(SearchKind::Files) {
+        let names: Vec<&str> =
+            attached.iter().filter(|a| is_file(a)).map(|a| &*a.file_name).filter(|name| !name.is_empty()).collect();
+        let named = shown(&names.join(", "));
+        if has_it(&named) || !(named.is_empty() || has_it(&said)) {
+            return named;
+        }
     }
-    let files = store::attachments(conn, chat, content_id)?;
-    let named = files.iter().map(|f| snippet(&f.file_name, phrases, most)).find(|s| s.iter().any(|r| r.found));
-    Ok(match named {
+    if has_it(&said) {
+        return said;
+    }
+    match attached.iter().map(|a| shown(&a.file_name)).find(has_it) {
         Some(name) => name,
-        None if said.is_empty() => media::summary(&files).map(|s| snippet(&s, &[], most)).unwrap_or_default(),
+        None if said.is_empty() => media::summary(attached).map(|s| snippet(&s, &[], most)).unwrap_or_default(),
         None => said,
-    })
+    }
 }
 
 /// Where the words looked for are, in order and apart.
@@ -872,6 +942,14 @@ mod tests {
             r#"kind : "photo" * AND kind : "photo" * AND kind : "p" *"#
         );
         assert_eq!(asks("from:maya"), None);
+        // A button narrows it down like a filter, and is enough by itself.
+        let among = |only: SearchKind, typed: &str| Query { only: Some(only), ..Query::read(typed) };
+        assert_eq!(
+            among(SearchKind::Photos, "goa has:link").for_index().unwrap(),
+            r#"text : "goa" * AND kind : "link" * AND kind : (photo OR video)"#
+        );
+        assert_eq!(among(SearchKind::Polls, "").for_index().unwrap(), "kind : poll");
+        assert!(!among(SearchKind::Polls, "").is_empty());
         // What means something to the index is only a word here.
         assert_eq!(
             asks("AND NOT text:x* (a").unwrap(),

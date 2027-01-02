@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// Before a poll's question in its message's text.
-const SIGN: &str = "📊 ";
+pub const POLL_SIGN: &str = "📊 ";
 
 /// Fewest and most answers.
 pub const MIN_POLL_OPTIONS: usize = 2;
@@ -87,7 +87,7 @@ fn made(question: &str, options: &[String], multiple: bool) -> Result<Poll> {
 
 /// The poll as text. Its message says this, for apps without polls.
 fn written_out(poll: &Poll) -> String {
-    let mut text = format!("{SIGN}{}", poll.question);
+    let mut text = format!("{POLL_SIGN}{}", poll.question);
     for (i, option) in poll.options.iter().enumerate() {
         text += &format!("\n{}. {option}", i + 1);
     }
@@ -104,7 +104,7 @@ pub(crate) fn asks(text: &str) -> &str {
 fn without_sign(mut parts: Vec<TextBlock>) -> Vec<TextBlock> {
     if let Some(first) = parts.first_mut() {
         if let Some(run) = first.runs.first_mut() {
-            run.text = run.text.trim_start_matches(SIGN).to_string();
+            run.text = run.text.trim_start_matches(POLL_SIGN).to_string();
         }
         first.runs.retain(|run| !run.text.is_empty());
     }

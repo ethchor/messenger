@@ -1301,7 +1301,7 @@ internal object UniffiLib {
     ): Unit
     external fun uniffi_messenger_ffi_fn_method_messengerclient_saved_messages(`ptr`: Long,`conversationId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_messenger_ffi_fn_method_messengerclient_search(`ptr`: Long,`typed`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`limit`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_messenger_ffi_fn_method_messengerclient_search(`ptr`: Long,`typed`: RustBuffer.ByValue,`conversationId`: RustBuffer.ByValue,`after`: RustBuffer.ByValue,`limit`: Int,`only`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_messenger_ffi_fn_method_messengerclient_send_later_now(`ptr`: Long,`messageId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1984,7 +1984,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_saved_messages() and 0xFFFF) != 13600) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_search() and 0xFFFF) != 60463) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_search() and 0xFFFF) != 4570) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_later_now() and 0xFFFF) != 1589) {
@@ -3252,8 +3252,11 @@ public interface MessengerClientInterface {
      * one: it's open. Otherwise in every chat but the locked ones. `after`
      * is the last page's `next`. Quick enough to ask again with every
      * letter, but drop answers to what's no longer typed.
+     *
+     * With `only` it's among the messages with photos, links, files or
+     * polls: all of those, if nothing is typed.
      */
-    fun `search`(`typed`: kotlin.String, `conversationId`: kotlin.String?, `after`: kotlin.String?, `limit`: kotlin.UInt): SearchPage
+    fun `search`(`typed`: kotlin.String, `conversationId`: kotlin.String?, `after`: kotlin.String?, `limit`: kotlin.UInt, `only`: SearchKind? = null): SearchPage
     
     /**
      * Sends a waiting message now.
@@ -5615,8 +5618,11 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
      * one: it's open. Otherwise in every chat but the locked ones. `after`
      * is the last page's `next`. Quick enough to ask again with every
      * letter, but drop answers to what's no longer typed.
+     *
+     * With `only` it's among the messages with photos, links, files or
+     * polls: all of those, if nothing is typed.
      */
-    @Throws(MessengerException::class)override fun `search`(`typed`: kotlin.String, `conversationId`: kotlin.String?, `after`: kotlin.String?, `limit`: kotlin.UInt): SearchPage {
+    @Throws(MessengerException::class)override fun `search`(`typed`: kotlin.String, `conversationId`: kotlin.String?, `after`: kotlin.String?, `limit`: kotlin.UInt, `only`: SearchKind?): SearchPage {
             return FfiConverterTypeSearchPage.lift(
     callWithHandle {
     uniffiRustCallWithError(MessengerException) { _status ->
@@ -5626,7 +5632,8 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
         FfiConverterString.lower(`typed`),
         FfiConverterOptionalString.lower(`conversationId`),
         FfiConverterOptionalString.lower(`after`),
-        FfiConverterUInt.lower(`limit`),_status)
+        FfiConverterUInt.lower(`limit`),
+        FfiConverterOptionalTypeSearchKind.lower(`only`),_status)
 }
     }
     )
@@ -11557,6 +11564,13 @@ data class SearchHit (
      * One line, to draw in a row.
      */
     var `text`: List<SearchRun>
+    , 
+    var `kind`: HitKind
+    , 
+    /**
+     * Its first photo or video, for a small picture beside the words.
+     */
+    var `picture`: AttachmentView?
     
 ){
     
@@ -11580,6 +11594,8 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterBoolean.read(buf),
             FfiConverterLong.read(buf),
             FfiConverterSequenceTypeSearchRun.read(buf),
+            FfiConverterTypeHitKind.read(buf),
+            FfiConverterOptionalTypeAttachmentView.read(buf),
         )
     }
 
@@ -11590,7 +11606,9 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterString.allocationSize(value.`sender`) +
             FfiConverterBoolean.allocationSize(value.`outgoing`) +
             FfiConverterLong.allocationSize(value.`sentAtMs`) +
-            FfiConverterSequenceTypeSearchRun.allocationSize(value.`text`)
+            FfiConverterSequenceTypeSearchRun.allocationSize(value.`text`) +
+            FfiConverterTypeHitKind.allocationSize(value.`kind`) +
+            FfiConverterOptionalTypeAttachmentView.allocationSize(value.`picture`)
     )
 
     override fun write(value: SearchHit, buf: ByteBuffer) {
@@ -11601,6 +11619,8 @@ public object FfiConverterTypeSearchHit: FfiConverterRustBuffer<SearchHit> {
             FfiConverterBoolean.write(value.`outgoing`, buf)
             FfiConverterLong.write(value.`sentAtMs`, buf)
             FfiConverterSequenceTypeSearchRun.write(value.`text`, buf)
+            FfiConverterTypeHitKind.write(value.`kind`, buf)
+            FfiConverterOptionalTypeAttachmentView.write(value.`picture`, buf)
     }
 }
 
@@ -13056,6 +13076,47 @@ public object FfiConverterTypeHistoryKind: FfiConverterRustBuffer<HistoryKind> {
 
 
 /**
+ * What a message that was found is, for the sign before its words.
+ */
+
+enum class HitKind {
+    
+    MESSAGE,
+    /**
+     * It has a file: a file's sign.
+     */
+    FILE,
+    POLL;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeHitKind: FfiConverterRustBuffer<HitKind> {
+    override fun read(buf: ByteBuffer) = try {
+        HitKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: HitKind) = 4UL
+
+    override fun write(value: HitKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * What keeps a message from going out at its time.
  */
 
@@ -13880,6 +13941,48 @@ public object FfiConverterTypeReportReason: FfiConverterRustBuffer<ReportReason>
 
 
 /**
+ * What a search can be only for: the chips under the search field.
+ */
+
+enum class SearchKind {
+    
+    /**
+     * And videos.
+     */
+    PHOTOS,
+    LINKS,
+    FILES,
+    POLLS;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSearchKind: FfiConverterRustBuffer<SearchKind> {
+    override fun read(buf: ByteBuffer) = try {
+        SearchKind.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: SearchKind) = 4UL
+
+    override fun write(value: SearchKind, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * What to look through a chat for.
  */
 
@@ -14246,6 +14349,38 @@ public object FfiConverterOptionalTypeAccountInfo: FfiConverterRustBuffer<Accoun
         } else {
             buf.put(1)
             FfiConverterTypeAccountInfo.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeAttachmentView: FfiConverterRustBuffer<AttachmentView?> {
+    override fun read(buf: ByteBuffer): AttachmentView? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeAttachmentView.read(buf)
+    }
+
+    override fun allocationSize(value: AttachmentView?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeAttachmentView.allocationSize(value)
+        }
+    }
+
+    override fun write(value: AttachmentView?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeAttachmentView.write(value, buf)
         }
     }
 }
@@ -14918,6 +15053,38 @@ public object FfiConverterOptionalTypePushTarget: FfiConverterRustBuffer<PushTar
         } else {
             buf.put(1)
             FfiConverterTypePushTarget.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeSearchKind: FfiConverterRustBuffer<SearchKind?> {
+    override fun read(buf: ByteBuffer): SearchKind? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeSearchKind.read(buf)
+    }
+
+    override fun allocationSize(value: SearchKind?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeSearchKind.allocationSize(value)
+        }
+    }
+
+    override fun write(value: SearchKind?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeSearchKind.write(value, buf)
         }
     }
 }

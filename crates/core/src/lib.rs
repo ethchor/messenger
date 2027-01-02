@@ -91,14 +91,16 @@ pub use messenger_protocol::api::{AppVersions, PushInfo, PushTarget, ServerInfo,
 pub use messenger_protocol::invite::normalize_invite;
 pub use opening::LinkCheck;
 pub use pins::{PinnedMessage, MAX_PINNED_MESSAGES};
-pub use polls::{PollOption, PollView, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MIN_POLL_OPTIONS};
+pub use polls::{
+    PollOption, PollView, MAX_POLL_OPTION, MAX_POLL_OPTIONS, MAX_POLL_QUESTION, MIN_POLL_OPTIONS, POLL_SIGN,
+};
 pub use previews::{link_from_address, link_to_preview, LinkDraft, LinkPreview, NewPreview, MAX_PREVIEW_PICTURE};
 pub use profile::{PersonProfile, Profile, Status};
 pub use reminders::{Reminder, ReminderChanges, ReminderKind};
 pub use reports::ReportReason;
 pub use rules::{MustUpdate, Permission, RulesView, MAX_DESCRIPTION};
 pub use saved::{SavedMessage, MAX_REMINDER_MS, MAX_SAVED};
-pub use search::{SearchHit, SearchPage, SearchRun};
+pub use search::{HitKind, SearchHit, SearchKind, SearchPage, SearchRun};
 pub use sites::Site;
 pub use views::{
     AccountInfo, AttachmentState, AttachmentView, ChatCheck, ConversationKind, ConversationSummary, Invite, MemberView,
