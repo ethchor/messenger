@@ -1,7 +1,13 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,7 +67,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import com.qwantarc.messenger.AttachmentRef
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
@@ -200,13 +209,74 @@ internal val PictureCorner = 14.dp
 private val CardCorner = 22.dp
 private val CardWidth = 214.dp
 private val CardHeight = 262.dp
-/** How far each card behind peeks over the one before it, and the room for that. */
+/** How far each card behind peeks over the one before it. */
 private val CardPeek = 14.dp
-private val CardRoom = 38.dp
+/** The top one rises a little when it's pulled aside. */
+private val CardRise = 10.dp
+/** Between an album's cards and what was written with them. */
+internal val AlbumGap = 16.dp
 
-/** An album's cards, with what peeks over them. They don't fill a picture's width. */
-internal fun albumOutline(count: Int) =
-    MessageOutline(RoundedCornerShape(CardCorner), above = CardRoom - CardPeek * minOf(count - 1, 2), beside = MediaWidth - CardWidth)
+private fun albumHeight(count: Int) = CardHeight + CardPeek * minOf(count - 1, 2) + CardRise
+
+/** An album's cards, with what peeks over them: at the top of their message, on its side of the chat. */
+internal fun albumOutline(count: Int, outgoing: Boolean) = MessageOutline(RoundedCornerShape(CardCorner)) {
+    val wide = CardWidth.toPx()
+    Rect(Offset(if (isAtRight(outgoing, layoutDirection)) size.width - wide else 0f, CardRise.toPx()), Size(wide, (albumHeight(count) - CardRise).toPx()))
+}
+
+/** What was written with it, which is this large, below it and on the same side. */
+internal fun albumWordsOutline(shape: RoundedCornerShape, words: () -> IntSize, outgoing: Boolean) = MessageOutline(shape) {
+    val of = words().toSize()
+    Rect(Offset(if (isAtRight(outgoing, layoutDirection)) size.width - of.width else 0f, size.height - of.height), of)
+}
+
+private fun isAtRight(outgoing: Boolean, direction: LayoutDirection) = outgoing == (direction == LayoutDirection.Ltr)
+
+/**
+ * On a bubble: an arrow from what was written with an album up to its cards,
+ * as if drawn by hand. Beside a few words it goes up under the cards; with
+ * more it goes round their side, from beside the bubble or from the top of a
+ * wide one. It's drawn past the bubble's own bounds.
+ */
+internal fun Modifier.albumArrow(outgoing: Boolean, color: Color) = drawWithCache {
+    val width = size.width / density
+    val cards = CardWidth.value
+    val middle = minOf(size.height / density * 0.58f, 31f)
+    val atRight = isAtRight(outgoing, layoutDirection)
+    // From the edge that the cards and the bubble share, and from the bubble's top.
+    fun x(from: Float) = if (atRight) size.width - from * density else from * density
+    fun y(from: Float) = from * density
+    val path = Path()
+    fun curve(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) = path.cubicTo(x(x1), y(y1), x(x2), y(y2), x(x3), y(y3))
+    fun head(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+        path.moveTo(x(x1), y(y1))
+        path.lineTo(x(x2), y(y2))
+        path.lineTo(x(x3), y(y3))
+    }
+    if (width <= cards - 84) {
+        val foot = width + 20
+        val tip = minOf(width + 72, cards - 26)
+        val run = tip - foot
+        path.moveTo(x(foot), y(middle))
+        curve(foot + 0.65f * run, middle + 3, foot + 1.04f * run, middle - 11, tip, -5f)
+        head(tip + 9, 3f, tip, -7f, tip - 10, 2f)
+    } else {
+        val side: Float
+        if (width < cards + 36) {
+            side = -48f
+            val foot = width + 12
+            path.moveTo(x(foot), y(middle))
+            curve(foot + maxOf(20f, (cards + 36 - width) / 2), middle + 4, maxOf(cards + 52, width + 34), side + 4, cards + 12, side)
+        } else {
+            side = -62f
+            path.moveTo(x(cards + 32), y(-8f))
+            curve(cards + 42, -36f, cards + 36, side + 4, cards + 12, side)
+        }
+        head(cards + 20, side - 10, cards + 9, side, cards + 20, side + 9)
+    }
+    val line = Stroke(3.2f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    onDrawBehind { drawPath(path, color, style = line) }
+}
 
 /**
  * An album, as designed: upright cards stacked, the next two peeking above
@@ -232,7 +302,7 @@ private fun AlbumStack(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val threshold = with(density) { 50.dp.toPx() }
     Box(
-        modifier.size(CardWidth, CardHeight + CardRoom)
+        modifier.size(CardWidth, albumHeight(count))
             .pointerInput(count) {
                 detectHorizontalDragGestures(
                     onDragEnd = {

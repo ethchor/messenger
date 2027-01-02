@@ -135,20 +135,43 @@ struct MessageOutline {
     var free = EdgeInsets()
 }
 
+extension EnvironmentValues {
+    /// This message was just come to, and is in parts: each has a ring of its own.
+    @Entry fileprivate var ringsParts = false
+}
+
+/// A part of a message that has no one outline.
+struct RingedPart: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ringsParts) private var ringed
+    let outline: MessageOutline
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if ringed {
+                LitUp.Ring(outline: outline, closesIn: !reduceMotion)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+            }
+        }
+    }
+}
+
 /// A message that was just come to: a ring closes in around it, and it gives a
 /// nudge. The ring goes by itself.
 struct LitUp: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
     let found: Found?
-    let outline: MessageOutline
+    /// None for one in parts, which are each a `RingedPart`.
+    let outline: MessageOutline?
     @State private var ringed = false
     @State private var nudged = false
 
     func body(content: Content) -> some View {
         content
+            .environment(\.ringsParts, ringed && outline == nil)
             .overlay {
-                if ringed {
+                if ringed, let outline {
                     Ring(outline: outline, closesIn: !reduceMotion)
                         .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
@@ -175,7 +198,7 @@ struct LitUp: ViewModifier {
         }
     }
 
-    private struct Ring: View {
+    fileprivate struct Ring: View {
         let outline: MessageOutline
         let closesIn: Bool
         @State private var there = false

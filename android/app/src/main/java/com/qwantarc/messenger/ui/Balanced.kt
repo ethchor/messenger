@@ -108,6 +108,8 @@ class Tones(dark: Boolean) {
     val waits = if (dark) Palette.Marigold else Color(0xFF7A5600)
     /** The ring around a message that was just come to. */
     val arrived = if (dark) Palette.Marigold else Color(0xFFD99A00)
+    /** The arrow from someone's words to the album they came with; ours is [arrived]. */
+    val arrow = if (dark) Color(0xFFA3A1A9) else Color(0xFF8F8C83)
     /** A ring that isn't ticked, and the words of what is. */
     val ring = if (dark) Color(0xFF6C6A72) else Color(0xFF8C8980)
     val ticked = if (dark) Color(0xFF7D7B83) else Color(0xFF8C8980)

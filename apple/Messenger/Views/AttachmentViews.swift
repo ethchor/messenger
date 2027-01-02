@@ -219,19 +219,20 @@ struct AlbumStack: View {
     @State private var drag: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let size = CGSize(width: 214, height: 262)
+    fileprivate static let size = CGSize(width: 214, height: 262)
     private static let corner: CGFloat = 22
-    /// How far each card behind peeks over the one before it, and the room for that.
+    /// How far each card behind peeks over the one before it.
     private static let peek: CGFloat = 14
-    private static let over: CGFloat = 38
+    /// The top one rises a little when it's pulled aside.
+    private static let rise: CGFloat = 10
 
-    /// The cards, with what peeks over them. They don't fill a picture's width.
-    static func outline(of count: Int) -> MessageOutline {
-        MessageOutline(
-            corners: RectangleCornerRadii(topLeading: corner, bottomLeading: corner, bottomTrailing: corner, topTrailing: corner),
-            free: EdgeInsets(top: over - peek * CGFloat(min(count - 1, 2)), leading: 0, bottom: 0, trailing: MediaGrid.width - size.width)
-        )
-    }
+    private static func peeks(_ count: Int) -> CGFloat { peek * CGFloat(min(count - 1, 2)) }
+
+    /// The cards, with what peeks over them.
+    static let outline = MessageOutline(
+        corners: RectangleCornerRadii(topLeading: corner, bottomLeading: corner, bottomTrailing: corner, topTrailing: corner),
+        free: EdgeInsets(top: rise, leading: 0, bottom: 0, trailing: 0)
+    )
     private var flipSpring: Animation {
         reduceMotion ? .easeOut(duration: 0.01) : .timingCurve(0.3, 1.3, 0.5, 1, duration: 0.42)
     }
@@ -247,7 +248,7 @@ struct AlbumStack: View {
                 }
             }
         }
-        .frame(width: Self.size.width, height: Self.size.height + Self.over, alignment: .bottom)
+        .frame(width: Self.size.width, height: Self.size.height + Self.peeks(count) + Self.rise, alignment: .bottom)
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 6)
@@ -301,6 +302,51 @@ struct AlbumStack: View {
         .shadow(color: .black.opacity(0.35), radius: 12, y: 10)
         .scaleEffect(1 - 0.06 * CGFloat(depth), anchor: .top)
         .offset(x: isTop ? drag : 0, y: isTop ? -abs(drag) * 0.06 : -Self.peek * CGFloat(depth))
+    }
+}
+
+/// From what was written with an album up to its cards, as if drawn by hand.
+/// Beside a few words it goes up under the cards; with more it goes round
+/// their side, from beside the bubble or from the top of a wide one.
+/// It's drawn past the bubble's own bounds.
+struct AlbumArrow: Shape {
+    /// Between the cards and the bubble.
+    static let gap: CGFloat = 16
+    let outgoing: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let (width, cards) = (rect.width, AlbumStack.size.width)
+        let middle = min(rect.height * 0.58, 31)
+        // From the edge that the cards and the bubble share, and from the bubble's top.
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: outgoing ? rect.maxX - x : rect.minX + x, y: rect.minY + y)
+        }
+        var path = Path()
+        if width <= cards - 84 {
+            let foot = width + 20
+            let tip = min(width + 72, cards - 26)
+            let run = tip - foot
+            path.move(to: at(foot, middle))
+            path.addCurve(to: at(tip, -5), control1: at(foot + 0.65 * run, middle + 3), control2: at(foot + 1.04 * run, middle - 11))
+            path.addLines([at(tip + 9, 3), at(tip, -7), at(tip - 10, 2)])
+            return path
+        }
+        let side: CGFloat
+        if width < cards + 36 {
+            side = -48
+            let foot = width + 12
+            path.move(to: at(foot, middle))
+            path.addCurve(
+                to: at(cards + 12, side),
+                control1: at(foot + max(20, (cards + 36 - width) / 2), middle + 4), control2: at(max(cards + 52, width + 34), side + 4)
+            )
+        } else {
+            side = -62
+            path.move(to: at(cards + 32, -8))
+            path.addCurve(to: at(cards + 12, side), control1: at(cards + 42, -36), control2: at(cards + 36, side + 4))
+        }
+        path.addLines([at(cards + 20, side - 10), at(cards + 9, side), at(cards + 20, side + 9)])
+        return path
     }
 }
 

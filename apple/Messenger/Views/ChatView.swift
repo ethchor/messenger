@@ -1022,10 +1022,11 @@ struct MessageRow: View, Equatable {
             : RectangleCornerRadii(topLeading: top, bottomLeading: small, bottomTrailing: big, topTrailing: big)
     }
 
-    /// What shows of it, for the ring around it.
-    private var outline: MessageOutline {
-        guard bare else { return MessageOutline(corners: bubbleCorners) }
-        return visual.count > 1 ? AlbumStack.outline(of: visual.count) : MediaGrid.outline
+    /// What shows of it, for the ring around it. An album and what was written
+    /// with it have one each.
+    private var outline: MessageOutline? {
+        if isAlbum { return bare ? AlbumStack.outline : nil }
+        return bare ? MediaGrid.outline : MessageOutline(corners: bubbleCorners)
     }
 
     private var visual: [AttachmentView] {
@@ -1036,15 +1037,21 @@ struct MessageRow: View, Equatable {
         message.deleted ? [] : message.attachments.filter { !$0.isVisual }
     }
 
-    /// Pictures with nothing else: the time goes on them.
-    private var timeOnPictures: Bool {
+    private var onlyPictures: Bool {
         !visual.isEmpty && others.isEmpty && message.text.isEmpty && !message.deleted
     }
 
     /// Pictures alone (not forwarded, not a reply): shown without a bubble.
     private var bare: Bool {
-        timeOnPictures && !message.forwarded && message.replyTo == nil
+        onlyPictures && !message.forwarded && message.replyTo == nil
     }
+
+    /// Two or more pictures: cards that never have a bubble behind them. What
+    /// came with them has its own, and an arrow goes from it to the cards.
+    private var isAlbum: Bool { visual.count > 1 }
+
+    /// Pictures with nothing else: the time goes on them.
+    private var timeOnPictures: Bool { onlyPictures && (bare || !isAlbum) }
 
     /// Its poll, which has the time beside the votes.
     private var poll: PollView? { message.deleted ? nil : message.poll }
@@ -1064,7 +1071,79 @@ struct MessageRow: View, Equatable {
         AttachmentRef(conversationId: conversationId, messageId: message.id, position: attachment.position)
     }
 
+    private var pictures: some View {
+        MediaGrid(items: visual, conversationId: conversationId, messageId: message.id, onOpen: onOpenAttachment)
+            .overlay(alignment: .bottomTrailing) {
+                if timeOnPictures {
+                    footer
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.black.opacity(0.4), in: Capsule())
+                        .padding(6)
+                }
+            }
+    }
+
+    /// As wide as a picture with one in it, or a link's card; else as its words need.
+    private var width: CGFloat? {
+        if bare { return isAlbum ? nil : MediaGrid.width }
+        return hasCard || (!visual.isEmpty && !isAlbum) ? MediaGrid.columnWidth : nil
+    }
+
+    private var arrowColor: Color {
+        guard message.outgoing else { return Palette.arrow }
+        return appearance.ink == .marigold ? Palette.arrived : appearance.ink.color
+    }
+
     private var bubble: some View {
+        parts
+            // Hold: the designed reaction pill, lifted bubble and actions (set
+            // by the chat); elsewhere, and on the Mac, the system's menu.
+            .modifier(HoldOrMenu(onHold: message.deleted ? nil : onHold) { menu })
+            .onTapGesture {
+                if message.outgoing && message.status == .failed { retrying = true }
+            }
+            .confirmationDialog("Couldn't send", isPresented: $retrying, titleVisibility: .visible) {
+                Button("Try again") {
+                    model.sendPendingMedia()
+                    Task { await model.syncNow() }
+                    model.showToast(model.isOnline ? "Sending" : "It’ll go as soon as you’re online")
+                }
+                Button("Delete", role: .destructive) { onDelete() }
+            } message: {
+                Text("It stayed on this device. Try again, or delete it.")
+            }
+            .sheet(isPresented: $forwarding) {
+                ForwardSheet(conversationId: conversationId, message: message)
+            }
+            .sheet(item: $reporting) { ReportSheet(target: $0) }
+            .sheet(isPresented: $reminding) { RemindSheet(message: message, conversationId: conversationId) }
+            .sheet(isPresented: $asking) { MessageInfoSheet(message: message, conversationId: conversationId, isGroup: isGroup) }
+    }
+
+    @ViewBuilder
+    private var parts: some View {
+        if isAlbum && !bare {
+            VStack(alignment: message.outgoing ? .trailing : .leading, spacing: AlbumArrow.gap) {
+                pictures
+                    .modifier(RingedPart(outline: AlbumStack.outline))
+                card
+                    .overlay {
+                        AlbumArrow(outgoing: message.outgoing)
+                            .stroke(arrowColor, style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round))
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .modifier(RingedPart(outline: MessageOutline(corners: bubbleCorners)))
+            }
+        } else {
+            card
+        }
+    }
+
+    /// The bubble and what's on it.
+    private var card: some View {
         VStack(alignment: .leading, spacing: 4) {
             if message.forwarded && !message.deleted {
                 Label("Forwarded", systemImage: "arrowshape.turn.up.right.fill")
@@ -1072,19 +1151,9 @@ struct MessageRow: View, Equatable {
                     .opacity(0.7)
             }
             Quote(message: message, openThread: onOpenThread)
-            if !visual.isEmpty {
+            if !visual.isEmpty && (bare || !isAlbum) {
                 // Nearly to the bubble's edge.
-                MediaGrid(items: visual, conversationId: conversationId, messageId: message.id, onOpen: onOpenAttachment)
-                    .overlay(alignment: .bottomTrailing) {
-                        if timeOnPictures {
-                            footer
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.black.opacity(0.4), in: Capsule())
-                                .padding(6)
-                        }
-                    }
+                pictures
                     .padding(.horizontal, bare ? 0 : -9)
                     .padding(.top, bare || message.replyTo != nil ? 0 : -5)
                     .padding(.bottom, timeOnPictures && !bare ? -5 : 0)
@@ -1128,7 +1197,7 @@ struct MessageRow: View, Equatable {
                 footer
             }
         }
-        .frame(width: visual.isEmpty && !hasCard ? nil : (bare ? MediaGrid.width : MediaGrid.columnWidth), alignment: .leading)
+        .frame(width: width, alignment: .leading)
         .padding(.leading, bare ? 0 : 14)
         .padding(.trailing, bare ? 0 : 12)
         .padding(.top, bare ? 0 : 8)
@@ -1148,28 +1217,6 @@ struct MessageRow: View, Equatable {
                 bubbleShape.fill(Color.incomingBubble)
             }
         }
-        // Hold: the designed reaction pill, lifted bubble and actions (set
-        // by the chat); elsewhere, and on the Mac, the system's menu.
-        .modifier(HoldOrMenu(onHold: message.deleted ? nil : onHold) { menu })
-        .onTapGesture {
-            if message.outgoing && message.status == .failed { retrying = true }
-        }
-        .confirmationDialog("Couldn't send", isPresented: $retrying, titleVisibility: .visible) {
-            Button("Try again") {
-                model.sendPendingMedia()
-                Task { await model.syncNow() }
-                model.showToast(model.isOnline ? "Sending" : "It’ll go as soon as you’re online")
-            }
-            Button("Delete", role: .destructive) { onDelete() }
-        } message: {
-            Text("It stayed on this device. Try again, or delete it.")
-        }
-        .sheet(isPresented: $forwarding) {
-            ForwardSheet(conversationId: conversationId, message: message)
-        }
-        .sheet(item: $reporting) { ReportSheet(target: $0) }
-        .sheet(isPresented: $reminding) { RemindSheet(message: message, conversationId: conversationId) }
-        .sheet(isPresented: $asking) { MessageInfoSheet(message: message, conversationId: conversationId, isGroup: isGroup) }
     }
 
     private var footer: some View {

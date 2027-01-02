@@ -26,16 +26,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.UiState
@@ -124,17 +125,17 @@ private fun LazyListLayoutInfo.isFar(before: Boolean): Boolean {
 /** What the ring around a message goes by: the bubble, a picture on its own, or the cards of an album. */
 internal class MessageOutline(
     val corners: RoundedCornerShape,
-    /** What's free in its place, above it and at its end. */
-    val above: Dp = 0.dp,
-    val beside: Dp = 0.dp,
+    /** Where that is in the message's own bounds. */
+    val place: DrawScope.() -> Rect = { size.toRect() },
 )
 
 /**
  * A message that was just come to: a ring closes in around it, and it gives a
- * nudge. The ring goes by itself.
+ * nudge. The ring goes by itself. An album and what was written with it have
+ * a ring each.
  */
 @Composable
-internal fun Modifier.litUp(on: Boolean, outline: MessageOutline, onOut: () -> Unit): Modifier {
+internal fun Modifier.litUp(on: Boolean, outlines: () -> List<MessageOutline>, onOut: () -> Unit): Modifier {
     if (!on) return this
     val still = reduceMotion()
     val near = remember { Animatable(if (still) 1f else 0f) }
@@ -167,15 +168,14 @@ internal fun Modifier.litUp(on: Boolean, outline: MessageOutline, onOut: () -> U
         val line = 2.5.dp.toPx()
         // Its outer edge is this far out.
         val out = (5f + 8f * (1f - near.value)).dp.toPx()
-        drawRing(outline, out - line / 2, line, color.copy(alpha = near.value * light.value))
+        for (outline in outlines()) drawRing(outline, out - line / 2, line, color.copy(alpha = near.value * light.value))
     }
 }
 
 private fun ContentDrawScope.drawRing(outline: MessageOutline, more: Float, line: Float, color: Color) {
-    val of = Size(size.width - outline.beside.toPx(), size.height - outline.above.toPx())
-    fun CornerSize.grown() = CornerSize(toPx(of, this@drawRing) + more)
+    val around = outline.place(this)
+    fun CornerSize.grown() = CornerSize(toPx(around.size, this@drawRing) + more)
     val ring = with(outline.corners) { RoundedCornerShape(topStart.grown(), topEnd.grown(), bottomEnd.grown(), bottomStart.grown()) }
-        .createOutline(Size(of.width + 2 * more, of.height + 2 * more), layoutDirection, this)
-    val left = if (layoutDirection == LayoutDirection.Ltr) 0f else outline.beside.toPx()
-    translate(left - more, outline.above.toPx() - more) { drawOutline(ring, color, style = Stroke(line)) }
+        .createOutline(Size(around.width + 2 * more, around.height + 2 * more), layoutDirection, this)
+    translate(around.left - more, around.top - more) { drawOutline(ring, color, style = Stroke(line)) }
 }
