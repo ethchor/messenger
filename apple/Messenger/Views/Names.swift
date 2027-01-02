@@ -34,6 +34,18 @@ extension AppModel {
         conversations.first { $0.id == id }.map { name(of: $0) }
     }
 
+    /// Under a chat's name in a list: the last that was said in it.
+    func lastWords(of chat: ConversationSummary) -> String {
+        if chat.leaving { return "Leaving…" }
+        // A locked chat keeps what's in it to itself.
+        if chat.locked { return "Locked chat" }
+        guard let text = chat.lastMessage else { return chat.active ? "No messages yet" : "This chat has ended" }
+        if chat.kind == .group, let sender = chat.lastSender, !sender.isEmpty {
+            return chat.lastInThread ? "\(name(sender)) in a thread: \(text)" : "\(name(sender)): \(text)"
+        }
+        return chat.lastInThread ? "In a thread: \(text)" : text
+    }
+
     /// Whether someone's name or username has `query` in it.
     func isCalled(_ username: String, _ query: String) -> Bool {
         let query = query.hasPrefix("@") ? String(query.dropFirst()) : query

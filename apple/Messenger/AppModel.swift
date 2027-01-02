@@ -1549,11 +1549,13 @@ final class AppModel {
         return waits
     }
 
-    /// Messages that fit what was typed, in one chat or in all that aren't
+    /// Messages that fit what's looked for, in one chat or in all that aren't
     /// locked. Nil if that can't be read.
-    func search(_ typed: String, in conversationId: String?, after: String?, limit: UInt32) async -> SearchPage? {
+    func search(_ wish: SearchWish, in conversationId: String?, after: String?, limit: UInt32) async -> SearchPage? {
         guard let client else { return nil }
-        return try? await core.run { try client.search(typed: typed, conversationId: conversationId, after: after, limit: limit) }
+        return try? await core.run {
+            try client.search(typed: wish.words, conversationId: conversationId, after: after, limit: limit, only: wish.only)
+        }
     }
 
     /// The chat's messages with photos and videos, files or links, the latest

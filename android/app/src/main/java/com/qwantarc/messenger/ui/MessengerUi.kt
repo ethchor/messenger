@@ -135,6 +135,7 @@ import com.qwantarc.messenger.UiState
 import com.qwantarc.messenger.core.AppUpdate
 import com.qwantarc.messenger.core.ConversationKind
 import com.qwantarc.messenger.core.ConversationSummary
+import com.qwantarc.messenger.core.SearchKind
 import com.qwantarc.messenger.parseUsernames
 import com.qwantarc.messenger.userMessage
 import kotlinx.coroutines.launch
@@ -281,19 +282,25 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
     var confirm by remember { mutableStateOf<ChatConfirm?>(null) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    val q = query.trim()
-    val found = rememberMessageSearch(model, q, conversationId = null)
+    // Only messages with this, from the chips under the field.
+    var only by remember { mutableStateOf<SearchKind?>(null) }
+    val wish = SearchWish(query.trim(), only)
+    val found = rememberMessageSearch(model, wish, conversationId = null)
+    val endSearch = { searching = false; query = ""; only = null }
     // Pinned chats get cards of their own while nothing narrows the list.
-    val showsPinned = filter == ChatFilter.All && q.isEmpty()
+    val showsPinned = filter == ChatFilter.All && !searching
     val pins = if (showsPinned) state.conversations.filter { it.pinned && !it.archived } else emptyList()
     val shown = state.conversations.filter { chat ->
-        filter.includes(chat) &&
-            state.profiles.isCalled(chat, q) &&
-            !(showsPinned && chat.pinned && pins.isNotEmpty())
+        when {
+            !searching -> filter.includes(chat) && !(showsPinned && chat.pinned)
+            wish.only != null -> false
+            // By name it finds the archived ones too.
+            else -> if (wish.words.isEmpty()) !chat.archived else state.profiles.isCalled(chat, wish.words)
+        }
     }
     val t = tones()
     if (filter != ChatFilter.All) BackHandler { filter = ChatFilter.All }
-    if (searching) BackHandler { searching = false; query = "" }
+    if (searching) BackHandler(onBack = endSearch)
     val listState = rememberLazyListState()
     // The first pinned card comes in above the list's first line. Left to
     // itself the list stays with that line, and the card is out of sight.
@@ -338,7 +345,8 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
         // The big title, the round buttons, and the filter chips.
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {
             if (searching) {
-                SearchBar("Search names and messages", query, { query = it }, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp)) { searching = false; query = "" }
+                SearchBar("Search names and messages", query, { query = it }, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp), endSearch)
+                SearchChips(only, { only = it }, Modifier.padding(top = 12.dp))
             } else Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -383,7 +391,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     }
                 }
             }
-            if (state.conversations.isNotEmpty()) {
+            if (state.conversations.isNotEmpty() && !searching) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -398,7 +406,7 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     }
                 }
             }
-            if (!state.online) {
+            if (!state.online && !searching) {
                 // As in a chat: the design's yellow pill.
                 Row(
                     Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp).fillMaxWidth().height(40.dp)
@@ -413,7 +421,8 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
             }
         }
     }) { top ->
-        HomeGround(Modifier.matchParentSize())
+        // Words lie on plain ground.
+        if (searching) Box(Modifier.matchParentSize().background(t.home)) else HomeGround(Modifier.matchParentSize())
         Column(Modifier.fillMaxSize()) {
             if (state.conversations.isEmpty()) {
                 EmptyState(
@@ -430,14 +439,14 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                     // Only the recovery key gets a card: it's urgent. The
                     // design has no other tips on the list.
                     val tip = currentTip(state, model.dismissedTips)
-                    if (tip == ChatListTip.RecoveryKey) {
+                    if (tip == ChatListTip.RecoveryKey && !searching) {
                         item(key = "tip") {
                             TipCard(tip, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), onOpenSettings = model::openSettings) {
                                 model.dismissTip(tip.id)
                             }
                         }
                     }
-                    if (state.showsUpdateCard) {
+                    if (state.showsUpdateCard && !searching) {
                         item(key = "update") {
                             UpdateCard(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), onClose = model::closeUpdateCard)
                         }
@@ -465,23 +474,29 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             }
                         }
                     }
-                    if (q.isEmpty() || shown.isNotEmpty()) item(key = "title") {
+                    if (searching) {
+                        if (shown.isNotEmpty()) item(key = "chats-title") { FoundHeading("Chats", first = true, below = 4.dp) }
+                    } else item(key = "title") {
                         Text(
-                            if (q.isEmpty()) filter.listTitle else "Chats",
+                            filter.listTitle,
                             style = displayStyle(22.sp),
                             color = t.text,
                             modifier = Modifier.padding(start = 20.dp, top = if (pins.isEmpty()) 0.dp else 6.dp, bottom = 6.dp).semantics { heading() },
                         )
                     }
                     items(shown, key = { it.id }) { conversation ->
-                        Box(Modifier.padding(horizontal = 8.dp).animateItem()) {
+                        Box(Modifier.padding(horizontal = if (searching) 0.dp else 8.dp).animateItem()) {
                             SwipeRow(
                                 readLabel = if (conversation.unread > 0u || conversation.markedUnread) "Read" else "Unread",
                                 archiveLabel = if (conversation.archived) "Unarchive" else "Archive",
                                 onRead = { model.setRead(conversation.id, conversation.unread > 0u || conversation.markedUnread) },
                                 onArchive = { model.setArchived(conversation.id, !conversation.archived) },
                             ) {
-                                ConversationRow(conversation, onLongClick = { menuFor = conversation.id }) { model.openChat(conversation) }
+                                if (searching) {
+                                    FoundChatRow(conversation, wish.words, onLongClick = { menuFor = conversation.id }) { model.openChat(conversation) }
+                                } else {
+                                    ConversationRow(conversation, onLongClick = { menuFor = conversation.id }) { model.openChat(conversation) }
+                                }
                             }
                             ChatActionsMenu(
                                 conversation,
@@ -493,12 +508,13 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                             )
                         }
                     }
-                    if (q.isNotEmpty() && found.hits.isNotEmpty()) {
-                        item(key = "messages-title") { FoundTitle("Messages") }
-                        messageHits(found, chatOf = { hit -> state.conversations.firstOrNull { it.id == hit.conversationId }?.let(state.profiles::nameOf) }, onOpen = model::go)
+                    if (searching && found.hits.isNotEmpty()) {
+                        item(key = "messages-title") { FoundHeading("Messages", first = shown.isEmpty()) }
+                        messageHits(found, chatOf = { hit -> state.conversations.firstOrNull { it.id == hit.conversationId } }, onOpen = model::go)
                     }
-                    // Not while it's still being looked for.
-                    val filterEmpty = shown.isEmpty() && pins.isEmpty() && (q.isEmpty() || (found.hits.isEmpty() && found.typed == q))
+                    // Not before it has looked once: the stickers would only flash up.
+                    val nothingElse = if (searching) found.hits.isEmpty() && (wish.isEmpty || !found.wish.isEmpty) else pins.isEmpty()
+                    val filterEmpty = shown.isEmpty() && nothingElse
                     if (filterEmpty) {
                         // Nothing under this filter: the stickers and words in
                         // the middle, the lock line at the foot.
@@ -511,18 +527,22 @@ private fun ChatListScreen(state: UiState, model: AppViewModel, panicWipe: Boole
                                     ShapeSticker(ShapeKind.Sparkle, Modifier.offset(y = 7.dp), size = 27.dp, delayMs = 340, phase = -1f)
                                 }
                                 Text(
-                                    if (q.isEmpty()) filter.emptyText else found.note ?: "No chats or messages with “$q”.",
+                                    when {
+                                        wish.isEmpty -> filter.emptyText
+                                        found.wish != wish -> ""
+                                        else -> found.note ?: wish.nothing("chats or messages")
+                                    },
                                     color = t.secondary,
                                     fontSize = 15.sp,
                                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp, start = 20.dp, end = 20.dp),
                                     textAlign = TextAlign.Center,
                                 )
                                 Spacer(Modifier.weight(1f))
-                                PrivacyLine(Modifier.padding(bottom = 102.dp)) { dialog = "privacy" }
+                                if (!searching) PrivacyLine(Modifier.padding(bottom = 102.dp)) { dialog = "privacy" }
                             }
                         }
                     }
-                    if (!filterEmpty) item(key = "footer") {
+                    if (!filterEmpty && !searching) item(key = "footer") {
                         Column(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (filter == ChatFilter.Archived) {
                                 Text("Archived chats stay here when new messages come.", color = t.secondary, fontSize = 13.sp)
@@ -575,19 +595,7 @@ private fun ConversationRow(conversation: ConversationSummary, onLongClick: () -
     // How someone is: their status's emoji, behind their name.
     val mood = if (conversation.kind == ConversationKind.DIRECT) profiles.statusOf(conversation.title)?.emoji.orEmpty() else ""
     val draft = conversation.draftInList
-    val preview = when {
-        conversation.leaving -> "Leaving…"
-        // A locked chat keeps what's in it to itself.
-        conversation.locked -> "Locked chat"
-        draft != null -> draft
-        lastMessage == null -> if (conversation.active) "No messages yet" else "This chat has ended"
-        conversation.kind == ConversationKind.GROUP && !conversation.lastSender.isNullOrEmpty() -> {
-            val sender = profiles.nameOf(conversation.lastSender!!)
-            if (conversation.lastInThread) "$sender in a thread: $lastMessage" else "$sender: $lastMessage"
-        }
-        conversation.lastInThread -> "In a thread: $lastMessage"
-        else -> lastMessage
-    }
+    val preview = draft?.takeUnless { conversation.leaving || conversation.locked } ?: profiles.lastWords(conversation)
     val t = tones()
     val unread = conversation.unread > 0u
     val callsElsewhere by com.qwantarc.messenger.calls.Calls.elsewhere.collectAsStateWithLifecycle()

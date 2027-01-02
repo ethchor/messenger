@@ -54,9 +54,9 @@ internal object Glyphs {
 
     /** photo */
     val Photo = glyph("Photo") {
-        line("M5.2,4.8h13.6a2.2,2.2 0 0 1 2.2,2.2v10a2.2,2.2 0 0 1 -2.2,2.2H5.2a2.2,2.2 0 0 1 -2.2,-2.2V7a2.2,2.2 0 0 1 2.2,-2.2z")
-        line("M3,16.6 8.4,11.4 12.6,15.6 15.2,13.2 21,18")
-        fill(circle(15.6f, 9f, 1.5f))
+        line("M6.4,4.5h11.2a3.4,3.4 0 0 1 3.4,3.4v8.2a3.4,3.4 0 0 1 -3.4,3.4H6.4a3.4,3.4 0 0 1 -3.4,-3.4V7.9a3.4,3.4 0 0 1 3.4,-3.4z")
+        line(circle(8.7f, 9.8f, 1.7f))
+        line("M4,17l5,-4.4 3.4,3 3.6,-4 5,5")
     }
 
     /** video */
@@ -403,6 +403,9 @@ internal object Glyphs {
         line("M6,16v-4M12,16V4.5M18,16V8.5", width = 3f)
         line("M3.5,20h17")
     }
+
+    /** A poll, as small as a letter. */
+    val Bars = glyph("Bars") { line("M5,20V11M12,20V4M19,20v-6", width = 3.2f) }
 
     /** person.crop.circle */
     val Profile = glyph("Profile") {

@@ -501,11 +501,15 @@ struct SearchBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
+            HStack(spacing: 9) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(width: 20)
                 TextField(prompt, text: $query)
-                    .font(.system(size: 16))
+                    .font(.system(size: 17))
                     .foregroundStyle(Palette.text)
+                    .tint(Palette.waits)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -524,10 +528,10 @@ struct SearchBar: View {
                     .accessibilityLabel("Clear")
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 15)
             .frame(height: 46)
             .background(Palette.surface, in: Capsule())
-            .overlay(Capsule().stroke(Palette.text, lineWidth: 1.5))
+            .overlay(Capsule().strokeBorder(Palette.text, lineWidth: 1.5))
             Button("Cancel", action: cancel)
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Palette.text)

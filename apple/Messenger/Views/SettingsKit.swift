@@ -188,7 +188,7 @@ struct ListPage<Header: View, Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.immediately)
-        .background { HomeGround().ignoresSafeArea() }
+        .background { Palette.home.ignoresSafeArea() }
         .pageHeader { header }
         #if os(iOS)
         .toolbar(.hidden, for: .navigationBar)

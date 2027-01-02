@@ -56,6 +56,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 
 // The Balanced design's colours, type and pieces. The iPhone and Mac app
 // draws the same ones (Theme.swift), so both look and behave alike.
@@ -175,25 +176,25 @@ internal fun SearchBar(prompt: String, query: String, onQuery: (String) -> Unit,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            Modifier.weight(1f).height(46.dp).clip(CircleShape).background(t.surface).border(1.5.dp, t.text, CircleShape).padding(start = 16.dp),
+            Modifier.weight(1f).height(46.dp).clip(CircleShape).background(t.surface).border(1.5.dp, t.text, CircleShape).padding(start = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Glyphs.Search, contentDescription = null, tint = t.secondary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(Glyphs.Search, contentDescription = null, tint = t.secondary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(9.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text(prompt, fontSize = 16.sp, color = t.secondary)
+                if (query.isEmpty()) Text(prompt, fontSize = 17.sp, color = t.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
                     value = query,
                     onValueChange = onQuery,
                     singleLine = true,
-                    textStyle = TextStyle(fontSize = 16.sp, color = t.text),
-                    cursorBrush = SolidColor(t.text),
+                    textStyle = TextStyle(fontSize = 17.sp, color = t.text),
+                    cursorBrush = SolidColor(t.waits),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = prompt },
                 )
             }
             if (query.isEmpty()) {
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(15.dp))
             } else {
                 Box(
                     Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { onQuery("") }.semantics { contentDescription = "Clear" },

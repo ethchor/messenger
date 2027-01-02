@@ -44,6 +44,7 @@ import com.qwantarc.messenger.core.NewExpense
 import com.qwantarc.messenger.core.PaymentView
 import com.qwantarc.messenger.ui.MoneyActions
 import com.qwantarc.messenger.ui.ProfilePhotoCache
+import com.qwantarc.messenger.ui.SearchWish
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
 import com.qwantarc.messenger.core.NewGroupPicture
@@ -1626,9 +1627,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- finding ----
 
-    /** The messages that fit what's [typed], the latest first: in one chat, or in all of them but locked ones. */
-    suspend fun search(typed: String, conversationId: String?, after: String?): SearchPage? =
-        runCatching { core { it.search(typed, conversationId, after, 40u) } }.getOrNull()
+    /** The messages that fit what's looked for, the latest first: in one chat, or in all of them but locked ones. */
+    internal suspend fun search(wish: SearchWish, conversationId: String?, after: String?): SearchPage? =
+        runCatching { core { it.search(wish.words, conversationId, after, 40u, wish.only) } }.getOrNull()
 
     /** The messages in a chat with something of a [kind] in them, the latest first, from [before] on. */
     suspend fun shared(conversationId: String, kind: SharedKind, before: String?): SharedPage? =

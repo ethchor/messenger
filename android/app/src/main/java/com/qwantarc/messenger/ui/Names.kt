@@ -121,6 +121,34 @@ fun Profiles.isCalled(username: String, query: String): Boolean {
 fun Profiles.isCalled(chat: ConversationSummary, query: String): Boolean =
     if (chat.kind == ConversationKind.DIRECT) isCalled(chat.title, query) else chat.title.plain().contains(query.trim().plain())
 
+/** Where [query] is in this name, as [isCalled] finds it. */
+fun String.partCalled(query: String): IntRange? {
+    val wanted = query.trim().removePrefix("@").plain()
+    if (wanted.isEmpty()) return null
+    // Without accents it can be shorter.
+    val plain = StringBuilder()
+    val from = mutableListOf<Int>()
+    forEachIndexed { at, letter -> letter.toString().plain().forEach { plain.append(it); from += at } }
+    val start = plain.indexOf(wanted).takeIf { it >= 0 } ?: return null
+    return from[start]..from[start + wanted.length - 1]
+}
+
+/** Under a chat's name in a list: the last that was said in it. */
+fun Profiles.lastWords(chat: ConversationSummary): String {
+    val text = chat.lastMessage
+    val sender = chat.lastSender
+    return when {
+        chat.leaving -> "Leaving…"
+        // A locked chat keeps what's in it to itself.
+        chat.locked -> "Locked chat"
+        text == null -> if (chat.active) "No messages yet" else "This chat has ended"
+        chat.kind == ConversationKind.GROUP && !sender.isNullOrEmpty() ->
+            if (chat.lastInThread) "${nameOf(sender)} in a thread: $text" else "${nameOf(sender)}: $text"
+        chat.lastInThread -> "In a thread: $text"
+        else -> text
+    }
+}
+
 /** "@maya · Designer" */
 fun Profiles.handleAndTitle(username: String): String {
     val title = this[username]?.title.orEmpty()
