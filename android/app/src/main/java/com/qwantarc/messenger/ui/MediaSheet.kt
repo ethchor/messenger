@@ -150,8 +150,8 @@ internal fun BoxScope.ComposerMediaSheet(tray: AttachmentTray, onLocation: (() -
 
 /**
  * What there is to add, or the camera, in a card at the bottom of the screen:
- * where the keyboard would be. Its × brings the keyboard back. Dragged up, it
- * grows to the whole screen. The iPhone app's MediaSheet.swift is the same,
+ * where the keyboard would be. Pulled down, it goes. Dragged up, it grows to
+ * the whole screen. The iPhone app's MediaSheet.swift is the same,
  * and has the newest photos in it too. Here they're in the phone's own sheet:
  * Google Play lets an app read all photos only when it can't do without.
  */
@@ -165,7 +165,7 @@ internal fun BoxScope.MediaSheet(
     onTaken: (File, Boolean) -> Unit,
     /** The phone's own photo sheet, over everything. */
     onPhotos: () -> Unit,
-    /** The ×. */
+    /** The × over the camera. */
     onClose: () -> Unit = { onSide(null) },
     onFiles: () -> Unit = {},
     /** Shares a live location from here. Null elsewhere. */
@@ -282,7 +282,7 @@ internal fun BoxScope.MediaSheet(
                 ),
         ) {
             when (shown) {
-                MediaSide.Choices -> ChoicesSide(free, onClose, onPhotos, onCamera = { onSide(MediaSide.Camera) }, onFiles, onLocation, onPoll, onExpense, Modifier.nestedScroll(withCard))
+                MediaSide.Choices -> ChoicesSide(free, onPhotos, onCamera = { onSide(MediaSide.Camera) }, onFiles, onLocation, onPoll, onExpense, Modifier.nestedScroll(withCard))
                 MediaSide.Camera -> CameraSide(
                     free,
                     onClose,
@@ -313,7 +313,6 @@ private const val FULL = "${MediaLimits.FILES} is the most in one message"
 @Composable
 private fun BoxScope.ChoicesSide(
     free: Int,
-    onClose: () -> Unit,
     onPhotos: () -> Unit,
     onCamera: () -> Unit,
     onFiles: () -> Unit,
@@ -337,7 +336,7 @@ private fun BoxScope.ChoicesSide(
     // On a small phone they're a little lower, so that all six are in sight.
     val low = LocalConfiguration.current.screenHeightDp < 700
     Column(
-        Modifier.fillMaxSize().then(scrolls).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = if (low) 66.dp else 80.dp, bottom = 12.dp),
+        Modifier.fillMaxSize().then(scrolls).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = if (low) 30.dp else 44.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (low) 8.dp else 10.dp),
     ) {
         choices.chunked(2).forEach { two ->
@@ -352,7 +351,6 @@ private fun BoxScope.ChoicesSide(
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
         )
     }
-    RoundGlass(Glyphs.Cross, "Close", Modifier.padding(13.dp), dark = isDark(), onClick = onClose)
     Handle(t.secondary.copy(alpha = 0.45f))
 }
 
@@ -619,7 +617,7 @@ internal fun Modifier.glass(shape: Shape, dark: Boolean): Modifier =
         .background(if (dark) Color(0xFF29292C).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.84f))
         .border(1.dp, Color.White.copy(alpha = if (dark) 0.14f else 0.7f), shape)
 
-/** A round glass button; [dark] over the camera, and in dark mode. */
+/** A round glass button over the camera. */
 @Composable
 private fun RoundGlass(
     glyph: ImageVector,
@@ -627,13 +625,12 @@ private fun RoundGlass(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     icon: Dp = size * 0.48f,
-    dark: Boolean = true,
     onClick: () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     Box(
-        modifier.pressScale(source).size(size).glass(CircleShape, dark)
+        modifier.pressScale(source).size(size).glass(CircleShape, dark = true)
             .clickable(source, indication = null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(glyph, contentDescription = null, tint = if (dark) Color.White else Palette.Ink, modifier = Modifier.size(icon)) }
+    ) { Icon(glyph, contentDescription = null, tint = Color.White, modifier = Modifier.size(icon)) }
 }

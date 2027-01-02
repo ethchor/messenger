@@ -270,6 +270,16 @@ internal object Glyphs {
     /** plus */
     val Plus = glyph("Plus") { line("M12,5V19M5,12H19", width = 2.3f) }
 
+    /** keyboard */
+    val Keyboard = glyph("Keyboard") {
+        line("M4.7,5.4h14.6a2.7,2.7 0 0 1 2.7,2.7v7.8a2.7,2.7 0 0 1 -2.7,2.7H4.7a2.7,2.7 0 0 1 -2.7,-2.7V8.1a2.7,2.7 0 0 1 2.7,-2.7z", width = 1.9f)
+        for (x in listOf(5.8f, 8.9f, 12f, 15.1f, 18.2f)) {
+            fill(circle(x, 8.9f, 0.95f))
+            fill(circle(x, 12f, 0.95f))
+        }
+        line("M8.9,15.3h6.2", width = 1.7f)
+    }
+
     /** arrow.up */
     val ArrowUpRight = glyph("ArrowUpRight") { line("M7,17 17,7M8.5,7H17V15.5", width = 2.4f) }
     val ArrowUp = glyph("ArrowUp") { line("M12,19V5.5M6,11.5 12,5.5 18,11.5", width = 2.5f) }

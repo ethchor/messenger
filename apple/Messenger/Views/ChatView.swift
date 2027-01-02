@@ -1316,7 +1316,9 @@ private struct ReactionPill: View {
         .padding(.horizontal, reaction.count > 1 ? 8 : 5)
         .frame(minWidth: 31)
         .frame(height: 27)
-        .background(Capsule().fill(reaction.mine ? Palette.marigold : Palette.cream))
+        // Light like the text box, and on the light chat with its hairline.
+        .background(Capsule().fill(reaction.mine ? Palette.marigold : Palette.field))
+        .overlay(Capsule().strokeBorder(reaction.mine ? .clear : Palette.fieldLine, lineWidth: 1))
         // What keeps it apart from the bubble goes around it, not over it.
         .padding(2.5)
         .background(Capsule().fill(Palette.chatSheet))

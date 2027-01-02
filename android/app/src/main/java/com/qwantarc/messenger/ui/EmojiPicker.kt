@@ -330,6 +330,7 @@ private fun EmojiCell(emoji: String, name: String?, onPick: (String) -> Unit) {
 @Composable
 fun ReactionPills(reactions: List<ReactionSummary>, onToggle: (emoji: String, mine: Boolean) -> Unit, modifier: Modifier = Modifier, atEnd: Boolean = false) {
     val sheet = chatSheetColor()
+    val dark = isDark()
     val profiles = LocalProfiles.current
     FlowRow(
         modifier,
@@ -344,7 +345,9 @@ fun ReactionPills(reactions: List<ReactionSummary>, onToggle: (emoji: String, mi
                     .background(sheet, CircleShape)
                     .padding(2.5.dp)
                     .clip(CircleShape)
-                    .background(if (reaction.mine) Palette.Marigold else Palette.Cream)
+                    // Light like the text box, and on the light chat with its hairline.
+                    .background(if (reaction.mine) Palette.Marigold else if (dark) Palette.Cream else Color.White)
+                    .border(1.dp, if (reaction.mine || dark) Color.Transparent else Color(0xFFE2DED2), CircleShape)
                     .clickable { onToggle(reaction.emoji, reaction.mine) }
                     .clearAndSetSemantics {
                         role = Role.Button

@@ -571,8 +571,9 @@ private struct PickedMovie: Transferable {
 }
 
 /// The round +: what there is to add. On iPhone and iPad that comes in a card
-/// where the keyboard would be, and from the camera or the photos in there, +
-/// is the way back to it.
+/// where the keyboard would be. While it's open, this is the keyboard: the way
+/// back to the text. From the camera or the photos in there, + leads back to
+/// the card.
 private struct AttachMenu: View {
     let tray: AttachmentTray
     /// The chat, for sharing a live location from here. Nil in a thread.
@@ -594,12 +595,14 @@ private struct AttachMenu: View {
 
     var body: some View {
         Button(action: tapped) {
-            Image(systemName: "plus")
-                .font(.system(size: 19, weight: .semibold))
+            Image(systemName: leadsToText ? "keyboard" : "plus")
+                .font(.system(size: leadsToText ? 17 : 19, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
                 .besideField()
         }
         .buttonStyle(PressScale())
-        .accessibilityLabel("Attach")
+        .animation(.smooth(duration: 0.25), value: leadsToText)
+        .accessibilityLabel(leadsToText ? "Keyboard" : "Attach")
         #if os(macOS)
         .disabled(tray.room == 0)
         .sheet(isPresented: $open, onDismiss: goOn) {
@@ -633,9 +636,12 @@ private struct AttachMenu: View {
         #endif
     }
 
+    /// The card with what there is to add is open.
+    private var leadsToText: Bool { tray.panel == .choices }
+
     private func tapped() {
         #if os(iOS)
-        if tray.panel == .choices { type() } else { withAnimation(.smooth(duration: 0.3)) { tray.open(.choices) } }
+        if leadsToText { type() } else { withAnimation(.smooth(duration: 0.3)) { tray.open(.choices) } }
         #else
         open = true
         #endif
