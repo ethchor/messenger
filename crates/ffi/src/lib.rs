@@ -483,8 +483,10 @@ pub struct PersonProfile {
     pub shown: String,
     pub avatar: String,
     pub ink: String,
-    /// They have a profile photo: `profile_photo` fetches it.
+    /// They have a profile photo.
     pub has_photo: bool,
+    /// Where that is on this device. If it isn't yet, `profile_photo` fetches it.
+    pub photo_path: Option<String>,
     pub name: String,
     pub pronouns: String,
     pub title: String,
@@ -1693,6 +1695,7 @@ impl From<core::PersonProfile> for PersonProfile {
             avatar,
             ink,
             has_photo: p.has_photo,
+            photo_path: p.photo_path,
             name,
             pronouns,
             title,
@@ -2752,8 +2755,9 @@ impl MessengerClient {
     }
 
     /// With `on`, what people do returns as soon as it's kept here, for the
-    /// app to show at once. The app then calls `send_queued`, or `catch_up`
-    /// after something was done to a call.
+    /// app to show at once, and `sync` only takes in. The app sends: it calls
+    /// `send_queued` after each of them until that returns false, or
+    /// `catch_up` after something was done to a call.
     pub fn leave_sending(&self, on: bool) {
         self.inner.leave_sending(on);
     }
@@ -2764,19 +2768,23 @@ impl MessengerClient {
         self.inner.network_changed();
     }
 
-    /// Sends what's queued, and returns whether there was anything. Offline
-    /// it fails, and what didn't go waits for the next time, or the next sync.
+    /// Sends what's queued, what people did first. Returns true once
+    /// something the app shows as on its way has gone: show that, and call
+    /// this again, as there may be more. False: that was all. Offline it
+    /// fails, and what didn't go waits for the next time.
     pub fn send_queued(&self) -> Result<bool> {
         Ok(self.inner.send_queued()?)
     }
 
-    /// Sends what's queued and fetches what's new, without waiting for more.
+    /// For a call: sends what was done to it, fetches what's new without
+    /// waiting for more, and gets ready to connect to one that rings.
     pub fn catch_up(&self) {
         self.inner.catch_up();
     }
 
-    /// Sends queued work and fetches new messages; waits up to `wait_ms`
-    /// for something to arrive.
+    /// Fetches what's new; waits up to `wait_ms` for something to arrive.
+    /// Also sends what's queued, unless the app does that itself (see
+    /// `leave_sending`).
     pub fn sync(&self, wait_ms: u32) -> Result<SyncReport> {
         let r = self.inner.sync(wait_ms)?;
         Ok(SyncReport {
@@ -2817,8 +2825,10 @@ impl MessengerClient {
 
     /// The second half, which takes a few trips to the server: rings them.
     /// Returns the id of the call we're on, another one if theirs came in
-    /// first. If it can't be put through, the call is over and this says why.
-    /// After an answer or a join it sends that.
+    /// first. If theirs turns up only after this, a sync says so: ours is
+    /// over then, and theirs is the one we're on. If it can't be put through,
+    /// the call is over and this says why. After an answer or a join it sends
+    /// that.
     pub fn place_call(&self, call_id: String) -> Result<String> {
         Ok(self.inner.place_call(&call_id)?)
     }

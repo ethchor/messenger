@@ -261,7 +261,9 @@ A client killed between any two steps resumes from disk. `cargo test` covers thi
 
 ## Shown first, sent right after
 
-One trip to the server takes from a third of a second to a whole one, and what people do has to show at once. So the apps tell the core that they send by themselves (`leave_sending(true)`). Whatever only has to be queued, such as a message, a reaction, vanish mode or something done to a call, then comes back as soon as it's saved here. The app shows it and calls `send_queued()`, one round at a time, again after a while if it fails; what still didn't go goes with the next sync, also after a restart. `catch_up()` sends and fetches, for what others may have done meanwhile. What needs the server's answer first (a new chat, new members, a group's name) still waits for it. The CLI and the connector don't ask for this, and every call returns once it's sent.
+One trip to the server takes from a third of a second to a whole one, and what people do has to show at once. So the apps tell the core that they send by themselves (`leave_sending(true)`). Whatever only has to be queued, such as a message, a reaction, vanish mode or something done to a call, then comes back as soon as it's saved here. And a sync only takes in, so that what's new shows before anyone is told that it came. After either, the app shows what there is and calls `send_queued()`, one round at a time, until it returns false; true means that something it shows has gone. If that fails, it tries again after a while, and after the next sync or a restart. `catch_up()` sends and fetches, for what others may have done meanwhile. What needs the server's answer first (a new chat, new members, a group's name) still waits for it. The CLI and the connector don't ask for this, and every call returns once it's sent.
+
+Several chats' messages go at once, those of one chat one after the other. What starts, answers or ends a call goes before everything else, then what people did, then who's typing and what was read, and last what nobody waits for.
 
 Whatever runs without the screens and then stops, such as a job after a push, has to call `send_queued()` itself before it ends.
 

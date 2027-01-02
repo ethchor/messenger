@@ -10,10 +10,13 @@
 //!   everything ordered before it. A commit that loses the race is discarded
 //!   and its operation retried in the next epoch.
 
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    time::{Duration, Instant},
+};
 
 use messenger_protocol::{
-    api::{Cursor, Envelope, FetchRequest, MailboxBatch, MessageKind, PostMessage},
+    api::{Cursor, Envelope, FetchRequest, MailboxBatch, MessageKind},
     padding,
     v1::{content::Body, group_meta::Kind, ChatRules, Content, GroupMeta, GroupPicture, MemberIdentity},
     CONTENT_ID_LEN, MAX_TEXT_BYTES,
@@ -27,7 +30,6 @@ use rusqlite::Connection;
 use tls_codec::{DeserializeBytes, Serialize as _};
 
 use crate::{
-    api::PostResult,
     back, calls,
     client::{
         is_one_emoji, leaving, meta_key, plain_emoji, privacy_settings, queue_leave, Client, Ctx, Invitee, Op,
@@ -43,12 +45,15 @@ use crate::{
     mentions,
     mls::{self as group_ops, MemberInfo},
     names::{mark, mark_all},
+    outgoing::What,
     pins, polls, previews,
     profile::{self, apply_profile, share_profile},
     push::{apply_wake, share_wake_token},
-    rules::{self, LastWord, RuleChange},
+    rules::{self, RuleChange},
     saved,
-    store::{self, conversation_kind, message_status, op_state, outbox_state, ConversationRow, NewMessage, OutboxRow},
+    store::{
+        self, conversation_kind, message_status, op_state, outbox_state, rank, ConversationRow, NewMessage, OutboxRow,
+    },
     sync, vanish,
     views::SyncReport,
     Error, Result,
@@ -62,9 +67,6 @@ const MAX_ROUNDS: usize = 16;
 const TYPING_MAX_AGE_MS: i64 = 30_000;
 /// Most targets of one read receipt that are looked at.
 const MAX_RECEIPT_TARGETS: usize = 1000;
-/// How often a refused invitation is posted again before it waits for the
-/// next sync.
-const INVITATION_TRIES: usize = 3;
 
 /// What processing one message changed, besides the conversation's position.
 #[derive(Default)]
@@ -126,8 +128,12 @@ impl Client {
     ///
     /// During a call it returns sooner, when the call needs something done:
     /// keep calling it.
+    ///
+    /// For an app that sends by itself ([`Client::leave_sending`]) this only
+    /// takes in, so that what's new shows as soon as it's here: it calls
+    /// [`Client::send_queued`] after each.
     pub fn sync(&self, wait_ms: u32) -> Result<SyncReport> {
-        let mut report = self.sync_once(wait_ms)?;
+        let mut report = self.sync_once(wait_ms, !self.leaves_sending())?;
         report.updated_conversations.extend(self.take_lost_messages());
         report.updated_conversations.sort();
         report.updated_conversations.dedup();
@@ -137,22 +143,32 @@ impl Client {
 
     /// A sync whose report the app won't see: changed calls, and chats that
     /// lost messages, wait for one it will.
-    pub(crate) fn sync_once(&self, wait_ms: u32) -> Result<SyncReport> {
+    ///
+    /// One that doesn't send leaves what there is to say to
+    /// [`Client::send_queued`], all but what a call needs. It returns at once
+    /// when a call changed, and only then does what that leads to: it rings
+    /// before this device is in its room.
+    pub(crate) fn sync_once(&self, wait_ms: u32, sends: bool) -> Result<SyncReport> {
         self.let_due_messages_go();
         // The app hears of those right away.
         let wait_ms = if self.has_lost_messages() { 0 } else { wait_ms };
         if self.lock()?.is_connector() {
             return self.sync_connector(wait_ms);
         }
-        let mut report = SyncReport::default();
+        let (mut report, began) = (SyncReport::default(), Instant::now());
+        let queued = store::queued_ever(&self.lock()?.conn)?;
         if let Err(e) = self.add_linked_devices() {
             log::warn!("adding a linked device to our chats failed, will retry: {e}");
         }
         self.ask_for_settings()?;
         self.speak_up_everywhere()?;
+        // What those queued goes first.
+        let wait_ms = if !sends && store::queued_ever(&self.lock()?.conn)? > queued { 0 } else { wait_ms };
         self.tend_calls()?;
-        self.retry_ops()?;
-        self.flush()?;
+        if !sends && self.calls_changed()? {
+            return Ok(report);
+        }
+        self.send_along(sends)?;
         let mut wait = self.wait_for_later(self.wait_for_calls(wait_ms)?)?;
         let mut tended = false;
         for _ in 0..MAX_ROUNDS {
@@ -164,6 +180,7 @@ impl Client {
             let response = self.api.fetch(&FetchRequest { cursors, wait_ms: wait })?;
             wait = 0;
             let news = !response.batches.is_empty();
+            let all_known = !sends && news && self.knows_all(&response.batches)?;
             let mut again = false;
             for batch in response.batches {
                 again |= batch.more;
@@ -179,13 +196,20 @@ impl Client {
                 }
             }
             again |= self.process_held_invitations(&mut report)?;
+            if !sends && self.calls_changed()? {
+                return Ok(report);
+            }
             if news {
-                self.with_tx(|ctx| store::release_conflicts(ctx.conn).map(|_| ()))?;
+                let released = self.with_tx(|ctx| store::release_conflicts(ctx.conn))?;
                 self.tend_calls()?;
-                self.retry_ops()?;
                 // A commit we just posted (say, for someone leaving) comes
                 // back in the next round, where we merge it.
-                again |= self.flush()?;
+                again |= self.send_along(sends)?;
+                let left = wait_ms.saturating_sub(began.elapsed().as_millis() as u32);
+                if all_known && !again && released == 0 && left > 0 {
+                    wait = self.wait_for_later(self.wait_for_calls(left)?)?;
+                    continue;
+                }
             }
             // Only once we've caught up: a device that was away mustn't undo
             // what the others of ours decided meanwhile, nor send what they
@@ -195,7 +219,7 @@ impl Client {
                 self.note_caught_up();
                 match self.send_due() {
                     Ok(chats) => {
-                        again = !chats.is_empty();
+                        again = sends && !chats.is_empty();
                         report.updated_conversations.extend(chats.iter().map(hex::encode));
                     }
                     Err(e) => log::warn!("sending what was due failed, will retry: {e}"),
@@ -211,7 +235,7 @@ impl Client {
                     log::warn!("bringing our devices back into chats failed, will retry: {e}");
                     false
                 });
-                if connectors || devices {
+                if sends && (connectors || devices) {
                     self.retry_ops()?;
                     self.flush()?;
                     again = true;
@@ -221,13 +245,12 @@ impl Client {
                 break;
             }
         }
-        self.confirm_deliveries();
-        // While an account is being removed, its invitation keys must stay gone.
-        let removing = store::meta_get(&self.lock()?.conn, meta_key::PENDING_REMOVAL)?.is_some();
-        if !removing {
-            if let Err(e) = self.top_up_key_packages(!report.joined_conversations.is_empty()) {
-                log::warn!("key package top-up failed: {e}");
-            }
+        if !report.joined_conversations.is_empty() {
+            self.with_tx(|ctx| store::meta_set_u64(ctx.conn, meta_key::KP_CHECKED_AT, 0))?;
+        }
+        if sends {
+            self.confirm_deliveries();
+            self.look_after_key_packages()?;
         }
         if let Err(e) = self.purge_deleted() {
             log::warn!("finishing deleted chats: {e}");
@@ -252,6 +275,36 @@ impl Client {
             list.dedup();
         }
         Ok(report)
+    }
+
+    /// Sends what this sync is to send: everything, or only what a call needs.
+    /// Returns whether a commit of ours was accepted.
+    fn send_along(&self, sends: bool) -> Result<bool> {
+        let what = match sends {
+            true => What::Everything,
+            false if self.has_calls()? => What::FirstOnly,
+            false => return Ok(false),
+        };
+        self.retry_ops()?;
+        self.send_out(what)
+    }
+
+    /// Whether all of this is our own, and we know that it went: there's
+    /// nothing in it to show.
+    fn knows_all(&self, batches: &[MailboxBatch]) -> Result<bool> {
+        let conn = &self.lock()?.conn;
+        for batch in batches {
+            for envelope in &batch.messages {
+                let own = store::own_outbox_row(conn, &batch.mailbox, &envelope.client_msg_id)?;
+                let known = own.is_some_and(|own| {
+                    own.kind == MessageKind::Application.as_i64() && own.state == outbox_state::ACCEPTED
+                });
+                if !known {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(batches.iter().all(|batch| !batch.missed && !batch.messages.is_empty()))
     }
 
     /// Records someone starting or stopping typing. Returns whether that
@@ -290,138 +343,6 @@ impl Client {
     }
 
     // ---- outbox ----
-
-    /// Posts everything that is ready, until nothing more can be posted.
-    /// Returns whether a commit of ours was accepted.
-    pub(crate) fn flush(&self) -> Result<bool> {
-        let mut committed = false;
-        loop {
-            self.encrypt_queued()?;
-            let rows = store::outbox_in_state(&self.lock()?.conn, outbox_state::READY)?;
-            if rows.is_empty() {
-                return Ok(committed);
-            }
-            let mut accepted_any = false;
-            for row in rows {
-                let (Some(mailbox), Some(payload)) = (&row.mailbox, &row.payload) else { continue };
-                let kind = MessageKind::from_i64(row.kind).ok_or_else(|| Error::Internal("bad outbox kind".into()))?;
-                // Wake the others' devices for messages worth a notification.
-                let mut wake = Vec::new();
-                if row.notify {
-                    let state = self.lock()?;
-                    let me = state.account.as_ref().map(|a| a.account_id.as_slice()).unwrap_or_default();
-                    wake = match &row.content_id {
-                        _ if row.ring => store::ring_tokens(&state.conn, &row.conversation_id, me)?,
-                        Some(content_id) => {
-                            let quiet = rules::of(&state.conn, &row.conversation_id)?.known.quiet;
-                            store::wake_tokens_for_message(&state.conn, &row.conversation_id, content_id, me, quiet)?
-                        }
-                        None => store::wake_tokens(&state.conn, &row.conversation_id)?,
-                    };
-                }
-                let post = |prev_commit_seq| PostMessage {
-                    client_msg_id: row.client_msg_id.clone(),
-                    kind,
-                    prev_commit_seq,
-                    payload: payload.clone(),
-                    wake: wake.clone(),
-                    ring: row.ring,
-                };
-                let mut answer = self.post_and_wake(mailbox, post(row.prev_commit_seq))?;
-                // An invitation has no place among commits. But anyone can
-                // leave a commit where someone's invitations go, and a server
-                // that isn't up to date then refuses all that don't name it.
-                for _ in 0..INVITATION_TRIES {
-                    match answer {
-                        PostResult::Conflict(latest) if kind == MessageKind::Welcome => {
-                            answer = self.post_and_wake(mailbox, post(latest))?;
-                        }
-                        _ => break,
-                    }
-                }
-                match answer {
-                    PostResult::Accepted(seq) => {
-                        if kind == MessageKind::Commit {
-                            self.checkpoint("commit-accepted")?;
-                            committed = true;
-                        }
-                        self.with_tx(|ctx| on_accepted(ctx, row.id, seq))?;
-                        accepted_any = true;
-                    }
-                    PostResult::Conflict(_) => self.with_tx(|ctx| on_conflict(ctx, row.id))?,
-                }
-            }
-            if !accepted_any {
-                return Ok(committed);
-            }
-        }
-    }
-
-    /// Encrypts queued application messages for groups with no commit in flight.
-    fn encrypt_queued(&self) -> Result<()> {
-        self.with_tx(|ctx| {
-            // What to say in which chat about those that don't go, once each.
-            let mut notices: BTreeSet<(Vec<u8>, &str)> = BTreeSet::new();
-            for row in store::outbox_in_state(ctx.conn, outbox_state::QUEUED)? {
-                let Some(conv) = store::conversation(ctx.conn, &row.conversation_id)? else {
-                    store::delete_outbox(ctx.conn, row.id)?;
-                    continue;
-                };
-                if !conv.active {
-                    store::delete_outbox(ctx.conn, row.id)?;
-                    if let Some(content_id) = &row.content_id {
-                        store::set_message_status(ctx.conn, &conv.id, content_id, message_status::FAILED)?;
-                    }
-                    continue;
-                }
-                if store::pending_commit_row(ctx.conn, &conv.id)?.is_some() {
-                    continue;
-                }
-                let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
-                // MLS takes no application messages while proposals wait for
-                // a commit; ours go out once someone commits them.
-                if group.pending_commit().is_some() || group.has_pending_proposals() {
-                    continue;
-                }
-                let plaintext =
-                    row.plaintext.as_deref().ok_or_else(|| Error::Internal("queued row without content".into()))?;
-                let plaintext = match rules::last_word(ctx, &conv.id, plaintext)? {
-                    LastWord::Goes(plaintext) => plaintext,
-                    LastWord::Stays(notice) => {
-                        store::delete_outbox(ctx.conn, row.id)?;
-                        if let Some(content_id) = &row.content_id {
-                            store::set_message_status(ctx.conn, &conv.id, content_id, message_status::FAILED)?;
-                        }
-                        notices.extend(notice.map(|notice| (conv.id, notice)));
-                        continue;
-                    }
-                };
-                let Some(plaintext) = expenses::last_word(ctx, &conv, &group, plaintext)? else {
-                    store::delete_outbox(ctx.conn, row.id)?;
-                    if let Some(content_id) = &row.content_id {
-                        store::set_message_status(ctx.conn, &conv.id, content_id, message_status::FAILED)?;
-                    }
-                    notices.insert((conv.id, "Not sent: someone in this expense isn’t in the chat any more"));
-                    continue;
-                };
-                let message = group.create_message(ctx.provider, ctx.signer, &plaintext).map_err(mls)?;
-                let bytes = message.tls_serialize_detached().map_err(mls)?;
-                store::set_outbox_ready(ctx.conn, row.id, &conv.mailbox, conv.epoch, conv.prev_commit_seq, &bytes)?;
-                // Everyone else in this epoch gets it: those people (not
-                // devices) have to read it for "read by everyone".
-                if let Some(content_id) = &row.content_id {
-                    let others = group_ops::people(&group).len().saturating_sub(1) as u32;
-                    store::set_message_recipients(ctx.conn, &conv.id, content_id, others)?;
-                    disappearing::sealed(ctx, &conv.id, content_id)?;
-                    info::sealed(ctx, &conv.id, content_id, &group)?;
-                }
-            }
-            for (chat, notice) in notices {
-                system_message(ctx, &chat, None, notice, None)?;
-            }
-            Ok(())
-        })
-    }
 
     /// Turns pending group changes into commits, one per group at a time.
     pub(crate) fn retry_ops(&self) -> Result<()> {
@@ -483,6 +404,8 @@ impl Client {
                 let done = || store::set_op_state(ctx.conn, op.id, op_state::DONE);
                 let regardless = ctx.fault == Some(rules::BREAK_THE_RULES);
                 let mut change = group_ops::Change { regardless, ..Default::default() };
+                // These aren't anyone's wish.
+                let can_wait = matches!(parsed, Op::Refresh | Op::RenewPhoto { .. });
                 let mut invitees = Vec::new();
                 let new_rule;
                 let old_keys = match &parsed {
@@ -631,6 +554,9 @@ impl Client {
                         ring: false,
                     },
                 )?;
+                if can_wait {
+                    store::set_outbox_rank(ctx.conn, commit_id, rank::ANY_TIME)?;
+                }
                 if let Some(welcome) = welcome {
                     let bytes = welcome.tls_serialize_detached().map_err(mls)?;
                     if conv.kind == conversation_kind::CALL {
@@ -774,52 +700,100 @@ impl Client {
                 }
             }
         }
-        for envelope in batch.messages {
-            let outcome = self.with_tx(|ctx| {
-                let Some(mut conv) = store::conversation_by_mailbox(ctx.conn, &batch.mailbox)? else {
-                    return Ok(None); // moved on already, or not ours
-                };
-                let call = conv.kind == conversation_kind::CALL;
-                if envelope.seq <= conv.cursor {
-                    return Ok(Some((Step::Continue, conv.id, Effects::default(), call)));
-                }
-                let (step, effects) = process_envelope(ctx, &mut conv, &envelope)?;
-                Ok(Some((step, conv.id, effects, call)))
-            })?;
-            match outcome {
-                None => return Ok(false),
-                // A call's group is no chat; what changed is in `calls_changed`.
-                Some((step, _, _, true)) => {
-                    if let Step::Moved = step {
-                        return Ok(true);
-                    }
-                }
-                Some((step, id, effects, false)) => {
-                    let hex_id = hex::encode(&id);
-                    if effects.new_messages > 0 || effects.changed {
-                        report.new_messages += effects.new_messages;
-                        report.updated_conversations.push(hex_id.clone());
-                    }
-                    // Typing state lives in memory, so it changes only once
-                    // the transaction has committed.
-                    if let Some((account, username, typing)) = effects.typing {
-                        if self.note_typing(&id, account, username, typing) {
-                            report.typing_changed.push(hex_id.clone());
+        let mut messages = batch.messages.into_iter().peekable();
+        while messages.peek().is_some() {
+            let (taken, trouble) = self.with_tx(|ctx| take_in(ctx, &batch.mailbox, &mut messages))?;
+            for one in taken {
+                match one {
+                    None => return Ok(false),
+                    // A call's group is no chat; what changed is in `calls_changed`.
+                    Some(Taken { step, call: true, .. }) => {
+                        if let Step::Moved = step {
+                            return Ok(true);
                         }
                     }
-                    if effects.location {
-                        report.locations_changed.push(hex_id.clone());
-                    }
-                    report.profiles_changed |= effects.profiles;
-                    if let Step::Moved = step {
-                        report.updated_conversations.push(hex_id);
-                        return Ok(true);
+                    Some(Taken { step, id, effects, call: false }) => {
+                        let hex_id = hex::encode(&id);
+                        if effects.new_messages > 0 || effects.changed {
+                            report.new_messages += effects.new_messages;
+                            report.updated_conversations.push(hex_id.clone());
+                        }
+                        // Typing state lives in memory, so it changes only once
+                        // the transaction has committed.
+                        if let Some((account, username, typing)) = effects.typing {
+                            if self.note_typing(&id, account, username, typing) {
+                                report.typing_changed.push(hex_id.clone());
+                            }
+                        }
+                        if effects.location {
+                            report.locations_changed.push(hex_id.clone());
+                        }
+                        report.profiles_changed |= effects.profiles;
+                        if let Step::Moved = step {
+                            report.updated_conversations.push(hex_id);
+                            return Ok(true);
+                        }
                     }
                 }
+            }
+            if let Some(e) = trouble {
+                return Err(e);
             }
         }
         Ok(false)
     }
+}
+
+/// How long messages are taken in for in one transaction. Each one costs the
+/// disk a write, which can take a phone longer than the message itself; but
+/// whoever wants to read has to wait until it's over.
+const TAKE_IN_FOR: Duration = Duration::from_millis(25);
+
+/// One message taken in.
+struct Taken {
+    step: Step,
+    id: Vec<u8>,
+    effects: Effects,
+    /// It was in a call's group.
+    call: bool,
+}
+
+/// Takes in messages of one mailbox, in order, for [`TAKE_IN_FOR`] or until
+/// the group moves on. `None` for one in a mailbox that's over already, or
+/// isn't ours: it's the last. If one can't be taken in, what came before it is
+/// kept, and the error comes along.
+fn take_in(
+    ctx: &Ctx<'_>,
+    mailbox: &[u8],
+    messages: &mut impl Iterator<Item = messenger_protocol::api::Envelope>,
+) -> Result<(Vec<Option<Taken>>, Option<Error>)> {
+    let (mut taken, mut group, began) = (Vec::new(), group_ops::Kept::default(), Instant::now());
+    for envelope in messages {
+        let one = savepoint(ctx.conn, |_| {
+            let Some(mut conv) = store::conversation_by_mailbox(ctx.conn, mailbox)? else { return Ok(None) };
+            let call = conv.kind == conversation_kind::CALL;
+            let (step, effects) = if envelope.seq > conv.cursor {
+                process_envelope(ctx, &mut conv, &envelope, &mut group)?
+            } else {
+                (Step::Continue, Effects::default())
+            };
+            Ok(Some(Taken { step, id: conv.id, effects, call }))
+        });
+        match one {
+            Ok(one) => {
+                let last = one.as_ref().is_none_or(|one| matches!(one.step, Step::Moved));
+                taken.push(one);
+                if last || began.elapsed() > TAKE_IN_FOR {
+                    break;
+                }
+            }
+            // A crash leaves nothing of what it was in the middle of, and nor
+            // does SQLite sometimes, when the disk is full say.
+            Err(e) if matches!(e, Error::InjectedFault(_)) || ctx.conn.is_autocommit() => return Err(e),
+            Err(e) => return Ok((taken, Some(e))),
+        }
+    }
+    Ok((taken, None))
 }
 
 /// Messages after our cursor were gone before this device read them: the
@@ -885,59 +859,6 @@ pub(crate) fn savepoint<T, E: From<rusqlite::Error>>(
             conn.execute_batch("ROLLBACK TO step; RELEASE step")?;
             Err(e)
         }
-    }
-}
-
-fn on_accepted(ctx: &Ctx<'_>, row_id: i64, seq: u64) -> Result<()> {
-    let Some(row) = store::outbox_row(ctx.conn, row_id)? else { return Ok(()) };
-    if row.state != outbox_state::READY {
-        return Ok(()); // handled by a concurrent flush
-    }
-    match MessageKind::from_i64(row.kind) {
-        Some(MessageKind::Commit) => {
-            store::set_outbox_accepted(ctx.conn, row.id, seq)?;
-            store::release_dependents(ctx.conn, row.id)?;
-        }
-        Some(MessageKind::Application) => {
-            store::set_outbox_accepted(ctx.conn, row.id, seq)?;
-            if let Some(content_id) = &row.content_id {
-                store::set_message_status(ctx.conn, &row.conversation_id, content_id, message_status::SENT)?;
-                if let Some(epoch) = row.epoch {
-                    store::set_message_position(ctx.conn, &row.conversation_id, content_id, epoch, seq)?;
-                }
-                disappearing::sent(ctx, &row.conversation_id, content_id)?;
-                later::sent(ctx, content_id)?;
-            }
-        }
-        // Kept until it comes back, so the echo isn't processed as someone
-        // else's proposal.
-        Some(MessageKind::Proposal) => store::set_outbox_accepted(ctx.conn, row.id, seq)?,
-        _ => store::delete_outbox(ctx.conn, row.id)?,
-    }
-    Ok(())
-}
-
-fn on_conflict(ctx: &Ctx<'_>, row_id: i64) -> Result<()> {
-    let Some(row) = store::outbox_row(ctx.conn, row_id)? else { return Ok(()) };
-    if row.state != outbox_state::READY {
-        return Ok(());
-    }
-    match MessageKind::from_i64(row.kind) {
-        // A stale typing indicator is worthless.
-        Some(MessageKind::Application) if row.ephemeral => store::delete_outbox(ctx.conn, row.id),
-        Some(MessageKind::Application) => store::requeue_outbox(ctx.conn, row.id),
-        Some(MessageKind::Commit) => lose_commit(ctx, &row),
-        // A proposal belongs to its epoch: make a new one in the next.
-        Some(MessageKind::Proposal) => {
-            store::delete_outbox(ctx.conn, row.id)?;
-            if let Some(op_id) = row.op_id {
-                store::set_op_state(ctx.conn, op_id, op_state::PENDING)?;
-            }
-            Ok(())
-        }
-        // Someone would think they had invited them. The next sync tries again.
-        Some(MessageKind::Welcome) => Ok(()),
-        None => store::delete_outbox(ctx.conn, row.id),
     }
 }
 
@@ -1069,7 +990,7 @@ fn same_account(members: &[group_ops::MemberInfo], a: LeafNodeIndex, b: LeafNode
 
 /// Our commit lost the race (or the server refused it): drop it and retry
 /// its operation once we've caught up.
-fn lose_commit(ctx: &Ctx<'_>, row: &OutboxRow) -> Result<()> {
+pub(crate) fn lose_commit(ctx: &Ctx<'_>, row: &OutboxRow) -> Result<()> {
     let mut group = group_ops::load_group(ctx.provider, &row.conversation_id)?;
     group.clear_pending_commit(ctx.provider.storage())?;
     store::discard_commit(ctx.conn, row.id)?;
@@ -1403,11 +1324,12 @@ fn join_from_welcome(
 }
 
 /// Handles one message from a group mailbox. Returns how processing should
-/// continue and what it changed.
+/// continue and what it changed. The group stays in `kept` for the next one.
 fn process_envelope(
     ctx: &Ctx<'_>,
     conv: &mut ConversationRow,
     envelope: &messenger_protocol::api::Envelope,
+    kept: &mut group_ops::Kept,
 ) -> Result<(Step, Effects)> {
     // Our own message coming back.
     if let Some(own) = store::own_outbox_row(ctx.conn, &conv.mailbox, &envelope.client_msg_id)? {
@@ -1433,21 +1355,23 @@ fn process_envelope(
         }
         store::delete_outbox(ctx.conn, own.id)?;
         calls::own_message_back(ctx, conv, &own)?;
+        let mut effects = Effects::default();
         if let Some(content_id) = &own.content_id {
-            store::set_message_status(ctx.conn, &conv.id, content_id, message_status::SENT)?;
+            // It may be back before the server's answer to us is.
+            effects.changed = store::set_message_status(ctx.conn, &conv.id, content_id, message_status::SENT)?;
             store::set_message_position(ctx.conn, &conv.id, content_id, conv.epoch, envelope.seq)?;
             disappearing::sent(ctx, &conv.id, content_id)?;
             later::sent(ctx, content_id)?;
         }
         conv.cursor = envelope.seq;
         store::update_position(ctx.conn, conv)?;
-        return Ok((Step::Continue, Effects::default()));
+        return Ok((Step::Continue, effects));
     }
 
     let processed = savepoint(ctx.conn, |_| {
         let message = MlsMessageIn::tls_deserialize_exact_bytes(&envelope.payload).map_err(mls)?;
         let protocol = message.try_into_protocol_message().map_err(mls)?;
-        let mut group = group_ops::load_group(ctx.provider, &conv.id)?;
+        let (mut group, loads) = kept.take(ctx.provider, &conv.id)?;
         let processed = group.process_message(ctx.provider, protocol)?;
         let sender = keys::identity_of(processed.credential());
         let sent_by = processed.sender().clone();
@@ -1459,6 +1383,7 @@ fn process_envelope(
             ProcessedMessageContent::ApplicationMessage(app) => {
                 let sender = sender.ok_or_else(|| Error::Mls("sender has no identity".into()))?;
                 let effects = apply_content(ctx, conv, (&sender, &sender_key), &app.into_bytes(), envelope.seq)?;
+                kept.keep(group, loads);
                 Ok((Step::Continue, effects))
             }
             ProcessedMessageContent::StagedCommitMessage(staged) => {
@@ -2464,7 +2389,7 @@ pub(crate) mod tests {
             self.with(|ctx| {
                 let mut conv = store::conversation(ctx.conn, chat)?.expect("a chat we're in");
                 let envelope = Envelope { seq, client_msg_id: vec![seq as u8; 16], kind, payload };
-                process_envelope(ctx, &mut conv, &envelope).map(|_| ())
+                process_envelope(ctx, &mut conv, &envelope, &mut group_ops::Kept::default()).map(|_| ())
             })
         }
 
@@ -2493,7 +2418,7 @@ pub(crate) mod tests {
                 .unwrap()
         };
         let named = |name: &str| GroupPicture { what: Some(What::Avatar(name.into())), ..GroupPicture::default() };
-        let seen = || group_pictures::picture_of(&bob.conn, &chat).unwrap();
+        let seen = || group_pictures::all(&bob.conn).unwrap().remove(&chat);
         let fox = Some(group_pictures::GroupPicture::Avatar("fox".into()));
 
         bob.read(&chat, 1, MessageKind::Commit, set(&|meta| meta.picture = Some(named("fox"))));
@@ -2560,6 +2485,89 @@ pub(crate) mod tests {
         }
         assert_eq!(bob.number("SELECT COUNT(*) FROM messages WHERE text = 'hi'"), 1);
         assert_eq!(bob.number("SELECT member_count FROM conversations"), 3);
+    }
+
+    /// Messages are taken in several at a time. One that can't be saved takes
+    /// none of those before it along, and can be read later.
+    #[test]
+    fn what_came_before_a_message_that_cant_be_saved_stays() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let (_, welcome) = alice.invite(Kind::Group, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        let messages = [(1, "one"), (2, "two"), (3, "three")].map(|(id, text)| Envelope {
+            seq: id.into(),
+            client_msg_id: vec![id; 16],
+            kind: MessageKind::Application,
+            payload: alice.say(&chat, id, Body::Text(Text { text: text.into(), ..Text::default() })),
+        });
+        let take = || {
+            bob.with(|ctx| {
+                let conv = store::conversation(ctx.conn, &chat)?.expect("a chat we're in");
+                let tx = ctx.conn.unchecked_transaction()?;
+                let (taken, trouble) = take_in(ctx, &conv.mailbox, &mut messages.iter().cloned())?;
+                tx.commit()?;
+                Ok((taken.len(), trouble))
+            })
+        };
+        let there = || bob.number("SELECT COUNT(*) FROM messages WHERE text IN ('one', 'two', 'three')");
+        let fails = |how: &str| {
+            let sql = format!(
+                "CREATE TRIGGER full BEFORE INSERT ON messages WHEN NEW.text = 'two'
+                 BEGIN SELECT RAISE({how}, 'database or disk is full'); END"
+            );
+            bob.conn.execute_batch(&sql).unwrap();
+        };
+
+        // SQLite may give up on the whole transaction itself.
+        fails("ROLLBACK");
+        assert!(matches!(take().err(), Some(Error::Storage(_))));
+        assert_eq!(there(), 0);
+        bob.conn.execute_batch("DROP TRIGGER full").unwrap();
+
+        fails("FAIL");
+        assert!(matches!(take().unwrap(), (1, Some(Error::Storage(_)))));
+        assert_eq!(there(), 1);
+        bob.conn.execute_batch("DROP TRIGGER full").unwrap();
+
+        assert!(matches!(take().unwrap(), (3, None)));
+        assert_eq!(there(), 3);
+    }
+
+    /// The group stays loaded from one message to the next, until someone else
+    /// loads it: what they do with it must not be undone.
+    #[test]
+    fn a_group_stays_loaded_while_nobody_else_has_it() {
+        let (alice, bob) = (Device::first(1, "alice"), Device::first(2, "bob"));
+        let (mut group, welcome) = alice.invite(Kind::Group, &bob);
+        let chat = bob.join(&welcome).unwrap();
+        let hi = || Body::Text(Text { text: "hi".into(), ..Text::default() });
+        let messages = [(1, alice.say(&chat, 1, hi())), (2, alice.say(&chat, 2, hi())), (3, alice.say(&chat, 3, hi()))];
+        let (mut kept, mut loads, mut answers) = (group_ops::Kept::default(), Vec::new(), Vec::new());
+        bob.with(|ctx| {
+            for (seq, payload) in messages {
+                let before = ctx.provider.loads();
+                let mut conv = store::conversation(ctx.conn, &chat)?.expect("a chat we're in");
+                let client_msg_id = vec![seq as u8; 16];
+                let envelope = Envelope { seq, client_msg_id, kind: MessageKind::Application, payload };
+                process_envelope(ctx, &mut conv, &envelope, &mut kept)?;
+                loads.push(ctx.provider.loads() - before);
+                if seq > 1 {
+                    let mut group = group_ops::load_group(ctx.provider, &chat)?;
+                    let answer = group.create_message(ctx.provider, ctx.signer, b"yes").map_err(mls)?;
+                    answers.push(answer.tls_serialize_detached().map_err(mls)?);
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(loads, [1, 0, 1]);
+        assert_eq!(bob.number("SELECT COUNT(*) FROM messages WHERE text = 'hi'"), 3);
+        // The second answer would have been made with the key of the first.
+        for answer in answers {
+            let message = MlsMessageIn::tls_deserialize_exact_bytes(&answer).unwrap();
+            let message = message.try_into_protocol_message().unwrap();
+            alice.with(|ctx| Ok(group.process_message(ctx.provider, message)?)).unwrap();
+        }
     }
 
     /// The devices' group says what to lock, mute and block, so nobody else

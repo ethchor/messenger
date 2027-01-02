@@ -42,6 +42,7 @@ import com.qwantarc.messenger.core.MoneyView
 import com.qwantarc.messenger.core.NewExpense
 import com.qwantarc.messenger.core.PaymentView
 import com.qwantarc.messenger.ui.MoneyActions
+import com.qwantarc.messenger.ui.ProfilePhotoCache
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.NewAttachment
 import com.qwantarc.messenger.core.NewGroupPicture
@@ -168,6 +169,8 @@ data class UiState(
     val openConversationId: String? = null,
     val settingsOpen: Boolean = false,
     val messages: List<MessageView> = emptyList(),
+    /** What's in the open chat was read. Until then, an empty list says nothing. */
+    val messagesRead: Boolean = false,
     /** The open thread in the open chat: the id of the message it hangs off. */
     val openThread: String? = null,
     /** That message, then the replies, oldest first. */
@@ -232,6 +235,9 @@ data class UiState(
     val fetching: Set<AttachmentRef> = emptySet(),
 ) {
     fun locationShare(conversationId: String): LocationShare? = locationShares.firstOrNull { it.conversationId == conversationId }
+
+    /** Those of them that are a [message]'s: none for most, whatever else is on its way. */
+    fun fetchingFor(message: MessageView): Set<AttachmentRef> = if (message.attachments.isEmpty()) emptySet() else fetching
 
     /** A message on screen, in the open chat or thread. */
     fun message(id: String): MessageView? = messages.firstOrNull { it.id == id } ?: threadMessages.firstOrNull { it.id == id }
@@ -301,6 +307,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val readingChats = Rereading(viewModelScope) { readConversations() }
     private val readingThread = Rereading(viewModelScope) { readThread() }
+    private val showing = Rereading(viewModelScope) { showNews() }
     private val readingMessages = mutableMapOf<String, Rereading>()
 
     /** Files picked for the next message, by chat, or by "chat/thread" for a thread. */
@@ -357,8 +364,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             Sending.sent.collect {
                 if (_state.value.phase != Phase.Ready) return@collect
-                _state.value.openConversationId?.let { readMessages(it) }
                 if (_state.value.openThread != null) readingThread()
+                _state.value.openConversationId?.let { readMessages(it) }
                 refreshConversations()
             }
         }
@@ -416,14 +423,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun enterApp() {
         _state.update { it.copy(phase = Phase.Ready) }
         viewModelScope.launch {
+            refreshProfiles()
             refreshConversations()
             pendingOpen?.let { to ->
                 pendingOpen = null
                 viewModelScope.launch { show(to) }
             }
-            loadSettings()
             refreshLocations()
-            refreshProfiles()
+            loadSettings()
             noteTimeZone()
             // Our photo goes up again before it could expire on the server.
             runCatching { core { it.refreshProfilePhoto() } }
@@ -442,6 +449,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var serverAsked = false
+    private var asking: Job? = null
 
     /** This app's own version code. */
     private val version: UInt by lazy {
@@ -467,6 +475,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun askServer() {
         if (serverAsked) return
+        val one = asking?.takeIf { it.isActive } ?: viewModelScope.launch { readServer() }.also { asking = it }
+        one.join()
+    }
+
+    private suspend fun readServer() {
         runCatching { core { it.serverInfo() } }.onSuccess { info ->
             serverAsked = true
             // An app that's too old stays so, also when it starts offline.
@@ -677,6 +690,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trays.values.forEach { it.clear() }
         trays.clear()
         fetchQueue.clear()
+        photosToFetch.clear()
         MediaFiles.removeTemporaryFiles(getApplication<Application>())
         EmojiCatalog.reset(getApplication<Application>())
         appearance.reset()
@@ -846,6 +860,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         syncJob = viewModelScope.launch {
             var failures = 0
             Calls.prepare(getApplication<Application>())
+            // What waited while the app was closed, or had no connection.
+            Sending.now()
             while (isActive) {
                 // After trouble one that doesn't wait: it says we're back.
                 val wait = if (failures == 0 && _state.value.online) 25_000u else 0u
@@ -853,8 +869,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val report = syncOnce(c, wait)
                     gotThrough()
                     failures = 0
-                    apply(report)
-                    askServer()
+                    // The next round doesn't wait for the screen: it's what
+                    // gets ready for a call that rings.
+                    viewModelScope.launch {
+                        apply(report)
+                        askServer()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -925,22 +945,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** What syncs brought that isn't on screen yet. */
+    private var news = News()
+
+    private class News {
+        val typing = mutableSetOf<String>()
+        val chats = mutableSetOf<String>()
+        var profiles = false
+        var messages = false
+        var files = false
+    }
+
+    /** Shows what a sync brought. If that takes longer than the next one, both go on screen together. */
     private suspend fun apply(report: SyncReport) {
+        // A sync only takes in.
+        Sending.now()
         Calls.changed(report.callsChanged)
         if (_state.value.phase != Phase.Ready) return
-        report.typingChanged.forEach { refreshTyping(it) }
+        unsentMedia = report.unsentMedia
+        news.typing += report.typingChanged
+        news.chats += report.updatedConversations
+        if (report.profilesChanged) news.profiles = true
+        if (report.newMessages > 0u) news.messages = true
+        if (report.unsentMedia > 0u || report.backupDue) news.files = true
+        showing()
+    }
+
+    private suspend fun showNews() {
+        val new = news
+        news = News()
+        if (new.profiles || photosMissing) refreshProfiles()
+        // First what someone is looking at.
+        if (_state.value.openThread != null) loadThread()
+        _state.value.openConversationId?.let { loadMessages(it) }
+        new.typing.forEach { refreshTyping(it) }
+        refreshConversations()
         // Cheap, and it also notices shares that just ran out.
         refreshLocations()
-        if (report.profilesChanged) refreshProfiles()
-        refreshConversations()
-        _state.value.openConversationId?.let { loadMessages(it) }
-        if (_state.value.openThread != null) loadThread()
         showNotifications()
         clearReadNotifications()
         refreshReminders()
-        unsentMedia = report.unsentMedia
-        if (report.unsentMedia > 0u || report.backupDue) sendPendingMedia()
-        if (report.newMessages > 0u) fetchNewMedia(report.updatedConversations.filter { it != _state.value.openConversationId })
+        if (new.files) sendPendingMedia()
+        if (new.messages) viewModelScope.launch { fetchNewMedia(new.chats.filter { it != _state.value.openConversationId }) }
     }
 
     /**
@@ -987,9 +1033,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (id in _state.value.groupPhotos || !fetchingPhotos.add(id)) continue
             viewModelScope.launch {
                 val path = runCatching { core { it.groupPhoto(chat) } }.getOrNull()
-                if (path != null) _state.update { it.copy(groupPhotos = it.groupPhotos + (id to path)) }
-                // Offline, most likely. Not again at once.
-                else delay(30_000)
+                if (path != null) {
+                    ProfilePhotoCache.prepare(listOf(path))
+                    _state.update { it.copy(groupPhotos = it.groupPhotos + (id to path)) }
+                } else {
+                    // Offline, most likely. Not again at once.
+                    delay(30_000)
+                }
                 fetchingPhotos.remove(id)
             }
         }
@@ -998,7 +1048,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun refreshConversations() = readingChats()
 
     private suspend fun readConversations() {
-        runCatching { core { it.conversations() } }.onSuccess { list ->
+        val before = _state.value.conversations
+        runCatching { core { it.conversations().keeping(before, ConversationSummary::id) } }.onSuccess { list ->
             _state.update { it.copy(conversations = list) }
             _moneyTurns.value++
             fetchGroupPhotos(list)
@@ -1027,9 +1078,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // After the page: one that goes out in between is in neither
                 // of them for a moment, instead of in both.
                 val waiting = laterMessages(conversationId)
+                val before = _state.value
+                val kept = withContext(Dispatchers.Default) {
+                    list.keeping(before.messages, MessageView::id, MessageView::isAs) to waiting?.keeping(before.waiting, LaterMessage::id)
+                }
                 _state.update {
                     // Not if we've gone elsewhere in it meanwhile: that's read next.
-                    if (it.openConversationId == conversationId && it.around === asked) it.copy(messages = list, around = around, waiting = waiting ?: it.waiting) else it
+                    if (it.openConversationId == conversationId && it.around === asked) {
+                        it.copy(messages = kept.first, messagesRead = true, around = around, waiting = kept.second ?: it.waiting)
+                    } else it
                 }
                 fetchAutomatically(conversationId, list)
             } catch (e: Exception) {
@@ -1096,7 +1153,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val conversationId = _state.value.openConversationId ?: return
         val root = _state.value.openThread ?: return
         try {
-            val list = core { it.threadMessages(conversationId, root, 500u) }
+            val before = _state.value.threadMessages
+            val list = core { it.threadMessages(conversationId, root, 500u).keeping(before, MessageView::id, MessageView::isAs) }
             if (_state.value.openThread == root) {
                 _state.update { it.copy(threadMessages = list) }
                 _state.value.focus?.let { focus -> if (list.none { it.id == focus.messageId }) notHere(focus) }
@@ -1168,6 +1226,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Starts sharing our location in a chat until [untilMs] (null: until we stop). */
     suspend fun startSharingLocation(conversationId: String, untilMs: Long?) = detached {
         core { it.startSharingLocation(conversationId, untilMs) }
+        Sending.now()
         refreshLocations()
         LocationSharingService.start(getApplication<Application>())
     }
@@ -1197,14 +1256,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- profile ----
 
     private suspend fun refreshProfiles() {
-        runCatching { core { it.profiles() } }.onSuccess { list ->
-            _state.update { it.copy(profiles = list.associateBy { p -> p.username }) }
-            // The photos of everyone who has one (the core keeps them).
-            val photos = mutableMapOf<String, String>()
-            for (person in list.filter { it.hasPhoto }) {
-                runCatching { core { it.profilePhoto(person.username) } }.getOrNull()?.let { photos[person.username] = it }
+        val list = runCatching { core { it.profiles() } }.getOrNull() ?: return
+        photosMissing = false
+        val withPhoto = list.filter { it.hasPhoto }
+        _state.update { now ->
+            now.copy(
+                profiles = list.associateBy { it.username },
+                // Whoever has a new one keeps the last until it's here.
+                profilePhotos = withPhoto.mapNotNull { p -> (p.photoPath ?: now.profilePhotos[p.username])?.let { p.username to it } }.toMap(),
+            )
+        }
+        // Most of those there are in a chat: not all of them, each takes a megabyte.
+        val faces = _state.value.profilePhotos.values.take(40)
+        viewModelScope.launch { ProfilePhotoCache.prepare(faces) }
+        photosToFetch.clear()
+        withPhoto.filter { it.photoPath == null && it.username !in photosComing }.mapTo(photosToFetch) { it.username }
+        fetchProfilePhotos()
+    }
+
+    /** Whose photo isn't on this device yet, and whose is on its way. */
+    private val photosToFetch = ArrayDeque<String>()
+    private val photosComing = mutableSetOf<String>()
+
+    /** Some couldn't be had for want of a connection. */
+    private var photosMissing = false
+
+    /** Fetches those that aren't here yet, a few at a time. Nothing waits for them. */
+    private fun fetchProfilePhotos() {
+        while (photosComing.size < 3) {
+            val name = photosToFetch.removeFirstOrNull() ?: return
+            photosComing += name
+            viewModelScope.launch {
+                try {
+                    val path = core { it.profilePhoto(name) }
+                    if (path != null) {
+                        ProfilePhotoCache.prepare(listOf(path))
+                        _state.update { it.copy(profilePhotos = it.profilePhotos + (name to path)) }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (e is MessengerException.Network) photosMissing = true
+                }
+                photosComing -= name
+                fetchProfilePhotos()
             }
-            _state.update { it.copy(profilePhotos = photos) }
         }
     }
 
@@ -1216,6 +1312,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             try {
                 core { it.setProfilePhoto(file?.path) }
+                Sending.now()
                 refreshProfiles()
                 done(true)
             } catch (e: Exception) {
@@ -1233,6 +1330,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 core { it.setProfile(avatar?.id ?: "", ink.id) }
+                Sending.now()
                 refreshProfiles()
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.userMessage) }
@@ -1243,6 +1341,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Sets what we say about ourselves. Returns what's wrong with it, if anything is. */
     suspend fun setAbout(name: String, pronouns: String, title: String): String? {
         val problem = runCatching { core { it.setAbout(name, pronouns, title) } }.exceptionOrNull()?.userMessage
+        Sending.now()
         refreshProfiles()
         return problem
     }
@@ -1250,6 +1349,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Sets our status, or clears it (null). Returns what's wrong with it, if anything is. */
     suspend fun setStatus(status: PersonStatus?): String? {
         val problem = runCatching { core { it.setStatus(status) } }.exceptionOrNull()?.userMessage
+        Sending.now()
         refreshProfiles()
         return problem
     }
@@ -1258,13 +1358,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun showLocalTime(on: Boolean) {
         runCatching { core { it.shareTimeZone(if (on) java.util.TimeZone.getDefault().id else null) } }
             .onFailure { e -> _state.update { it.copy(error = e.userMessage) } }
+        Sending.now()
         refreshProfiles()
     }
 
     /** Where this phone is now: if we show our time, the others hear when it has moved. */
     private fun noteTimeZone() {
         if (_state.value.phase != Phase.Ready) return
-        viewModelScope.launch { runCatching { core { it.noteTimeZone(java.util.TimeZone.getDefault().id) } } }
+        viewModelScope.launch {
+            runCatching { core { it.noteTimeZone(java.util.TimeZone.getDefault().id) } }
+            Sending.now()
+        }
     }
 
     // ---- tips ----
@@ -1318,7 +1422,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         trays.keys.filter { it != id && !it.startsWith("$id/") }.forEach(::dropTray)
         _state.update {
             it.copy(
-                openConversationId = id, messages = emptyList(), waiting = emptyList(), endWanted = false,
+                openConversationId = id, messages = emptyList(), messagesRead = false, waiting = emptyList(), endWanted = false,
                 openThread = null, threadMessages = emptyList(), focus = at?.let(::Focus), around = null,
             )
         }
@@ -1648,8 +1752,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _state.update { it.copy(error = e.userMessage) }
             false
         }
-        if (conversationId != null && conversationId == _state.value.openConversationId) readMessages(conversationId)
         Sending.now()
+        if (conversationId != null && conversationId == _state.value.openConversationId) readMessages(conversationId)
         refreshConversations()
         return went
     }
@@ -1894,9 +1998,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             _state.update { it.copy(error = e.userMessage) }
         }
-        readMessages(conversationId)
-        if (_state.value.openThread != null) readingThread()
+        // It's on its way while the screen is still to show it.
         Sending.now()
+        if (_state.value.openThread != null) readingThread()
+        readMessages(conversationId)
         refreshConversations()
     }
 
@@ -1930,7 +2035,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Renames a group; everyone in it sees the new name. */
     suspend fun renameGroup(conversationId: String, title: String) {
         core { it.renameGroup(conversationId, title) }
-        runCatching { core { it.sync(0u) } }
         refreshConversations()
         loadMessages(conversationId)
     }
@@ -1967,14 +2071,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun addMembers(conversationId: String, usernames: List<String>) {
         core { it.addMembers(conversationId, usernames) }
-        core { it.sync(0u) }
         refreshConversations()
         loadMessages(conversationId)
     }
 
     suspend fun removeMember(conversationId: String, username: String) {
         core { it.removeMember(conversationId, username) }
-        core { it.sync(0u) }
         refreshConversations()
         loadMessages(conversationId)
     }
@@ -1982,9 +2084,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Leaves a chat. The others see it once one of them is online; until then it shows as leaving. */
     suspend fun leave(conversationId: String) = detached {
         core { it.leaveConversation(conversationId) }
+        Sending.now()
         refreshConversations()
         readMessages(conversationId)
-        syncNow()
     }
 
     // ---- what this device does with each chat ----
@@ -2036,9 +2138,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 _state.update { it.copy(error = e.userMessage) }
             }
-            refreshConversations()
-            if (_state.value.openConversationId == id) readMessages(id)
             Sending.now()
+            if (_state.value.openConversationId == id) readMessages(id)
+            refreshConversations()
         }
     }
 
@@ -2055,8 +2157,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun reportScreenshot(id: String) {
         viewModelScope.launch {
             runCatching { core { it.reportScreenshot(id) } }
-            if (_state.value.openConversationId == id) readMessages(id)
             Sending.now()
+            if (_state.value.openConversationId == id) readMessages(id)
         }
     }
 
@@ -2202,6 +2304,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_CLOSED_UPDATE = "update.closed"
         const val TIPS = "tips"
         const val KEY_DISMISSED = "dismissed"
+    }
+}
+
+/**
+ * These, but what's as it was [before] is the object from there, and all of
+ * them are if nothing is new: Compose draws again whatever is another object,
+ * and the core makes new ones each time.
+ */
+private fun <T, K> List<T>.keeping(before: List<T>, id: (T) -> K, same: (T, T) -> Boolean = { a, b -> a == b }): List<T> {
+    val known = before.associateBy(id)
+    val kept = map { now -> known[id(now)]?.takeIf { same(it, now) } ?: now }
+    return if (kept.size == before.size && kept.indices.all { kept[it] === before[it] }) before else kept
+}
+
+/** Whether it's the same message, with the same in it. Arrays are only ever equal to themselves, so it's their bytes that count. */
+private fun MessageView.isAs(other: MessageView): Boolean {
+    if (attachments.isEmpty() || attachments.size != other.attachments.size) return this == other
+    return copy(attachments = other.attachments) == other && attachments.zip(other.attachments).all { (a, b) ->
+        a.copy(thumbnail = b.thumbnail, waveform = b.waveform) == b &&
+            a.thumbnail.contentEquals(b.thumbnail) && a.waveform.contentEquals(b.waveform)
     }
 }
 

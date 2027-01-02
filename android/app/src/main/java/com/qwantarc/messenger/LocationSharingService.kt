@@ -170,6 +170,7 @@ class LocationSharingService : Service() {
         )
         scope.launch(Dispatchers.IO) {
             runCatching { MessengerCore.openExisting(this@LocationSharingService).updateLocation(fix) }
+            Sending.now()
         }
     }
 
@@ -195,7 +196,7 @@ class LocationSharingService : Service() {
             runCatching {
                 val client = MessengerCore.openExisting(this@LocationSharingService)
                 client.locationShares().forEach { client.stopSharingLocation(it.conversationId) }
-                client.sendQueued()
+                Sending.all(client)
             }
         }
         stopSelf()

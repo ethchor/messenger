@@ -1,5 +1,6 @@
 package com.qwantarc.messenger
 
+import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.MessengerException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -15,9 +16,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Sends what was just done here. The core keeps it and comes back at once, so
- * the screen shows it already. Offline, this tries again for a while; after
- * that it goes with the next sync that gets through.
+ * Sends what was just done here, and word of what came. The core keeps it all
+ * and comes back at once, so the screen shows it already. Offline, this tries
+ * again for a while, and after that once a sync gets through.
  */
 object Sending {
     private const val TRIES = 5
@@ -41,6 +42,11 @@ object Sending {
         }
     }
 
+    /** The same for work that Android may stop right after: all has gone once this returns. It blocks, and throws offline. */
+    fun all(client: MessengerClient) {
+        while (client.sendQueued()) _sent.tryEmit(Unit)
+    }
+
     /** On another network: what's still open over the last one would only time out. */
     fun startOver() {
         scope.launch {
@@ -56,7 +62,7 @@ object Sending {
             again = false
             try {
                 val client = MessengerCore.client ?: return
-                if (withContext(Dispatchers.IO) { client.sendQueued() }) _sent.tryEmit(Unit)
+                withContext(Dispatchers.IO) { all(client) }
                 failures = 0
             } catch (e: CancellationException) {
                 throw e

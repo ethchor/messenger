@@ -237,7 +237,11 @@ struct RootView: View {
             model.setVisible(visible)
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            model.noteDay()
             Task { await model.noteTimeZone() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in
+            model.noteDay()
         }
     }
 

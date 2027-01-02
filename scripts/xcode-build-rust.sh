@@ -24,6 +24,9 @@ case "${CONFIGURATION:-Debug}" in
   Release) PROFILE=release; CARGO_PROFILE_FLAG=(--release) ;;
   *) PROFILE=debug; CARGO_PROFILE_FLAG=() ;;
 esac
+# Not optimised at all, reading a chat takes twice as long. Level 1 gets nearly
+# all of that back, and builds the soonest of those that do.
+DEV_ENV=(CARGO_PROFILE_DEV_OPT_LEVEL="${CARGO_PROFILE_DEV_OPT_LEVEL:-1}")
 
 TARGETS=()
 for ARCH in ${ARCHS:?}; do
@@ -61,7 +64,7 @@ CLEAN_ENV=(HOME="$HOME" PATH="$PATH" USER="${USER:-}" TMPDIR="${TMPDIR:-/tmp}")
 
 LIBS=()
 for TARGET in "${TARGETS[@]}"; do
-  env -i "${CLEAN_ENV[@]}" cargo build --manifest-path "$REPO/Cargo.toml" -p messenger-ffi --lib \
+  env -i "${CLEAN_ENV[@]}" "${DEV_ENV[@]}" cargo build --manifest-path "$REPO/Cargo.toml" -p messenger-ffi --lib \
     --target "$TARGET" ${CARGO_PROFILE_FLAG[@]+"${CARGO_PROFILE_FLAG[@]}"}
   LIBS+=("$REPO/target/$TARGET/$PROFILE/libmessenger_ffi.a")
 done

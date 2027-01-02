@@ -42,6 +42,7 @@ use crate::{
     error::mls,
     info, keys,
     mls::{self as group_ops, MemberInfo},
+    outgoing::What,
     provider::Provider,
     store::{self, conversation_kind, latest_only, outbox_state, ConversationRow, OutboxRow},
     views::ChatCheck,
@@ -1414,14 +1415,24 @@ impl Client {
         Ok(new)
     }
 
+    /// Whether there's a call that isn't over, and that others know of.
+    pub(crate) fn has_calls(&self) -> Result<bool> {
+        Ok(going(&self.lock()?.conn)?.iter().any(CallRow::placed))
+    }
+
+    /// Whether the app has yet to hear of a call that changed.
+    pub(crate) fn calls_changed(&self) -> Result<bool> {
+        Ok(self.lock()?.conn.query_row("SELECT EXISTS (SELECT 1 FROM calls WHERE changed = 1)", [], |r| r.get(0))?)
+    }
+
     /// How long a fetch may wait before a call needs something done.
     pub(crate) fn wait_for_calls(&self, wait_ms: u32) -> Result<u32> {
-        let now = self.now();
-        let state = self.lock()?;
         // One that just rang out would ring on for as long as this waits.
-        if state.conn.query_row("SELECT EXISTS (SELECT 1 FROM calls WHERE changed = 1)", [], |r| r.get(0))? {
+        if self.calls_changed()? {
             return Ok(0);
         }
+        let now = self.now();
+        let state = self.lock()?;
         let calls = going(&state.conn)?;
         if calls.is_empty() || wait_ms == 0 {
             return Ok(wait_ms);
@@ -1638,7 +1649,8 @@ impl Client {
     /// Returns the id of the call we're on, which is another one if the chat
     /// turned out to have one going. One that can't be put through is gone.
     /// If there was nothing left to put through, this only sends and fetches
-    /// what's waiting.
+    /// what's waiting. An app that sends by itself has it back once it rings
+    /// there and we can connect.
     pub fn place_call(&self, call_id: &str) -> Result<String> {
         let id = parse_id(call_id)?;
         let begun = still_begun(&self.lock()?.conn, &id)?;
@@ -1653,10 +1665,15 @@ impl Client {
                     return Err(e);
                 }
             }
-            // What rings them goes out before anything else.
-            self.flush_quietly();
+            // The media server lets us in while it goes out to them.
+            std::thread::scope(|s| {
+                s.spawn(|| self.send_quietly(What::CallsOnly));
+                if let Err(e) = self.tend_calls() {
+                    log::warn!("getting into a call's room failed, will retry: {e}");
+                }
+            });
         }
-        self.settle();
+        self.settle_unless_left();
         let state = self.lock()?;
         let ours = call(&state.conn, &id)?;
         // Theirs crossed ours, or was there before it.
@@ -1687,7 +1704,7 @@ impl Client {
                 }),
                 None => Ok(Vec::new()),
             });
-            let news = s.spawn(|| self.settle());
+            let news = s.spawn(|| self.sync_once(0, !self.leaves_sending()));
             let room = twice(|| self.open_room());
             // Whatever it was, it's no reason not to call.
             let _ = news.join();

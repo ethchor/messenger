@@ -65,6 +65,16 @@ pub(crate) fn all(conn: &Connection, kind: Kind) -> Result<Vec<(Vec<u8>, Vec<u8>
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// What's set of a kind about a page's messages (see [`store::page_of`]).
+pub(crate) fn on_page(conn: &Connection, kind: Kind, page: &str) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT item, value FROM settings WHERE kind = ?1 AND item IN {} AND value != x''",
+        store::ON_PAGE
+    ))?;
+    let rows = stmt.query_map(params![kind as i32, page], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Unsets a setting on this device alone, when the others find out by
 /// themselves that it's done with.
 pub(crate) fn unset_here(ctx: &Ctx<'_>, kind: Kind, item: &[u8]) -> Result<()> {

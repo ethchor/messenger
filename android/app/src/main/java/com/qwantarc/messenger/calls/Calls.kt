@@ -16,6 +16,7 @@ import com.qwantarc.messenger.AppVisibility
 import com.qwantarc.messenger.MessengerCore
 import com.qwantarc.messenger.NO_CAMERA
 import com.qwantarc.messenger.Network
+import com.qwantarc.messenger.Sending
 import com.qwantarc.messenger.core.CallEndReason
 import com.qwantarc.messenger.core.CallPerson
 import com.qwantarc.messenger.core.CallState
@@ -272,6 +273,7 @@ object Calls {
             } finally {
                 starting = false
                 startsWithCamera = false
+                Sending.now()
                 refresh()
             }
         }.await()
@@ -682,6 +684,7 @@ object Calls {
             try {
                 val report = core { it.sync(10_000u) }
                 catchUp(report.callsChanged)
+                Sending.now()
             } catch (e: MessengerException) {
                 delay(2_000)
             }

@@ -9,7 +9,7 @@
 //!
 //! 1:1 chats have no mentions: everything in them is for us.
 
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 use messenger_protocol::v1::{setting::Kind, Mention};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -401,6 +401,21 @@ pub(crate) fn of_message(conn: &Connection, conversation_id: &[u8], content_id: 
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The mentions in a page's messages (see [`store::page_of`]), by message.
+pub(crate) fn on_page(conn: &Connection, conversation_id: &[u8], page: &str) -> Result<HashMap<Vec<u8>, Vec<Found>>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT content_id, start, length, kind, account_id, username FROM mentions \
+         WHERE conversation_id = ?1 AND content_id IN {} ORDER BY content_id, start",
+        store::ON_PAGE
+    ))?;
+    let mut found: HashMap<Vec<u8>, Vec<Found>> = HashMap::new();
+    for row in stmt.query_map(params![conversation_id, page], |r| Ok((r.get(0)?, found_in_row(r)?)))? {
+        let (message, one) = row?;
+        found.entry(message).or_default().push(one);
+    }
+    Ok(found)
+}
+
 /// A message came into a group: keeps its mentions, and notes if it's for
 /// us. Returns whether it counts as unread and can notify: a reply that shows
 /// only in its thread when it's for us, anything else always.
@@ -515,12 +530,19 @@ const EVERYTHING: &[u8] = &[2];
 /// What a group notifies for: what we picked, or else everything. In a quiet
 /// one (see rules.rs) that's only what's for us.
 pub(crate) fn level(conn: &Connection, conversation_id: &[u8]) -> Result<NotificationLevel> {
-    Ok(match settings::get(conn, Kind::Level, conversation_id)? {
-        value if value == FOR_US_ONLY => NotificationLevel::ForUs,
-        value if value == EVERYTHING => NotificationLevel::All,
-        _ if rules::of(conn, conversation_id)?.known.quiet => NotificationLevel::ForUs,
+    let picked = settings::get(conn, Kind::Level, conversation_id)?;
+    Ok(level_of(&picked, rules::of(conn, conversation_id)?.known.quiet))
+}
+
+/// The same, for what was picked ([`Kind::Level`]), if anything, in a quiet
+/// group or another.
+pub(crate) fn level_of(picked: &[u8], quiet: bool) -> NotificationLevel {
+    match picked {
+        FOR_US_ONLY => NotificationLevel::ForUs,
+        EVERYTHING => NotificationLevel::All,
+        _ if quiet => NotificationLevel::ForUs,
         _ => NotificationLevel::All,
-    })
+    }
 }
 
 // ---- keywords ----

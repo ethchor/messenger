@@ -1,5 +1,7 @@
 //! App tables next to OpenMLS's own tables in the same SQLite file.
 
+use std::collections::HashMap;
+
 use messenger_protocol::v1::setting::Kind;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
@@ -683,6 +685,23 @@ const MIGRATIONS: &[&str] = &[
         DELETE FROM past_call_people WHERE call_id = OLD.call_id;
     END;
     "#,
+    // 31: what goes out first (see outgoing.rs).
+    r#"
+    ALTER TABLE outbox ADD COLUMN rank INTEGER NOT NULL DEFAULT 0;
+    "#,
+    // 32: nobody goes through a whole chat for a page of it, or for what's
+    // unread or unsent.
+    r#"
+    -- In the order it's read in (see MESSAGE_ORDER_DESC).
+    DROP INDEX IF EXISTS messages_by_position;
+    CREATE INDEX messages_by_position
+        ON messages(conversation_id, (seq IS NULL) DESC, epoch DESC, seq DESC, local_id DESC);
+    CREATE INDEX messages_to_receipt ON messages(conversation_id)
+        WHERE receipt_sent = 0 AND outgoing = 0 AND system = 0 AND deleted = 0;
+    CREATE INDEX messages_unread_in_threads ON messages(conversation_id) WHERE thread_unread = 1;
+    CREATE INDEX messages_sending ON messages(local_id) WHERE outgoing = 1 AND status = 0;
+    CREATE INDEX ops_by_state ON ops(state, conversation_id);
+    "#,
 ];
 
 /// What's kept about messages in tables of their own, and the column that
@@ -746,7 +765,7 @@ fn follow_messages(conn: &Connection, from: &[u8], into: &[u8], epochs: i64) -> 
 pub fn latest_position(conn: &Connection, conversation_id: &[u8]) -> Result<(u64, u64)> {
     let mut latest = (0i64, 0i64);
     for place in [
-        "SELECT epoch, seq FROM messages WHERE conversation_id = ?1 AND seq IS NOT NULL \
+        "SELECT epoch, seq FROM messages WHERE conversation_id = ?1 AND (seq IS NULL) = 0 \
          ORDER BY epoch DESC, seq DESC, local_id DESC LIMIT 1",
         "SELECT epoch, cursor FROM conversations WHERE id = ?1",
     ] {
@@ -854,6 +873,11 @@ pub fn open_with_key(path: &std::path::Path, key: Option<&[u8]>) -> Result<Conne
     conn.pragma_update(None, "synchronous", "FULL")?;
     // What's deleted, messages and old keys alike, is overwritten too.
     conn.pragma_update(None, "secure_delete", "ON")?;
+    // 8 MB: a page that isn't at hand has to be read and decrypted again, and
+    // two chats and the list don't fit in the 2 MB there are without this.
+    conn.pragma_update(None, "cache_size", -8_000)?;
+    // Enough for what's asked all the time; 16 without this.
+    conn.set_prepared_statement_cache_capacity(128);
     conn.busy_timeout(std::time::Duration::from_secs(10))?;
     crate::provider::migrate(&mut conn)?;
     conn.execute_batch(SCHEMA)?;
@@ -1035,10 +1059,39 @@ fn conversations_where(conn: &Connection, filter: &str) -> Result<Vec<Conversati
     Ok(rows)
 }
 
+/// What the list says of a chat besides what's in its row.
+pub struct ListedRow {
+    pub colour: String,
+    pub safety_changed_at: Option<i64>,
+    pub fell_behind: bool,
+    /// It goes on as another chat.
+    pub merged: bool,
+    pub vanish: bool,
+}
+
+pub fn listed(conn: &Connection) -> Result<HashMap<Vec<u8>, ListedRow>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT c.id, c.colour, c.safety_changed_at, c.fell_behind != 0, c.merged_into IS NOT NULL, \
+         EXISTS (SELECT 1 FROM vanish_mode v WHERE v.conversation_id = c.id) FROM conversations c",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let row = ListedRow {
+            colour: r.get(1)?,
+            safety_changed_at: r.get(2)?,
+            fell_behind: r.get(3)?,
+            merged: r.get(4)?,
+            vanish: r.get(5)?,
+        };
+        Ok((r.get(0)?, row))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Whether a chat is in vanish mode.
 pub fn is_vanish(conn: &Connection, id: &[u8]) -> Result<bool> {
     Ok(conn
-        .query_row("SELECT EXISTS (SELECT 1 FROM vanish_mode WHERE conversation_id = ?1)", params![id], |r| r.get(0))?)
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM vanish_mode WHERE conversation_id = ?1)")?
+        .query_row(params![id], |r| r.get(0))?)
 }
 
 pub fn set_vanish(conn: &Connection, id: &[u8], on: bool) -> Result<()> {
@@ -1133,25 +1186,32 @@ pub struct ConversationPrefs {
     pub hidden: bool,
 }
 
+const PREFS_COLUMNS: &str = "pinned_at, archived, muted_until, locked, marked_unread, hidden";
+
+fn prefs_from_row(r: &Row<'_>) -> rusqlite::Result<ConversationPrefs> {
+    Ok(ConversationPrefs {
+        pinned_at: r.get(0)?,
+        archived: r.get(1)?,
+        muted_until: r.get(2)?,
+        locked: r.get(3)?,
+        marked_unread: r.get(4)?,
+        hidden: r.get(5)?,
+    })
+}
+
 pub fn conversation_prefs(conn: &Connection, id: &[u8]) -> Result<ConversationPrefs> {
     Ok(conn
-        .query_row(
-            "SELECT pinned_at, archived, muted_until, locked, marked_unread, hidden FROM conversation_prefs \
-             WHERE conversation_id = ?1",
-            params![id],
-            |r| {
-                Ok(ConversationPrefs {
-                    pinned_at: r.get(0)?,
-                    archived: r.get(1)?,
-                    muted_until: r.get(2)?,
-                    locked: r.get(3)?,
-                    marked_unread: r.get(4)?,
-                    hidden: r.get(5)?,
-                })
-            },
-        )
+        .prepare_cached(&format!("SELECT {PREFS_COLUMNS} FROM conversation_prefs WHERE conversation_id = ?1"))?
+        .query_row(params![id], prefs_from_row)
         .optional()?
         .unwrap_or_default())
+}
+
+/// The same for all chats that have any.
+pub fn all_prefs(conn: &Connection) -> Result<HashMap<Vec<u8>, ConversationPrefs>> {
+    let mut stmt = conn.prepare_cached(&format!("SELECT {PREFS_COLUMNS}, conversation_id FROM conversation_prefs"))?;
+    let rows = stmt.query_map([], |r| Ok((r.get(6)?, prefs_from_row(r)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn set_conversation_prefs(conn: &Connection, id: &[u8], p: &ConversationPrefs) -> Result<()> {
@@ -1174,7 +1234,9 @@ pub fn pinned_count(conn: &Connection) -> Result<u32> {
 }
 
 pub fn is_blocked(conn: &Connection, username: &str) -> Result<bool> {
-    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM blocked WHERE username = ?1)", params![username], |r| r.get(0))?)
+    Ok(conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM blocked WHERE username = ?1)")?
+        .query_row(params![username], |r| r.get(0))?)
 }
 
 pub fn set_blocked(conn: &Connection, username: &str, blocked: bool) -> Result<()> {
@@ -1521,7 +1583,7 @@ pub fn resolve_merged(conn: &Connection, id: &[u8]) -> Result<Vec<u8>> {
     Ok(id)
 }
 
-/// Chats merged into another: the list leaves them out.
+/// Chats merged into another.
 pub fn merged_ids(conn: &Connection) -> Result<std::collections::HashSet<Vec<u8>>> {
     let mut stmt = conn.prepare("SELECT id FROM conversations WHERE merged_into IS NOT NULL")?;
     let rows = stmt.query_map([], |r| r.get(0))?;
@@ -1639,17 +1701,18 @@ pub fn mark_read(conn: &Connection, id: &[u8], up_to: Option<Place>) -> Result<(
     // Read messages need no notification any more. A reply that shows here too
     // was read in its thread as well.
     for change in [
-        "unread = 0 WHERE unread = 1",
-        "notified = 1 WHERE notified = 0",
-        "thread_unread = 0 WHERE thread_unread = 1 AND EXISTS (SELECT 1 FROM in_chat i \
+        "unread = 0 WHERE unread = 1 AND conversation_id = ?1",
+        // The plus has it look at the few that wait, not at the chat's.
+        "notified = 1 WHERE notified = 0 AND +conversation_id = ?1",
+        "thread_unread = 0 WHERE thread_unread = 1 AND conversation_id = ?1 AND EXISTS (SELECT 1 FROM in_chat i \
          WHERE i.conversation_id = messages.conversation_id AND i.content_id = messages.content_id)",
     ] {
-        conn.execute(
-            &format!("UPDATE messages SET {change} AND conversation_id = ?1 AND {UP_TO}"),
-            params![id, epoch, seq],
-        )?;
+        conn.prepare_cached(&format!("UPDATE messages SET {change} AND {UP_TO}"))?.execute(params![id, epoch, seq])?;
     }
-    conn.execute("UPDATE conversation_prefs SET marked_unread = 0 WHERE conversation_id = ?1", params![id])?;
+    conn.prepare_cached(
+        "UPDATE conversation_prefs SET marked_unread = 0 WHERE conversation_id = ?1 AND marked_unread != 0",
+    )?
+    .execute(params![id])?;
     count_unread(conn, id)
 }
 
@@ -1675,8 +1738,8 @@ pub fn mark_thread_read(conn: &Connection, id: &[u8], root: &[u8], up_to: Option
 pub fn read_so_far(conn: &Connection, chat: &ConversationRow) -> Result<Option<Place>> {
     let unread: Option<(i64, i64)> = conn
         .query_row(
-            "SELECT epoch, seq FROM messages WHERE conversation_id = ?1 AND unread = 1 AND seq IS NOT NULL \
-             ORDER BY epoch, seq LIMIT 1",
+            "SELECT epoch, seq FROM messages INDEXED BY messages_unread \
+             WHERE conversation_id = ?1 AND unread = 1 AND seq IS NOT NULL ORDER BY epoch, seq LIMIT 1",
             params![chat.id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -1760,7 +1823,7 @@ pub fn set_conversation_active(conn: &Connection, id: &[u8], active: bool) -> Re
 /// Incoming messages we haven't sent (or decided not to send) a read receipt
 /// for, oldest first.
 pub fn unreceipted_incoming(conn: &Connection, conversation_id: &[u8], limit: u32) -> Result<Vec<Vec<u8>>> {
-    let mut stmt = conn.prepare(&format!(
+    let mut stmt = conn.prepare_cached(&format!(
         "SELECT m.content_id FROM messages m WHERE m.conversation_id = ?1 AND m.outgoing = 0 AND m.system = 0 \
              AND m.deleted = 0 AND m.receipt_sent = 0 AND NOT ({ONLY_IN_THREAD}) ORDER BY m.local_id LIMIT ?2"
     ))?;
@@ -1775,7 +1838,7 @@ pub fn unreceipted_in_thread(
     root: &[u8],
     limit: u32,
 ) -> Result<Vec<Vec<u8>>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
         "SELECT content_id FROM messages WHERE conversation_id = ?1 AND thread_root = ?2 AND outgoing = 0 \
          AND deleted = 0 AND receipt_sent = 0 ORDER BY local_id LIMIT ?3",
     )?;
@@ -1841,13 +1904,30 @@ pub struct NewMessage<'a> {
     pub position: Option<(u64, u64)>,
 }
 
-/// Newest first in the server's order; unsent messages count as newest.
+/// Newest first in the server's order; unsent messages count as newest. The
+/// index `messages_by_position` is in this order.
 pub const MESSAGE_ORDER_DESC: &str = "(m.seq IS NULL) DESC, m.epoch DESC, m.seq DESC, m.local_id DESC";
+
+/// The same order, for the few messages that something else finds: the plus
+/// keeps SQLite from going through the whole chat in this order instead.
+pub const FEW_IN_ORDER_DESC: &str = "+(m.seq IS NULL) DESC, m.epoch DESC, m.seq DESC, m.local_id DESC";
+
+/// And for messages that all have a place in the server's order.
+pub const PLACED_ORDER_DESC: &str = "m.epoch DESC, m.seq DESC, m.local_id DESC";
 
 /// The same order as something to compare: what's in an SQL row value for the
 /// message called `name` in a query.
 pub fn place_of(name: &str) -> String {
     format!("({name}.seq IS NULL), COALESCE({name}.epoch, 0), COALESCE({name}.seq, 0), {name}.local_id")
+}
+
+/// SQL for the messages of a page, given as `?2` (see [`page_of`]).
+pub const ON_PAGE: &str = "(SELECT unhex(value) FROM json_each(?2))";
+
+/// These messages, for [`ON_PAGE`].
+pub fn page_of<'a>(content_ids: impl Iterator<Item = &'a Vec<u8>>) -> String {
+    let ids: Vec<String> = content_ids.map(|id| format!("\"{}\"", hex::encode(id))).collect();
+    format!("[{}]", ids.join(","))
 }
 
 /// Inserts a message; returns `false` if one with the same content id exists.
@@ -1916,12 +1996,12 @@ pub fn has_message(conn: &Connection, conversation_id: &[u8], content_id: &[u8])
         .query_row(params![conversation_id, content_id], |r| r.get(0))?)
 }
 
-pub fn set_message_status(conn: &Connection, conversation_id: &[u8], content_id: &[u8], status: i64) -> Result<()> {
-    conn.execute(
-        "UPDATE messages SET status = ?3 WHERE conversation_id = ?1 AND content_id = ?2",
+/// Returns whether that's news about a message that's there.
+pub fn set_message_status(conn: &Connection, conversation_id: &[u8], content_id: &[u8], status: i64) -> Result<bool> {
+    Ok(conn.execute(
+        "UPDATE messages SET status = ?3 WHERE conversation_id = ?1 AND content_id = ?2 AND status != ?3",
         params![conversation_id, content_id, status],
-    )?;
-    Ok(())
+    )? > 0)
 }
 
 /// Applies an edit if `sender` wrote the target message. Returns whether it applied.
@@ -2106,6 +2186,17 @@ pub fn attachments(conn: &Connection, conversation_id: &[u8], content_id: &[u8])
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
+/// The attachments of a page's messages (see [`page_of`]), each message's in
+/// order.
+pub fn attachments_on(conn: &Connection, conversation_id: &[u8], page: &str) -> Result<Vec<AttachmentRow>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE conversation_id = ?1 AND content_id IN {ON_PAGE} \
+         ORDER BY content_id, position"
+    ))?;
+    let rows = stmt.query_map(params![conversation_id, page], attachment_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 pub fn attachment(
     conn: &Connection,
     conversation_id: &[u8],
@@ -2202,14 +2293,15 @@ pub fn move_attachment(conn: &Connection, file: &StoredFile, path: &str) -> Resu
 
 /// Our messages with files still to upload, or uploaded but not yet sent.
 pub fn unsent_media(conn: &Connection) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+    // Status 0 is SENDING: as a number, so it's found by its index.
     let mut stmt = conn.prepare_cached(
         "SELECT DISTINCT m.conversation_id, m.content_id FROM messages m \
          JOIN attachments a ON a.conversation_id = m.conversation_id AND a.content_id = m.content_id \
-         WHERE m.outgoing = 1 AND m.status = ?1 \
+         WHERE m.outgoing = 1 AND m.status = 0 \
          AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.conversation_id = m.conversation_id AND o.content_id = m.content_id) \
          ORDER BY m.local_id",
     )?;
-    let rows = stmt.query_map(params![message_status::SENDING], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
@@ -2319,11 +2411,14 @@ pub fn thread_root_of(conn: &Connection, conversation_id: &[u8], target: &[u8]) 
 
 /// The accounts following the thread that starts with message `?2` of chat
 /// `?1`: whoever wrote in it, or was mentioned in it.
-const THREAD_FOLLOWERS: &str = "SELECT sender_account FROM messages \
-     WHERE conversation_id = ?1 AND (content_id = ?2 OR thread_root = ?2) \
+const THREAD_FOLLOWERS: &str = "SELECT sender_account FROM messages WHERE conversation_id = ?1 AND content_id = ?2 \
+     UNION SELECT sender_account FROM messages WHERE conversation_id = ?1 AND thread_root = ?2 \
      UNION SELECT x.account_id FROM messages t \
      JOIN mentions x ON x.conversation_id = t.conversation_id AND x.content_id = t.content_id \
-     WHERE t.conversation_id = ?1 AND (t.content_id = ?2 OR t.thread_root = ?2)";
+     WHERE t.conversation_id = ?1 AND t.thread_root = ?2 \
+     UNION SELECT x.account_id FROM messages t \
+     JOIN mentions x ON x.conversation_id = t.conversation_id AND x.content_id = t.content_id \
+     WHERE t.conversation_id = ?1 AND t.content_id = ?2";
 
 /// Whether we (`me`) follow a thread.
 pub fn follows_thread(conn: &Connection, conversation_id: &[u8], root: &[u8], me: &[u8]) -> Result<bool> {
@@ -2421,10 +2516,90 @@ pub fn insert_outbox(conn: &Connection, row: &OutboxRow) -> Result<i64> {
     Ok(conn.last_insert_rowid())
 }
 
-/// Whether anything of ours hasn't been accepted by the server yet.
-pub fn has_unsent(conn: &Connection) -> Result<bool> {
-    let states = params![outbox_state::QUEUED, outbox_state::READY];
-    Ok(conn.query_row("SELECT EXISTS (SELECT 1 FROM outbox WHERE state IN (?1, ?2))", states, |r| r.get(0))?)
+/// What goes out first when a lot waits.
+pub mod rank {
+    /// What starts, answers or ends a call.
+    pub const CALL: i64 = -1;
+    /// What people did.
+    pub const FIRST: i64 = 0;
+    /// What's only good for a while: that someone is typing, or where they are.
+    pub const SOON: i64 = 1;
+    /// What nobody waits for.
+    pub const ANY_TIME: i64 = 2;
+}
+
+/// Lets others go before an outbox row.
+pub fn set_outbox_rank(conn: &Connection, id: i64, rank: i64) -> Result<()> {
+    conn.execute("UPDATE outbox SET rank = ?2 WHERE id = ?1", params![id, rank])?;
+    Ok(())
+}
+
+/// An outbox row that's still to go out, without what's in it.
+pub struct Waiting {
+    pub id: i64,
+    pub conversation_id: Vec<u8>,
+    /// Where it goes, or would go now if it still has to be encrypted.
+    pub mailbox: Vec<u8>,
+    pub ready: bool,
+    /// An invitation: where the commit it waits for goes.
+    pub behind: Option<Vec<u8>>,
+    pub commit: bool,
+    pub rank: i64,
+}
+
+pub fn waiting_to_go(conn: &Connection) -> Result<Vec<Waiting>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT o.id, o.conversation_id, COALESCE(o.mailbox, c.mailbox, x''), o.state = ?2, w.mailbox, o.kind = 1, \
+         o.rank \
+         FROM outbox o LEFT JOIN conversations c ON c.id = o.conversation_id \
+         LEFT JOIN outbox w ON w.id = o.depends_on AND w.state = ?2 \
+         WHERE o.state = ?1 OR o.state = ?2 AND o.mailbox IS NOT NULL AND o.payload IS NOT NULL \
+         OR o.state = ?3 AND o.mailbox IS NOT NULL AND w.mailbox IS NOT NULL ORDER BY o.id",
+    )?;
+    let rows = stmt
+        .query_map(params![outbox_state::QUEUED, outbox_state::READY, outbox_state::BLOCKED], |r| {
+            Ok(Waiting {
+                id: r.get(0)?,
+                conversation_id: r.get(1)?,
+                mailbox: r.get(2)?,
+                ready: r.get(3)?,
+                behind: r.get(4)?,
+                commit: r.get(5)?,
+                rank: r.get(6)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(rows)
+}
+
+/// The next message to post to this mailbox.
+pub fn next_ready(conn: &Connection, mailbox: &[u8]) -> Result<Option<OutboxRow>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {OUTBOX_COLUMNS} FROM outbox WHERE mailbox = ?1 AND state = ?2 AND payload IS NOT NULL ORDER BY id LIMIT 1"
+    ))?;
+    Ok(stmt.query_row(params![mailbox, outbox_state::READY], outbox_from_row).optional()?)
+}
+
+/// What to encrypt next in a chat: up to `most` of what people did, or else
+/// one of the others, so that nothing people do next waits for more of them.
+pub fn next_queued(conn: &Connection, conversation_id: &[u8], most: usize) -> Result<Vec<OutboxRow>> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {OUTBOX_COLUMNS}, rank FROM outbox WHERE conversation_id = ?1 AND state = ?2 ORDER BY rank, id LIMIT ?3"
+    ))?;
+    let rows = stmt
+        .query_map(params![conversation_id, outbox_state::QUEUED, most as i64], |r| {
+            Ok((outbox_from_row(r)?, r.get::<_, i64>("rank")?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let first = rows.iter().take_while(|(_, rank)| *rank <= rank::FIRST).count().max(1);
+    Ok(rows.into_iter().take(first).map(|(row, _)| row).collect())
+}
+
+/// Drops what would say that we're typing, or stopped: what comes next says it.
+pub fn delete_unsent_typing(conn: &Connection, conversation_id: &[u8]) -> Result<()> {
+    conn.prepare_cached("DELETE FROM outbox WHERE conversation_id = ?1 AND ephemeral = 1 AND state IN (?2, ?3, ?4)")?
+        .execute(params![conversation_id, outbox_state::QUEUED, outbox_state::READY, outbox_state::CONFLICT])?;
+    Ok(())
 }
 
 pub fn outbox_in_state(conn: &Connection, state: i64) -> Result<Vec<OutboxRow>> {
@@ -2551,6 +2726,13 @@ pub fn delete_proposals(conn: &Connection, conversation_id: &[u8]) -> Result<()>
     Ok(())
 }
 
+/// Goes up with every message and change to a chat that's queued.
+pub fn queued_ever(conn: &Connection) -> Result<i64> {
+    let mut stmt =
+        conn.prepare_cached("SELECT COALESCE(SUM(seq), 0) FROM sqlite_sequence WHERE name IN ('outbox', 'ops')")?;
+    Ok(stmt.query_row([], |r| r.get(0))?)
+}
+
 pub fn outbox_len(conn: &Connection) -> Result<u32> {
     Ok(conn.query_row("SELECT COUNT(*) FROM outbox", [], |r| r.get::<_, i64>(0))? as u32)
 }
@@ -2611,11 +2793,18 @@ pub fn open_ops(conn: &Connection, conversation_id: &[u8]) -> Result<Vec<String>
 
 /// Whether a conversation has an unfinished op with exactly this JSON.
 pub fn has_open_op(conn: &Connection, conversation_id: &[u8], op_json: &str) -> Result<bool> {
-    Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM ops WHERE conversation_id = ?1 AND op = ?2 AND state IN (?3, ?4))",
-        params![conversation_id, op_json, op_state::PENDING, op_state::COMMITTED],
-        |r| r.get::<_, i64>(0),
-    )? != 0)
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM ops WHERE conversation_id = ?1 AND op = ?2 AND state IN (?3, ?4))",
+        )?
+        .query_row(params![conversation_id, op_json, op_state::PENDING, op_state::COMMITTED], |r| r.get(0))?)
+}
+
+/// The conversations with an unfinished op with exactly this JSON.
+pub fn with_open_op(conn: &Connection, op_json: &str) -> Result<std::collections::HashSet<Vec<u8>>> {
+    let mut stmt = conn.prepare_cached("SELECT conversation_id FROM ops WHERE op = ?1 AND state IN (?2, ?3)")?;
+    let rows = stmt.query_map(params![op_json, op_state::PENDING, op_state::COMMITTED], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Moves a conversation's ops with this JSON from state `from` to `to`.
@@ -3051,9 +3240,8 @@ pub fn set_conversation_meta(conn: &Connection, id: &[u8], title: &str, colour: 
 /// A conversation's colour, and when its safety number last changed (if not since checked).
 pub fn conversation_extras(conn: &Connection, id: &[u8]) -> Result<(String, Option<i64>)> {
     Ok(conn
-        .query_row("SELECT colour, safety_changed_at FROM conversations WHERE id = ?1", params![id], |r| {
-            Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))
-        })
+        .prepare_cached("SELECT colour, safety_changed_at FROM conversations WHERE id = ?1")?
+        .query_row(params![id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)))
         .optional()?
         .unwrap_or_default())
 }

@@ -151,7 +151,7 @@ impl Client {
             Ok(sent)
         })?;
         if sent > 0 {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(sent)
     }

@@ -14,6 +14,7 @@
 //! # Ok::<(), messenger_core::Error>(())
 //! ```
 
+mod ahead;
 mod api;
 mod back;
 mod backup;
@@ -43,6 +44,7 @@ mod mentions;
 mod mls;
 mod names;
 mod opening;
+mod outgoing;
 mod pages;
 mod pins;
 mod polls;

@@ -720,7 +720,10 @@ impl Client {
             };
             let conv = match store::conversation(ctx.conn, conversation)? {
                 Some(conv) if conv.active => conv,
-                _ => return store::set_message_status(ctx.conn, conversation, content_id, message_status::FAILED),
+                _ => {
+                    store::set_message_status(ctx.conn, conversation, content_id, message_status::FAILED)?;
+                    return Ok(());
+                }
             };
             let silent = store::is_silent(ctx.conn, conversation, content_id)?;
             let content = Content {

@@ -383,6 +383,18 @@ pub(crate) fn of(conn: &Connection, conversation_id: &[u8]) -> Result<Rules> {
     Ok(kept.and_then(|bytes| Rules::read(&bytes)).unwrap_or_default())
 }
 
+/// The same of every chat that has any.
+pub(crate) fn all(conn: &Connection) -> Result<HashMap<Vec<u8>, Rules>> {
+    let mut stmt = conn.prepare_cached("SELECT conversation_id, rules FROM chat_rules")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get::<_, Vec<u8>>(1)?)))?;
+    let mut all = HashMap::new();
+    for row in rows {
+        let (chat, kept) = row?;
+        all.insert(chat, Rules::read(&kept).unwrap_or_default());
+    }
+    Ok(all)
+}
+
 /// Takes over the rules a chat has now. Returns the ones it had.
 pub(crate) fn keep(conn: &Connection, conversation_id: &[u8], group: &MlsGroup) -> Result<Rules> {
     let before = of(conn, conversation_id)?;

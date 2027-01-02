@@ -35,6 +35,7 @@ use rusqlite::{Connection, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    ahead::ReadAhead,
     api::{Api, RequestSigner},
     backup, calls,
     chats::check_can_send,
@@ -46,6 +47,7 @@ use crate::{
     keys::{self, RecoveryKey, CIPHERSUITE},
     later, mentions,
     mls::{self as group_ops, MemberInfo},
+    outgoing::{self, Turns, What},
     pins, polls,
     previews::{self, NewPreview},
     provider::Provider,
@@ -58,6 +60,8 @@ use crate::{
 
 /// How long a typing indicator lasts without a refresh.
 pub(crate) const TYPING_TTL_MS: i64 = 6_000;
+/// How long after we stopped typing that's said, if an app waits for nothing.
+const TYPING_ENDS_AFTER: Duration = Duration::from_millis(300);
 /// Minimum gap between two "typing" messages to the same conversation.
 const TYPING_RESEND_MS: i64 = 4_000;
 /// Most messages one read receipt covers.
@@ -171,6 +175,8 @@ pub(crate) struct State {
     pub conn: Connection,
     pub account: Option<Account>,
     pub signer: Option<Arc<SignatureKeyPair>>,
+    /// After `conn`, so that it's dropped after it.
+    pub ahead: Option<ReadAhead>,
 }
 
 impl State {
@@ -352,6 +358,10 @@ impl Invitee {
 
 pub struct Client {
     pub(crate) state: Mutex<State>,
+    /// Whoever waits for the state holds this. A mutex goes back to the thread
+    /// that just had it, so someone opening a chat would wait for as long as a
+    /// sync goes on.
+    next: Mutex<()>,
     pub(crate) api: Api,
     pub(crate) crypto: CryptoProvider,
     pub(crate) fault: Mutex<Option<String>>,
@@ -379,6 +389,10 @@ pub struct Client {
     pub(crate) lost_messages: Mutex<BTreeSet<Vec<u8>>>,
     /// The app sends what people do itself (see [`Client::leave_sending`]).
     leaves_sending: AtomicBool,
+    pub(crate) turns: Turns,
+    /// Something went out, or can't, that the app shows, since
+    /// [`Client::send_queued`] last said so.
+    pub(crate) shows_news: AtomicBool,
 }
 
 const DB_FILE: &str = "messenger.db";
@@ -396,11 +410,13 @@ impl Client {
     pub fn open_with_key(data_dir: impl AsRef<Path>, server_url: &str, db_key: Option<&[u8]>) -> Result<Self> {
         let dir = data_dir.as_ref();
         std::fs::create_dir_all(dir).map_err(|e| Error::Storage(format!("create {}: {e}", dir.display())))?;
+        let mut ahead = ReadAhead::of(&dir.join(DB_FILE));
         let mut conn = store::open_with_key(&dir.join(DB_FILE), db_key)?;
         if store::meta_get(&conn, meta_key::PENDING_REMOVAL)?.is_some() {
             // The server side of a deletion or sign-out went through, then the
             // app stopped before the local wipe.
             conn = wipe_database(conn, dir, db_key)?;
+            ahead = None;
         }
         sweep_history_leftovers(dir);
         if let Err(e) = crate::media::follow_files(&mut conn, dir) {
@@ -413,7 +429,8 @@ impl Client {
         let url = store::meta_get_string(&conn, meta_key::SERVER_URL)?.unwrap_or_else(|| server_url.to_string());
         let (account, signer) = load_account(&conn, &crypto)?;
         let client = Self {
-            state: Mutex::new(State { conn, account, signer: signer.map(Arc::new) }),
+            state: Mutex::new(State { conn, account, signer: signer.map(Arc::new), ahead }),
+            next: Mutex::new(()),
             api: Api::new(&url),
             crypto,
             fault: Mutex::new(None),
@@ -429,6 +446,8 @@ impl Client {
             knows_rules: AtomicBool::new(rules::READY || tries_rules()),
             lost_messages: Mutex::default(),
             leaves_sending: AtomicBool::new(false),
+            turns: Turns::default(),
+            shows_news: AtomicBool::new(false),
         };
         // Before anything is shown.
         client.let_due_messages_go();
@@ -436,6 +455,7 @@ impl Client {
     }
 
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, State>> {
+        let _next = self.next.lock().map_err(|_| Error::Internal("state lock poisoned".into()))?;
         self.state.lock().map_err(|_| Error::Internal("state lock poisoned".into()))
     }
 
@@ -512,7 +532,7 @@ impl Client {
         let fault = self.fault.lock().map_err(|_| Error::Internal("fault lock".into()))?.clone();
         let now = self.now();
         let mut guard = self.lock()?;
-        let State { conn, account, signer } = &mut *guard;
+        let State { conn, account, signer, .. } = &mut *guard;
         let account = account.as_ref().ok_or(Error::NotRegistered)?;
         let signer = signer.as_deref().ok_or(Error::NotRegistered)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -814,7 +834,7 @@ impl Client {
         // Best effort: post the leave proposals so the others can drop us.
         // Mailboxes need no account, so this works after a deletion too.
         for _ in 0..2 {
-            if let Err(e) = self.sync(0) {
+            if let Err(e) = self.sync_once(0, true) {
                 log::info!("couldn't announce leaving: {e}");
                 break;
             }
@@ -848,7 +868,10 @@ impl Client {
     pub(crate) fn erase_local_data(&self) -> Result<()> {
         let mut state = self.lock()?;
         let conn = std::mem::replace(&mut state.conn, Connection::open_in_memory()?);
-        state.conn = wipe_database(conn, &self.data_dir, self.db_key.as_deref())?;
+        let wiped = wipe_database(conn, &self.data_dir, self.db_key.as_deref());
+        // The old file isn't gone while this has it open.
+        state.ahead = None;
+        state.conn = wiped?;
         state.account = None;
         state.signer = None;
         drop(state);
@@ -935,7 +958,12 @@ impl Client {
             Ok(true)
         })?;
         if queued {
-            self.flush_quietly();
+            // A message sent just now says it too, and needn't wait for this.
+            if !typing && self.leaves_sending() {
+                std::thread::sleep(TYPING_ENDS_AFTER);
+            }
+            // By itself: nobody but us knows if there was anything to say.
+            self.send_quietly(What::In(&id));
         }
         Ok(())
     }
@@ -953,6 +981,22 @@ impl Client {
     }
 
     // ---- key packages ----
+
+    /// Tops up our key packages if it's time to. While the account is being
+    /// removed they must stay gone.
+    pub(crate) fn look_after_key_packages(&self) -> Result<()> {
+        {
+            let state = self.lock()?;
+            let removing = store::meta_get(&state.conn, meta_key::PENDING_REMOVAL)?.is_some();
+            if state.account.is_none() || state.is_connector() || removing {
+                return Ok(());
+            }
+        }
+        if let Err(e) = self.top_up_key_packages(false) {
+            log::warn!("key package top-up failed: {e}");
+        }
+        Ok(())
+    }
 
     /// Keeps enough key packages on the server for others to add us. They also
     /// say what this app knows: once it knows more, new ones go before the old.
@@ -1582,52 +1626,84 @@ impl Client {
     /// Runs the outbox and a non-waiting sync, ignoring network errors: the
     /// work is saved and the next sync picks it up.
     pub(crate) fn settle(&self) {
-        if let Err(e) = self.sync_once(0) {
+        if let Err(e) = self.sync_once(0, true) {
             log::info!("sync after change failed, will retry: {e}");
         }
     }
 
-    /// With `on`, what people do returns as soon as it's kept here, without
-    /// waiting for the network, so an app can show it at once. The app then
-    /// calls [`Self::send_queued`], or [`Self::catch_up`] after something was
-    /// done to a call. What's left goes with the next sync. What needs the
-    /// server's answer first (new members, a group's name) still waits.
+    /// With `on`, the app sends by itself, so that nothing it shows waits for
+    /// that: what people do returns as soon as it's kept here, and
+    /// [`Self::sync`] only takes in. After either the app calls
+    /// [`Self::send_queued`] until that returns false, or [`Self::catch_up`]
+    /// if something was done to a call. What needs the server's answer first
+    /// (new members, a group's name) still waits.
     pub fn leave_sending(&self, on: bool) {
         self.leaves_sending.store(on, Ordering::Relaxed);
+    }
+
+    pub(crate) fn leaves_sending(&self) -> bool {
+        self.leaves_sending.load(Ordering::Relaxed)
     }
 
     /// The device is on another network now, or back on one: connections
     /// from before aren't used any more.
     pub fn network_changed(&self) {
         self.api.forget_connections();
+        self.turns.forget();
     }
 
-    /// Sends what's queued, and returns whether there was anything. It fails
+    /// Sends what's queued, first what people did. Returns true once some of
+    /// it went that the app shows, like a message that is now sent: show that,
+    /// and call this again for the rest, until it returns false. It fails
     /// offline, and what didn't go stays queued.
     pub fn send_queued(&self) -> Result<bool> {
         self.retry_ops()?;
-        if !store::has_unsent(&self.lock()?.conn)? {
-            return Ok(false);
+        if self.send_some(What::FirstOnly)? {
+            return Ok(true);
         }
-        twice(|| self.flush()).map(|_| true)
+        // Only now: one read by now needs no word that it came.
+        self.queue_confirmations()?;
+        if self.send_some(What::Everything)? {
+            return Ok(true);
+        }
+        self.look_after_key_packages()?;
+        Ok(false)
     }
 
-    /// Sends what's queued and fetches what's new, without waiting for more.
-    /// Offline it does nothing: the next sync sees to it.
+    /// Returns whether some of it went that the app shows.
+    fn send_some(&self, what: What<'_>) -> Result<bool> {
+        let sent = twice(|| self.send_out(what));
+        // What did go is shown even if the rest failed: the next call fails
+        // too then.
+        if self.shows_news.swap(false, Ordering::Relaxed) {
+            return Ok(true);
+        }
+        sent.map(|_| false)
+    }
+
+    /// Sends what people did, and fetches what's new without waiting for
+    /// more. Offline it does nothing: the next sync sees to it.
     pub fn catch_up(&self) {
-        self.settle();
+        let sent = self.retry_ops().and_then(|()| self.send_out(What::FirstOnly));
+        if let Err(e @ Error::Network(_)) = sent {
+            log::info!("catching up failed, will retry: {e}");
+            return;
+        }
+        if let Err(e) = self.sync_once(0, !self.leaves_sending()) {
+            log::info!("catching up failed, will retry: {e}");
+        }
     }
 
     /// After something was done in a chat.
     pub(crate) fn send_unless_left(&self) {
-        if !self.leaves_sending.load(Ordering::Relaxed) {
-            self.flush_quietly();
+        if !self.leaves_sending() {
+            self.send_quietly(What::Everything);
         }
     }
 
     /// After something was done to a call.
     pub(crate) fn settle_unless_left(&self) {
-        if !self.leaves_sending.load(Ordering::Relaxed) {
+        if !self.leaves_sending() {
             self.settle();
         }
     }
@@ -1637,8 +1713,8 @@ impl Client {
         Ok(store::outbox_len(&self.lock()?.conn)? > 0)
     }
 
-    pub(crate) fn flush_quietly(&self) {
-        if let Err(e) = self.flush() {
+    pub(crate) fn send_quietly(&self, what: What<'_>) {
+        if let Err(e) = self.send_out(what) {
             log::info!("send deferred: {e}");
         }
     }
@@ -2050,14 +2126,17 @@ pub(crate) fn plain_emoji(emoji: &str) -> String {
     }
 }
 
-/// Puts content in the outbox; it is encrypted when the group has no commit
-/// in flight (see `engine::encrypt_queued`). Ephemeral content (typing) is
+/// Puts content in the outbox; it is encrypted as it goes out, when the group
+/// has no commit in flight (see outgoing.rs). Ephemeral content (typing) is
 /// dropped rather than re-sent if it goes stale.
 pub(crate) fn queue_content(ctx: &Ctx<'_>, conv: &ConversationRow, content: &Content, ephemeral: bool) -> Result<i64> {
     if ctx.is_connector() {
         connector::check_saying(ctx, conv, &content.body)?;
     }
-    store::insert_outbox(
+    if matches!(content.body, Some(Body::Text(_) | Body::Typing(_))) {
+        store::delete_unsent_typing(ctx.conn, &conv.id)?;
+    }
+    let row = store::insert_outbox(
         ctx.conn,
         &OutboxRow {
             id: 0,
@@ -2078,5 +2157,37 @@ pub(crate) fn queue_content(ctx: &Ctx<'_>, conv: &ConversationRow, content: &Con
             notify: false,
             ring: false,
         },
-    )
+    )?;
+    let rank = outgoing::rank_of(content.body.as_ref());
+    if rank != store::rank::FIRST {
+        store::set_outbox_rank(ctx.conn, row, rank)?;
+    }
+    Ok(row)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever waits for the state has it next, and not the thread that just
+    /// had it: a sync takes it again and again.
+    #[test]
+    fn nobody_is_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let client = Client::open(dir.path(), "http://127.0.0.1:1").unwrap();
+        let had = AtomicBool::new(false);
+        let state = client.lock().unwrap();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let _state = client.lock().unwrap();
+                had.store(true, Ordering::Relaxed);
+            });
+            while client.next.try_lock().is_ok() {
+                std::thread::yield_now();
+            }
+            drop(state);
+            let _again = client.lock().unwrap();
+            assert!(had.load(Ordering::Relaxed));
+        });
+    }
 }

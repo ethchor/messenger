@@ -801,7 +801,7 @@ struct ConversationRow: View {
     }
 
     private var time: some View {
-        Text(shortTime(conversation.lastActivityMs))
+        Text(shortTime(conversation.lastActivityMs, today: model.today))
             .font(.system(size: metaSize, weight: hasUnread ? .semibold : .regular))
             .foregroundStyle(hasUnread ? AnyShapeStyle(.tint) : AnyShapeStyle(Palette.secondary))
             .fixedSize()
@@ -897,10 +897,11 @@ struct AvatarFace: View {
     }
 }
 
-/// "14:05" today, "12 Oct" otherwise.
-func shortTime(_ milliseconds: Int64) -> String {
+/// "14:05" today, "12 Oct" otherwise. What stays on screen passes the model's
+/// `today`, to be drawn again when that's over.
+func shortTime(_ milliseconds: Int64, today: Date = .now) -> String {
     let date = Date(timeIntervalSince1970: TimeInterval(milliseconds) / 1000)
-    if Calendar.current.isDateInToday(date) {
+    if Calendar.current.isDate(date, inSameDayAs: today) {
         return date.formatted(date: .omitted, time: .shortened)
     }
     return date.formatted(.dateTime.day().month(.abbreviated))
@@ -1397,7 +1398,7 @@ struct PinnedCard: View {
                         Text(liveText).font(.system(size: 12.5, weight: .semibold))
                     }
                 }
-                (mutedMark + Text(shortTime(chat.lastActivityMs)).fontWeight(.semibold) + Text(" · " + preview))
+                (mutedMark + Text(shortTime(chat.lastActivityMs, today: model.today)).fontWeight(.semibold) + Text(" · " + preview))
                     .font(.system(size: 13.5))
                     .lineLimit(live ? 1 : 2)
                     .opacity(0.82)

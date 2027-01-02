@@ -17,7 +17,7 @@
 //! the group's devices take turns in uploading it again: the first after two
 //! weeks, and as long as nobody has, the next one half a day later.
 
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 use messenger_protocol::v1::{group_picture::What, GroupMeta, GroupPicture as Message};
 use prost::Message as _;
@@ -231,9 +231,17 @@ pub(crate) fn kept(conn: &Connection, conversation_id: &[u8]) -> Result<Option<M
     Ok(picture.and_then(|p| Message::decode(p.as_slice()).ok()))
 }
 
-/// The same, for the screens.
-pub(crate) fn picture_of(conn: &Connection, conversation_id: &[u8]) -> Result<Option<GroupPicture>> {
-    Ok(kept(conn, conversation_id)?.as_ref().and_then(shown))
+/// The same of every group that has one, for the screens.
+pub(crate) fn all(conn: &Connection) -> Result<HashMap<Vec<u8>, GroupPicture>> {
+    let mut pictures = HashMap::new();
+    let mut stmt = conn.prepare_cached("SELECT conversation_id, picture FROM group_pictures")?;
+    for row in stmt.query_map([], |r| Ok((r.get(0)?, r.get::<_, Vec<u8>>(1)?)))? {
+        let (chat, picture) = row?;
+        if let Some(picture) = Message::decode(picture.as_slice()).ok().as_ref().and_then(shown) {
+            pictures.insert(chat, picture);
+        }
+    }
+    Ok(pictures)
 }
 
 /// Keeps what a group's details say of its picture. Returns what whoever

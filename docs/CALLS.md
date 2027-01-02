@@ -88,8 +88,8 @@ What LiveKit's frame encryption does, read in its WebRTC fork (`webrtc-sdk/webrt
 ### Calling someone
 
 1. Alice taps Call. Her device claims a key package for each of Bob's devices and makes the call group with them. It takes only devices that are in their chat, with the account key the chat knows, so the server can't slip one of its own in. It also asks our server for a room (`POST /v1/calls`), and gets a random room id and a **ticket**, a 32-byte secret.
-2. It posts a `CallOffer` in their chat, with the call id, audio or video, the room id, the ticket, and the Welcome for Bob's devices. The post is marked to ring, so the server sends Bob's devices a ring push. It names only people whose apps take calls, and not Alice's own other devices. Alice's device joins the room.
-3. Each of Bob's devices fetches the offer, joins the call group from the Welcome, and rings. Bob's device also opens its connection to the room (receiving nothing yet), so answering only has to start its microphone. Alice's other devices show "On a call on your iPhone".
+2. It posts a `CallOffer` in their chat, with the call id, audio or video, the room id, the ticket, and the Welcome for Bob's devices. The post is marked to ring, so the server sends Bob's devices a ring push. It names only people whose apps take calls, and not Alice's own other devices. Alice's device joins the room meanwhile.
+3. Each of Bob's devices fetches the offer, joins the call group from the Welcome, and rings. Only then does it ask for a token for the room, so nobody's phone rings later for that, and so that answering doesn't have to. It connects once it's answered: connecting shows the media server its address. Alice's other devices show "On a call on your iPhone".
 4. Bob answers on his phone. It posts `CallAnswer` in the chat, and his other devices stop ringing. It also commits the removal of his other devices from the call group. Media flows as soon as both have the new keys.
 5. Either of them hangs up: a `CallEnd` in the chat, and both delete the call group.
 

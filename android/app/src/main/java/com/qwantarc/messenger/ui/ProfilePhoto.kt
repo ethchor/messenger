@@ -49,14 +49,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 
 /** Profile photos, decoded once per file. */
 object ProfilePhotoCache {
-    private val bitmaps = HashMap<String, ImageBitmap?>()
+    private val bitmaps = ConcurrentHashMap<String, Optional<ImageBitmap>>()
 
     fun bitmap(path: String): ImageBitmap? = bitmaps.getOrPut(path) {
-        runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
-    }
+        Optional.ofNullable(runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull())
+    }.orElse(null)
+
+    /** Has them ready before they're drawn: decoding one takes about as long as a frame may. */
+    suspend fun prepare(paths: Collection<String>) = withContext(Dispatchers.Default) { paths.forEach { bitmap(it) } }
 }
 
 /** Square-crops and shrinks a picture to a profile photo: 512 px, JPEG, upright. */

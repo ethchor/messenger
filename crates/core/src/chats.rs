@@ -2,6 +2,8 @@
 //! unread, clear and delete, and who it blocks. None of it is sent to the
 //! server or to the people in the chat.
 
+use std::collections::HashMap;
+
 use messenger_protocol::v1::setting::Kind;
 use rusqlite::Connection;
 
@@ -22,11 +24,14 @@ pub const MUTED_FOREVER: i64 = i64::MAX;
 /// characters.
 pub(crate) const MAX_PICK_BYTES: usize = 64;
 
-/// What we picked for a chat's card, if anything: [`Kind::Icon`] or
+/// What we picked for the cards of chats, where we did: [`Kind::Icon`] or
 /// [`Kind::CardColour`].
-pub(crate) fn picked(conn: &Connection, kind: Kind, conversation_id: &[u8]) -> Result<Option<String>> {
-    let pick = settings::get(conn, kind, conversation_id)?;
-    Ok(String::from_utf8(pick).ok().filter(|pick| !pick.is_empty() && pick.len() <= MAX_PICK_BYTES))
+pub(crate) fn picked(conn: &Connection, kind: Kind) -> Result<HashMap<Vec<u8>, String>> {
+    let picks = settings::all(conn, kind)?.into_iter().filter_map(|(chat, pick)| {
+        let pick = String::from_utf8(pick).ok().filter(|pick| pick.len() <= MAX_PICK_BYTES)?;
+        Some((chat, pick))
+    });
+    Ok(picks.collect())
 }
 
 impl Client {

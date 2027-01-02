@@ -82,6 +82,8 @@ else
   # slow, and AGP can only strip it with the NDK version it pins. Drop debug
   # info at link time; symbols stay, so backtraces keep function names.
   export CARGO_PROFILE_DEV_STRIP="${CARGO_PROFILE_DEV_STRIP:-debuginfo}"
+  # Not optimised at all, reading a chat takes twice as long.
+  export CARGO_PROFILE_DEV_OPT_LEVEL="${CARGO_PROFILE_DEV_OPT_LEVEL:-1}"
 fi
 cargo ndk "${NDK_TARGETS[@]}" --platform "$PLATFORM" --output-dir "$OUT" \
   build --manifest-path "$ROOT/Cargo.toml" -p messenger-ffi --lib ${FLAGS[@]+"${FLAGS[@]}"}

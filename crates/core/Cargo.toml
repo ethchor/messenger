@@ -46,6 +46,8 @@ fault-injection = []
 
 [dev-dependencies]
 messenger-core = { path = ".", features = ["fault-injection"] }
+# For counting what a read costs (views.rs).
+rusqlite = { workspace = true, features = ["hooks"] }
 messenger-server.workspace = true
 tokio.workspace = true
 axum.workspace = true

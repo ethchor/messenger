@@ -61,10 +61,15 @@ struct LooksBack: ViewModifier {
             .onChange(of: wanted, initial: true) { _, focus in
                 guard let focus else { return }
                 proxy.scrollTo(focus.messageId, anchor: .center)
+                // Again when what's around it has its real height. And a chat
+                // that's only just opening goes nowhere before its page has
+                // slid in, which takes half a second.
+                let times = found.inSight.isEmpty ? 14 : 4
                 Task {
-                    // Again when what's around it has its real height.
-                    try? await Task.sleep(for: .milliseconds(200))
-                    proxy.scrollTo(focus.messageId, anchor: .center)
+                    for _ in 0..<times where model.focus == focus {
+                        try? await Task.sleep(for: .milliseconds(50))
+                        proxy.scrollTo(focus.messageId, anchor: .center)
+                    }
                     found.id = focus.messageId
                     model.focused(focus)
                 }

@@ -1,6 +1,8 @@
 //! Drafts: what was being written when a chat, or a thread, was left. They stay
 //! on this device until they're sent, and a chat in vanish mode has none.
 
+use std::collections::HashMap;
+
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::{
@@ -29,9 +31,14 @@ fn read(conn: &Connection, conversation_id: &[u8], thread: &[u8]) -> Result<Opti
         .optional()?)
 }
 
-/// What was being written in a chat itself, for the list.
-pub(crate) fn in_list(conn: &Connection, conversation_id: &[u8]) -> Result<Option<String>> {
-    Ok(read(conn, conversation_id, &[])?.map(|(text, _)| text))
+/// What was being written in the chats themselves, for the list.
+pub(crate) fn in_list(conn: &Connection) -> Result<HashMap<Vec<u8>, String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT conversation_id, text FROM drafts WHERE thread = x'' \
+         AND conversation_id NOT IN (SELECT conversation_id FROM vanish_mode)",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// A message is on its way, or put aside for later: if it's what the draft

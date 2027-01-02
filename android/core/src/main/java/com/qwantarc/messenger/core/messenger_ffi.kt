@@ -1732,7 +1732,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_cancel_later() and 0xFFFF) != 36779) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_catch_up() and 0xFFFF) != 35111) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_catch_up() and 0xFFFF) != 12447) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_change_later() and 0xFFFF) != 63377) {
@@ -1840,7 +1840,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_conversation() and 0xFFFF) != 15632) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_sending() and 0xFFFF) != 4786) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_leave_sending() and 0xFFFF) != 35043) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_let_messages_go() and 0xFFFF) != 41877) {
@@ -1903,7 +1903,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_pinned_messages() and 0xFFFF) != 37880) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_place_call() and 0xFFFF) != 22860) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_place_call() and 0xFFFF) != 60955) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_preview_picture() and 0xFFFF) != 35285) {
@@ -1999,7 +1999,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_poll() and 0xFFFF) != 43847) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_queued() and 0xFFFF) != 63104) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_queued() and 0xFFFF) != 12586) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_send_text() and 0xFFFF) != 42781) {
@@ -2116,7 +2116,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_stop_sharing_location() and 0xFFFF) != 11808) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_sync() and 0xFFFF) != 10939) {
+    if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_sync() and 0xFFFF) != 35984) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_messenger_ffi_checksum_method_messengerclient_take_notifications() and 0xFFFF) != 576) {
@@ -2795,7 +2795,8 @@ public interface MessengerClientInterface {
     fun `cancelLater`(`messageId`: kotlin.String)
     
     /**
-     * Sends what's queued and fetches what's new, without waiting for more.
+     * For a call: sends what was done to it, fetches what's new without
+     * waiting for more, and gets ready to connect to one that rings.
      */
     fun `catchUp`()
     
@@ -2979,8 +2980,9 @@ public interface MessengerClientInterface {
     
     /**
      * With `on`, what people do returns as soon as it's kept here, for the
-     * app to show at once. The app then calls `send_queued`, or `catch_up`
-     * after something was done to a call.
+     * app to show at once, and `sync` only takes in. The app sends: it calls
+     * `send_queued` after each of them until that returns false, or
+     * `catch_up` after something was done to a call.
      */
     fun `leaveSending`(`on`: kotlin.Boolean)
     
@@ -3090,8 +3092,10 @@ public interface MessengerClientInterface {
     /**
      * The second half, which takes a few trips to the server: rings them.
      * Returns the id of the call we're on, another one if theirs came in
-     * first. If it can't be put through, the call is over and this says why.
-     * After an answer or a join it sends that.
+     * first. If theirs turns up only after this, a sync says so: ours is
+     * over then, and theirs is the one we're on. If it can't be put through,
+     * the call is over and this says why. After an answer or a join it sends
+     * that.
      */
     fun `placeCall`(`callId`: kotlin.String): kotlin.String
     
@@ -3275,8 +3279,10 @@ public interface MessengerClientInterface {
     fun `sendPoll`(`conversationId`: kotlin.String, `question`: kotlin.String, `answers`: List<kotlin.String>, `multiple`: kotlin.Boolean, `options`: SendOptions): kotlin.String
     
     /**
-     * Sends what's queued, and returns whether there was anything. Offline
-     * it fails, and what didn't go waits for the next time, or the next sync.
+     * Sends what's queued, what people did first. Returns true once
+     * something the app shows as on its way has gone: show that, and call
+     * this again, as there may be more. False: that was all. Offline it
+     * fails, and what didn't go waits for the next time.
      */
     fun `sendQueued`(): kotlin.Boolean
     
@@ -3493,8 +3499,9 @@ public interface MessengerClientInterface {
     fun `stopSharingLocation`(`conversationId`: kotlin.String)
     
     /**
-     * Sends queued work and fetches new messages; waits up to `wait_ms`
-     * for something to arrive.
+     * Fetches what's new; waits up to `wait_ms` for something to arrive.
+     * Also sends what's queued, unless the app does that itself (see
+     * `leave_sending`).
      */
     fun `sync`(`waitMs`: kotlin.UInt): SyncReport
     
@@ -4083,7 +4090,8 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Sends what's queued and fetches what's new, without waiting for more.
+     * For a call: sends what was done to it, fetches what's new without
+     * waiting for more, and gets ready to connect to one that rings.
      */override fun `catchUp`()
         = 
     callWithHandle {
@@ -4722,8 +4730,9 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     
     /**
      * With `on`, what people do returns as soon as it's kept here, for the
-     * app to show at once. The app then calls `send_queued`, or `catch_up`
-     * after something was done to a call.
+     * app to show at once, and `sync` only takes in. The app sends: it calls
+     * `send_queued` after each of them until that returns false, or
+     * `catch_up` after something was done to a call.
      */override fun `leaveSending`(`on`: kotlin.Boolean)
         = 
     callWithHandle {
@@ -5096,8 +5105,10 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
     /**
      * The second half, which takes a few trips to the server: rings them.
      * Returns the id of the call we're on, another one if theirs came in
-     * first. If it can't be put through, the call is over and this says why.
-     * After an answer or a join it sends that.
+     * first. If theirs turns up only after this, a sync says so: ours is
+     * over then, and theirs is the one we're on. If it can't be put through,
+     * the call is over and this says why. After an answer or a join it sends
+     * that.
      */
     @Throws(MessengerException::class)override fun `placeCall`(`callId`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
@@ -5703,8 +5714,10 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Sends what's queued, and returns whether there was anything. Offline
-     * it fails, and what didn't go waits for the next time, or the next sync.
+     * Sends what's queued, what people did first. Returns true once
+     * something the app shows as on its way has gone: show that, and call
+     * this again, as there may be more. False: that was all. Offline it
+     * fails, and what didn't go waits for the next time.
      */
     @Throws(MessengerException::class)override fun `sendQueued`(): kotlin.Boolean {
             return FfiConverterBoolean.lift(
@@ -6433,8 +6446,9 @@ open class MessengerClient: Disposable, AutoCloseable, MessengerClientInterface
 
     
     /**
-     * Sends queued work and fetches new messages; waits up to `wait_ms`
-     * for something to arrive.
+     * Fetches what's new; waits up to `wait_ms` for something to arrive.
+     * Also sends what's queued, unless the app does that itself (see
+     * `leave_sending`).
      */
     @Throws(MessengerException::class)override fun `sync`(`waitMs`: kotlin.UInt): SyncReport {
             return FfiConverterTypeSyncReport.lift(
@@ -10340,9 +10354,14 @@ data class PersonProfile (
     var `ink`: kotlin.String
     , 
     /**
-     * They have a profile photo: `profile_photo` fetches it.
+     * They have a profile photo.
      */
     var `hasPhoto`: kotlin.Boolean
+    , 
+    /**
+     * Where that is on this device. If it isn't yet, `profile_photo` fetches it.
+     */
+    var `photoPath`: kotlin.String?
     , 
     var `name`: kotlin.String
     , 
@@ -10374,6 +10393,7 @@ public object FfiConverterTypePersonProfile: FfiConverterRustBuffer<PersonProfil
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterBoolean.read(buf),
+            FfiConverterOptionalString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
             FfiConverterString.read(buf),
@@ -10388,6 +10408,7 @@ public object FfiConverterTypePersonProfile: FfiConverterRustBuffer<PersonProfil
             FfiConverterString.allocationSize(value.`avatar`) +
             FfiConverterString.allocationSize(value.`ink`) +
             FfiConverterBoolean.allocationSize(value.`hasPhoto`) +
+            FfiConverterOptionalString.allocationSize(value.`photoPath`) +
             FfiConverterString.allocationSize(value.`name`) +
             FfiConverterString.allocationSize(value.`pronouns`) +
             FfiConverterString.allocationSize(value.`title`) +
@@ -10401,6 +10422,7 @@ public object FfiConverterTypePersonProfile: FfiConverterRustBuffer<PersonProfil
             FfiConverterString.write(value.`avatar`, buf)
             FfiConverterString.write(value.`ink`, buf)
             FfiConverterBoolean.write(value.`hasPhoto`, buf)
+            FfiConverterOptionalString.write(value.`photoPath`, buf)
             FfiConverterString.write(value.`name`, buf)
             FfiConverterString.write(value.`pronouns`, buf)
             FfiConverterString.write(value.`title`, buf)

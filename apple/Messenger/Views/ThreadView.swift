@@ -67,6 +67,7 @@ struct ThreadView: View {
             ScrollViewReader { proxy in
                 MessageScroll(onTap: { tray.close() }) {
                     LazyVStack(spacing: 0) {
+                        let replies = replies
                         if let root {
                             row(root, run: MessageRun())
                             HStack(spacing: 10) {
@@ -166,7 +167,7 @@ struct ThreadView: View {
                 await model.loadThread(ref)
                 await model.markThreadRead(ref)
             }
-            .onChange(of: replies.count) { _, _ in
+            .onChange(of: replies.last?.id) { _, _ in
                 Task { await model.markThreadRead(ref) }
             }
             .sheet(item: $reactingTo) { message in
@@ -203,7 +204,10 @@ struct ThreadView: View {
             onDelete: { Task { await model.delete(message, in: ref.conversationId) } },
             onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) }
         )
+        .equatable()
         .modifier(LitUp(id: message.id, found: found))
+        .onAppear { found.appeared(message.id) }
+        .onDisappear { found.disappeared(message.id) }
         .id(message.id)
     }
 
@@ -318,7 +322,7 @@ struct ThreadSummaryRow: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Palette.marigold)
                 } else {
-                    Text(shortTime(thread.lastReplyAtMs))
+                    Text(shortTime(thread.lastReplyAtMs, today: model.today))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

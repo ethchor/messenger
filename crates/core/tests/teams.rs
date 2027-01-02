@@ -2742,8 +2742,15 @@ fn a_photo_goes_up_again_before_the_server_lets_go_of_it() {
     alice.set_profile_photo(Some(&path)).unwrap();
     settle(&everyone);
     let photo = |client: &Client| client.profile_photo("alice").unwrap().unwrap();
+    // What's said of it with everyone's profile fetches nothing.
+    let known = |client: &Client| {
+        let alice = client.profiles().unwrap().into_iter().find(|p| p.username == "alice").unwrap();
+        (alice.has_photo, alice.photo_path)
+    };
+    assert_eq!(known(&bob), (true, None));
     for client in everyone {
         assert_eq!(std::fs::read(photo(client)).unwrap(), bytes);
+        assert_eq!(known(client), (true, Some(photo(client))));
     }
     let first = photo(&bob);
     // Not yet.
@@ -2763,6 +2770,7 @@ fn a_photo_goes_up_again_before_the_server_lets_go_of_it() {
     }
     mac.refresh_profile_photo().unwrap();
     settle(&everyone);
+    assert_eq!(known(&bob), (true, None));
     let second = photo(&bob);
     assert_ne!(second, first);
     for client in everyone {
@@ -2780,6 +2788,7 @@ fn a_photo_goes_up_again_before_the_server_lets_go_of_it() {
     settle(&everyone);
     for (client, name) in [(&alice, "alice"), (&mac, "alice-mac"), (&bob, "bob")] {
         assert_eq!(client.profile_photo("alice").unwrap(), None);
+        assert_eq!(known(client), (false, None));
         client.refresh_profile_photo().unwrap();
         assert!(kept_photos(&net, name).is_empty(), "{name}");
     }

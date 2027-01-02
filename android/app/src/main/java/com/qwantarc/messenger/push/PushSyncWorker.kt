@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.qwantarc.messenger.AppVisibility
 import com.qwantarc.messenger.MessengerCore
+import com.qwantarc.messenger.Sending
 import com.qwantarc.messenger.calls.Calls
 import com.qwantarc.messenger.core.CallState
 import com.qwantarc.messenger.core.MessengerClient
@@ -49,12 +50,24 @@ class PushSyncWorker(context: Context, params: WorkerParameters) : CoroutineWork
             }
         }
         // Whoever called hears that it was declined, before Android stops us.
-        runCatching { client.sendQueued() }
+        runCatching { Sending.all(client) }
         Result.success()
     }
 
     private suspend fun fetch(client: MessengerClient) {
-        runCatching { client.sync(0u) }.onSuccess { Calls.catchUp(it.callsChanged) }
+        // It rings as soon as a sync says so. The next one gets ready for the
+        // answer, and has the rest of what came.
+        for (round in 0..2) {
+            val calls = runCatching { client.sync(0u) }.getOrNull()?.callsChanged.orEmpty()
+            Calls.catchUp(calls)
+            if (calls.isEmpty()) break
+        }
+        show(client)
+        // Word that it came.
+        Sending.now()
+    }
+
+    private suspend fun show(client: MessengerClient) {
         // On screen, the app shows what's new itself.
         if (AppVisibility.onScreen.value) return
         val notes = runCatching { client.takeNotifications(50u) }.getOrDefault(emptyList())

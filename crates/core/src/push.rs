@@ -113,7 +113,7 @@ impl Client {
             Ok(true)
         })?;
         if shared {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }
@@ -138,7 +138,7 @@ impl Client {
             Ok(true)
         })?;
         if told {
-            self.flush_quietly();
+            self.send_unless_left();
         }
         Ok(())
     }

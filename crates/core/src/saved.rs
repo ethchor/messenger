@@ -91,6 +91,19 @@ pub(crate) fn of(conn: &Connection, chat: &[u8], id: &[u8]) -> Result<Option<Not
     Ok(Note::read(conn, id.to_vec(), saved)?.filter(|note| note.chat == chat))
 }
 
+/// What's noted about those of a page's messages (see [`store::page_of`]) that
+/// are saved.
+pub(crate) fn on_page(conn: &Connection, chat: &[u8], page: &str) -> Result<HashMap<Vec<u8>, Note>> {
+    let mut notes = HashMap::new();
+    for (id, value) in settings::on_page(conn, Kind::Saved, page)? {
+        let Ok(saved) = Saved::decode(value.as_slice()) else { continue };
+        if let Some(note) = Note::read(conn, id.clone(), saved)?.filter(|note| note.chat == chat) {
+            notes.insert(id, note);
+        }
+    }
+    Ok(notes)
+}
+
 /// A message was deleted for everyone. Each of our devices sees that for
 /// itself.
 pub(crate) fn deleted(ctx: &Ctx<'_>, chat: &[u8], id: &[u8]) -> Result<()> {
