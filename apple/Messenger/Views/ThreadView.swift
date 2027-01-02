@@ -101,7 +101,7 @@ struct ThreadView: View {
                 // One more that waits is at the end.
                 .onChange(of: waiting.last?.id) { _, last in
                     guard last != nil, model.focus == nil, found.id == nil else { return }
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollToEnd() }
+                    proxy.follow(end)
                 }
             }
             .safeAreaInset(edge: .bottom) {

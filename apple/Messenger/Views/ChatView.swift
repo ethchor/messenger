@@ -264,10 +264,7 @@ struct ChatView: View {
             .onChange(of: last) { before, now in
                 // One is looked for, or further up.
                 guard now.row != nil, model.focus == nil, model.around == nil else { return }
-                if before.row != nil {
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollToEnd() }
-                    return
-                }
+                if before.row != nil { return proxy.follow(end) }
                 // The chat just opened: at its end at once, and again when
                 // what's in it has its real height.
                 proxy.scrollToEnd()
@@ -282,7 +279,7 @@ struct ChatView: View {
             .onChange(of: model.endWanted == conversationId, initial: true) { _, wanted in
                 guard wanted else { return }
                 model.endWanted = nil
-                withAnimation(.easeOut(duration: 0.2)) { proxy.scrollToEnd() }
+                proxy.follow(end)
             }
             .modifier(LooksBack(found: found, messages: messages, isThread: false, proxy: proxy))
         }
@@ -816,6 +813,17 @@ extension ScrollViewProxy {
     /// from more than half a point short of it. The last message is further
     /// off: there's room under it, and the list's height is rounded.
     func scrollToEnd() { scrollTo(ChatEnd.id, anchor: .bottom) }
+
+    /// There with something new at the end. From further up that takes a
+    /// second time, once the list has changed: in a long chat the oldest
+    /// message goes as a new one comes, and SwiftUI then stays where it is.
+    @MainActor
+    func follow(_ end: ChatEnd) {
+        let wasOff = end.isOff
+        withAnimation(.easeOut(duration: 0.2)) { scrollToEnd() }
+        guard wasOff else { return }
+        Task { withAnimation(.easeOut(duration: 0.2)) { scrollToEnd() } }
+    }
 }
 
 /// Keeps the end of a chat in sight as what's under it grows (a longer text,
