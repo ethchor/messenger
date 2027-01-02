@@ -29,12 +29,14 @@ import androidx.work.workDataOf
 import com.qwantarc.messenger.MainActivity
 import com.qwantarc.messenger.MessengerCore
 import com.qwantarc.messenger.R
+import com.qwantarc.messenger.Receiving
 import com.qwantarc.messenger.Sending
 import com.qwantarc.messenger.core.MessengerClient
 import com.qwantarc.messenger.core.MessengerException
 import com.qwantarc.messenger.core.Reminder
 import com.qwantarc.messenger.core.ReminderKind
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -224,10 +226,12 @@ class WakeUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         // Kept even offline: the other devices hear of it when they can.
         inputData.getString(DONE)?.let { runCatching { client.unsaveMessage(it) } }
         // A sync sends what's due, once it knows that no other device has.
-        val offline = try {
-            client.sync(0u)
+        val cutShort = try {
+            val report = Receiving.all(applicationContext, client)
             Sending.all(client)
-            false
+            report == null
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: MessengerException.Network) {
             true
         } catch (e: Exception) {
@@ -235,7 +239,7 @@ class WakeUpWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         }
         Reminders.refresh(applicationContext, client)
         // A reminder needs no network. A message does, and goes once there is one.
-        val waits = offline && runCatching { client.laterIsDue() }.getOrDefault(false)
+        val waits = cutShort && runCatching { client.laterIsDue() }.getOrDefault(false)
         if (waits && ONLINE in tags) return@withContext Result.retry()
         if (waits) enqueue(applicationContext, online = true)
         Result.success()

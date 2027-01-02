@@ -946,15 +946,19 @@ final class AppModel {
     }
 
     /// One round now, without waiting (pull to refresh, back from background).
-    func syncNow() async {
-        guard phase == .ready, let client else { return }
+    /// Says whether it told of a call: that leaves the rest for the next one.
+    @discardableResult
+    func syncNow() async -> Bool {
+        guard phase == .ready, let client else { return false }
         await calls.prepare(client)
         do {
             let report = try await core.run { try client.sync(waitMs: 0) }
             gotThrough()
             await apply(report)
+            return !report.callsChanged.isEmpty
         } catch {
             if error.isNetworkError { gotNoAnswer() } else { errorMessage = error.userMessage }
+            return false
         }
     }
 
@@ -1501,9 +1505,12 @@ final class AppModel {
         for _ in 0..<20 where phase == .starting {
             try? await Task.sleep(for: .milliseconds(250))
         }
-        await syncNow()
-        // iOS puts the app back to sleep after this, so what there is to send
-        // gets one try here.
+        for _ in 0..<5 {
+            guard await syncNow() else { break }
+        }
+        // iOS puts the app back to sleep after this. So whoever calls is in a
+        // notification by then, and what there is to send gets one try here.
+        await calls.refresh()
         while let client, (try? await core.run({ try client.sendQueued() })) == true {}
     }
     #endif

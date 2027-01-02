@@ -288,10 +288,16 @@ final class MessageNotifications: NSObject {
 
     // MARK: - Calls, and clearing
 
-    /// Someone's calling while the app isn't in front; in front, the call itself shows.
+    /// The call that was told of last.
+    @ObservationIgnored private var toldOfCall: String?
+
+    /// Someone's calling while the app isn't in front; in front, the call
+    /// itself shows. Once: it's read again with all that changes while it
+    /// rings, and each time would sound again.
     func showCall(_ ongoing: OngoingCall) {
-        guard enabled else { return }
         let call = ongoing.call
+        guard enabled, call.id != toldOfCall else { return }
+        toldOfCall = call.id
         let what = call.video ? "video call" : "call"
         let content = UNMutableNotificationContent()
         content.title = previews ? ongoing.name : "Qchat"

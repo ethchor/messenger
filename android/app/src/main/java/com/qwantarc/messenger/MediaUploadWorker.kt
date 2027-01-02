@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.qwantarc.messenger.core.MessengerException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -32,7 +33,13 @@ class MediaUploadWorker(context: Context, params: WorkerParameters) : CoroutineW
         } catch (e: Exception) {
             return@withContext Result.success()
         }
-        val left = runCatching { client.sync(0u).unsentMedia }.getOrNull()
+        val left = try {
+            Receiving.all(applicationContext, client)?.unsentMedia
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
         // Word of what came with it.
         runCatching { Sending.all(client) }
         if (left == null || left > 0u) Result.retry() else Result.success()

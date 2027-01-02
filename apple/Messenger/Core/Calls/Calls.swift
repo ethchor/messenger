@@ -459,7 +459,7 @@ final class Calls {
 
     /// One at a time. Asking during one waits for the next, with everyone
     /// else who does, so what was just done is always in it.
-    private func refresh() async {
+    func refresh() async {
         if nextReading == nil {
             let before = reading
             nextReading = Task {
