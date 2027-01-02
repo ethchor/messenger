@@ -406,6 +406,8 @@ enum Palette {
     static let homeGrid = Color(light: 0xECE9DE, dark: 0x17171B)
     /// Cards and rows.
     static let surface = Color(light: 0xFFFFFF, dark: 0x18181B)
+    /// What there is to pick on a card.
+    static let choice = Color(light: 0xF4F2EA, dark: 0x26262B)
     static let text = Color(light: 0x141414, dark: 0xF3F2EE)
     static let secondary = Color(light: 0x4A4840, dark: 0xA3A1A9)
     static let line = Color(light: 0xE8E6DF, dark: 0x2A2A2F)
@@ -413,6 +415,11 @@ enum Palette {
     /// A message that waits for its time: marigold, which can't be read on the
     /// light chat.
     static let waits = Color(light: 0x7A5600, dark: 0xFFD23F)
+    /// The ring around a message that was just come to, and the arrow from our
+    /// words to an album.
+    static let arrived = Color(light: 0xD99A00, dark: 0xFFD23F)
+    /// That arrow for someone else's.
+    static let arrow = Color(light: 0x8F8C83, dark: 0xA3A1A9)
     /// The sheet messages sit on: near-black in both modes.
     static let sheet = Color(light: 0x141414, dark: 0x1A1A1D)
     /// The chat's sheet: a light notepad in light mode, dark in dark mode.
@@ -496,14 +503,23 @@ struct SearchBar: View {
     @Binding var query: String
     let cancel: () -> Void
     @FocusState private var focused: Bool
+    /// Whether the keyboard comes up with the field. On the way back from a
+    /// page it does only if it was up before: once put away, to see more of
+    /// what was found, it stays away.
+    @State private var typing = true
+    @State private var isShown = false
 
     var body: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Palette.secondary)
+            HStack(spacing: 9) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 17))
+                    .foregroundStyle(Palette.secondary)
+                    .frame(width: 20)
                 TextField(prompt, text: $query)
-                    .font(.system(size: 16))
+                    .font(.system(size: 17))
                     .foregroundStyle(Palette.text)
+                    .tint(Palette.waits)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -522,15 +538,25 @@ struct SearchBar: View {
                     .accessibilityLabel("Clear")
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 15)
             .frame(height: 46)
             .background(Palette.surface, in: Capsule())
-            .overlay(Capsule().stroke(Palette.text, lineWidth: 1.5))
+            .overlay(Capsule().strokeBorder(Palette.text, lineWidth: 1.5))
             Button("Cancel", action: cancel)
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Palette.text)
         }
-        .onAppear { focused = true }
+        .onAppear { (isShown, focused) = (true, typing) }
+        .onDisappear { isShown = false }
+        .onChange(of: focused) { _, now in
+            guard !now else { return typing = true }
+            Task {
+                // Leaving the page takes the keyboard too, and that's not
+                // putting it away.
+                try? await Task.sleep(for: .seconds(0.7))
+                if isShown, !focused { typing = false }
+            }
+        }
     }
 }
 

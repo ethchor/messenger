@@ -93,11 +93,12 @@ struct ThreadView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                    .saysHowFar(found)
                 }
                 .modifier(StaysAtEnd(end: end) {
                     if model.focus == nil, found.id == nil { proxy.scrollTo("end", anchor: .bottom) }
                 })
-                .modifier(LooksBack(found: found, messages: messages, isThread: true, proxy: proxy))
+                .modifier(LooksBack(found: found, messages: messages, last: "end", isThread: true, proxy: proxy))
                 // One more that waits is at the end.
                 .onChange(of: waiting.last?.id) { _, last in
                     guard last != nil, model.focus == nil, found.id == nil else { return }
@@ -137,20 +138,24 @@ struct ThreadView: View {
             #if os(iOS)
             .aboveMediaSheet(tray)
             #endif
-            .modifier(HoldsWaiting(change: change, inThread: true))
-            .sendChoices(tray.choices)
-            .asksBeforeLinks()
-            .modifier(ClosesPoll(message: $closingPoll, conversationId: ref.conversationId))
-            // On the chat's dark sheet, like the chat itself.
+            // On a dark sheet of its own, down to the very bottom. Messages
+            // scrolled up go under its rounded top, not past it.
             .background {
                 PaperView(
                     paper: appearance.paper(for: ref.conversationId),
                     ink: appearance.ink,
                     pulse: replies.last.map { LivePulse(id: $0.id, outgoing: $0.outgoing) }
                 )
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous))
                 .ignoresSafeArea(edges: .bottom)
             }
+            .mask {
+                UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30, style: .continuous)
+                    .ignoresSafeArea(edges: .bottom)
+            }
+            .modifier(HoldsWaiting(change: change, inThread: true))
+            .sendChoices(tray.choices)
+            .asksBeforeLinks()
+            .modifier(ClosesPoll(message: $closingPoll, conversationId: ref.conversationId))
             .environment(\.colorScheme, .dark)
             .padding(.top, 6)
             .background { HomeGround().ignoresSafeArea() }
@@ -202,10 +207,11 @@ struct ThreadView: View {
             onEdit: { editing = message },
             onClosePoll: { closingPoll = message },
             onDelete: { Task { await model.delete(message, in: ref.conversationId) } },
-            onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) }
+            onOpenAttachment: { opened.open($0, of: message, in: ref.conversationId) },
+            found: found
         )
         .equatable()
-        .modifier(LitUp(id: message.id, found: found))
+        .modifier(OverOthers(id: message.id, found: found))
         .onAppear { found.appeared(message.id) }
         .onDisappear { found.disappeared(message.id) }
         .id(message.id)

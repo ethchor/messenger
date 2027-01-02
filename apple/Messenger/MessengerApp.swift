@@ -220,9 +220,6 @@ struct RootView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
-        .sheet(item: remindLater) { item in
-            RemindSheet(message: item.message, conversationId: item.conversationId)
-        }
         // Something in a locked chat: once the app itself is open, and
         // whoever holds the device has shown it's them.
         .onChange(of: lock.locked ? nil : model.lockedPlace, initial: true) { _, place in
@@ -255,11 +252,6 @@ struct RootView: View {
             },
             set: { if !$0 { notificationsPrompted = true } }
         )
-    }
-
-    /// Not over the lock.
-    private var remindLater: Binding<SavedMessage?> {
-        Binding(get: { lock.locked ? nil : model.remindLater }, set: { if !lock.locked { model.remindLater = $0 } })
     }
 
     private var errorShown: Binding<Bool> {

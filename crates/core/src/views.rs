@@ -228,7 +228,7 @@ pub enum AttachmentState {
 }
 
 /// A photo, video, voice note or file in a message.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AttachmentView {
     /// Its place in the message, for `download_attachment`.
     pub position: u32,

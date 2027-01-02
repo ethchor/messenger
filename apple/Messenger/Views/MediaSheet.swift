@@ -6,8 +6,8 @@ import SwiftUI
 
 /// What there is to add, the camera, or the newest photos and videos, in a
 /// card at the bottom of the screen: where the keyboard would be, with the
-/// composer right above it. Its × brings the keyboard back. Dragged up, it
-/// grows to the whole screen. Android's MediaSheet.kt is the same.
+/// composer right above it. Pulled down, it goes. Dragged up, it grows to the
+/// whole screen. Android's MediaSheet.kt is the same.
 struct MediaSheet: View {
     /// What it shows; nil closes it.
     @Binding var side: MediaSide?
@@ -23,12 +23,15 @@ struct MediaSheet: View {
     var onFiles: (([URL]) -> Void)?
     /// A poll was made. Nil where there are none.
     var onPoll: ((NewPoll) -> Void)?
-    /// The ×. Without it, that only closes the card.
+    /// The × over the camera and the photos. Without it, that only closes the
+    /// card.
     var onClose: (() -> Void)?
     /// Goes on with what's picked. Nil where it's in the message at once.
     var onNext: (() -> Void)?
     /// Where the card starts, in the window.
     var onMoved: ((CGFloat) -> Void)?
+    /// The composer is right above, and its button the way back to the text.
+    var isUnderComposer = false
 
     @Environment(AppModel.self) private var model
     @Environment(AppLock.self) private var lock
@@ -39,6 +42,8 @@ struct MediaSheet: View {
     @State private var size = Self.small
     /// What it showed last, while it goes away.
     @State private var last = MediaSide.camera
+    /// It asks for how long to share a location.
+    @State private var choosingTime = false
     @State private var choosingFiles = false
     @State private var makingPoll = false
     @State private var addingExpense = false
@@ -57,6 +62,8 @@ struct MediaSheet: View {
     private var callHasCamera: Bool { model.calls.ongoing?.camera == true }
     private var recording: Bool { camera.recordingSince != nil }
     private var shown: MediaSide { side ?? last }
+    /// What there is to add covers the composer.
+    private var needsClose: Bool { choosingTime || !isUnderComposer }
 
     var body: some View {
         Group {
@@ -130,7 +137,10 @@ struct MediaSheet: View {
 
     private var choicesSide: some View {
         ScrollView {
-            AttachSheet(conversationId: conversationId, polls: onPoll != nil, onTime: { size = .large }) { choice in
+            AttachSheet(conversationId: conversationId, polls: onPoll != nil, onTime: {
+                choosingTime = true
+                size = .large
+            }) { choice in
                 switch choice {
                 case .photos: side = .photos
                 case .camera: side = .camera
@@ -139,10 +149,10 @@ struct MediaSheet: View {
                 case .expense: addingExpense = true
                 }
             }
-            .padding(.top, 58)
+            .padding(.top, needsClose ? 58 : 30)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .overlay(alignment: .topLeading) { RoundGlass("xmark", "Close", action: close).padding(13) }
+        .overlay(alignment: .topLeading) { if needsClose { RoundGlass("xmark", "Close", action: close).padding(13) } }
         .overlay(alignment: .bottom) { if let problem { Note(problem).padding(.bottom, 14) } }
         .animation(.easeOut(duration: 0.2), value: problem)
         .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -661,7 +671,7 @@ struct OnMediaSheet: ViewModifier {
                 MediaSheet(
                     side: $tray.panel, conversationId: conversationId, free: tray.room, picked: tray.picked,
                     onPicked: { tray.toggle($0) }, onTaken: { tray.add($0) }, onFiles: { tray.add(files: $0) },
-                    onPoll: onPoll, onClose: type, onMoved: { top = $0 }
+                    onPoll: onPoll, onClose: type, onMoved: { top = $0 }, isUnderComposer: sitsUnder
                 )
                 .presentationBackgroundInteraction(.enabled(upThrough: MediaSheet.small))
             }

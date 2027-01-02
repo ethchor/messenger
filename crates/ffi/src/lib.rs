@@ -1147,8 +1147,27 @@ pub struct SearchRun {
     pub found: bool,
 }
 
+/// What a search can be only for: the chips under the search field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SearchKind {
+    /// And videos.
+    Photos,
+    Links,
+    Files,
+    Polls,
+}
+
+/// What a message that was found is, for the sign before its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HitKind {
+    Message,
+    /// It has a file: a file's sign.
+    File,
+    Poll,
+}
+
 /// A message that was found.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct SearchHit {
     pub conversation_id: String,
     pub message_id: String,
@@ -1162,10 +1181,13 @@ pub struct SearchHit {
     /// What it says around the words looked for, or the name of its file.
     /// One line, to draw in a row.
     pub text: Vec<SearchRun>,
+    pub kind: HitKind,
+    /// Its first photo or video, for a small picture beside the words.
+    pub picture: Option<AttachmentView>,
 }
 
 /// What a search found, the latest first.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, uniffi::Record)]
 pub struct SearchPage {
     pub hits: Vec<SearchHit>,
     /// There's more: search again with this for `after`.
@@ -1178,6 +1200,13 @@ pub struct SearchPage {
 impl From<core::SearchPage> for SearchPage {
     fn from(p: core::SearchPage) -> Self {
         let run = |r: core::SearchRun| SearchRun { text: r.text, found: r.found };
+        // The apps draw a poll's sign themselves, as they do a file's.
+        let words = |mut text: Vec<core::SearchRun>, kind: core::HitKind| {
+            if let (core::HitKind::Poll, Some(first)) = (kind, text.first_mut()) {
+                first.text = first.text.trim_start_matches(core::POLL_SIGN).to_string();
+            }
+            text.into_iter().filter(|r| !r.text.is_empty()).map(run).collect()
+        };
         let hit = |h: core::SearchHit| SearchHit {
             conversation_id: h.conversation_id,
             message_id: h.message_id,
@@ -1185,7 +1214,13 @@ impl From<core::SearchPage> for SearchPage {
             sender: h.sender,
             outgoing: h.outgoing,
             sent_at_ms: h.sent_at_ms,
-            text: h.text.into_iter().map(run).collect(),
+            text: words(h.text, h.kind),
+            kind: match h.kind {
+                core::HitKind::Message => HitKind::Message,
+                core::HitKind::File => HitKind::File,
+                core::HitKind::Poll => HitKind::Poll,
+            },
+            picture: h.picture.map(Into::into),
         };
         Self { hits: p.hits.into_iter().map(hit).collect(), next: p.next, note: p.note }
     }
@@ -3127,14 +3162,25 @@ impl MessengerClient {
     /// one: it's open. Otherwise in every chat but the locked ones. `after`
     /// is the last page's `next`. Quick enough to ask again with every
     /// letter, but drop answers to what's no longer typed.
+    ///
+    /// With `only` it's among the messages with photos, links, files or
+    /// polls: all of those, if nothing is typed.
+    #[uniffi::method(default(only = None))]
     pub fn search(
         &self,
         typed: String,
         conversation_id: Option<String>,
         after: Option<String>,
         limit: u32,
+        only: Option<SearchKind>,
     ) -> Result<SearchPage> {
-        Ok(self.inner.search(&typed, conversation_id.as_deref(), after.as_deref(), limit)?.into())
+        let only = only.map(|kind| match kind {
+            SearchKind::Photos => core::SearchKind::Photos,
+            SearchKind::Links => core::SearchKind::Links,
+            SearchKind::Files => core::SearchKind::Files,
+            SearchKind::Polls => core::SearchKind::Polls,
+        });
+        Ok(self.inner.search_only(only, &typed, conversation_id.as_deref(), after.as_deref(), limit)?.into())
     }
 
     /// A chat's messages with photos and videos, or files, or links, the

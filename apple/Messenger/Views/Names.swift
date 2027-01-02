@@ -4,6 +4,13 @@ import SwiftUI
 // what they do, a status, and what time it is for them. Usernames stay what
 // everything is looked up by; these only change what's shown.
 
+/// Who said something, and where: "Mira in Goa 2027", "You in Family", and in
+/// a 1:1 chat "Dev", or "You to Dev".
+func whoAndWhere(_ who: String, ours: Bool, chat: String, isGroup: Bool) -> String {
+    if isGroup { return "\(who) in \(chat)" }
+    return ours ? "\(who) to \(chat)" : who
+}
+
 extension AppModel {
     /// What to call someone: their name, or their username if they have
     /// none. Both, where the name alone could be someone else we know.
@@ -25,6 +32,18 @@ extension AppModel {
 
     func chatName(_ id: String) -> String? {
         conversations.first { $0.id == id }.map { name(of: $0) }
+    }
+
+    /// Under a chat's name in a list: the last that was said in it.
+    func lastWords(of chat: ConversationSummary) -> String {
+        if chat.leaving { return "Leaving…" }
+        // A locked chat keeps what's in it to itself.
+        if chat.locked { return "Locked chat" }
+        guard let text = chat.lastMessage else { return chat.active ? "No messages yet" : "This chat has ended" }
+        if chat.kind == .group, let sender = chat.lastSender, !sender.isEmpty {
+            return chat.lastInThread ? "\(name(sender)) in a thread: \(text)" : "\(name(sender)): \(text)"
+        }
+        return chat.lastInThread ? "In a thread: \(text)" : text
     }
 
     /// Whether someone's name or username has `query` in it.

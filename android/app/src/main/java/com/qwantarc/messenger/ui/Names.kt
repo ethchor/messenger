@@ -102,6 +102,16 @@ fun Profiles.bareNameOf(username: String): String = this[username]?.name.orEmpty
 fun Profiles.nameOf(chat: ConversationSummary): String =
     if (chat.kind == ConversationKind.DIRECT) nameOf(chat.title) else chat.title
 
+/**
+ * Who said something, and where: "Mira in Goa 2027", "You in Family", and in a
+ * 1:1 chat "Dev", or "You to Dev".
+ */
+fun whoAndWhere(who: String, ours: Boolean, chat: String, isGroup: Boolean): String = when {
+    isGroup -> "$who in $chat"
+    ours -> "$who to $chat"
+    else -> who
+}
+
 /** Whether someone's name or username has [query] in it. */
 fun Profiles.isCalled(username: String, query: String): Boolean {
     val wanted = query.trim().removePrefix("@").plain()
@@ -110,6 +120,34 @@ fun Profiles.isCalled(username: String, query: String): Boolean {
 
 fun Profiles.isCalled(chat: ConversationSummary, query: String): Boolean =
     if (chat.kind == ConversationKind.DIRECT) isCalled(chat.title, query) else chat.title.plain().contains(query.trim().plain())
+
+/** Where [query] is in this name, as [isCalled] finds it. */
+fun String.partCalled(query: String): IntRange? {
+    val wanted = query.trim().removePrefix("@").plain()
+    if (wanted.isEmpty()) return null
+    // Without accents it can be shorter.
+    val plain = StringBuilder()
+    val from = mutableListOf<Int>()
+    forEachIndexed { at, letter -> letter.toString().plain().forEach { plain.append(it); from += at } }
+    val start = plain.indexOf(wanted).takeIf { it >= 0 } ?: return null
+    return from[start]..from[start + wanted.length - 1]
+}
+
+/** Under a chat's name in a list: the last that was said in it. */
+fun Profiles.lastWords(chat: ConversationSummary): String {
+    val text = chat.lastMessage
+    val sender = chat.lastSender
+    return when {
+        chat.leaving -> "Leaving…"
+        // A locked chat keeps what's in it to itself.
+        chat.locked -> "Locked chat"
+        text == null -> if (chat.active) "No messages yet" else "This chat has ended"
+        chat.kind == ConversationKind.GROUP && !sender.isNullOrEmpty() ->
+            if (chat.lastInThread) "${nameOf(sender)} in a thread: $text" else "${nameOf(sender)}: $text"
+        chat.lastInThread -> "In a thread: $text"
+        else -> text
+    }
+}
 
 /** "@maya · Designer" */
 fun Profiles.handleAndTitle(username: String): String {
@@ -152,7 +190,7 @@ fun untilWhen(ms: Long, now: Long = System.currentTimeMillis()): String {
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val time = hourAndMinute(end)
     if (end.toLocalDate() == today) return "until $time"
-    val day = if (end.toLocalDate() == today.plusDays(1)) "tomorrow" else end.format(DateTimeFormatter.ofPattern("d MMM"))
+    val day = if (end.toLocalDate() == today.plusDays(1)) "tomorrow" else shortDay(end)
     // Midnight is where a whole day ends: the day says enough.
     return if (end == end.toLocalDate().atStartOfDay(zone)) "until $day" else "until $day, $time"
 }

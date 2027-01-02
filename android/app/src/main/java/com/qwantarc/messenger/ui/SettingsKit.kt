@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -43,6 +46,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,6 +99,62 @@ fun KitPage(title: String, onBack: () -> Unit, back: String = "You", content: @C
             content = content,
         )
     }
+}
+
+/**
+ * Where a round button is, from the top of the screen: just under the status
+ * bar, or as far down as [drawn] where that's low.
+ */
+@Composable
+internal fun pageTop(drawn: Dp = 26.dp): Dp = maxOf(drawn, WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 4.dp)
+
+/** A round way back, on a page with a big title or none. Over pictures it's [glass]. */
+@Composable
+internal fun RoundBack(back: String, onBack: () -> Unit, modifier: Modifier = Modifier, size: Dp = 46.dp, glass: Modifier? = null) {
+    val t = tones()
+    val source = remember { MutableInteractionSource() }
+    val ground = glass ?: Modifier.background(t.raised).border(1.dp, t.raisedLine, CircleShape)
+    Box(
+        modifier.pressScale(source).size(size).clip(CircleShape).then(ground)
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onBack)
+            .semantics { contentDescription = "Back to $back" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Glyphs.Back, contentDescription = null, tint = if (glass == null) t.text else Color.White, modifier = Modifier.size(size / 2))
+    }
+}
+
+/** The top of a page with a big title: the way back, and the title beside it. */
+@Composable
+internal fun BigHeader(title: String, back: String, onBack: () -> Unit, modifier: Modifier = Modifier, size: Dp = 46.dp) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RoundBack(back, onBack, size = size)
+        Text(
+            title, style = headingStyle(32, 38), color = tones().text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+    }
+}
+
+/**
+ * Over a part of a list that lies on the page itself: a day, or a month. The
+ * [first] one on a page has a header over it, which keeps room itself.
+ */
+@Composable
+internal fun ListHeading(text: String, first: Boolean) {
+    Text(
+        text, style = headingStyle(21, 26), color = tones().text,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = if (first) 6.dp else 22.dp, bottom = 4.dp).semantics { heading() },
+    )
+}
+
+/** In the middle of a page with nothing on it. */
+@Composable
+internal fun NothingHere(text: String) {
+    Text(
+        text, fontSize = 14.5.sp, lineHeight = 21.sp, color = tones().secondary, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 40.dp),
+    )
 }
 
 /** A small grey label over a card, with an optional value at the end. */

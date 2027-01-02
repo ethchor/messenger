@@ -18,6 +18,8 @@ final class Found {
     @ObservationIgnored private var moved = Date.distantPast
     /// More from further up is on its way.
     @ObservationIgnored var looksUp = false
+    /// There's more than a screen of messages under what's in sight.
+    var isFar = false
 
     func appeared(_ id: String) {
         inSight.insert(id)
@@ -37,8 +39,22 @@ final class Found {
     }
 }
 
+extension View {
+    /// Goes on the messages of a chat or a thread: says whether its end is far.
+    func saysHowFar(_ found: Found) -> some View {
+        onGeometryChange(for: Bool?.self) { list in
+            guard let seen = list.bounds(of: .scrollView(axis: .vertical)) else { return nil }
+            let under = list.size.height - seen.maxY
+            // In between it stays what it was, or the way back would flicker.
+            return under > seen.height ? true : under < seen.height / 2 ? false : nil
+        } action: { far in
+            if let far, far != found.isFar { found.isFar = far }
+        }
+    }
+}
+
 /// Brings the message that's looked for into view, once it's there, and lights
-/// it up. Further up in a chat, a button leads back to its end.
+/// it up. Far up in a chat or a thread, a button leads back to its end.
 struct LooksBack: ViewModifier {
     @Environment(AppModel.self) private var model
     let found: Found
@@ -85,48 +101,162 @@ struct LooksBack: ViewModifier {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if !isThread, model.around != nil {
-                    RoundButton(systemImage: "chevron.down", label: "Back to the latest messages") {
-                        Task {
-                            await model.showLatest()
-                            if let last { proxy.scrollTo(last, anchor: .bottom) }
-                        }
+                let isPart = !isThread && model.around != nil
+                ZStack {
+                    if isPart || found.isFar {
+                        RoundButton(systemImage: "chevron.down", label: "Back to the latest messages") { back(from: isPart) }
+                            .transition(.scale(scale: 0.7).combined(with: .opacity))
                     }
-                    .padding(.trailing, 14)
-                    .padding(.bottom, 12)
                 }
+                .animation(.easeOut(duration: 0.2), value: isPart || found.isFar)
+                .padding(.trailing, 14)
+                .padding(.bottom, 12)
             }
+    }
+
+    /// From a part of the chat further up, the latest have to be read first.
+    private func back(from part: Bool) {
+        guard part else {
+            if let last { withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(last, anchor: .bottom) } }
+            return
+        }
+        Task {
+            await model.showLatest()
+            if let last { proxy.scrollTo(last, anchor: .bottom) }
+        }
     }
 }
 
-/// The light on a message that was just come to, which goes out by itself.
+/// What the ring around a message goes by: the bubble, a picture on its own,
+/// or the cards of an album.
+struct MessageOutline {
+    var corners: RectangleCornerRadii
+    /// What's free around it in its place.
+    var free = EdgeInsets()
+}
+
+extension EnvironmentValues {
+    /// This message was just come to, and is in parts: each has a ring of its own.
+    @Entry fileprivate var ringsParts = false
+}
+
+/// A part of a message that has no one outline.
+struct RingedPart: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.ringsParts) private var ringed
+    let outline: MessageOutline
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if ringed {
+                LitUp.Ring(outline: outline, closesIn: !reduceMotion)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
+            }
+        }
+    }
+}
+
+/// A message that was just come to: a ring closes in around it, and it gives a
+/// nudge. The ring goes by itself.
 struct LitUp: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let id: String
-    let found: Found
-    @State private var light = 0.0
+    let found: Found?
+    /// None for one in parts, which are each a `RingedPart`.
+    let outline: MessageOutline?
+    @State private var ringed = false
+    @State private var nudged = false
 
     func body(content: Content) -> some View {
         content
-            .background {
-                if light > 0 {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(Palette.marigold.opacity(0.3 * light))
-                        .padding(.horizontal, -4)
+            .environment(\.ringsParts, ringed && outline == nil)
+            .overlay {
+                if ringed, let outline {
+                    Ring(outline: outline, closesIn: !reduceMotion)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
             }
-            .onChange(of: found.id == id, initial: true) { _, on in
-                guard on else { return }
-                light = 1
-                Task {
-                    try? await Task.sleep(for: .seconds(reduceMotion ? 2 : 1))
-                    if reduceMotion {
-                        light = 0
-                    } else {
-                        withAnimation(.easeOut(duration: 0.9)) { light = 0 }
-                    }
-                    if found.id == id { found.id = nil }
-                }
+            .modifier(Nudge(by: nudged ? 1 : 0))
+            .onChange(of: found?.id == id, initial: true) { _, on in
+                if on { light() }
             }
+    }
+
+    private func light() {
+        ringed = true
+        if !reduceMotion {
+            withAnimation(.easeOut(duration: 0.19)) { nudged = true } completion: {
+                withAnimation(.easeOut(duration: 0.26)) { nudged = false }
+            }
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(reduceMotion ? 2 : 1.34))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.95)) { ringed = false }
+            // Until it's gone it lies over the messages beside it.
+            if !reduceMotion { try? await Task.sleep(for: .seconds(0.95)) }
+            if found?.id == id { found?.id = nil }
+        }
+    }
+
+    fileprivate struct Ring: View {
+        let outline: MessageOutline
+        let closesIn: Bool
+        @State private var there = false
+
+        var body: some View {
+            let closed = there || !closesIn
+            Around(corners: outline.corners, out: closed ? 5 : 13)
+                .stroke(Palette.arrived, lineWidth: Around.line)
+                .opacity(closed ? 1 : 0)
+                .padding(outline.free)
+                .allowsHitTesting(false)
+                .onAppear { withAnimation(.easeOut(duration: 0.26)) { there = true } }
+        }
+    }
+
+    /// The outline again, with its outer edge this far out.
+    private struct Around: Shape {
+        static let line: CGFloat = 2.5
+        let corners: RectangleCornerRadii
+        var out: CGFloat
+
+        var animatableData: CGFloat {
+            get { out }
+            set { out = newValue }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            let more = out - Self.line / 2
+            return UnevenRoundedRectangle(
+                topLeadingRadius: corners.topLeading + more, bottomLeadingRadius: corners.bottomLeading + more,
+                bottomTrailingRadius: corners.bottomTrailing + more, topTrailingRadius: corners.topTrailing + more, style: .continuous
+            ).path(in: rect.insetBy(dx: -more, dy: -more))
+        }
+    }
+
+    /// A little larger for a moment. A tall one grows by no more than a wide one.
+    private struct Nudge: GeometryEffect {
+        var by: CGFloat
+
+        var animatableData: CGFloat {
+            get { by }
+            set { by = newValue }
+        }
+
+        func effectValue(size: CGSize) -> ProjectionTransform {
+            let scale = 1 + by * min(0.045, 14 / max(size.width, size.height, 1))
+            let (x, y) = (size.width / 2, size.height / 2)
+            return ProjectionTransform(CGAffineTransform(translationX: x, y: y).scaledBy(x: scale, y: scale).translatedBy(x: -x, y: -y))
+        }
+    }
+}
+
+/// That message's row lies over the ones beside it, which the ring reaches over.
+struct OverOthers: ViewModifier {
+    let id: String
+    let found: Found
+
+    func body(content: Content) -> some View {
+        content.zIndex(found.id == id ? 1 : 0)
     }
 }

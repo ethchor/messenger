@@ -21,7 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.R
+import java.util.concurrent.ConcurrentHashMap
 
 // The app's own type: Bricolage Grotesque for titles and names, and one word
 // of Satisfy, a script, where a headline has something to be glad about.
@@ -47,6 +49,24 @@ fun displayStyle(size: TextUnit, bold: Boolean = false) = TextStyle(
     letterSpacing = (-0.022).em,
     lineHeight = size * 1.06f,
 )
+
+/** The cuts of Bricolage there have been so far, by the size they're for. */
+private val cuts = ConcurrentHashMap<Int, FontFamily>()
+
+/**
+ * A heading as the drawings have it: in the cut that's made for its size, like
+ * the iPhone's. ([displayStyle] always has the one for the largest.)
+ */
+@OptIn(ExperimentalTextApi::class)
+fun headingStyle(size: Int, lineHeight: Int, tracking: Float = -0.02f): TextStyle {
+    val cut = cuts.getOrPut(size) {
+        val settings = FontVariation.Settings(FontVariation.weight(600), FontVariation.Setting("opsz", size.coerceIn(12, 96).toFloat()))
+        FontFamily(Font(R.font.bricolage_grotesque, FontWeight.SemiBold, variationSettings = settings))
+    }
+    return TextStyle(
+        fontFamily = cut, fontSize = size.sp, fontWeight = FontWeight.SemiBold, letterSpacing = tracking.em, lineHeight = lineHeight.sp,
+    )
+}
 
 /** An amount of money, big: not as tight, so its commas and points stay clear. */
 fun amountStyle(size: TextUnit) = displayStyle(size).copy(letterSpacing = 0.em)

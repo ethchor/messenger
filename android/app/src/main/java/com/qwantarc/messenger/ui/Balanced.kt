@@ -32,7 +32,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 
 // The Balanced design's colours, type and pieces. The iPhone and Mac app
 // draws the same ones (Theme.swift), so both look and behave alike.
@@ -94,10 +99,24 @@ class Tones(dark: Boolean) {
     val homeGrid = if (dark) Color(0xFF17171B) else Color(0xFFECE9DE)
     val ground = if (dark) Color(0xFF0F0F11) else Color(0xFFFAF9F6)
     val surface = if (dark) Color(0xFF18181B) else Color(0xFFFFFFFF)
+    /** What there is to pick on a card. */
+    val choice = if (dark) Color(0xFF26262B) else Color(0xFFF4F2EA)
     val text = if (dark) Color(0xFFF3F2EE) else Color(0xFF141414)
     val secondary = if (dark) Color(0xFFA3A1A9) else Color(0xFF4A4840)
     val line = if (dark) Color(0xFF2A2A2F) else Color(0xFFE8E6DF)
     val danger = if (dark) Color(0xFFFF8A7A) else Color(0xFFB42318)
+    /** A round button that lies on the page, and its hairline. */
+    val raised = if (dark) Color(0xFF1E1E22) else Color(0xFFFFFFFF)
+    val raisedLine = if (dark) Color.White.copy(alpha = 0.07f) else Color(0xFFE4E0D4)
+    /** Marigold for words and thin lines: a dark one on light ground, to be seen. */
+    val waits = if (dark) Palette.Marigold else Color(0xFF7A5600)
+    /** The ring around a message that was just come to. */
+    val arrived = if (dark) Palette.Marigold else Color(0xFFD99A00)
+    /** The arrow from someone's words to the album they came with; ours is [arrived]. */
+    val arrow = if (dark) Color(0xFFA3A1A9) else Color(0xFF8F8C83)
+    /** A ring that isn't ticked, and the words of what is. */
+    val ring = if (dark) Color(0xFF6C6A72) else Color(0xFF8C8980)
+    val ticked = if (dark) Color(0xFF7D7B83) else Color(0xFF8C8980)
     /** The floating tab bar. */
     val pill = if (dark) Color(0xFF1F1F23) else Color(0xFF141414)
     val pillLine = if (dark) Color(0xFF2E2E33) else Color(0xFF141414)
@@ -153,37 +172,46 @@ fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
     return this.scale(scale)
 }
 
-/** What takes a title's place while something is looked for: a field and a way out. */
+/** What takes a title's place while something is looked for: a field and a way out. [typing]: with the keyboard up. */
 @Composable
-internal fun SearchBar(prompt: String, query: String, onQuery: (String) -> Unit, modifier: Modifier = Modifier, onCancel: () -> Unit) {
+internal fun SearchBar(
+    prompt: String,
+    query: String,
+    onQuery: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    typing: Boolean = true,
+    onCancel: () -> Unit,
+) {
     val t = tones()
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { if (typing) focus.requestFocus() }
+    // What's there from before, one goes on after it.
+    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
     Row(
         modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            Modifier.weight(1f).height(46.dp).clip(CircleShape).background(t.surface).border(1.5.dp, t.text, CircleShape).padding(start = 16.dp),
+            Modifier.weight(1f).height(46.dp).clip(CircleShape).background(t.surface).border(1.5.dp, t.text, CircleShape).padding(start = 15.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Glyphs.Search, contentDescription = null, tint = t.secondary, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(Glyphs.Search, contentDescription = null, tint = t.secondary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(9.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text(prompt, fontSize = 16.sp, color = t.secondary)
+                if (query.isEmpty()) Text(prompt, fontSize = 17.sp, color = t.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 BasicTextField(
-                    value = query,
-                    onValueChange = onQuery,
+                    value = if (field.text == query) field else TextFieldValue(query, TextRange(query.length)),
+                    onValueChange = { field = it; if (it.text != query) onQuery(it.text) },
                     singleLine = true,
-                    textStyle = TextStyle(fontSize = 16.sp, color = t.text),
-                    cursorBrush = SolidColor(t.text),
+                    textStyle = TextStyle(fontSize = 17.sp, color = t.text),
+                    cursorBrush = SolidColor(t.waits),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = prompt },
                 )
             }
             if (query.isEmpty()) {
-                Spacer(Modifier.width(16.dp))
+                Spacer(Modifier.width(15.dp))
             } else {
                 Box(
                     Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { onQuery("") }.semantics { contentDescription = "Clear" },

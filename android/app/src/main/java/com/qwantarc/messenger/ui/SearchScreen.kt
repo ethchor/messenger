@@ -1,23 +1,38 @@
 package com.qwantarc.messenger.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,29 +44,72 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qwantarc.messenger.AppViewModel
 import com.qwantarc.messenger.Destination
 import com.qwantarc.messenger.UiState
+import com.qwantarc.messenger.core.ConversationKind
+import com.qwantarc.messenger.core.ConversationSummary
+import com.qwantarc.messenger.core.HitKind
 import com.qwantarc.messenger.core.SearchHit
+import com.qwantarc.messenger.core.SearchKind
 import kotlinx.coroutines.delay
 
 // Finding messages. The core does it, on this phone, in its encrypted
 // database: the server can't.
 
+/** What's looked for: words, everything with photos, links, files or polls in it, or one among the other. */
+internal data class SearchWish(val words: String = "", val only: SearchKind? = null) {
+    val isEmpty get() = words.isEmpty() && only == null
+
+    /** Where there's nothing like it: "No photos with “goa”." */
+    fun nothing(things: String = "messages", here: Boolean = false): String {
+        val place = if (here) " here" else ""
+        val what = only?.title?.lowercase() ?: things
+        return if (words.isEmpty()) "No $what$place yet." else "No $what with “$words”$place."
+    }
+}
+
+private val SearchKind.title
+    get() = when (this) {
+        SearchKind.PHOTOS -> "Photos"
+        SearchKind.LINKS -> "Links"
+        SearchKind.FILES -> "Files"
+        SearchKind.POLLS -> "Polls"
+    }
+
+private val SearchKind.sign
+    get() = when (this) {
+        SearchKind.PHOTOS -> Glyphs.Photo
+        SearchKind.LINKS -> Glyphs.Link
+        SearchKind.FILES -> Glyphs.Doc
+        SearchKind.POLLS -> Glyphs.Bars
+    }
+
 /** What a search found so far. */
 internal class MessageSearch(private val model: AppViewModel, private val conversationId: String?) {
-    var typed by mutableStateOf("")
+    /** What the hits are for. */
+    var wish by mutableStateOf(SearchWish())
         private set
     var hits by mutableStateOf<List<SearchHit>>(emptyList())
         private set
@@ -64,29 +122,30 @@ internal class MessageSearch(private val model: AppViewModel, private val conver
     var next by mutableStateOf<String?>(null)
         private set
 
-    suspend fun start(words: String) {
-        if (words.isEmpty()) {
-            typed = ""
+    suspend fun start(wanted: SearchWish) {
+        if (wanted.isEmpty) {
             hits = emptyList()
             note = null
             next = null
+            wish = wanted
             return
         }
+        if (wanted == wish) return
         // Not at every letter. What was found stays until then.
-        delay(180)
-        val page = model.search(words, conversationId, null)
+        if (wanted.words != wish.words) delay(180)
+        val page = model.search(wanted, conversationId, null)
         hits = page?.hits.orEmpty()
         note = page?.note
         next = page?.next
-        typed = words
+        wish = wanted
     }
 
     suspend fun more() {
         val after = next ?: return
-        val words = typed
-        val page = model.search(words, conversationId, after)
+        val wanted = wish
+        val page = model.search(wanted, conversationId, after)
         // Something else is looked for by now.
-        if (typed != words) return
+        if (wish != wanted) return
         next = page?.next
         if (page != null) hits = (hits + page.hits).distinctBy { it.conversationId to it.messageId }
     }
@@ -94,14 +153,106 @@ internal class MessageSearch(private val model: AppViewModel, private val conver
 
 /** Looks for messages as one types, in one chat or in all of them but locked ones. */
 @Composable
-internal fun rememberMessageSearch(model: AppViewModel, words: String, conversationId: String?): MessageSearch {
+internal fun rememberMessageSearch(model: AppViewModel, wish: SearchWish, conversationId: String?): MessageSearch {
     val search = remember(conversationId) { MessageSearch(model, conversationId) }
-    LaunchedEffect(search, words) { search.start(words) }
+    LaunchedEffect(search, wish) { search.start(wish) }
     return search
 }
 
+/** As one scrolls through what was found, the keyboard makes room. */
+@Composable
+internal fun HidesKeyboard(list: LazyListState) {
+    val focus = LocalFocusManager.current
+    LaunchedEffect(list) { list.interactionSource.interactions.collect { if (it is DragInteraction.Start) focus.clearFocus() } }
+}
+
+/** Under the search field: only what has photos, links, files or polls. A second tap lets go of it. */
+@Composable
+internal fun SearchChips(only: SearchKind?, onOnly: (SearchKind?) -> Unit, modifier: Modifier = Modifier) {
+    val t = tones()
+    // It scrolls only if they don't fit.
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SearchKind.entries.forEach { kind ->
+            val chosen = only == kind
+            val source = remember { MutableInteractionSource() }
+            Row(
+                Modifier
+                    .pressScale(source)
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .background(if (chosen) t.text else t.surface)
+                    .border(1.dp, if (chosen) t.text else t.line, CircleShape)
+                    .clickable(interactionSource = source, indication = null, role = Role.Tab) { onOnly(if (chosen) null else kind) }
+                    .semantics { selected = chosen; contentDescription = "Only ${kind.title.lowercase()}" }
+                    .padding(start = 11.dp, end = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                val color = if (chosen) t.home else t.text
+                Box(Modifier.size(if (kind == SearchKind.POLLS) 16.dp else 18.dp)) { Icon(kind.sign, contentDescription = null, tint = color, modifier = Modifier.matchParentSize()) }
+                Text(kind.title, color = color, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Over the chats, and over the messages, that were found. */
+@Composable
+internal fun FoundHeading(text: String, first: Boolean = false, below: Dp = 0.dp) {
+    Text(
+        text, fontSize = 13.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = tones().secondary,
+        // The header over the first one keeps room itself.
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (first) 4.dp else 20.dp, bottom = below).semantics { heading() },
+    )
+}
+
+/** What was found in a line: a little heavier, and marigold. */
+private fun foundStyle(t: Tones) = SpanStyle(color = t.waits, fontWeight = FontWeight(650))
+
+/** A name or a chat's title, and when it was. */
+@Composable
+private fun FoundTitle(title: AnnotatedString, ms: Long) {
+    val t = tones()
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = t.text,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).alignByBaseline(),
+        )
+        Text(listTime(ms, LocalToday.current), fontSize = 13.sp, lineHeight = 20.sp, color = t.secondary, maxLines = 1, modifier = Modifier.alignByBaseline())
+    }
+}
+
+/** A chat that was found by its name. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun FoundChatRow(chat: ConversationSummary, words: String, onLongClick: () -> Unit, onClick: () -> Unit) {
+    val t = tones()
+    val profiles = LocalProfiles.current
+    val name = profiles.nameOf(chat)
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 20.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChatAvatar(chat, size = (54 * LocalDensity.current.fontScale.coerceIn(1f, 1.33f)).toInt(), stamp = true)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val title = remember(name, words, t) {
+                buildAnnotatedString {
+                    append(name)
+                    name.partCalled(words)?.let { addStyle(foundStyle(t), it.first, it.last + 1) }
+                }
+            }
+            FoundTitle(title, chat.lastActivityMs)
+            Text(profiles.lastWords(chat), fontSize = 15.sp, lineHeight = 20.sp, color = t.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 /** The messages that were found, as rows. More come as one gets to the end. */
-internal fun LazyListScope.messageHits(search: MessageSearch, chatOf: (SearchHit) -> String?, onOpen: (Destination) -> Unit) {
+internal fun LazyListScope.messageHits(search: MessageSearch, chatOf: (SearchHit) -> ConversationSummary?, onOpen: (Destination) -> Unit) {
     items(search.hits, key = { "hit:${it.conversationId}/${it.messageId}" }) { hit ->
         HitRow(hit, chatOf(hit)) { onOpen(Destination(hit.conversationId, hit.threadRoot, message = hit.messageId)) }
     }
@@ -112,36 +263,55 @@ internal fun LazyListScope.messageHits(search: MessageSearch, chatOf: (SearchHit
     }
 }
 
+/**
+ * A message that was found: the [chat] it's in, and what it says. In that
+ * chat's own search there's none, and it says who wrote it instead.
+ */
 @Composable
-private fun HitRow(hit: SearchHit, chat: String?, onOpen: () -> Unit) {
+private fun HitRow(hit: SearchHit, chat: ConversationSummary?, onOpen: () -> Unit) {
     val t = tones()
-    val who = if (hit.outgoing) "You" else LocalProfiles.current.nameOf(hit.sender)
-    Row(
-        Modifier.padding(horizontal = 8.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .clickable(onClickLabel = "Open in the chat", role = Role.Button, onClick = onOpen).padding(horizontal = 12.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val profiles = LocalProfiles.current
+    val who = if (hit.outgoing) "You" else profiles.nameOf(hit.sender)
+    Column(
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Open in the chat", role = Role.Button, onClick = onOpen)
+            .drawBehind {
+                val line = 0.7.dp.toPx()
+                drawRect(t.line, Offset(20.dp.toPx(), size.height - line), Size(size.width - 20.dp.toPx(), line))
+            }
+            .padding(horizontal = 20.dp, vertical = 11.dp),
     ) {
-        Avatar(hit.sender, size = 38, stamp = true)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    listOfNotNull(who, chat?.takeIf { it != who }, "in a thread".takeIf { hit.threadRoot != null }).joinToString(" · "),
-                    fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = t.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                )
-                Text(shortTime(hit.sentAtMs), fontSize = 13.sp, color = t.secondary)
+        FoundTitle(AnnotatedString(chat?.let(profiles::nameOf) ?: who), hit.sentAtMs)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            val sign = when (hit.kind) {
+                HitKind.FILE -> SearchKind.FILES.sign
+                HitKind.POLL -> SearchKind.POLLS.sign
+                HitKind.MESSAGE -> null
             }
             Text(
                 buildAnnotatedString {
-                    hit.text.forEach { run ->
-                        // Not by its colour alone.
-                        if (run.found) withStyle(SpanStyle(color = t.text, fontWeight = FontWeight.Bold)) { append(run.text) } else append(run.text)
+                    // As in the chat list: who wrote it, where that isn't clear, and whether it's in a thread.
+                    val inThread = hit.threadRoot != null
+                    when {
+                        chat != null && (hit.outgoing || chat.kind == ConversationKind.GROUP) -> append(if (inThread) "$who in a thread: " else "$who: ")
+                        inThread -> append("In a thread: ")
                     }
+                    if (sign != null) appendInlineContent(SIGN)
+                    hit.text.forEach { run -> if (run.found) withStyle(foundStyle(t)) { append(run.text) } else append(run.text) }
                 },
-                fontSize = 14.5.sp, lineHeight = 19.sp, color = t.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                inlineContent = if (sign == null) emptyMap() else mapOf(
+                    SIGN to InlineTextContent(Placeholder(23.sp, 17.sp, PlaceholderVerticalAlign.TextCenter)) {
+                        Icon(sign, contentDescription = null, tint = t.secondary, modifier = Modifier.fillMaxHeight().aspectRatio(1f))
+                    },
+                ),
+                fontSize = 15.sp, lineHeight = 20.sp, color = t.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(top = 2.dp),
             )
+            hit.picture?.let { Thumbnail(it, hit.messageId, Modifier.size(44.dp)) }
         }
     }
 }
+
+private const val SIGN = "sign"
 
 /** How else one can ask, under an empty search. */
 internal const val SEARCH_HELP = "Words, or parts of a search such as from:maya, has:photo, before:2026-12-01, or “several words” in quotes."
@@ -151,39 +321,34 @@ internal const val SEARCH_HELP = "Words, or parts of a search such as from:maya,
 internal fun ChatSearchPage(state: UiState, model: AppViewModel, conversationId: String, onBack: () -> Unit, onOpen: (Destination) -> Unit) {
     val t = tones()
     var query by rememberSaveable { mutableStateOf("") }
-    val words = query.trim()
-    val search = rememberMessageSearch(model, words, conversationId)
+    var only by rememberSaveable { mutableStateOf<SearchKind?>(null) }
+    val wish = SearchWish(query.trim(), only)
+    val search = rememberMessageSearch(model, wish, conversationId)
     val list = rememberLazyListState()
     // What's new starts at its top.
-    LaunchedEffect(search.typed) { list.scrollToItem(0) }
+    LaunchedEffect(search.wish) { list.scrollToItem(0) }
+    HidesKeyboard(list)
     BackHandler(onBack = onBack)
     HeaderPage(moved = { list.moved }, header = {
-        SearchBar("Search this chat", query, { query = it }, Modifier.statusBarsPadding().padding(start = 16.dp, end = 12.dp, top = 8.dp), onCancel = onBack)
+        Column(Modifier.statusBarsPadding()) {
+            SearchBar("Search this chat", query, { query = it }, Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp), onCancel = onBack)
+            SearchChips(only, { only = it }, Modifier.padding(top = 12.dp))
+        }
     }) { top ->
-        HomeGround(Modifier.matchParentSize())
+        Box(Modifier.matchParentSize().background(t.home))
         LazyColumn(Modifier.fillMaxSize().imePadding(), state = list, contentPadding = remember(top) { top.withBottom(40.dp) }) {
             if (search.hits.isEmpty()) {
                 item(key = "none") {
-                    Text(
+                    NothingHere(
                         when {
-                            words.isEmpty() -> SEARCH_HELP
-                            search.typed != words -> ""
-                            else -> search.note ?: "No messages with “$words” here."
+                            wish.isEmpty -> SEARCH_HELP
+                            search.wish != wish -> ""
+                            else -> search.note ?: wish.nothing(here = true)
                         },
-                        fontSize = 14.5.sp, lineHeight = 20.sp, color = t.secondary, textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 30.dp, vertical = 40.dp),
                     )
                 }
             }
             messageHits(search, chatOf = { null }, onOpen)
         }
-    }
-}
-
-/** The line over the messages in the results of the chat list's search. */
-@Composable
-internal fun FoundTitle(text: String) {
-    Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 6.dp)) {
-        Text(text, style = displayStyle(22.sp), color = tones().text, modifier = Modifier.semantics { heading() })
     }
 }

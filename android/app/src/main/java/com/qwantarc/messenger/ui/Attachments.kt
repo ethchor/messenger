@@ -1,5 +1,14 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
@@ -58,7 +67,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import com.qwantarc.messenger.AttachmentRef
 import com.qwantarc.messenger.core.AttachmentKind
 import com.qwantarc.messenger.core.AttachmentState
@@ -188,9 +200,82 @@ internal fun MediaGrid(
         AlbumStack(items, conversationId, messageId, fetching, onOpen, onDownload, onLongPress, modifier)
         return
     }
-    Column(modifier.width(MediaWidth).clip(RoundedCornerShape(14.dp)), verticalArrangement = Arrangement.spacedBy(gap)) {
+    Column(modifier.width(MediaWidth).clip(RoundedCornerShape(PictureCorner)), verticalArrangement = Arrangement.spacedBy(gap)) {
         if (items.size == 1) tile(0, MediaWidth, singleHeight(items[0]))
     }
+}
+
+internal val PictureCorner = 14.dp
+private val CardCorner = 22.dp
+private val CardWidth = 214.dp
+private val CardHeight = 262.dp
+/** How far each card behind peeks over the one before it. */
+private val CardPeek = 14.dp
+/** The top one rises a little when it's pulled aside. */
+private val CardRise = 10.dp
+/** Between an album's cards and what was written with them. */
+internal val AlbumGap = 16.dp
+
+private fun albumHeight(count: Int) = CardHeight + CardPeek * minOf(count - 1, 2) + CardRise
+
+/** An album's cards, with what peeks over them: at the top of their message, on its side of the chat. */
+internal fun albumOutline(count: Int, outgoing: Boolean) = MessageOutline(RoundedCornerShape(CardCorner)) {
+    val wide = CardWidth.toPx()
+    Rect(Offset(if (isAtRight(outgoing, layoutDirection)) size.width - wide else 0f, CardRise.toPx()), Size(wide, (albumHeight(count) - CardRise).toPx()))
+}
+
+/** What was written with it, which is this large, below it and on the same side. */
+internal fun albumWordsOutline(shape: RoundedCornerShape, words: () -> IntSize, outgoing: Boolean) = MessageOutline(shape) {
+    val of = words().toSize()
+    Rect(Offset(if (isAtRight(outgoing, layoutDirection)) size.width - of.width else 0f, size.height - of.height), of)
+}
+
+private fun isAtRight(outgoing: Boolean, direction: LayoutDirection) = outgoing == (direction == LayoutDirection.Ltr)
+
+/**
+ * On a bubble: an arrow from what was written with an album up to its cards,
+ * as if drawn by hand. Beside a few words it goes up under the cards; with
+ * more it goes round their side, from beside the bubble or from the top of a
+ * wide one. It's drawn past the bubble's own bounds.
+ */
+internal fun Modifier.albumArrow(outgoing: Boolean, color: Color) = drawWithCache {
+    val width = size.width / density
+    val cards = CardWidth.value
+    val middle = minOf(size.height / density * 0.58f, 31f)
+    val atRight = isAtRight(outgoing, layoutDirection)
+    // From the edge that the cards and the bubble share, and from the bubble's top.
+    fun x(from: Float) = if (atRight) size.width - from * density else from * density
+    fun y(from: Float) = from * density
+    val path = Path()
+    fun curve(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) = path.cubicTo(x(x1), y(y1), x(x2), y(y2), x(x3), y(y3))
+    fun head(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+        path.moveTo(x(x1), y(y1))
+        path.lineTo(x(x2), y(y2))
+        path.lineTo(x(x3), y(y3))
+    }
+    if (width <= cards - 84) {
+        val foot = width + 20
+        val tip = minOf(width + 72, cards - 26)
+        val run = tip - foot
+        path.moveTo(x(foot), y(middle))
+        curve(foot + 0.65f * run, middle + 3, foot + 1.04f * run, middle - 11, tip, -5f)
+        head(tip + 9, 3f, tip, -7f, tip - 10, 2f)
+    } else {
+        val side: Float
+        if (width < cards + 36) {
+            side = -48f
+            val foot = width + 12
+            path.moveTo(x(foot), y(middle))
+            curve(foot + maxOf(20f, (cards + 36 - width) / 2), middle + 4, maxOf(cards + 52, width + 34), side + 4, cards + 12, side)
+        } else {
+            side = -62f
+            path.moveTo(x(cards + 32), y(-8f))
+            curve(cards + 42, -36f, cards + 36, side + 4, cards + 12, side)
+        }
+        head(cards + 20, side - 10, cards + 9, side, cards + 20, side + 9)
+    }
+    val line = Stroke(3.2f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    onDrawBehind { drawPath(path, color, style = line) }
 }
 
 /**
@@ -217,7 +302,7 @@ private fun AlbumStack(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val threshold = with(density) { 50.dp.toPx() }
     Box(
-        modifier.size(214.dp, 300.dp)
+        modifier.size(CardWidth, albumHeight(count))
             .pointerInput(count) {
                 detectHorizontalDragGestures(
                     onDragEnd = {
@@ -245,15 +330,15 @@ private fun AlbumStack(
             val lift by androidx.compose.animation.core.animateFloatAsState(depth.toFloat(), flip, label = "lift")
             androidx.compose.runtime.key(item.position) {
                 Box(
-                    Modifier.size(214.dp, 262.dp)
+                    Modifier.size(CardWidth, CardHeight)
                         .graphicsLayer {
                             val s = 1f - 0.06f * lift
                             scaleX = s; scaleY = s
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                            translationY = if (isTop) -kotlin.math.abs(drag.value) * 0.06f else -14.dp.toPx() * lift
+                            translationY = if (isTop) -kotlin.math.abs(drag.value) * 0.06f else -CardPeek.toPx() * lift
                             translationX = if (isTop) drag.value else 0f
                             shadowElevation = 12.dp.toPx()
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(CardCorner)
                             clip = true
                         },
                 ) {
@@ -383,20 +468,33 @@ private fun MediaTile(
     }
 }
 
-/** A small picture of a photo or video, for a list. One that isn't on this phone is a blur. */
+/**
+ * A small picture of a photo or video, for a list. One that isn't on this
+ * phone is a blur. [wide]: in full, without round corners, with how long a
+ * video is rather than that it's one.
+ */
 @Composable
-internal fun Thumbnail(attachment: AttachmentView, messageId: String, modifier: Modifier = Modifier) {
+internal fun Thumbnail(attachment: AttachmentView, messageId: String, modifier: Modifier = Modifier, wide: Boolean = false) {
     val blurred = remember(messageId, attachment.position, attachment.thumbnail) {
         attachment.thumbnail?.let { Pictures.thumbnail(it, "$messageId/${attachment.position}") }
     }
     val video = attachment.kind == AttachmentKind.VIDEO
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
+    val shape = if (wide) RectangleShape else RoundedCornerShape(10.dp)
+    BoxWithConstraints(modifier.clip(shape).background(tones().text.copy(alpha = 0.08f)), contentAlignment = Alignment.Center) {
         val path = attachment.localPath
+        // Enough for a photo that's 4 to 3, whichever way up.
+        val maxSide = maxOf(constraints.maxWidth, constraints.maxHeight).coerceAtMost(1600) * 4 / 3
         when {
-            path != null -> LocalPicture(path, video, constraints.maxWidth, blurred, Modifier.matchParentSize())
+            path != null -> LocalPicture(path, video, maxSide, blurred, Modifier.matchParentSize())
             blurred != null -> BlurredThumbnail(blurred, Modifier.matchParentSize())
         }
-        if (video) Icon(Glyphs.Play, contentDescription = null, tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(6.dp).size(16.dp))
+        if (video && wide) {
+            val shadow = with(LocalDensity.current) { Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1.dp.toPx()), 2.5.dp.toPx()) }
+            Text(
+                durationText(attachment.durationMs.toLong()), fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+                style = TextStyle(shadow = shadow), modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 6.dp),
+            )
+        } else if (video) Icon(Glyphs.Play, contentDescription = null, tint = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.45f), CircleShape).padding(6.dp).size(16.dp))
     }
 }
 

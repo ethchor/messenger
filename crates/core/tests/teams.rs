@@ -18,10 +18,10 @@ use axum::{
     Router,
 };
 use messenger_core::{
-    AttachmentKind, BlockKind, Client, ConversationKind, Error, GroupPicture, LaterProblem, LocationFix, MessageStatus,
-    MessageView, MustUpdate, NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission, Profile,
-    PushTarget, ReminderChanges, ReminderKind, RulesView, SearchPage, SendOptions, SharedKind, Status, TextBlock,
-    TextRun, MAX_LATER, MAX_LATER_MS, MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
+    AttachmentKind, BlockKind, Client, ConversationKind, Error, GroupPicture, HitKind, LaterProblem, LocationFix,
+    MessageStatus, MessageView, MustUpdate, NewAttachment, NewGroupPicture, NewPreview, NotificationLevel, Permission,
+    Profile, PushTarget, ReminderChanges, ReminderKind, RulesView, SearchKind, SearchPage, SendOptions, SharedKind,
+    Status, TextBlock, TextRun, MAX_LATER, MAX_LATER_MS, MAX_REMINDER_MS, MAX_SAVED, MUTED_FOREVER,
 };
 use messenger_protocol::{
     api::{ConflictResponse, MessageKind, PostMessage},
@@ -974,6 +974,35 @@ fn a_search_finds_files_polls_and_threads() {
     assert_eq!(found(&alice, "green has:poll"), ["bob: 📊 Which colour? 1. Blue 2. [Green]"]);
     assert_eq!(found(&alice, "has:video"), [""; 0]);
     assert!(note(&alice, "has:cheese").contains("photo, video, voice, file, link, poll"));
+
+    // The same with a button, which takes photos and videos for one, and
+    // needs no words.
+    let clip = a_file(&net, "clip.mp4", AttachmentKind::Video);
+    let (menu, prices) =
+        (a_file(&net, "Menu.pdf", AttachmentKind::File), a_file(&net, "Prices.xlsx", AttachmentKind::File));
+    bob.send_media(&group, "The hall at night", vec![clip], &how).unwrap();
+    bob.send_media(&group, "For the hall", vec![menu, prices], &how).unwrap();
+    bob.send_pending().unwrap();
+    settle(&everyone);
+    let only = |kind: SearchKind, typed: &str| alice.search_only(Some(kind), typed, None, None, 50).unwrap();
+    assert_eq!(hits(only(SearchKind::Photos, "")), ["bob: The hall at night", "bob: The hall"]);
+    assert_eq!(hits(only(SearchKind::Photos, "night")), ["bob: The hall at [night]"]);
+    assert_eq!(hits(only(SearchKind::Links, "")), ["bob: Like qwantarc.com"]);
+    assert_eq!(hits(only(SearchKind::Polls, "")), ["bob: 📊 Which colour? 1. Blue 2. Green"]);
+    assert_eq!(hits(only(SearchKind::Polls, "hall")), [""; 0]);
+    // Files go by their names, unless only the words with them fit.
+    assert_eq!(hits(only(SearchKind::Files, "")), ["bob: Menu.pdf, Prices.xlsx", "bob: Floor plan été.pdf"]);
+    assert_eq!(hits(only(SearchKind::Files, "price")), ["bob: Menu.pdf, [Prices].xlsx"]);
+    assert_eq!(hits(only(SearchKind::Files, "hall")), ["bob: For the [hall]"]);
+    // What a result has is there to draw.
+    let is = |page: SearchPage| -> Vec<_> {
+        page.hits.into_iter().map(|h| (h.kind, h.picture.map(|p| (p.position, p.kind)))).collect()
+    };
+    assert_eq!(is(only(SearchKind::Files, "price")), [(HitKind::File, None)]);
+    assert_eq!(is(only(SearchKind::Polls, "")), [(HitKind::Poll, None)]);
+    assert_eq!(is(only(SearchKind::Links, "")), [(HitKind::Message, None)]);
+    let pictures = [AttachmentKind::Video, AttachmentKind::Photo].map(|kind| (HitKind::Message, Some((0, kind))));
+    assert_eq!(is(only(SearchKind::Photos, "")), pictures);
 
     // A reply in a thread leads to the thread, unless it's in the chat too.
     bob.reply_in_thread(&group, &root, "Paint it teal").unwrap();

@@ -1,5 +1,10 @@
 package com.qwantarc.messenger.ui
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.graphicsLayer
@@ -317,44 +322,46 @@ private fun EmojiCell(emoji: String, name: String?, onPick: (String) -> Unit) {
     }
 }
 
-/** The chips on a message's corner: cream, one per emoji with counts, and one to add another. */
+/**
+ * What people reacted with, on a message's lower edge: a tap reacts with the
+ * same, or takes ours back. Any other comes with holding the message.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ReactionChips(
-    reactions: List<ReactionSummary>,
-    onToggle: (emoji: String, mine: Boolean) -> Unit,
-    onMore: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val sheet = sheetColor()
+fun ReactionPills(reactions: List<ReactionSummary>, onToggle: (emoji: String, mine: Boolean) -> Unit, modifier: Modifier = Modifier, atEnd: Boolean = false) {
+    val sheet = chatSheetColor()
+    val dark = isDark()
     val profiles = LocalProfiles.current
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = modifier) {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(1.dp, if (atEnd) Alignment.End else Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
         reactions.forEach { reaction ->
-            Text(
-                if (reaction.count > 1u) "${reaction.emoji} ${reaction.count}" else reaction.emoji,
-                color = Palette.Ink,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(if (reaction.mine) Palette.Marigold else Palette.Cream)
-                    .border(2.5.dp, sheet, RoundedCornerShape(50))
+            val several = reaction.count > 1u
+            Row(
+                Modifier
+                    // What keeps it apart from the bubble goes around it, not over it.
+                    .background(sheet, CircleShape)
+                    .padding(2.5.dp)
+                    .clip(CircleShape)
+                    // Light like the text box, and on the light chat with its hairline.
+                    .background(if (reaction.mine) Palette.Marigold else if (dark) Palette.Cream else Color.White)
+                    .border(1.dp, if (reaction.mine || dark) Color.Transparent else Color(0xFFE2DED2), CircleShape)
                     .clickable { onToggle(reaction.emoji, reaction.mine) }
-                    .semantics { contentDescription = "${reaction.emoji} from ${reaction.usernames.joinToString(", ") { profiles.nameOf(it) }}" }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
+                    .clearAndSetSemantics {
+                        role = Role.Button
+                        contentDescription = "${reaction.emoji} from ${reaction.usernames.joinToString(", ") { profiles.nameOf(it) }}"
+                    }
+                    // Nearly round with an emoji on its own.
+                    .defaultMinSize(31.dp, 27.dp)
+                    .padding(horizontal = if (several) 8.dp else 5.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(reaction.emoji, fontSize = 15.sp, lineHeight = 20.sp)
+                if (several) Text("${reaction.count}", color = Palette.Ink, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
-        Text(
-            "+",
-            color = Palette.Ink,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(Palette.Cream)
-                .border(2.5.dp, sheet, RoundedCornerShape(50))
-                .clickable(onClick = onMore)
-                .semantics { contentDescription = "Add a reaction" }
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-        )
     }
 }

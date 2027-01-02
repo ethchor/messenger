@@ -22,8 +22,10 @@ struct ConversationListView: View {
     /// Which chats the list shows: all, unread, groups, or the archived ones.
     @State private var filter = ChatFilter.all
     private var showingArchived: Bool { filter == .archived }
-    /// Searching chats by name, from the round magnifier.
+    /// Looking for chats and messages, from the round magnifier.
     @State private var searching = false
+    /// Only messages with this, from the chips under the field.
+    @State private var only: SearchKind?
     @State private var held: HeldChat?
     #if os(macOS)
     private let wide = true
@@ -32,11 +34,12 @@ struct ConversationListView: View {
     private var wide: Bool { sizeClass == .regular }
     #endif
     @State private var query = ""
-    /// The messages with what's typed.
+    /// The messages that were found.
     @State private var found = MessageSearch()
-    private var trimmedQuery: String { query.trimmingCharacters(in: .whitespaces) }
+    private var wish: SearchWish { SearchWish(words: query.trimmingCharacters(in: .whitespaces), only: only) }
+    private var inSearch: Bool { searching || !wish.isEmpty }
     /// Pinned chats get cards of their own while nothing narrows the list.
-    private var showsPinned: Bool { filter == .all && trimmedQuery.isEmpty }
+    private var showsPinned: Bool { filter == .all }
     @State private var confirm: ChatConfirm?
     /// Scrolled well down: the title shrinks out of the way.
     @State private var scrolledFar = false
@@ -55,14 +58,9 @@ struct ConversationListView: View {
     var body: some View {
         @Bindable var model = model
         let pins = showsPinned ? model.conversations.filter { $0.pinned && !$0.archived } : []
-        let shown = model.conversations.filter { chat in
-            filter.includes(chat)
-                && model.isCalled(chat, trimmedQuery)
-                && !(showsPinned && chat.pinned && !pins.isEmpty)
-        }
-        let filterEmpty = shown.isEmpty && !model.conversations.isEmpty && !(showsPinned && !pins.isEmpty) && found.hits.isEmpty
-        // Still being looked for: it doesn't say yet that there's nothing.
-        let looking = found.typed != trimmedQuery
+        let inSearch = inSearch
+        let shown = model.conversations.filter { filter.includes($0) && !(showsPinned && $0.pinned) }
+        let filterEmpty = shown.isEmpty && !model.conversations.isEmpty && pins.isEmpty
         NavigationSplitView {
             // A locked chat opens only after Face ID, Touch ID or the passcode.
             List(selection: listSelection) {
@@ -98,8 +96,8 @@ struct ConversationListView: View {
                 }
                 // Plain rows, not section headers and footers: those draw
                 // the system's bands over the grid.
-                if !model.conversations.isEmpty, trimmedQuery.isEmpty || !shown.isEmpty {
-                    listTitle(trimmedQuery.isEmpty ? filter.listTitle : "Chats", top: pins.isEmpty ? 0 : 14)
+                if !model.conversations.isEmpty {
+                    listTitle(filter.listTitle, top: pins.isEmpty ? 0 : 14)
                 }
                 if !model.isOnline {
                     // As in a chat: the design's yellow pill.
@@ -113,15 +111,9 @@ struct ConversationListView: View {
                         .clearRow()
                 }
                 ForEach(shown, id: \.id) { conversation in
-                    row(conversation)
-                        .opensChat(conversation.id) { open(conversation) }
-                        .chatSwipeActions(conversation, model: model, confirm: $confirm)
-                        .chatActions(conversation, confirm: $confirm, held: $held)
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
+                    opening(conversation) { row(conversation) }
                         .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
                 }
-                if !found.hits.isEmpty { messageResults(under: !shown.isEmpty) }
                 if !model.conversations.isEmpty && !filterEmpty {
                     VStack(spacing: 8) {
                         if showingArchived {
@@ -143,23 +135,7 @@ struct ConversationListView: View {
             // Nothing under this filter: the stickers and words in the
             // middle of the screen, the lock line at the foot.
             .overlay {
-                if filterEmpty {
-                    VStack(spacing: 14) {
-                        ZStack(alignment: .topLeading) {
-                            ShapeSticker(kind: .bubble, size: 122, delay: 0.02).offset(x: 14, y: 0)
-                            ShapeSticker(kind: .heart, size: 51, delay: 0.22).offset(x: 112, y: -26)
-                            ShapeSticker(kind: .sparkle, size: 27, delay: 0.34, phase: -1).offset(x: 0, y: -22)
-                        }
-                        .frame(width: 170, height: 122, alignment: .bottomLeading)
-                        Text(trimmedQuery.isEmpty ? filter.emptyText : looking ? "" : found.note ?? "No chats or messages with “\(trimmedQuery)”.")
-                            .font(.system(size: 15))
-                            .foregroundStyle(Palette.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 30)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .allowsHitTesting(false)
-                }
+                if filterEmpty { Stickers(text: filter.emptyText) }
             }
             .overlay(alignment: .bottom) {
                 if filterEmpty || (allFits && !model.conversations.isEmpty) {
@@ -201,7 +177,9 @@ struct ConversationListView: View {
             .contentMargins(.bottom, 90, for: .scrollContent)
             #endif
             .refreshable { await model.syncNow() }
-            .task(id: trimmedQuery) { await found.start(trimmedQuery, in: nil, model) }
+            .accessibilityHidden(inSearch)
+            .overlay { if inSearch { results } }
+            .task(id: wish) { await found.start(wish, in: nil, model) }
             // The header sits on top and the list starts right under it.
             .pageHeader { listHeader }
             #if os(iOS)
@@ -352,6 +330,29 @@ struct ConversationListView: View {
     }
 }
 
+/// Where there are no chats to show: stickers in the middle, and why.
+private struct Stickers: View {
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ZStack(alignment: .topLeading) {
+                ShapeSticker(kind: .bubble, size: 122, delay: 0.02).offset(x: 14, y: 0)
+                ShapeSticker(kind: .heart, size: 51, delay: 0.22).offset(x: 112, y: -26)
+                ShapeSticker(kind: .sparkle, size: 27, delay: 0.34, phase: -1).offset(x: 0, y: -22)
+            }
+            .frame(width: 170, height: 122, alignment: .bottomLeading)
+            Text(text)
+                .font(.system(size: 15))
+                .foregroundStyle(Palette.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 30)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(false)
+    }
+}
+
 /// The chips over the chat list.
 enum ChatFilter: CaseIterable {
     case all, unread, mentions, groups, archived
@@ -420,23 +421,66 @@ extension ConversationListView {
             .clearRow()
     }
 
-    /// The messages that were found, under the chats that were. More come as
-    /// one gets to the end.
-    @ViewBuilder
-    private func messageResults(under chats: Bool) -> some View {
-        listTitle("Messages", top: chats ? 14 : 0)
-        ForEach(found.hits) { hit in
-            HitRow(hit: hit, chat: model.conversations.first { $0.id == hit.conversationId }.map { model.name(of: $0) })
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8))
+    /// A chat's row, here or among what was found: what a tap, a swipe and
+    /// holding it do.
+    private func opening(_ chat: ConversationSummary, @ViewBuilder _ row: () -> some View) -> some View {
+        row()
+            .opensChat(chat.id) { open(chat) }
+            .chatSwipeActions(chat, model: model, confirm: $confirm)
+            .chatActions(chat, confirm: $confirm, held: $held)
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+    }
+
+    /// What was found, in a list of its own over the chats: a search starts at
+    /// its top, and after it one is where one was.
+    private var results: some View {
+        let wish = wish
+        let chats = model.conversations.filter { chat in
+            // By name it finds the archived ones too.
+            only == nil && (wish.words.isEmpty ? !chat.archived : model.isCalled(chat, wish.words))
         }
-        if let next = found.next {
-            Color.clear
-                .frame(height: 1)
-                .task(id: next) { await found.more(in: nil, model) }
-                .clearRow()
+        return ScrollViewReader { proxy in
+            List(selection: listSelection) {
+                Color.clear.frame(height: 0).id("top").accessibilityHidden(true).clearRow()
+                if !chats.isEmpty {
+                    FoundHeading(text: "Chats", isFirst: true, below: 4).clearRow()
+                    ForEach(chats, id: \.id) { chat in
+                        opening(chat) { FoundChatRow(chat: chat, words: wish.words) }.listRowInsets(EdgeInsets())
+                    }
+                }
+                if !found.hits.isEmpty {
+                    FoundHeading(text: "Messages", isFirst: chats.isEmpty).clearRow()
+                    ForEach(found.hits) { hit in
+                        HitRow(hit: hit, chat: model.conversations.first { $0.id == hit.conversationId }).clearRow()
+                    }
+                }
+                // More come as one gets to the end.
+                if let next = found.next {
+                    Color.clear
+                        .frame(height: 1)
+                        .task(id: next) { await found.more(in: nil, model) }
+                        .clearRow()
+                }
+            }
+            .onChange(of: wish) { proxy.scrollTo("top", anchor: .top) }
         }
+        .overlay {
+            // Not before it has looked once: the stickers would only flash up.
+            if chats.isEmpty, found.hits.isEmpty, !model.conversations.isEmpty, !found.wish.isEmpty || wish.isEmpty {
+                // Nor does it say that there's nothing while it's still looking.
+                Stickers(text: wish.isEmpty ? filter.emptyText : found.wish != wish ? "" : found.note ?? wish.nothing(else: "chats or messages"))
+            }
+        }
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 0)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+        #if os(iOS)
+        .contentMargins(.bottom, 90, for: .scrollContent)
+        #endif
+        // Words lie on plain ground.
+        .background { Palette.home.ignoresSafeArea() }
     }
 
     /// The big title, the round buttons, and the filter chips.
@@ -445,7 +489,7 @@ extension ConversationListView {
             #if os(iOS)
             if searching {
                 SearchBar(prompt: "Search names and messages", query: $query) {
-                    withAnimation(.easeOut(duration: 0.2)) { searching = false; query = "" }
+                    withAnimation(.easeOut(duration: 0.2)) { (searching, query, only) = (false, "", nil) }
                 }
                 .padding(.horizontal, 16)
                 .transition(.opacity)
@@ -480,7 +524,9 @@ extension ConversationListView {
             .padding(.trailing, 16)
             }
             #endif
-            if !model.conversations.isEmpty {
+            if inSearch {
+                SearchChips(only: $only)
+            } else if !model.conversations.isEmpty {
                 // It scrolls only if the filters don't fit; on a phone they don't.
                 ViewThatFits(in: .horizontal) {
                     filterChips
@@ -683,20 +729,6 @@ struct ConversationRow: View {
     /// In a sidebar: smaller, as designed.
     var compact = false
 
-    private var preview: String {
-        if conversation.leaving { return "Leaving…" }
-        // A locked chat keeps what's in it to itself.
-        if conversation.locked { return "Locked chat" }
-        guard let text = conversation.lastMessage else {
-            return conversation.active ? "No messages yet" : "This chat has ended"
-        }
-        if conversation.kind == .group, let sender = conversation.lastSender, !sender.isEmpty {
-            let name = model.name(sender)
-            return conversation.lastInThread ? "\(name) in a thread: \(text)" : "\(name): \(text)"
-        }
-        return conversation.lastInThread ? "In a thread: \(text)" : text
-    }
-
     private var hasUnread: Bool { conversation.unread > 0 }
 
     /// A group's call we could join. A locked chat keeps this to itself too.
@@ -737,7 +769,7 @@ struct ConversationRow: View {
                             (Text("Draft: ").foregroundStyle(Palette.danger).fontWeight(.semibold) + Text(draft))
                                 .foregroundStyle(Palette.secondary)
                         } else {
-                            Text(preview)
+                            Text(model.lastWords(of: conversation))
                                 .foregroundStyle(hasUnread ? Palette.text : Palette.secondary)
                                 .italic(conversation.lastMessage == nil)
                         }
@@ -971,6 +1003,8 @@ struct MainTabs: View {
     @Environment(AppModel.self) private var model
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var tab = MainTab.chats
+    /// The keyboard lies over the pill, which would shine through it.
+    @State private var isCovered = false
     @AppStorage(ExpensesTab.key) private var expensesTab = false
 
     var body: some View {
@@ -1015,12 +1049,18 @@ struct MainTabs: View {
         .overlay(alignment: .bottom) {
             if !(tab == .chats && model.selectedConversationId != nil) {
                 FloatingTabBar(tab: $tab, tabs: MainTab.shown(expenses: expensesTab), unread: AppModel.badge(model.conversations))
+                    .opacity(isCovered ? 0 : 1)
                     .padding(.bottom, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .animation(.spring(duration: 0.36, bounce: 0.2), value: model.selectedConversationId == nil)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            // With a keyboard of one's own there's only a bar, lower than the pill.
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            withAnimation(.easeOut(duration: 0.2)) { isCovered = UIScreen.main.bounds.maxY - frame.minY > 150 }
+        }
     }
 }
 #endif

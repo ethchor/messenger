@@ -1210,8 +1210,11 @@ public protocol MessengerClientProtocol: AnyObject, Sendable {
      * one: it's open. Otherwise in every chat but the locked ones. `after`
      * is the last page's `next`. Quick enough to ask again with every
      * letter, but drop answers to what's no longer typed.
+     *
+     * With `only` it's among the messages with photos, links, files or
+     * polls: all of those, if nothing is typed.
      */
-    func search(typed: String, conversationId: String?, after: String?, limit: UInt32) throws  -> SearchPage
+    func search(typed: String, conversationId: String?, after: String?, limit: UInt32, only: SearchKind?) throws  -> SearchPage
     
     /**
      * Sends a waiting message now.
@@ -3010,8 +3013,11 @@ open func savedMessages(conversationId: String?)throws  -> [SavedMessage]  {
      * one: it's open. Otherwise in every chat but the locked ones. `after`
      * is the last page's `next`. Quick enough to ask again with every
      * letter, but drop answers to what's no longer typed.
+     *
+     * With `only` it's among the messages with photos, links, files or
+     * polls: all of those, if nothing is typed.
      */
-open func search(typed: String, conversationId: String?, after: String?, limit: UInt32)throws  -> SearchPage  {
+open func search(typed: String, conversationId: String?, after: String?, limit: UInt32, only: SearchKind? = nil)throws  -> SearchPage  {
     return try  FfiConverterTypeSearchPage_lift(try rustCallWithError(FfiConverterTypeMessengerError_lift) {
         uniffiCallStatus in
     uniffi_messenger_ffi_fn_method_messengerclient_search(
@@ -3019,7 +3025,8 @@ open func search(typed: String, conversationId: String?, after: String?, limit: 
         FfiConverterString.lower(typed),
         FfiConverterOptionString.lower(conversationId),
         FfiConverterOptionString.lower(after),
-        FfiConverterUInt32.lower(limit),uniffiCallStatus
+        FfiConverterUInt32.lower(limit),
+        FfiConverterOptionTypeSearchKind.lower(only),uniffiCallStatus
     )
 })
 }
@@ -9935,6 +9942,11 @@ public struct SearchHit: Equatable, Hashable {
      * One line, to draw in a row.
      */
     public var text: [SearchRun]
+    public var kind: HitKind
+    /**
+     * Its first photo or video, for a small picture beside the words.
+     */
+    public var picture: AttachmentView?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -9949,7 +9961,10 @@ public struct SearchHit: Equatable, Hashable {
         /**
          * What it says around the words looked for, or the name of its file.
          * One line, to draw in a row.
-         */text: [SearchRun]) {
+         */text: [SearchRun], kind: HitKind, 
+        /**
+         * Its first photo or video, for a small picture beside the words.
+         */picture: AttachmentView?) {
         self.conversationId = conversationId
         self.messageId = messageId
         self.threadRoot = threadRoot
@@ -9957,6 +9972,8 @@ public struct SearchHit: Equatable, Hashable {
         self.outgoing = outgoing
         self.sentAtMs = sentAtMs
         self.text = text
+        self.kind = kind
+        self.picture = picture
     }
 
     
@@ -9981,7 +9998,9 @@ public struct FfiConverterTypeSearchHit: FfiConverterRustBuffer {
                 sender: FfiConverterString.read(from: &buf), 
                 outgoing: FfiConverterBool.read(from: &buf), 
                 sentAtMs: FfiConverterInt64.read(from: &buf), 
-                text: FfiConverterSequenceTypeSearchRun.read(from: &buf)
+                text: FfiConverterSequenceTypeSearchRun.read(from: &buf), 
+                kind: FfiConverterTypeHitKind.read(from: &buf), 
+                picture: FfiConverterOptionTypeAttachmentView.read(from: &buf)
         )
     }
 
@@ -9993,6 +10012,8 @@ public struct FfiConverterTypeSearchHit: FfiConverterRustBuffer {
         FfiConverterBool.write(value.outgoing, into: &buf)
         FfiConverterInt64.write(value.sentAtMs, into: &buf)
         FfiConverterSequenceTypeSearchRun.write(value.text, into: &buf)
+        FfiConverterTypeHitKind.write(value.kind, into: &buf)
+        FfiConverterOptionTypeAttachmentView.write(value.picture, into: &buf)
     }
 }
 
@@ -12135,6 +12156,85 @@ public func FfiConverterTypeHistoryKind_lower(_ value: HistoryKind) -> RustBuffe
 
 
 /**
+ * What a message that was found is, for the sign before its words.
+ */
+
+public enum HitKind: Equatable, Hashable {
+    
+    case message
+    /**
+     * It has a file: a file's sign.
+     */
+    case file
+    case poll
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension HitKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHitKind: FfiConverterRustBuffer {
+    typealias SwiftType = HitKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HitKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .message
+        
+        case 2: return .file
+        
+        case 3: return .poll
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HitKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .message:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .file:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .poll:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHitKind_lift(_ buf: RustBuffer) throws -> HitKind {
+    return try FfiConverterTypeHitKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHitKind_lower(_ value: HitKind) -> RustBuffer {
+    return FfiConverterTypeHitKind.lower(value)
+}
+
+
+
+/**
  * What keeps a message from going out at its time.
  */
 
@@ -13539,6 +13639,92 @@ public func FfiConverterTypeReportReason_lower(_ value: ReportReason) -> RustBuf
 
 
 /**
+ * What a search can be only for: the chips under the search field.
+ */
+
+public enum SearchKind: Equatable, Hashable {
+    
+    /**
+     * And videos.
+     */
+    case photos
+    case links
+    case files
+    case polls
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SearchKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchKind: FfiConverterRustBuffer {
+    typealias SwiftType = SearchKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .photos
+        
+        case 2: return .links
+        
+        case 3: return .files
+        
+        case 4: return .polls
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SearchKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .photos:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .links:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .files:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .polls:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchKind_lift(_ buf: RustBuffer) throws -> SearchKind {
+    return try FfiConverterTypeSearchKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchKind_lower(_ value: SearchKind) -> RustBuffer {
+    return FfiConverterTypeSearchKind.lower(value)
+}
+
+
+
+/**
  * What to look through a chat for.
  */
 
@@ -13973,6 +14159,30 @@ fileprivate struct FfiConverterOptionTypeAccountInfo: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeAccountInfo.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAttachmentView: FfiConverterRustBuffer {
+    typealias SwiftType = AttachmentView?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAttachmentView.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAttachmentView.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -14477,6 +14687,30 @@ fileprivate struct FfiConverterOptionTypePushTarget: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypePushTarget.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSearchKind: FfiConverterRustBuffer {
+    typealias SwiftType = SearchKind?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSearchKind.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSearchKind.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -16142,7 +16376,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_messenger_ffi_checksum_method_messengerclient_saved_messages() != 13600) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_messenger_ffi_checksum_method_messengerclient_search() != 60463) {
+    if (uniffi_messenger_ffi_checksum_method_messengerclient_search() != 4570) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_messenger_ffi_checksum_method_messengerclient_send_later_now() != 1589) {
