@@ -158,6 +158,9 @@ final class AppModel {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     /// Files on their way down.
     private(set) var fetching: Set<AttachmentRef> = []
+    /// Where those are that came since the app opened, for a page with
+    /// messages of its own.
+    private(set) var fetched: [AttachmentRef: String] = [:]
     /// This device's position, while we share it anywhere.
     @ObservationIgnored let location = LocationService()
     /// Message notifications, and pushes that wake the app for them.
@@ -657,6 +660,7 @@ final class AppModel {
         AppFiles.removeTemporaryFiles()
         fetchQueue = []
         fetching = []
+        fetched = [:]
         photosToFetch = []
         sharedLocations = []
         locationShares = []
@@ -1874,6 +1878,7 @@ final class AppModel {
                         $0.state = .ready
                         $0.path = path
                     }
+                    fetched[ref] = path
                 } catch {
                     if case .InvalidInput(let message) = error as? MessengerError {
                         // Gone from the server, damaged, or the message went.

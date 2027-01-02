@@ -15,6 +15,9 @@ enum Kit {
     static let segThumb = Color(light: 0xFFFFFF, dark: 0x4A4A52)
     /// "On" dots.
     static let okGreen = Color(rgb: 0x2E9E5B)
+    /// A round button that lies on the page, and its hairline.
+    static let raised = Color(light: 0xFFFFFF, dark: 0x1E1E22)
+    static let raisedLine = Color(light: 0xE4E0D4, dark: 0xFFFFFF, darkOpacity: 0.07)
 }
 
 /// A settings page: opened from You, with "‹ You" and its title on top.
@@ -83,6 +86,84 @@ struct KitHeader: View {
         .padding(.leading, 4)
         .padding(.trailing, 8)
         .padding(.top, 4)
+    }
+}
+
+/// A round way back, on a page with a big title or none.
+struct RoundBack: View {
+    /// What it goes back to.
+    let back: String
+    var size: CGFloat = 46
+    /// Over pictures: dark glass, whatever the mode.
+    var glass = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: size * 0.38, weight: .semibold))
+                .foregroundStyle(glass ? .white : Palette.text)
+                // Its point is what the eye goes by.
+                .offset(x: -1)
+                .frame(width: size, height: size)
+                .background {
+                    if glass {
+                        Circle().fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                        Circle().fill(Color(rgb: 0x46464E).opacity(0.3))
+                    } else {
+                        Circle().fill(Kit.raised)
+                    }
+                }
+                .overlay(Circle().strokeBorder(glass ? .white.opacity(0.2) : Kit.raisedLine, lineWidth: glass ? 0.7 : 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressScale())
+        .accessibilityLabel("Back to \(back)")
+    }
+}
+
+/// The top of a page with a big title: the way back, and the title beside it.
+struct BigHeader: View {
+    let title: String
+    let back: String
+    var size: CGFloat = 46
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RoundBack(back: back, size: size)
+            Text(title)
+                .font(.display(32))
+                .tracking(-0.02 * 32)
+                .foregroundStyle(Palette.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// Over a part of a list that lies on the page itself: a day, or a month.
+struct ListHeading: View {
+    let text: String
+    let isFirst: Bool
+
+    /// The first one on a page has a header over it, which keeps room itself.
+    init(_ text: String, isFirst: Bool = false) {
+        self.text = text
+        self.isFirst = isFirst
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.display(21))
+            .tracking(-0.02 * 21)
+            .foregroundStyle(Palette.text)
+            .padding(.horizontal, 20)
+            .padding(.top, isFirst ? 6 : 22)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

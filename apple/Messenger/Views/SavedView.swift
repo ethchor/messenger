@@ -214,6 +214,8 @@ struct SmallPicture: View {
     let attachment: AttachmentView
     let messageId: String
     let maxPixel: CGFloat
+    /// How long a video is, in the corner, where that says it's one.
+    var showsLength = false
 
     private var thumbnail: CGImage? {
         attachment.thumbnail.flatMap { ImageCache.thumbnail($0, key: "\(messageId)/\(attachment.position)") }
@@ -228,8 +230,18 @@ struct SmallPicture: View {
                     BlurredThumbnail(image: thumbnail)
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if attachment.kind == .video, showsLength {
+                    Text(durationText(milliseconds: attachment.durationMs))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.6), radius: 1.5, y: 1)
+                        .padding(.trailing, 7)
+                        .padding(.bottom, 6)
+                }
+            }
             .overlay {
-                if attachment.kind == .video {
+                if attachment.kind == .video, !showsLength {
                     Image(systemName: "play.fill")
                         .font(.system(size: 12))
                         .foregroundStyle(.white)
