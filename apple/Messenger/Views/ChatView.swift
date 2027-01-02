@@ -369,8 +369,6 @@ struct ChatView: View {
     /// together are more than Xcode 26 can work out in one go.
     private var withHeader: some View {
         sheet
-        // Not for VoiceOver to wander off to.
-        .accessibilityHidden(held != nil)
         .overlay {
             if let message = held {
                 MessageHoldOverlay(
