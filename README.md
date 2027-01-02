@@ -349,6 +349,7 @@ Each flag can also be set in the environment, as `MESSENGER_LISTEN`, `MESSENGER_
 ```sh
 cargo test --workspace     # unit tests, and end-to-end tests with real clients and a real server
 scripts/kill-test.sh       # crash a client mid-commit, check it recovers
+(cd android && ./gradlew :app:testDebugUnitTest)   # the Android app's own rules
 ```
 
 Before pushing, also run `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings`.

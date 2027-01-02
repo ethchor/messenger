@@ -99,11 +99,11 @@ jobs:
         with:
           targets: aarch64-linux-android, x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
-      - name: Assemble debug APK
+      - name: Assemble debug APK and run the tests
         working-directory: android
         run: |
           set -o pipefail
-          ./gradlew :app:assembleDebug --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon --console=plain 2>&1 | tee "$RUNNER_TEMP/build.log"
       - name: Report errors
         if: failure()
         run: scripts/ci-annotate.sh "$RUNNER_TEMP/build.log"

@@ -37,7 +37,7 @@ import org.unifiedpush.android.connector.UnifiedPush
  */
 object Push {
     enum class Status {
-        /** Turned off in Settings. */
+        /** Turned off in Settings, or Android lets the app show none. */
         Off,
 
         /** Nothing on this phone can deliver pushes, or nothing they've agreed to. */
@@ -57,6 +57,9 @@ object Push {
 
     /** They've agreed to Google delivering. Someone who said yes before it could, hasn't. */
     private const val KEY_GOOGLE = "google"
+
+    /** They turned notifications down themselves. */
+    private const val KEY_SAID_NO = "saidNo"
 
     /** When Google last gave us an address that the server took. */
     private const val KEY_REGISTERED_AT = "registeredAt"
@@ -88,16 +91,15 @@ object Push {
     /** On once they've said so. Someone who had a distributor before anyone was asked has them, too. */
     fun isEnabled(context: Context) = prefs(context).getBoolean(KEY_ENABLED, service(context) != null)
 
-    /** There's nothing to ask: they said no, or yes to what there is on this phone. */
+    /** There's nothing to ask (see [Answer]). */
     fun isDecided(context: Context): Boolean {
         val prefs = prefs(context)
-        if (service(context) != null) return true
-        if (!prefs.contains(KEY_ENABLED)) return false
-        return !prefs.getBoolean(KEY_ENABLED, false) || prefs.getBoolean(KEY_GOOGLE, false) || !hasGoogle(context)
+        fun said(key: String) = if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+        return Answer(said(KEY_ENABLED), said(KEY_SAID_NO) == true, said(KEY_GOOGLE), service(context) != null, hasGoogle(context)).isFinal
     }
 
     /** "Not now": nothing registers until they turn them on in Settings. */
-    fun decline(context: Context) = prefs(context).edit().putBoolean(KEY_ENABLED, false).apply()
+    fun decline(context: Context) = prefs(context).edit().putBoolean(KEY_ENABLED, false).putBoolean(KEY_SAID_NO, true).apply()
 
     /** Show who wrote and what in notifications, or just "New message". */
     fun showsPreviews(context: Context) = prefs(context).getBoolean(KEY_PREVIEWS, true)
@@ -187,6 +189,13 @@ object Push {
             _status.value = Status.On
             return
         }
+        // A push would come for nothing, and the server learn for nothing who
+        // they chat with. Their yes stands: this is called again as soon as
+        // they're back from allowing them.
+        if (!Notifier.allowed(context)) {
+            _status.value = Status.Off
+            return
+        }
         if (_status.value != Status.On) _status.value = Status.Connecting
         runCatching {
             pick(activity) { picked -> if (picked) scope.launch { register(context) } else _status.value = Status.NoDistributor }
@@ -241,7 +250,7 @@ object Push {
 
     /** Another try without the app's screens. Returns whether that's settled. */
     internal suspend fun tryAgain(context: Context): Boolean {
-        if (forgotten || !isEnabled(context) || keepsAddress(context)) return true
+        if (forgotten || !isEnabled(context) || !Notifier.allowed(context) || keepsAddress(context)) return true
         if (service(context) == null && !pickGoogle(context)) {
             _status.value = Status.NoDistributor
             return true
@@ -262,7 +271,7 @@ object Push {
 
     fun turnOff(context: Context) {
         val app = context.applicationContext
-        prefs(app).edit().putBoolean(KEY_ENABLED, false).remove(KEY_REGISTERED_AT).apply()
+        prefs(app).edit().putBoolean(KEY_ENABLED, false).putBoolean(KEY_SAID_NO, true).remove(KEY_REGISTERED_AT).apply()
         _status.value = Status.Off
         PushRegisterWorker.cancel(app)
         runCatching { UnifiedPush.unregister(app) }

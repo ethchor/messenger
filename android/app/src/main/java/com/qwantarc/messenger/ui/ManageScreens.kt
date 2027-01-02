@@ -841,7 +841,9 @@ fun MiniMap(label: String, modifier: Modifier = Modifier) {
 @Composable
 fun NotificationPrompt(byGoogle: Boolean, onTurnOn: () -> Unit, onLater: () -> Unit) {
     val t = tones()
-    ScreenDialog(onLater, lightTop = !isDark()) {
+    val activity = LocalContext.current as? android.app.Activity
+    // Back is no answer: it leaves the app, and the page is still there when they return.
+    ScreenDialog({ activity?.moveTaskToBack(true) }, lightTop = !isDark()) {
         Box(Modifier.fillMaxSize()) {
             HomeGround(Modifier.matchParentSize())
             Column(

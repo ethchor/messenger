@@ -2,6 +2,7 @@ package com.qwantarc.messenger.push
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,6 +13,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -44,6 +46,11 @@ object Notifier {
         }
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
+
+    /** Android asked them, was told no, and would ask once more. */
+    fun wasRefusedOnce(activity: Activity): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
 
     /** Android's page for this app's notifications, where they can be allowed again. */
     fun settingsIntent(context: Context): Intent =
