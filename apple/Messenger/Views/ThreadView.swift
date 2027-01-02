@@ -28,6 +28,8 @@ struct ThreadView: View {
     @State private var end = ChatEnd()
     /// The next reply shows in the chat too. Asked for each time.
     @State private var alsoInChat = false
+    /// We're sending something from further up: it's to come into sight.
+    @State private var followsOurs = false
     @State private var found = Found()
     /// Of the replies that wait for their time.
     @State private var change = WaitingChange()
@@ -98,9 +100,16 @@ struct ThreadView: View {
                     if model.focus == nil, found.id == nil { proxy.scrollToEnd() }
                 })
                 .modifier(LooksBack(found: found, messages: messages, isThread: true, proxy: proxy))
-                // One more that waits is at the end.
-                .onChange(of: waiting.last?.id) { _, last in
-                    guard last != nil, model.focus == nil, found.id == nil else { return }
+                // One more that waits is at the end, if not always the last there.
+                .onChange(of: waiting.count) { before, now in
+                    guard now > before, model.focus == nil, found.id == nil else { return }
+                    proxy.follow(end)
+                }
+                // And what we send. Others' replies leave whoever reads further
+                // up where they are.
+                .onChange(of: replies.last(where: \.outgoing)?.id) {
+                    guard followsOurs else { return }
+                    followsOurs = false
                     proxy.follow(end)
                 }
             }
@@ -117,7 +126,7 @@ struct ThreadView: View {
                     onVoiceNote: sendVoiceNote,
                     onPoll: { poll in
                         let way = nextWay()
-                        Task { await model.sendPoll(poll, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+                        sends { await model.sendPoll(poll, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
                     },
                     more: SendMenu(
                         silently: { send(silent: true) },
@@ -219,6 +228,8 @@ struct ThreadView: View {
     /// How the next one goes, with what was asked for it.
     private func nextWay(silent: Bool = false, atMs: Int64? = nil) -> SendWay {
         defer { alsoInChat = false }
+        // At the very end, it stays in sight by itself.
+        followsOurs = atMs == nil && end.isOff
         return SendWay(silent: silent, atMs: atMs, alsoInChat: alsoInChat)
     }
 
@@ -243,16 +254,21 @@ struct ThreadView: View {
         let way = nextWay(silent: silent)
         draft = ""
         if files.isEmpty {
-            Task { await model.replyInThread(text, to: ref, preview: preview, way: way) }
+            sends { await model.replyInThread(text, to: ref, preview: preview, way: way) }
         } else {
-            Task { await model.sendMedia(files, caption: text, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+            sends { await model.sendMedia(files, caption: text, to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
         }
     }
 
     private func sendVoiceNote(_ note: VoiceNote) {
         let attachment = MediaPreparation.voiceNote(note)
         let way = nextWay()
-        Task { await model.sendMedia([attachment], caption: "", to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+        sends { await model.sendMedia([attachment], caption: "", to: ref.conversationId, replyTo: ref.rootId, inThread: true, way: way) }
+    }
+
+    /// If nothing came of it, there's nothing to bring into sight either.
+    private func sends(_ send: @escaping () async -> Bool) {
+        Task { if await !send() { followsOurs = false } }
     }
 }
 

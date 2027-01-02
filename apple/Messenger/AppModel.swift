@@ -1713,14 +1713,15 @@ final class AppModel {
     }
 
     /// Replies in a thread; the reply shows there, and in the chat only if
-    /// `way` says so.
-    func replyInThread(_ text: String, to ref: ThreadRef, preview: NewPreview? = nil, way: SendWay = SendWay()) async {
+    /// `way` says so. Returns whether it's there.
+    func replyInThread(_ text: String, to ref: ThreadRef, preview: NewPreview? = nil, way: SendWay = SendWay()) async -> Bool {
         let how = way.options(replyTo: ref.rootId, inThread: true)
         let sent = await perform { _ = try $0.sendText(conversationId: ref.conversationId, text: text, options: how, preview: preview) }
         await loadThread(ref)
         if sent { soundSent() }
         await loadMessages(ref.conversationId)
         await refreshConversations()
+        return sent
     }
 
     func react(to message: MessageView, in conversationId: String, emoji: String?) async {
@@ -1742,7 +1743,9 @@ final class AppModel {
         await refreshConversations()
     }
 
-    func sendPoll(_ poll: NewPoll, to conversationId: String, replyTo: String?, inThread: Bool = false, way: SendWay = SendWay()) async {
+    /// Returns whether it's there.
+    @discardableResult
+    func sendPoll(_ poll: NewPoll, to conversationId: String, replyTo: String?, inThread: Bool = false, way: SendWay = SendWay()) async -> Bool {
         let how = way.options(replyTo: replyTo, inThread: inThread)
         let sent = await perform {
             _ = try $0.sendPoll(
@@ -1757,6 +1760,7 @@ final class AppModel {
         await reload(conversationId)
         if sent { soundSent() }
         await refreshConversations()
+        return sent
     }
 
     /// Votes in a poll, for the answers at these places. None takes our vote
@@ -1814,7 +1818,8 @@ final class AppModel {
     /// Sends prepared files, with `caption` as their text, maybe as a reply
     /// or (with `inThread`) in the thread under `replyTo`. The message shows
     /// at once; the files go up in the background. The core moves the files,
-    /// and any it didn't take are deleted.
+    /// and any it didn't take are deleted. Returns whether it's there.
+    @discardableResult
     func sendMedia(
         _ attachments: [NewAttachment],
         caption: String,
@@ -1822,7 +1827,7 @@ final class AppModel {
         replyTo: String?,
         inThread: Bool = false,
         way: SendWay = SendWay()
-    ) async {
+    ) async -> Bool {
         let how = way.options(replyTo: replyTo, inThread: inThread)
         let sent = await perform {
             _ = try $0.sendMedia(
@@ -1840,6 +1845,7 @@ final class AppModel {
             sendPendingMedia()
         }
         await refreshConversations()
+        return sent
     }
 
     /// Uploads files waiting to go and sends their messages. Network errors
