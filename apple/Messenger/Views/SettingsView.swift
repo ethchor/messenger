@@ -293,7 +293,7 @@ struct SettingsView: View {
     }
 
     private var savedPage: some View {
-        DesignPage("Saved messages") { SavedList() }
+        SavedPage(back: "You")
     }
 
     private var laterPage: some View {

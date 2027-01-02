@@ -122,6 +122,12 @@ struct RoundBack: View {
     }
 }
 
+/// Where a round button is, from the top of the screen: just under the status
+/// bar, or as far down as drawn where there is none.
+enum PageTop {
+    static func button(_ safe: CGFloat, atLeast drawn: CGFloat = 26) -> CGFloat { max(drawn, safe + 4) }
+}
+
 /// The top of a page with a big title: the way back, and the title beside it.
 struct BigHeader: View {
     let title: String

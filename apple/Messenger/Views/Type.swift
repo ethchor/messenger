@@ -59,6 +59,13 @@ extension View {
     func displayTracking(_ size: CGFloat) -> some View {
         tracking(-0.022 * size)
     }
+
+    /// The system's font with its lines so far apart, and half of what that
+    /// adds over the first and under the last: as the drawings have it.
+    func lines(_ size: CGFloat, _ height: CGFloat) -> some View {
+        let more = max(0, height - size * 1.193)
+        return font(.system(size: size)).lineSpacing(more).padding(.vertical, more / 2)
+    }
 }
 
 /// A headline with one word of it, `accent`, in yellow script. For welcomes,

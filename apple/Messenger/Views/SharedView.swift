@@ -468,12 +468,6 @@ private struct ThingRow: View {
 
 // MARK: - What lies over them
 
-/// Where the round button is, from the top of the screen: under the status
-/// bar, or as far down as it's from the side where there is none.
-private enum PageTop {
-    static func button(_ safe: CGFloat) -> CGFloat { max(26, safe + 4) }
-}
-
 /// Photos, files or links. It floats over them.
 private struct KindSwitch: View {
     @Binding var kind: SharedKind

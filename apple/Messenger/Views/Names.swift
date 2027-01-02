@@ -4,6 +4,13 @@ import SwiftUI
 // what they do, a status, and what time it is for them. Usernames stay what
 // everything is looked up by; these only change what's shown.
 
+/// Who said something, and where: "Mira in Goa 2027", "You in Family", and in
+/// a 1:1 chat "Dev", or "You to Dev".
+func whoAndWhere(_ who: String, ours: Bool, chat: String, isGroup: Bool) -> String {
+    if isGroup { return "\(who) in \(chat)" }
+    return ours ? "\(who) to \(chat)" : who
+}
+
 extension AppModel {
     /// What to call someone: their name, or their username if they have
     /// none. Both, where the name alone could be someone else we know.
