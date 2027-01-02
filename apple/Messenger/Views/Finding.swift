@@ -62,8 +62,14 @@ struct LooksBack: ViewModifier {
                 guard let focus else { return }
                 proxy.scrollTo(focus.messageId, anchor: .center)
                 Task {
+                    // Until it's in sight: a chat that's only just opening
+                    // goes nowhere yet.
+                    for _ in 0..<30 where model.focus == focus && !found.inSight.contains(focus.messageId) {
+                        try? await Task.sleep(for: .milliseconds(50))
+                        proxy.scrollTo(focus.messageId, anchor: .center)
+                    }
                     // Again when what's around it has its real height.
-                    try? await Task.sleep(for: .milliseconds(200))
+                    try? await Task.sleep(for: .milliseconds(100))
                     proxy.scrollTo(focus.messageId, anchor: .center)
                     found.id = focus.messageId
                     model.focused(focus)

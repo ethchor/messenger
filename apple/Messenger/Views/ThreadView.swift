@@ -206,6 +206,8 @@ struct ThreadView: View {
         )
         .equatable()
         .modifier(LitUp(id: message.id, found: found))
+        .onAppear { found.appeared(message.id) }
+        .onDisappear { found.disappeared(message.id) }
         .id(message.id)
     }
 
