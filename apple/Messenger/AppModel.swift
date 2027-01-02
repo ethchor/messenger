@@ -347,14 +347,14 @@ final class AppModel {
         if asksServer, asking == nil {
             asking = Task {
                 await readServer()
-                asking = nil
+                if !Task.isCancelled { asking = nil }
             }
         }
         await asking?.value
     }
 
     private func readServer() async {
-        guard let client, let info = try? await core.run({ try client.serverInfo() }) else { return }
+        guard let client, let info = try? await core.run({ try client.serverInfo() }), !Task.isCancelled else { return }
         asksServer = false
         server = info
         #if os(iOS)
@@ -673,6 +673,10 @@ final class AppModel {
         selectedConversationId = nil
         EmojiCatalog.reset()
         unconfirmedRecoveryKey = nil
+        // Whoever signs in next asks for themselves, perhaps another server.
+        asking?.cancel()
+        asking = nil
+        asksServer = true
         server = nil
         backup = nil
         privacy = PrivacySettings(readReceipts: true, typingIndicators: true)
