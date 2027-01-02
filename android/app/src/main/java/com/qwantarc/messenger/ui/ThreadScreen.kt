@@ -158,7 +158,7 @@ fun ThreadScreen(state: UiState, model: AppViewModel) {
     BackHandler { model.closeThread() }
     // Once it's read: what waits is known before.
     val end = if (state.threadMessages.isEmpty()) -1 else (if (root == null) 0 else 2) + replies.size + waiting.size - 1
-    GoesToEnd(listState, end, state.focus != null, state.threadMessages.size, waiting.size)
+    GoesToEnd(listState, end, state.focus != null, state.threadMessages.size, state.threadMessages.lastOrNull()?.id, waiting.size)
 
     Box(Modifier.fillMaxSize()) {
     HomeGround(Modifier.matchParentSize())

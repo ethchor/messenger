@@ -167,7 +167,7 @@ struct ThreadView: View {
                 await model.loadThread(ref)
                 await model.markThreadRead(ref)
             }
-            .onChange(of: replies.count) { _, _ in
+            .onChange(of: replies.last?.id) { _, _ in
                 Task { await model.markThreadRead(ref) }
             }
             .sheet(item: $reactingTo) { message in

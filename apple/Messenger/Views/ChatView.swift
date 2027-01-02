@@ -512,7 +512,9 @@ struct ChatView: View {
             await model.loadMessages(conversationId)
             await model.markRead(conversationId)
         }
-        .onChange(of: messages.count) { _, _ in
+        // Not by how many there are: in a long chat only the last 500 are here,
+        // and with a new one they're still that many.
+        .onChange(of: messages.last?.id) { _, _ in
             Task { await model.markRead(conversationId) }
         }
         .onDisappear {

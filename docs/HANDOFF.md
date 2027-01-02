@@ -176,6 +176,7 @@ Files are encrypted and kept on the server as blobs (ARCHITECTURE.md, "Files"). 
 - What reads a text that's being typed is drawn again with every letter. If that's the chat, so are all its messages. In SwiftUI it's the view whose `body` reads it, also just for `.onChange(of:)`, so that goes into a modifier of its own (`TellsTyping`, `KeepsDraft`). In Compose it's the nearest composable around it (`Apart`).
 - In Compose, don't delegate to another object's property (`var draft by box::text`): every lambda that uses it is a new one each time, so whatever gets one is drawn each time. Write `box.text`. And what was read again counts as new even if it says the same, so the app keeps the objects it had (`keeping` in `AppViewModel.kt`).
 - On iPhone a message is drawn again only when its `MessageRow` isn't `==` to the one before. Something new that it gets passed and shows has to be compared there too.
+- A chat on screen has its last 500 messages (`around` aside), so in a long one their number doesn't change as a new one comes: what follows a new message goes by the last one's id.
 - What isn't drawn again keeps showing the time of day after midnight. Rows pass `shortTime` the day it is: `model.today` (Swift), `LocalToday` (Kotlin).
 - iOS: a `contextMenu` takes the keyboard away, and the text box with it. What's held beside the text box opens a menu of our own (`SendMenu.swift`).
 - Android: Java's localized times go by the phone's language, not by its 12 or 24 hours. Write them with `hourAndMinute`, which asks (`HourCycle`).

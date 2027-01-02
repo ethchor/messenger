@@ -317,8 +317,10 @@ private fun ChatScreenContent(state: UiState, model: AppViewModel) {
     val waiting = if (state.around?.moreAfter == true) emptyList() else state.waiting
     val change = rememberWaitingChange(model)
     val end = state.messages.size + waiting.size - 1
-    // Not away from a message that's looked for, or looked at further up.
-    GoesToEnd(listState, end, state.focus != null || state.around != null, state.messages.size, waiting.size, state.around == null)
+    // Not away from a message that's looked for, or looked at further up. Only
+    // the last 500 are here: with a new one they're still that many.
+    val last = state.messages.lastOrNull()?.id
+    GoesToEnd(listState, end, state.focus != null || state.around != null, state.messages.size, last, waiting.size, state.around == null)
     LaunchedEffect(state.endWanted) {
         if (!state.endWanted) return@LaunchedEffect
         try {
